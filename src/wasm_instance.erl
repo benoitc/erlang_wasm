@@ -27,8 +27,7 @@ instance of a module the cache holds share what they lower rather than each
 keeping a copy; `body_of/2` explains how.
 ## Where things are
 
-1,800 lines, and instantiation is only the first two hundred. The banners are
-the map:
+Instantiation is only the first part. The banners are the map:
 
 | you want | look at |
 | --- | --- |
@@ -37,7 +36,10 @@ the map:
 | active data and element segments, and their bounds | `init_segments/5`, in `%%% segments` |
 | the start function | not here: `wasm` runs it, after `new/3` returns |
 | finding an export by name | `export_kind/2`, in `%%% exports` |
-| lowering a body to IR, and the per-process cache | `body_of/2`, `compiler_ir/2`, in `%%% IR` |
+| a body lowered on first call, kept per process, shared | `body_of/2`, in `%%% lowering` |
+| turning one body into IR | `ir/2`, in `%%% IR` |
+| the compiler's IR, and the compiled-code slot | `compiler_ir/2`, `code_slot/1`, in `%%% compiled code` |
+| what is erased when an instance goes | `unshared_ir/1`, `forget_ir/1`, in `%%% instance by name` |
 | reading and writing `#mut{}` | `mut/1`, `set_mut/2`, in `%%% mutable-state holder` |
 | the lease counters a capture and a destroy use | `enter_call/1`, `begin_capture/1`, in `%%% leases` |
 
@@ -579,6 +581,9 @@ begin_destroy(#inst{leases = L}) ->
             deferred
     end.
 
+
+%%% --------------------------------------------------------- compiled code ---
+
 -doc """
 The unfused IR of a function, for the compiler.
 
@@ -697,6 +702,9 @@ reason this exists: the interval alone would already be correct.
 release_ask(#inst{version = V}) ->
     atomics:put(V, ?IX_ASKED, 0),
     ok.
+
+
+%%% -------------------------------------------------------------- lowering ---
 
 -doc """
 The execution IR of a function, building it the first time it is asked for.

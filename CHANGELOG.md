@@ -19,9 +19,9 @@
   prepare each function once between them and share it: a Linux kernel
   compiled to WebAssembly, whose tasks are such processes, boots to its shell
   in about half the time, or a fifth faster when its tasks already start with
-  a large heap. The
-  shared code stays until the module leaves the cache, and
-  `wasm_module_cache:stats/0` reports how much it holds as `ir_bytes`.
+  a large heap. The shared code stays until the module leaves the cache, and
+  it comes on top of `max_resident_module_bytes`, which counts each module as
+  it is stored.
 - **Faster: 64-bit integer arithmetic on small values.** Bringing a 64-bit
   result back into range always did large-number arithmetic, however small
   the value, so the interpreter's 64-bit operations cost about twice their

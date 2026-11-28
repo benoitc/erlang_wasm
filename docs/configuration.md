@@ -37,7 +37,7 @@ module cache and the page budget read theirs when the application starts.
 | `max_module_bytes` | 64 MiB | the size of one module's input, checked before it is decoded | [Security](security.md#what-limits-bound) |
 | `max_module_loads_per_second` | 50 | new modules the module cache decodes in one second. Past it: `{error, {load_rate_exceeded, 50}}` | [Design principles](design-principles.md#modules-are-loaded-once) |
 | `max_resident_modules` | 256 | modules the cache holds at once, counting those being decoded. Past it: `{error, {too_many_modules, 256}}` | [Design principles](design-principles.md#modules-are-loaded-once) |
-| `max_resident_module_bytes` | 2 GiB | the memory the cached modules hold together. Past it: `{error, {module_cache_full, Bytes}}` | [Security](security.md#what-limits-bound) |
+| `max_resident_module_bytes` | 2 GiB | the memory the cached modules hold together, as stored; function bodies that processes share come on top. Past it: `{error, {module_cache_full, Bytes}}` | [Security](security.md#what-limits-bound) |
 
 ### Files and WASI
 

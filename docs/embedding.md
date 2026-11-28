@@ -90,7 +90,9 @@ Why once, and not per request:
 - The cache keeps modules in `persistent_term`. Reading is fast, but each
   change makes the BEAM scan every process. So the node accepts at most 50
   new modules a second (`max_module_loads_per_second`), and holds at most 256
-  modules and 2 GiB. Past these, a load returns an error.
+  modules and 2 GiB. Past these, a load returns an error. The 2 GiB counts
+  each module as it is stored; function bodies that processes share, below,
+  come on top of it.
 - A request path that loads and unloads a module decodes it every time, and
   past 50 requests a second it fails with `load_rate_exceeded`.
 - Loading bytes that are already in the cache is cheap and is not counted
@@ -113,7 +115,9 @@ prepared the first time a process calls it, and each process keeps its own
 copy. When several processes call one instance, as a kernel's tasks or a
 component's threads do, and the module came from `wasm:load/1`, they publish
 what they prepare for each other instead, so the work is done once and kept
-once. `wasm_module_cache:stats/0` reports the memory it holds as `ir_bytes`.
+once. The shared bodies stay in `persistent_term` until the module leaves
+the cache, so `persistent_term:info/0` counts them, with everything else held
+there.
 
 `wasm:compile/1` does not use the cache. Use it only for work you do once.
 It also takes the text format:
@@ -122,8 +126,9 @@ It also takes the text format:
 {ok, Mod} = wasm:compile({wat, ~"(module (func (export \"f\") (result i32) i32.const 7))"}).
 ```
 
-`load/1` takes only bytes. A module built from text gets a new identity each
-time it is validated, so the cache would have no stable key for it.
+`load/1` takes the text format too. It encodes the text first and keys the
+cache entry by the bytes, so a module loaded from text and the same module
+loaded from its `.wasm` share one entry and one handle.
 
 ## Know who owns the instance
 

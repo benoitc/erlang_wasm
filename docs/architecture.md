@@ -246,6 +246,29 @@ A request through the worker kernel takes a longer route to this path.
 `handle` is called. [Worker internals](worker-internals.md) draws that route,
 and `test/audit/PERF.md` gives its cost for each phase.
 
+## How a function body gets ready to run
+
+The interpreter does not run the binary format. It runs each function body in
+a lowered form, the IR, which `wasm_instance` builds. Read this before you
+change lowering, the module cache, or how processes share an instance.
+
+- A module with 256 functions or fewer is lowered when it is instantiated.
+- A larger module is lowered one body at a time, the first time a process
+  calls it (`wasm_instance:body_of/2`). The body is kept in that process's
+  dictionary, because reading it there copies nothing.
+- Several processes can call one instance, as a kernel's tasks or a
+  component's threads do. If the module came from `wasm:load/1`, then once a
+  second process takes a body, what they lower is published in
+  `persistent_term` and the others take it instead of lowering it again. A
+  garbage collection never copies a `persistent_term` value.
+- Bodies are published in batches, at most 32 per module, and all of them
+  are erased when the module leaves the cache. The cap is there because
+  erasing a `persistent_term` key makes the BEAM scan every process.
+
+`body_of/2`'s doc has the rules. `wasm_scale_SUITE` checks that a large module
+defers its lowering, `wasm_module_cache_SUITE` checks the sharing, and
+`bench/paths/sharedbench.erl` measures it.
+
 ## Reading the graph yourself
 
 ```erlang

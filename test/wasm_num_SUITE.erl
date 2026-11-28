@@ -18,7 +18,8 @@ all() ->
      nan_payload_is_preserved_when_propagated,
      i64_to_f32_rounds_once,
      i64_to_f32_ties_to_even,
-     signed_zero_is_distinguishable].
+     signed_zero_is_distinguishable,
+     wrap_s64_is_twos_complement_at_every_edge].
 
 f32(Bits) -> wasm_num:f32_from_bits(Bits).
 bits(F) -> wasm_num:f32_to_bits(F).
@@ -113,3 +114,22 @@ signed_zero_is_distinguishable(_Config) ->
     ?assertEqual(16#00000000, bits(wasm_num_float:copysign(32, -0.0, 1.0))),
     ?assertEqual(16#80000000, bits(wasm_num_float:min(32, 0.0, -0.0))),
     ?assertEqual(16#00000000, bits(wasm_num_float:max(32, 0.0, -0.0))).
+
+%%% ------------------------------------------------------------ wrap_s64 ---
+
+%% Every i64 result in the interpreter goes through `wasm_num:wrap_s64/1'.
+%% A value that is already an i64 must come back unchanged, and anything else
+%% must wrap the way two's complement does, on both sides of 2^59, where the
+%% BEAM stops holding an integer in a machine word, and of 2^63 and 2^64,
+%% where the wrap happens. The reference is written here rather than taken from
+%% `wasm_num', so a shortcut there cannot agree with itself.
+wrap_s64_is_twos_complement_at_every_edge(_Config) ->
+    Edges = [0, 1 bsl 59, 1 bsl 63, 1 bsl 64, 1 bsl 126],
+    Values = lists:usort([S * (E + D) || E <- Edges, D <- [-2, -1, 0, 1, 2],
+                                         S <- [1, -1]]),
+    Wrong = [{V, Got, twos(V)} || V <- Values,
+                                  Got <- [wasm_num:wrap_s64(V)],
+                                  Got =/= twos(V)],
+    ?assertEqual([], Wrong).
+
+twos(V) -> ((V + (1 bsl 63)) band ((1 bsl 64) - 1)) - (1 bsl 63).

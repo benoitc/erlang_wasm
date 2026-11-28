@@ -98,6 +98,18 @@ main([Tier, Only, What]) ->
          {"i32.div_u              ", "(local.set $t (i32.div_u (local.get $i) (i32.const 3)))", 4},
          {"i32.shl                ", "(local.set $t (i32.shl (i32.xor (local.get $t) (local.get $i)) (i32.const 1)))", 6},
          {"i64.shl                ", "(local.set $u (i64.shl (i64.xor (local.get $u) (i64.extend_i32_u (local.get $i))) (i64.const 1)))", 7},
+         %% The two above on values that stay small, which is what most code
+         %% multiplies and shifts: an index scaled, a length times a size.
+         %% `$u' accumulates, so every copy depends on the last, and stays far
+         %% under 2^59 for this loop's 200,000 iterations.
+         {"i64.mul, small         ", "(local.set $u (i64.add (local.get $u) (i64.mul (i64.extend_i32_u (local.get $i)) (i64.const 3))))", 7},
+         {"i64.shl, small         ", "(local.set $u (i64.add (local.get $u) (i64.shl (i64.extend_i32_u (local.get $i)) (i64.const 3))))", 7},
+         %% The same on a value loaded from memory. Built from an i32, as above,
+         %% the compiler knows the operand's range and can drop the wrap itself;
+         %% from memory it cannot, which is what most guest code multiplies.
+         %% Offset 8 holds 0, a small value the compiler does not know about.
+         {"i64.mul, from memory   ", "(local.set $t (i32.add (local.get $t) (i32.wrap_i64 (i64.mul (i64.load (i32.const 8)) (i64.extend_i32_u (local.get $i))))))", 9},
+         {"i64.shl, from memory   ", "(local.set $t (i32.add (local.get $t) (i32.wrap_i64 (i64.shl (i64.load (i32.const 8)) (i64.const 3)))))", 9},
          {"call_indirect          ", "(call_indirect (type $void) (i32.const 0))", 2},
          {"global.get + drop      ", "(drop (global.get $g))", 2},
          {"global.set             ", "(global.set $g (local.get $i))", 2},

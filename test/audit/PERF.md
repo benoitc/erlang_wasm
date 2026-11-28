@@ -11090,3 +11090,39 @@ process lowers while what it holds unpublished stays under the floor is not
 published, so in `sharedbench` each caller after the second still lowers
 about 35 small bodies; and a process that lowered before sharing began keeps
 its copies until its next miss.
+
+## 64-bit integers that fit a BEAM immediate (2026-11-28)
+
+A report: i64 arithmetic about 2.3 times slower than i32, also for small
+values, and 105 ns against 3 ns per loop iteration in generated code. Every
+i64 result is wrapped to two's complement, and the wrap masks with 2^64 - 1
+and folds with 2^63, literals past the 60 bits a BEAM immediate holds, so it
+is bignum work however small the value. The interpreter wrapped every i64
+result that way (`wasm_num:wrap_s64/1`). Generated code had an immediate test
+for `i64.add` and `i64.sub` already (section "What the model found next"),
+not for `i64.mul` and `i64.shl`.
+
+**Method.** A Mac mini, Apple M5 Pro, OTP 29.1.3, 5-minute load average 0.6
+to 1.6. `perinstr`, three pairs per ordering, a null set first, each side in
+a fresh emulator. Base `ff16bb0` (this branch's tests and bench rows on
+`main`'s code), change this branch. Raw files: `test/audit/raw/i64-small-values/`.
+Gates written before each set; the medians below are paired ratios in the
+two orderings, the nanoseconds are per snippet.
+
+### The interpreter: return a value that fits as it is
+
+`wasm_num:wrap_s64/1` returns a value inside the immediate range unchanged,
+two comparisons against immediate bounds, and wraps anything else as before.
+
+| row | null | ratio | before | after | gate |
+| --- | --- | --- | ---: | ---: | --- |
+| `i64.add` | 0.997 / 0.987 | **0.483 / 0.481** | 21.6 | 10.5 | at most 0.85 |
+| `i64.shl`, small | 0.983 / 0.990 | **0.604 / 0.600** | 61.1 | 37.2 | at most 0.85 |
+| `i64.mul`, small | 1.013 / 1.018 | 0.594 / 0.606 | 60.9 | 37.0 | reported |
+| `i64.shl`, wide values | 0.989 / 0.953 | 0.559 / 0.596 | 74.5 | 43.4 | reported |
+| `i32.add`, the control | 0.987 / 0.988 | 1.014 / 1.007 | 11.3 | 11.4 | at most 1.03 |
+
+`i64.add` now costs what `i32.add` costs. Allocation does not move (19 to 112
+words a snippet on both sides, except the wide `i64.shl`, 88 to 86): the
+interpreter's own frames are what it allocates, and masking a small value
+allocated nothing. The gain is time.

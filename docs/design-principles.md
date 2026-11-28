@@ -189,6 +189,10 @@ every process. So the cache has three limits, for the whole node:
 | `max_resident_modules`, modules held at once | 256 | `{error, {too_many_modules, 256}}` |
 | `max_resident_module_bytes`, memory they hold together | 2 GiB | `{error, {module_cache_full, Bytes}}` |
 
+The byte limit counts each module as it is stored. Function bodies that the
+processes calling one instance share come on top of it
+([Embedding](embedding.md#load-modules-once-at-startup)).
+
 Loading bytes that are already in the cache is cheap and is not counted
 against the rate. But a request path that loads a module and unloads it
 after each request decodes it every time (about 20 ms for a 100 KB Rust

@@ -281,7 +281,14 @@ read subscription reports how many bytes are waiting. It sets
 `EVENTRWFLAGS_FD_READWRITE_HANGUP` when the peer has closed the connection.
 So your module can tell "nothing yet" from "nothing ever again". Bytes that a
 poll finds are kept for the next read. The poll does not consume them.
-A subscription on a file returns `ENOSYS` rather than a guess.
+A regular file or a stdio stream is always ready, as POSIX says.
+
+A clock subscription waits in real time, on the clock `clock_time_get`
+reads: Erlang's monotonic time counted from node start, or the system time
+for `realtime`. So if you replace `clock_time_get` in the import map, for
+example to give the guest a simulated clock, replace `poll_oneoff` too.
+Otherwise the guest sleeps in real time while its own clock does not move,
+and a runtime that sleeps until a deadline, as Go's does, waits forever.
 
 Set `FDFLAGS_NONBLOCK` through `fd_fdstat_set_flags` to make reads return
 `EAGAIN` instead of waiting. It applies to sockets; files ignore it.

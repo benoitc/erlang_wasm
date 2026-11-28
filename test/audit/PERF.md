@@ -11184,6 +11184,28 @@ and allocates none, the wide `i64.shl` 3 and none; the bignums the mask built
 are gone. Each tested `i64.mul` or `i64.shl` adds 37 bytes of generated code
 (287 to 324 bytes a copy, `codesize.erl`); a bounded one is unchanged, 129.
 
+### A real guest: the unkernel boot
+
+The unkernel_beam kernel booted to its shell prompt, interpreted, with
+`unkernel_beam` at `76f40a4`: as committed, with a 32 MiB heap for each
+kernel task, and without that floor (the `nofloor` variant of the
+shared-lowering gates). Base `main` (`6a13b14`), change this branch, the
+same protocol and machine, load at most 2.0. Gates written first: null in
+0.95 to 1.05, boot to prompt at or below 1.03. Collections and words
+reclaimed are node-wide, from `erlang:statistics(garbage_collection)`,
+reported and not gated.
+
+| arm | null | ratio | before | after | collections | reclaimed |
+| --- | --- | --- | ---: | ---: | --- | --- |
+| as committed | 0.999 / 1.001 | **0.954 / 0.950** | 24.4 s | 23.3 s | 1.010 / 1.000 | 1.011 / 0.999 |
+| no heap floor | 1.004 / 0.984 | **0.955 / 0.968** | 36.7 s | 35.2 s | 0.997 / 0.999 | 0.997 / 0.999 |
+
+The boot is 3 to 5% faster and its garbage does not move: about 3,450
+collections reclaiming 96 GiB with the floor, 200,000 reclaiming 97 GiB
+without. The interpreter's frames are the garbage, as the `alloc` rows show,
+so the gain is arithmetic time. Driver: `ukg2.erl`, gates
+`unkernel-boot.py`, results `unkernel-boot.json` and `.txt`.
+
 **Not measured.** QuickJS `realbench` and the CPython arms. A
-`realbench qjs on` pair set is what would show the effect on a real guest,
-and what the extra code costs its compile.
+`realbench qjs on` pair set is what would show the effect on a compiled
+guest, and what the extra code costs its compile.

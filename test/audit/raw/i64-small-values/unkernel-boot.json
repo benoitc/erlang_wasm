@@ -1,0 +1,1022 @@
+{
+ "committed": {
+  "null": {
+   "pairs": {
+    "ab": [
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24178",
+       "init_ms": "2810",
+       "task_heaps_mib": "1156",
+       "node_mib": "1768",
+       "pt_mib": "186",
+       "lowerings": "27981",
+       "generations": "0",
+       "gcs": "3435",
+       "reclaimed_mib": "98451",
+       "load": "0.57/0.64",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "24163",
+       "init_ms": "2821",
+       "task_heaps_mib": "1142",
+       "node_mib": "1754",
+       "pt_mib": "186",
+       "lowerings": "27770",
+       "generations": "0",
+       "gcs": "3427",
+       "reclaimed_mib": "98142",
+       "load": "0.64/0.67",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9993796012904294,
+       "gcs": 0.9976710334788937,
+       "reclaimed_mib": 0.9968613828198799
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24578",
+       "init_ms": "2822",
+       "task_heaps_mib": "1213",
+       "node_mib": "1825",
+       "pt_mib": "186",
+       "lowerings": "28648",
+       "generations": "0",
+       "gcs": "3470",
+       "reclaimed_mib": "99533",
+       "load": "0.78/0.81",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "23856",
+       "init_ms": "2833",
+       "task_heaps_mib": "1141",
+       "node_mib": "1752",
+       "pt_mib": "186",
+       "lowerings": "28042",
+       "generations": "0",
+       "gcs": "3380",
+       "reclaimed_mib": "96764",
+       "load": "0.81/0.84",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9706241354056473,
+       "gcs": 0.9740634005763689,
+       "reclaimed_mib": 0.972180080978168
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24289",
+       "init_ms": "2799",
+       "task_heaps_mib": "1062",
+       "node_mib": "1674",
+       "pt_mib": "186",
+       "lowerings": "28084",
+       "generations": "0",
+       "gcs": "3435",
+       "reclaimed_mib": "98433",
+       "load": "0.86/0.87",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "24513",
+       "init_ms": "2853",
+       "task_heaps_mib": "1181",
+       "node_mib": "1793",
+       "pt_mib": "186",
+       "lowerings": "28507",
+       "generations": "0",
+       "gcs": "3469",
+       "reclaimed_mib": "99500",
+       "load": "0.87/0.93",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 1.0092222816913006,
+       "gcs": 1.0098981077147016,
+       "reclaimed_mib": 1.0108398606158504
+      }
+     }
+    ],
+    "ba": [
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24367",
+       "init_ms": "2809",
+       "task_heaps_mib": "1156",
+       "node_mib": "1768",
+       "pt_mib": "186",
+       "lowerings": "28062",
+       "generations": "0",
+       "gcs": "3437",
+       "reclaimed_mib": "98431",
+       "load": "0.73/0.78",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "24221",
+       "init_ms": "2851",
+       "task_heaps_mib": "1163",
+       "node_mib": "1775",
+       "pt_mib": "186",
+       "lowerings": "27913",
+       "generations": "0",
+       "gcs": "3434",
+       "reclaimed_mib": "98401",
+       "load": "0.67/0.73",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.994008289900275,
+       "gcs": 0.999127145766657,
+       "reclaimed_mib": 0.9996952179699485
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24136",
+       "init_ms": "2818",
+       "task_heaps_mib": "1141",
+       "node_mib": "1752",
+       "pt_mib": "186",
+       "lowerings": "27938",
+       "generations": "0",
+       "gcs": "3434",
+       "reclaimed_mib": "98410",
+       "load": "0.85/0.86",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "24157",
+       "init_ms": "2820",
+       "task_heaps_mib": "1063",
+       "node_mib": "1674",
+       "pt_mib": "186",
+       "lowerings": "27825",
+       "generations": "0",
+       "gcs": "3425",
+       "reclaimed_mib": "98149",
+       "load": "0.84/0.85",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 1.0008700696055683,
+       "gcs": 0.9973791496796739,
+       "reclaimed_mib": 0.99734783050503
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24327",
+       "init_ms": "2812",
+       "task_heaps_mib": "1148",
+       "node_mib": "1760",
+       "pt_mib": "186",
+       "lowerings": "28037",
+       "generations": "0",
+       "gcs": "3427",
+       "reclaimed_mib": "98165",
+       "load": "0.93/0.94",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "24549",
+       "init_ms": "2815",
+       "task_heaps_mib": "1189",
+       "node_mib": "1801",
+       "pt_mib": "186",
+       "lowerings": "28425",
+       "generations": "0",
+       "gcs": "3471",
+       "reclaimed_mib": "99573",
+       "load": "0.93/0.93",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 1.009125662843754,
+       "gcs": 1.012839217974905,
+       "reclaimed_mib": 1.01434319767738
+      }
+     }
+    ]
+   },
+   "median": {
+    "ab": {
+     "prompt_ms": 0.9993796012904294,
+     "gcs": 0.9976710334788937,
+     "reclaimed_mib": 0.9968613828198799
+    },
+    "ba": {
+     "prompt_ms": 1.0008700696055683,
+     "gcs": 0.999127145766657,
+     "reclaimed_mib": 0.9996952179699485
+    }
+   }
+  },
+  "change": {
+   "pairs": {
+    "ab": [
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24218",
+       "init_ms": "2812",
+       "task_heaps_mib": "1055",
+       "node_mib": "1667",
+       "pt_mib": "186",
+       "lowerings": "27788",
+       "generations": "0",
+       "gcs": "3429",
+       "reclaimed_mib": "98301",
+       "load": "0.94/0.94",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "23034",
+       "init_ms": "2726",
+       "task_heaps_mib": "1078",
+       "node_mib": "1689",
+       "pt_mib": "186",
+       "lowerings": "28080",
+       "generations": "0",
+       "gcs": "3431",
+       "reclaimed_mib": "98243",
+       "load": "1.11/1.10",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9511107440746552,
+       "gcs": 1.00058326042578,
+       "reclaimed_mib": 0.9994099754834641
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24134",
+       "init_ms": "2800",
+       "task_heaps_mib": "1101",
+       "node_mib": "1713",
+       "pt_mib": "186",
+       "lowerings": "28057",
+       "generations": "0",
+       "gcs": "3434",
+       "reclaimed_mib": "98356",
+       "load": "1.13/1.16",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "23327",
+       "init_ms": "2716",
+       "task_heaps_mib": "1189",
+       "node_mib": "1801",
+       "pt_mib": "186",
+       "lowerings": "28346",
+       "generations": "0",
+       "gcs": "3470",
+       "reclaimed_mib": "99457",
+       "load": "1.16/1.20",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9665616971906853,
+       "gcs": 1.0104834012813046,
+       "reclaimed_mib": 1.0111940298507462
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24422",
+       "init_ms": "2841",
+       "task_heaps_mib": "1140",
+       "node_mib": "1752",
+       "pt_mib": "186",
+       "lowerings": "27948",
+       "generations": "0",
+       "gcs": "3434",
+       "reclaimed_mib": "98393",
+       "load": "1.23/1.24",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "23304",
+       "init_ms": "2726",
+       "task_heaps_mib": "1141",
+       "node_mib": "1753",
+       "pt_mib": "186",
+       "lowerings": "28485",
+       "generations": "0",
+       "gcs": "3473",
+       "reclaimed_mib": "99455",
+       "load": "1.24/1.24",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9542216034722791,
+       "gcs": 1.0113570180547466,
+       "reclaimed_mib": 1.0107934507536105
+      }
+     }
+    ],
+    "ba": [
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24337",
+       "init_ms": "2901",
+       "task_heaps_mib": "1101",
+       "node_mib": "1713",
+       "pt_mib": "186",
+       "lowerings": "27944",
+       "generations": "0",
+       "gcs": "3434",
+       "reclaimed_mib": "98385",
+       "load": "1.12/1.13",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "23563",
+       "init_ms": "2749",
+       "task_heaps_mib": "1053",
+       "node_mib": "1664",
+       "pt_mib": "186",
+       "lowerings": "27964",
+       "generations": "0",
+       "gcs": "3440",
+       "reclaimed_mib": "98420",
+       "load": "1.10/1.12",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.968196573119119,
+       "gcs": 1.001747233546884,
+       "reclaimed_mib": 1.000355745286375
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24918",
+       "init_ms": "2851",
+       "task_heaps_mib": "1236",
+       "node_mib": "1848",
+       "pt_mib": "186",
+       "lowerings": "28475",
+       "generations": "0",
+       "gcs": "3470",
+       "reclaimed_mib": "99530",
+       "load": "1.22/1.23",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "23267",
+       "init_ms": "2779",
+       "task_heaps_mib": "1054",
+       "node_mib": "1666",
+       "pt_mib": "186",
+       "lowerings": "28059",
+       "generations": "0",
+       "gcs": "3437",
+       "reclaimed_mib": "98315",
+       "load": "1.20/1.22",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9337426759772053,
+       "gcs": 0.9904899135446686,
+       "reclaimed_mib": 0.9877926253390937
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "24564",
+       "init_ms": "2808",
+       "task_heaps_mib": "1080",
+       "node_mib": "1692",
+       "pt_mib": "186",
+       "lowerings": "28389",
+       "generations": "0",
+       "gcs": "3470",
+       "reclaimed_mib": "99544",
+       "load": "1.22/1.22",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "23333",
+       "init_ms": "2718",
+       "task_heaps_mib": "1094",
+       "node_mib": "1706",
+       "pt_mib": "186",
+       "lowerings": "28589",
+       "generations": "0",
+       "gcs": "3471",
+       "reclaimed_mib": "99482",
+       "load": "1.24/1.22",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../ukb/_build/default/lib/unkernel_beam/ebin/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9498860120501547,
+       "gcs": 1.0002881844380402,
+       "reclaimed_mib": 0.9993771598489111
+      }
+     }
+    ]
+   },
+   "median": {
+    "ab": {
+     "prompt_ms": 0.9542216034722791,
+     "gcs": 1.0104834012813046,
+     "reclaimed_mib": 1.0107934507536105
+    },
+    "ba": {
+     "prompt_ms": 0.9498860120501547,
+     "gcs": 1.0002881844380402,
+     "reclaimed_mib": 0.9993771598489111
+    }
+   }
+  }
+ },
+ "no floor": {
+  "null": {
+   "pairs": {
+    "ab": [
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36188",
+       "init_ms": "3269",
+       "task_heaps_mib": "45",
+       "node_mib": "803",
+       "pt_mib": "574",
+       "lowerings": "5187",
+       "generations": "19",
+       "gcs": "198422",
+       "reclaimed_mib": "99278",
+       "load": "1.22/1.32",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "36602",
+       "init_ms": "3209",
+       "task_heaps_mib": "45",
+       "node_mib": "801",
+       "pt_mib": "574",
+       "lowerings": "5188",
+       "generations": "19",
+       "gcs": "198752",
+       "reclaimed_mib": "99341",
+       "load": "1.32/1.39",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 1.0114402564385985,
+       "gcs": 1.0016631220328391,
+       "reclaimed_mib": 1.0006345816797277
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36538",
+       "init_ms": "3362",
+       "task_heaps_mib": "43",
+       "node_mib": "803",
+       "pt_mib": "574",
+       "lowerings": "5208",
+       "generations": "19",
+       "gcs": "198457",
+       "reclaimed_mib": "99282",
+       "load": "1.44/1.49",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "36550",
+       "init_ms": "3228",
+       "task_heaps_mib": "51",
+       "node_mib": "809",
+       "pt_mib": "574",
+       "lowerings": "5186",
+       "generations": "19",
+       "gcs": "198016",
+       "reclaimed_mib": "99276",
+       "load": "1.49/1.50",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 1.0003284252011604,
+       "gcs": 0.9977778561602766,
+       "reclaimed_mib": 0.9999395660844866
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36481",
+       "init_ms": "3216",
+       "task_heaps_mib": "45",
+       "node_mib": "800",
+       "pt_mib": "574",
+       "lowerings": "5196",
+       "generations": "19",
+       "gcs": "198686",
+       "reclaimed_mib": "99277",
+       "load": "1.53/1.63",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "36633",
+       "init_ms": "3311",
+       "task_heaps_mib": "49",
+       "node_mib": "804",
+       "pt_mib": "574",
+       "lowerings": "5242",
+       "generations": "19",
+       "gcs": "201369",
+       "reclaimed_mib": "100394",
+       "load": "1.63/1.64",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 1.0041665524519614,
+       "gcs": 1.0135037194366991,
+       "reclaimed_mib": 1.011251347240549
+      }
+     }
+    ],
+    "ba": [
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "37331",
+       "init_ms": "3248",
+       "task_heaps_mib": "43",
+       "node_mib": "802",
+       "pt_mib": "574",
+       "lowerings": "5189",
+       "generations": "19",
+       "gcs": "198649",
+       "reclaimed_mib": "99272",
+       "load": "1.44/1.44",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "36980",
+       "init_ms": "3221",
+       "task_heaps_mib": "42",
+       "node_mib": "799",
+       "pt_mib": "574",
+       "lowerings": "5186",
+       "generations": "19",
+       "gcs": "201548",
+       "reclaimed_mib": "100454",
+       "load": "1.39/1.44",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9905976266373792,
+       "gcs": 1.0145935796304033,
+       "reclaimed_mib": 1.011906680635023
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36836",
+       "init_ms": "3208",
+       "task_heaps_mib": "44",
+       "node_mib": "802",
+       "pt_mib": "574",
+       "lowerings": "5186",
+       "generations": "19",
+       "gcs": "201269",
+       "reclaimed_mib": "100429",
+       "load": "1.52/1.53",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "36146",
+       "init_ms": "3236",
+       "task_heaps_mib": "39",
+       "node_mib": "798",
+       "pt_mib": "574",
+       "lowerings": "5209",
+       "generations": "19",
+       "gcs": "198226",
+       "reclaimed_mib": "99269",
+       "load": "1.50/1.53",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9812683244651971,
+       "gcs": 0.9848809304960029,
+       "reclaimed_mib": 0.9884495514243894
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36503",
+       "init_ms": "3254",
+       "task_heaps_mib": "44",
+       "node_mib": "802",
+       "pt_mib": "574",
+       "lowerings": "5211",
+       "generations": "19",
+       "gcs": "201091",
+       "reclaimed_mib": "100450",
+       "load": "1.60/1.62",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "35925",
+       "init_ms": "3239",
+       "task_heaps_mib": "39",
+       "node_mib": "794",
+       "pt_mib": "574",
+       "lowerings": "5186",
+       "generations": "19",
+       "gcs": "196488",
+       "reclaimed_mib": "98585",
+       "load": "1.64/1.60",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9841656850121908,
+       "gcs": 0.9771098656827009,
+       "reclaimed_mib": 0.9814335490293679
+      }
+     }
+    ]
+   },
+   "median": {
+    "ab": {
+     "prompt_ms": 1.0041665524519614,
+     "gcs": 1.0016631220328391,
+     "reclaimed_mib": 1.0006345816797277
+    },
+    "ba": {
+     "prompt_ms": 0.9841656850121908,
+     "gcs": 0.9848809304960029,
+     "reclaimed_mib": 0.9884495514243894
+    }
+   }
+  },
+  "change": {
+   "pairs": {
+    "ab": [
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36787",
+       "init_ms": "3386",
+       "task_heaps_mib": "49",
+       "node_mib": "807",
+       "pt_mib": "574",
+       "lowerings": "5203",
+       "generations": "19",
+       "gcs": "198599",
+       "reclaimed_mib": "99314",
+       "load": "1.62/1.58",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "35118",
+       "init_ms": "3205",
+       "task_heaps_mib": "41",
+       "node_mib": "798",
+       "pt_mib": "574",
+       "lowerings": "5200",
+       "generations": "19",
+       "gcs": "197935",
+       "reclaimed_mib": "98996",
+       "load": "1.58/1.61",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9546307119362818,
+       "gcs": 0.9966565793382646,
+       "reclaimed_mib": 0.9967980345167852
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36067",
+       "init_ms": "3258",
+       "task_heaps_mib": "44",
+       "node_mib": "800",
+       "pt_mib": "574",
+       "lowerings": "5190",
+       "generations": "19",
+       "gcs": "198411",
+       "reclaimed_mib": "99285",
+       "load": "1.71/1.97",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "35186",
+       "init_ms": "3102",
+       "task_heaps_mib": "38",
+       "node_mib": "795",
+       "pt_mib": "574",
+       "lowerings": "5187",
+       "generations": "19",
+       "gcs": "201935",
+       "reclaimed_mib": "100406",
+       "load": "1.97/1.90",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9755732386946516,
+       "gcs": 1.017761112035119,
+       "reclaimed_mib": 1.0112907287102786
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36907",
+       "init_ms": "3251",
+       "task_heaps_mib": "46",
+       "node_mib": "804",
+       "pt_mib": "574",
+       "lowerings": "5184",
+       "generations": "19",
+       "gcs": "201341",
+       "reclaimed_mib": "100439",
+       "load": "1.86/1.88",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "34388",
+       "init_ms": "3279",
+       "task_heaps_mib": "36",
+       "node_mib": "794",
+       "pt_mib": "574",
+       "lowerings": "5177",
+       "generations": "19",
+       "gcs": "194219",
+       "reclaimed_mib": "97549",
+       "load": "1.88/1.90",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9317473649985097,
+       "gcs": 0.9646271747930129,
+       "reclaimed_mib": 0.9712263164706937
+      }
+     }
+    ],
+    "ba": [
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36959",
+       "init_ms": "3287",
+       "task_heaps_mib": "40",
+       "node_mib": "800",
+       "pt_mib": "574",
+       "lowerings": "5191",
+       "generations": "19",
+       "gcs": "198509",
+       "reclaimed_mib": "99292",
+       "load": "1.59/1.71",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "35005",
+       "init_ms": "3111",
+       "task_heaps_mib": "48",
+       "node_mib": "804",
+       "pt_mib": "574",
+       "lowerings": "5190",
+       "generations": "19",
+       "gcs": "201679",
+       "reclaimed_mib": "100376",
+       "load": "1.61/1.59",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9471306041830136,
+       "gcs": 1.0159690492622502,
+       "reclaimed_mib": 1.0109172944446683
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36600",
+       "init_ms": "3266",
+       "task_heaps_mib": "43",
+       "node_mib": "800",
+       "pt_mib": "574",
+       "lowerings": "5189",
+       "generations": "19",
+       "gcs": "201258",
+       "reclaimed_mib": "100456",
+       "load": "1.84/1.86",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "35472",
+       "init_ms": "3193",
+       "task_heaps_mib": "38",
+       "node_mib": "793",
+       "pt_mib": "574",
+       "lowerings": "5213",
+       "generations": "19",
+       "gcs": "198813",
+       "reclaimed_mib": "99249",
+       "load": "1.90/1.84",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9691803278688524,
+       "gcs": 0.9878514146021524,
+       "reclaimed_mib": 0.987984789360516
+      }
+     },
+     {
+      "x": {
+       "label": "x",
+       "prompt_ms": "36530",
+       "init_ms": "3203",
+       "task_heaps_mib": "43",
+       "node_mib": "802",
+       "pt_mib": "574",
+       "lowerings": "5186",
+       "generations": "19",
+       "gcs": "201509",
+       "reclaimed_mib": "100460",
+       "load": "1.85/1.83",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-base/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "y": {
+       "label": "x",
+       "prompt_ms": "35356",
+       "init_ms": "3182",
+       "task_heaps_mib": "46",
+       "node_mib": "803",
+       "pt_mib": "574",
+       "lowerings": "5200",
+       "generations": "19",
+       "gcs": "201253",
+       "reclaimed_mib": "100407",
+       "load": "1.90/1.85",
+       "wasm": "/Users/benoitc/bench-shared/i64/ew-change/_build/default/lib/wasm/ebin/wasm_instance.beam",
+       "uk_vm": "/Users/benoitc/bench-shared/i64/../variants/nofloor/uk_vm.beam",
+       "attempts": 1
+      },
+      "ratio": {
+       "prompt_ms": 0.9678620312072269,
+       "gcs": 0.9987295852790694,
+       "reclaimed_mib": 0.9994724268365519
+      }
+     }
+    ]
+   },
+   "median": {
+    "ab": {
+     "prompt_ms": 0.9546307119362818,
+     "gcs": 0.9966565793382646,
+     "reclaimed_mib": 0.9967980345167852
+    },
+    "ba": {
+     "prompt_ms": 0.9678620312072269,
+     "gcs": 0.9987295852790694,
+     "reclaimed_mib": 0.9994724268365519
+    }
+   }
+  }
+ }
+}

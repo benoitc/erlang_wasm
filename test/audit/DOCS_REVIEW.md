@@ -1208,3 +1208,106 @@ module that `wasm-tools validate` refuses for its missing data count. The one
 function counts all four instructions, and the decoder refuses that module
 now. It is the same kind of refusal as Q27's, of a module the specification
 already forbids, and the changelog entry says so.
+
+## Before the release after 0.13.0
+
+Reviewed on `main` at `6a13b14`, 2026-11-28. Since 0.13.0 two pull requests
+merged. #163 stores another instance's state after a call only when the call
+changed it. #164 lets the processes that call one instance of a cached module
+share the bodies they lower: published as they go, under at most 32
+`persistent_term` generations per module, erased with the module. Still 102
+modules, about 63,300 lines, and 109 suites. `wasm_instance` grew from 2,099
+lines and 234 clause heads to 2,265 and 248, `wasm_module_cache` from 653 to
+687, `wasm_exec` from 2,601 to 2,610.
+
+**What is already right.** The sharing rule is written where a contributor
+changing it will read it: `wasm_instance:body_of/2`'s doc, the
+`wasm_module_cache` module doc, and the comments on the macros in
+`wasm.hrl` and on the counter in `wasm_exec.hrl`. It adds no setting: the
+publishing floor and the cap on generations are constants, each with its
+reason. `wasm_module_cache_SUITE` has eleven new cases (727 lines to 978),
+and `wasm_core_SUITE` two for #163. `PERF.md` has a section for each pull
+request with its raw files, `ATTEMPTS.md` records what was tried, and
+`sharedbench` has its row in the bench README. `guests.md`, `embedding.md`
+and the changelog say what a user gets, in plain words. The functions #164
+added are short, the longest about twenty lines. P9 to P12 and C3 from the
+last review are fixed on `main`.
+
+**Found, small.**
+
+- **P13. `embedding.md` says `load/1` takes only bytes.** Line 125: "`load/1`
+  takes only bytes. A module built from text gets a new identity each time
+  it is validated, so the cache would have no stable key for it." Since 0.13.0
+  `load/1` takes `{wat, Source}`, encodes it and keys the entry by those
+  bytes, as its own doc says (`wasm.erl:143`). The sentence predates 0.13.0
+  and the last review missed it. Primary problem: documentation.
+- **P14. A guide points you at an internal module.** `embedding.md:116` and
+  the changelog tell you to read `ir_bytes` from `wasm_module_cache:stats/0`.
+  `map.md:86` marks `wasm_module_cache` internal, the site lists it under
+  "Internals: runtime", and `start-here.md` (127-137), which lists the few
+  functions of internal modules that a guide makes supported, does not have
+  it. Either the row goes in or the pointer goes out; Q29 decides. Primary
+  problem: navigation.
+- **P15. The cache's byte limit does not count what is shared, and three
+  pages say it bounds the cache.** Published bodies are not counted against
+  `max_resident_module_bytes`; `stats/0`'s doc says so
+  (`wasm_module_cache.erl:306`). `embedding.md:93` says the cache "holds at
+  most 256 modules and 2 GiB", and `configuration.md:40` and
+  `design-principles.md:190` call the limit "the memory the cached modules
+  hold together". `security.md:131` is the precise one: "as measured when
+  each is stored". The bodies published at destroy were already outside the
+  limit; #164's generations add more, 17 to 18 MiB for the unkernel boot in
+  `PERF.md`. One sentence where each page states the limit: published bodies
+  come on top, and `ir_bytes` is how much. Q30 asks whether they should
+  count. Primary problem: documentation.
+- **P16. `wasm_instance`'s map is out of date, and the lowering code sits
+  under the wrong banner.** The module doc says "1,800 lines" (line 30; it
+  is 2,265) and puts `body_of/2` and `compiler_ir/2` under `%%% IR` (line
+  40). Both, with `lower/2` and everything #164 added (`shared/1` to
+  `adopt/4`), are under `%%% leases` (lines 443 to 931), and the IR banner
+  starts at line 932. The other half of the mechanism, `unshared_ir/1`,
+  `forget_ir/1` and `ir_keys/1`, is near line 2060, under "instance by
+  name". This predates #164, which made the misplaced part three times
+  longer. Moving the banner and adding a map row, "sharing lowered bodies
+  between processes", is a comment-only change. Primary problem: navigation.
+- **P17. No contributor page explains lazy lowering.** `guests.md:142` tells
+  a user what it costs, and `body_of/2` tells someone already in the code how
+  it works. Nothing between them: `architecture.md`'s path of one call does
+  not say that a body is lowered on its first call, cached per process, and
+  shared node-wide through `persistent_term`, whose erase is a scan of every
+  process (the reason for the cap of 32). A short section there, pointing at
+  `body_of/2`, `wasm_module_cache_SUITE`, `wasm_scale_SUITE` and
+  `sharedbench`, is enough. Primary problem: documentation.
+
+**Found, in the code.**
+
+- **N1. "Published" names two mechanisms in one module.** `published/3`
+  (`wasm_instance.erl:781`) finds a body some process shared;
+  `published/1` (line 2163, exported) and `publish/2` are the state a call in
+  flight hands to a host function. Renaming the body one, for example
+  `shared_body/3`, when that code is next touched would be enough. Primary
+  problem: naming.
+
+**Questions for the maintainer.**
+
+- **Q29. Is `wasm_module_cache:stats/0` supported?** If yes, it gets a row in
+  `start-here.md` and its keys are a contract. If not, the guide and the
+  changelog stop pointing at it, and say where `ir_bytes` can be read
+  instead, if anywhere.
+- **Q30. Should published bodies count against `max_resident_module_bytes`?**
+  Counting them would change when a load is refused, so it is a behaviour
+  change; P15 only documents today's.
+- **Q31. Are the records and macros in `include/wasm.hrl` an interface?**
+  Embedders include it for `#module{}` and `#import{}` (unkernel_beam does),
+  no page says whether that is supported, and #164 added internal
+  `persistent_term` keys to it, next to `?CACHED_MODULE_KEY`.
+- **Q32. Which version.** No new function and no changed behaviour apart
+  from speed, so by the practice so far a patch release, 0.13.1, unless Q29
+  makes `stats/0`'s keys a new supported interface. Confirm.
+
+**Still open.** O1 and O2 from "Open after 0.12.0", unchanged, and every
+question still open from earlier runs: Q2, Q4, Q5, Q7, Q9 and Q11 to Q15.
+
+**Suggested order.** P13 to P17 in one pull request, documentation and
+comments only, with P14 as Q29 decides. N1 when that code is next changed.
+Then the version bump and the release section of the changelog.

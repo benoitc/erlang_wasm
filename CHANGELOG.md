@@ -22,6 +22,13 @@
   a large heap. The
   shared code stays until the module leaves the cache, and
   `wasm_module_cache:stats/0` reports how much it holds as `ir_bytes`.
+- **Faster: 64-bit integer arithmetic on small values.** Bringing a 64-bit
+  result back into range always did large-number arithmetic, however small
+  the value, so the interpreter's 64-bit operations cost about twice their
+  32-bit ones. A value already in range is now kept as it is: a 64-bit
+  addition costs what a 32-bit one does. In compiled code, a 64-bit multiply
+  or left shift of a value loaded from memory, or of anything else whose size
+  is not known in advance, is about five and three times faster.
 
 ## 0.13.0
 

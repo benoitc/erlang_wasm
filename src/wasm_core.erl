@@ -972,7 +972,7 @@ list_pat([V | Vs]) -> cerl:c_cons(V, list_pat(Vs)).
 
 -record(g, {env = #{}, stack = [], frames = [], depth = 0, n = 0,
             nlocals = 0, nres = 0, inst, mut, d, cycle, unit = #{}, sigs = #{},
-            u32 = #{}, i32l = #{}, rflags = [], disp = #{},
+            u32 = #{}, i32l = #{}, rflags = [], disp = #{}, bounds = #{},
             tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag}).
 
 %% Two shapes, not three. `pure' keeps what the spike measured -- locals as Core
@@ -1817,7 +1817,8 @@ emit1(Op, Rest, G0, Exit) ->
             {A, G1} = pop_raw(G0),
             {V, G2} = var(G1),
             G3 = case Gives of u32 -> mark(V, G2); canon -> G2 end,
-            cerl:c_let([V], Expr(A, G0), seq(Rest, push(V, G3), Exit))
+            cerl:c_let([V], Expr(A, G0),
+                       seq(Rest, push(V, bound(Op, V, G3)), Exit))
     end.
 
 unop(Op, A) ->
@@ -1842,7 +1843,51 @@ emit2_canon(Op, Rest, G0, Exit) ->
     %% A second name, for an operation that has to look at its own result before
     %% it can finish. Allocated here because this is where the counter lives.
     {W, G4} = var(G3),
-    cerl:c_let([V], binop(Op, A, B, W), seq(Rest, push(V, G4), Exit)).
+    Expr = case fits_immediate(Op, A, B, G0) of
+               true -> wrap(64, unbounded(Op, A, B));
+               false -> binop(Op, A, B, W)
+           end,
+    cerl:c_let([V], Expr, seq(Rest, push(V, G4), Exit)).
+
+%% A product or a left shift the BEAM compiler can bound by itself, because
+%% each operand is a constant or was widened from an i32. Its type pass then
+%% proves the result fits an immediate and the mask in `wrap(64, _)' costs
+%% nothing, where `wrap_small/2''s test would stay in the code: 0.45 against
+%% 0.67 nanoseconds an `i64.mul' in `perinstr'. Both forms are right for every
+%% input, so a bound that is too wide only picks the slower one.
+fits_immediate(i64_mul, A, B, G) ->
+    case {bound_of(A, G), bound_of(B, G)} of
+        {{ok, X}, {ok, Y}} -> X * Y =< ?SMALL;
+        _ -> false
+    end;
+fits_immediate(i64_shl, A, B, G) ->
+    case {bound_of(A, G), cerl:is_c_int(B)} of
+        {{ok, X}, true} -> X bsl (cerl:concrete(B) band 63) =< ?SMALL;
+        _ -> false
+    end;
+fits_immediate(_, _, _, _) ->
+    false.
+
+unbounded(i64_mul, A, B) -> bif('*', [A, B]);
+unbounded(i64_shl, A, B) -> bif('bsl', [A, shamt(64, B)]).
+
+%% The largest magnitude an operand can have, when it is known here.
+bound_of(E, #g{bounds = Bs}) ->
+    case cerl:type(E) of
+        literal ->
+            case cerl:concrete(E) of
+                N when is_integer(N) -> {ok, abs(N)};
+                _ -> error
+            end;
+        var -> maps:find(cerl:var_name(E), Bs);
+        _ -> error
+    end.
+
+%% `i64.extend_i32_u' is `band 16#FFFFFFFF', which the compiler bounds too.
+bound(i64_extend_i32_u, V, #g{bounds = Bs} = G) ->
+    G#g{bounds = Bs#{cerl:var_name(V) => 16#FFFFFFFF}};
+bound(_, _V, G) ->
+    G.
 
 %%% ------------------------------------------------------ inline arithmetic ---
 %%
@@ -2043,7 +2088,6 @@ inline(i32_sub) -> fun(A, B) -> wrap(32, bif('-', [A, B])) end;
 inline(i32_mul) -> fun(A, B) -> wrap(32, bif('*', [A, B])) end;
 inline(i64_add) -> fun(A, B) -> wrap(64, bif('+', [A, B])) end;
 inline(i64_sub) -> fun(A, B) -> wrap(64, bif('-', [A, B])) end;
-inline(i64_mul) -> fun(A, B) -> wrap(64, bif('*', [A, B])) end;
 %% Bitwise operations on signed two's-complement values are the same bits, so
 %% `and', `or' and `xor' need no wrapping at all.
 inline(i32_and) -> fun(A, B) -> bif('band', [A, B]) end;
@@ -2055,7 +2099,6 @@ inline(i64_xor) -> fun(A, B) -> bif('bxor', [A, B]) end;
 %% A shift count is taken modulo the width, which the specification requires and
 %% which also keeps `bsl' from building an enormous bignum.
 inline(i32_shl) -> fun(A, B) -> wrap(32, bif('bsl', [A, shamt(32, B)])) end;
-inline(i64_shl) -> fun(A, B) -> wrap(64, bif('bsl', [A, shamt(64, B)])) end;
 inline(i32_shr_s) -> fun(A, B) -> bif('bsr', [A, shamt(32, B)]) end;
 inline(i64_shr_s) -> fun(A, B) -> bif('bsr', [A, shamt(64, B)]) end;
 %% Wrapped, unlike `shr_s`: this shifts the *unsigned* reinterpretation, and a
@@ -2096,7 +2139,7 @@ test(Erl, A, B) ->
                 [cerl:c_clause([cerl:abstract(true)], cerl:abstract(1)),
                  cerl:c_clause([cerl:abstract(false)], cerl:abstract(0))]).
 
-%% The two operations that are cheaper for looking at their own result.
+%% The operations that are cheaper for looking at their own result.
 %%
 %% `wrap(64, _)` masks with 2^64-1 and folds with 2^63, and both literals are
 %% past the 60 bits a BEAM immediate covers, so the whole expression is bignum
@@ -2106,10 +2149,15 @@ test(Erl, A, B) ->
 %%
 %% An i64 is always held in `[-2^63, 2^63)` -- that is the invariant every wrap
 %% maintains -- so a sum or difference of two of them lands in `(-2^64, 2^64)`
-%% and the correction is a comparison and at most one subtraction. Multiply and
-%% shift are not here: their results are unbounded and only the mask answers.
+%% and the correction is a comparison and at most one subtraction.
 inline_w(i64_add) -> fun(A, B, W) -> wrap_sum(bif('+', [A, B]), W) end;
 inline_w(i64_sub) -> fun(A, B, W) -> wrap_sum(bif('-', [A, B]), W) end;
+%% A product or a left shift is unbounded, so only the mask can wrap one that
+%% overflows. Most of them do not, an index scaled or a size multiplied, and a
+%% result that fits an immediate is already in range.
+inline_w(i64_mul) -> fun(A, B, W) -> wrap_small(bif('*', [A, B]), W) end;
+inline_w(i64_shl) ->
+    fun(A, B, W) -> wrap_small(bif('bsl', [A, shamt(64, B)]), W) end;
 %% The 32-bit pair is here for a different reason. Its constants are immediates
 %% already, so the branch-free `wrap(32, _)` costs nothing to run -- but it
 %% tells the compiler nothing either, and since OTP 25 the JIT emits far better
@@ -2139,12 +2187,8 @@ wrap_sum(E, W) ->
        %% in real code is. This clause exists because the *next* one compares
        %% against 2^63, and a literal that large is itself a bignum: testing
        %% against it cost about 5.5 nanoseconds a comparison, which was most of
-       %% what was left after the mask went. These bounds are the 60-bit
-       %% immediate range exactly, so the test is register work.
-       cerl:c_clause([W],
-                     bif('and', [bif('>=', [W, cerl:abstract(-?SMALL - 1)]),
-                                 bif('=<', [W, cerl:abstract(?SMALL)])]),
-                     W),
+       %% what was left after the mask went.
+       cerl:c_clause([W], immediate(W), W),
        %% In range but big enough to be a bignum. Correct, and rare.
        cerl:c_clause([W],
                      bif('and', [bif('>=', [W, cerl:abstract(-?S64)]),
@@ -2154,6 +2198,16 @@ wrap_sum(E, W) ->
                      bif('-', [W, cerl:abstract(?P64)])),
        cerl:c_clause([W], cerl:abstract(true),
                      bif('+', [W, cerl:abstract(?P64)]))]).
+
+wrap_small(E, W) ->
+    cerl:c_case(E, [cerl:c_clause([W], immediate(W), W),
+                    cerl:c_clause([W], cerl:abstract(true), wrap(64, W))]).
+
+%% Whether `W' fits a BEAM immediate. The bounds are the 60-bit immediate range
+%% exactly, so the test is register work.
+immediate(W) ->
+    bif('and', [bif('>=', [W, cerl:abstract(-?SMALL - 1)]),
+                bif('=<', [W, cerl:abstract(?SMALL)])]).
 
 wrap(32, E) -> bif('-', [bif('bxor', [bif('band', [E, cerl:abstract(?W32)]),
                                       cerl:abstract(?S32)]),

@@ -11090,3 +11090,143 @@ process lowers while what it holds unpublished stays under the floor is not
 published, so in `sharedbench` each caller after the second still lowers
 about 35 small bodies; and a process that lowered before sharing began keeps
 its copies until its next miss.
+
+## 64-bit integers that fit a BEAM immediate (2026-11-28)
+
+A report: i64 arithmetic about 2.3 times slower than i32, also for small
+values, and 105 ns against 3 ns per loop iteration in generated code. Every
+i64 result is wrapped to two's complement, and the wrap masks with 2^64 - 1
+and folds with 2^63, literals past the 60 bits a BEAM immediate holds, so it
+is bignum work however small the value. The interpreter wrapped every i64
+result that way (`wasm_num:wrap_s64/1`). Generated code had an immediate test
+for `i64.add` and `i64.sub` already (section "What the model found next"),
+not for `i64.mul` and `i64.shl`.
+
+**Method.** A Mac mini, Apple M5 Pro, OTP 29.1.3, 5-minute load average 0.6
+to 1.6. `perinstr`, three pairs per ordering, a null set first, each side in
+a fresh emulator. Base `ff16bb0` (this branch's tests and bench rows on
+`main`'s code), change this branch. Raw files: `test/audit/raw/i64-small-values/`.
+Gates written before each set; the medians below are paired ratios in the
+two orderings, the nanoseconds are per snippet.
+
+### The interpreter: return a value that fits as it is
+
+`wasm_num:wrap_s64/1` returns a value inside the immediate range unchanged,
+two comparisons against immediate bounds, and wraps anything else as before.
+
+| row | null | ratio | before | after | gate |
+| --- | --- | --- | ---: | ---: | --- |
+| `i64.add` | 0.997 / 0.987 | **0.483 / 0.481** | 21.6 | 10.5 | at most 0.85 |
+| `i64.shl`, small | 0.983 / 0.990 | **0.604 / 0.600** | 61.1 | 37.2 | at most 0.85 |
+| `i64.mul`, small | 1.013 / 1.018 | 0.594 / 0.606 | 60.9 | 37.0 | reported |
+| `i64.shl`, wide values | 0.989 / 0.953 | 0.559 / 0.596 | 74.5 | 43.4 | reported |
+| `i32.add`, the control | 0.987 / 0.988 | 1.014 / 1.007 | 11.3 | 11.4 | at most 1.03 |
+
+`i64.add` now costs what `i32.add` costs. Allocation does not move (19 to 112
+words a snippet on both sides, except the wide `i64.shl`, 88 to 86): the
+interpreter's own frames are what it allocates, and masking a small value
+allocated nothing. The gain is time.
+
+### Generated code: test a product or a shift only when nothing bounds it
+
+**First try: an immediate test after every `i64.mul` and `i64.shl`**, as
+`wrap_sum/2` does after an addition. Gates: both on small values at or below
+0.50, the wide `i64.shl` at or below 1.03, `i32.add` at or below 1.03.
+
+| row | null | ratio | before | after |
+| --- | --- | --- | ---: | ---: |
+| `i64.mul`, small | 0.933 / 1.000 | **1.432 / 1.455** | 0.45 | 0.64 |
+| `i64.shl`, small | 1.065 / 1.064 | 0.870 / 0.979 | 0.48 | 0.46 |
+| `i64.shl`, wide values | 1.065 / 0.989 | 0.293 / 0.286 | 23.3 | 6.9 |
+| `i32.add`, the control | 1.000 / 1.000 | 1.000 / 1.000 | 0.44 | 0.44 |
+
+Both small-value gates failed, and `i64.mul` got slower. In those rows the
+operand is an `i64.extend_i32_u` of the loop counter, so the compiler's type
+pass knows the product is between 0 and about 1.3 * 10^10 and the mask costs
+it nothing: 0.45 ns, an addition's price. The test it was given instead is
+`>= 2^59`, which cannot hold for that range but stays in the code, and the
+join after it widens the type, so the addition that follows loses its range
+too. The rows measured the case the compiler already handled. Values loaded
+from memory, globals, parameters and calls are the ones it cannot bound, and
+two rows were added for them, with gates written first: from memory at or
+below 0.50, the counter rows at or below 1.5.
+
+| row | null | ratio | before | after |
+| --- | --- | --- | ---: | ---: |
+| `i64.mul`, from memory | 1.016 / 1.017 | **0.181 / 0.177** | 23.9 | 4.3 |
+| `i64.shl`, from memory | 0.989 / 1.010 | **0.369 / 0.365** | 24.1 | 8.9 |
+| `i64.mul`, small | 0.978 / 0.976 | **1.366 / 1.652** | 0.45 | 0.67 |
+| `i64.shl`, small | 1.135 / 1.020 | 0.808 / 0.882 | 0.50 | 0.43 |
+
+The counter row failed again in one ordering, and the `i64.shl` small null
+was out of band, so that row decides nothing.
+
+**What is kept: the test only where the generator cannot bound the result.**
+The generator records a bound for each `i64.extend_i32_u` result, 2^32 - 1,
+and a constant is its own. A product whose operands' bounds multiply to an
+immediate, or a constant shift of a bounded value that stays one, keeps the
+plain mask, which the compiler removes; everything else gets the test
+(`wasm_core:fits_immediate/4`). Both forms are right for every input, so a
+bound that is too wide only picks the slower one. Same gates:
+
+| row | null | ratio | before | after |
+| --- | --- | --- | ---: | ---: |
+| `i64.mul`, from memory | 0.980 / 1.023 | **0.175 / 0.181** | 23.9 | 4.3 |
+| `i64.shl`, from memory | 1.010 / 1.010 | **0.376 / 0.377** | 23.9 | 9.0 |
+| `i64.mul`, small | 1.000 / 1.022 | **0.902 / 1.023** | 0.45 | 0.44 |
+| `i64.shl`, small | 0.941 / 0.977 | **0.955 / 1.082** | 0.47 | 0.48 |
+| `i64.shl`, wide values | 0.997 / 0.996 | 0.306 / 0.308 | 23.0 | 7.0 |
+| `i32.add`, the control | 1.000 / 1.000 | 1.000 / 1.000 | 0.44 | 0.44 |
+
+**Memory.** `perinstr` in its `alloc` mode, words a snippet, two runs each,
+identical: a product or a shift from memory allocated 2 words on the base
+and allocates none, the wide `i64.shl` 3 and none; the bignums the mask built
+are gone. Each tested `i64.mul` or `i64.shl` adds 37 bytes of generated code
+(287 to 324 bytes a copy, `codesize.erl`); a bounded one is unchanged, 129.
+
+### A real guest: the unkernel boot
+
+The unkernel_beam kernel booted to its shell prompt, interpreted, with
+`unkernel_beam` at `76f40a4`: as committed, with a 32 MiB heap for each
+kernel task, and without that floor (the `nofloor` variant of the
+shared-lowering gates). Base `main` (`6a13b14`), change this branch, the
+same protocol and machine, load at most 2.0. Gates written first: null in
+0.95 to 1.05, boot to prompt at or below 1.03. Collections and words
+reclaimed are node-wide, from `erlang:statistics(garbage_collection)`,
+reported and not gated.
+
+| arm | null | ratio | before | after | collections | reclaimed |
+| --- | --- | --- | ---: | ---: | --- | --- |
+| as committed | 0.999 / 1.001 | **0.954 / 0.950** | 24.4 s | 23.3 s | 1.010 / 1.000 | 1.011 / 0.999 |
+| no heap floor | 1.004 / 0.984 | **0.955 / 0.968** | 36.7 s | 35.2 s | 0.997 / 0.999 | 0.997 / 0.999 |
+
+The boot is 3 to 5% faster and its garbage does not move: about 3,450
+collections reclaiming 96 GiB with the floor, 200,000 reclaiming 97 GiB
+without. The interpreter's frames are the garbage, as the `alloc` rows show,
+so the gain is arithmetic time. Driver: `ukg2.erl`, gates
+`unkernel-boot.py`, results `unkernel-boot.json` and `.txt`.
+
+### A compiled guest: QuickJS
+
+QuickJS's 223 hot functions, compiled, running `realbench`'s script. The
+driver is `tlbbench` from the 64 KiB translation-cache section with the
+fixture's path as an argument (`qjsbench.erl`). One run per VM gives cold
+compile, from the end of the first `_start` to `wasm_jit:await/2` on the
+second instance, then three warm `_start`, the generated module's size and
+the tier's counts. The guest's output is checked on every run. Base `main`
+(`6a13b14`), change this branch, the same protocol and machine, load at most
+1.5. Gates written first: null in 0.95 to 1.05, and warm, cold and size each
+at or below 1.03.
+
+| measure | null | ratio | before | after | gate |
+| --- | --- | --- | ---: | ---: | --- |
+| warm `_start`, median of three | 0.993 / 0.999 | **0.979 / 0.978** | 147.7 ms | 144.6 ms | at most 1.03 |
+| cold compile | 1.004 / 1.004 | **1.006 / 0.997** | 94.5 s | 95.2 s | at most 1.03 |
+| generated module | 1.000 / 1.000 | **1.000 / 1.000** | 12,761,504 B | 12,764,144 B | at most 1.03 |
+
+All pass. Warm `_start` is 2% faster. The tested products and shifts add
+2,640 bytes, about 70 of them at 37 bytes each, and the compile does not
+measurably change. Every run compiled 223 functions with none failed and
+printed `864318946`. Gates `quickjs.py`, results `quickjs.json` and `.txt`.
+
+**Not measured.** The CPython arms.

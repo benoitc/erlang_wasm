@@ -38,6 +38,7 @@ all() ->
      compiled_agrees_with_interpreted,
      compiled_traps_where_interpreted_traps,
      shifts_agree_at_every_count,
+     products_and_shifts_wrap_at_the_edges,
      generated_modules_encode_to_themselves].
 
 init_per_suite(Config) ->
@@ -117,6 +118,44 @@ generated_modules_encode_to_themselves(_) ->
                                  false
                          end
                      end)).
+
+%% `i64.mul' and `i64.shl' answer at once when the result fits a BEAM
+%% immediate and wrap otherwise, so each is checked on both sides of 2^59 and
+%% of 2^63, compiled against interpreted and both against two's complement
+%% written out here: a shortcut taken in both tiers would agree with itself.
+products_and_shifts_wrap_at_the_edges(_) ->
+    Small = (1 bsl 59) - 1,
+    Products = [{0, 7}, {1, Small}, {-1, Small}, {2, Small}, {-2, Small},
+                {1 bsl 29, 1 bsl 30}, {(1 bsl 29) - 1, 1 bsl 30},
+                {-(1 bsl 29), 1 bsl 30}, {-(1 bsl 29), (1 bsl 30) + 1},
+                {3037000499, 3037000499}, {3037000500, 3037000500},
+                {-3037000500, 3037000500}, {1 bsl 32, 1 bsl 32},
+                {-(1 bsl 63), -1}, {(1 bsl 63) - 1, 2}, {(1 bsl 63) - 1, -1}],
+    Shifts = [{1, 58}, {1, 59}, {1, 62}, {1, 63}, {-1, 63}, {3, 61}, {3, 62},
+              {Small, 1}, {-Small - 1, 1}, {-Small - 1, 4}, {7, 0}, {7, 64},
+              {5, 65}, {-5, 127}],
+    Cases = [{i64_mul, A, B} || {A, B} <- Products]
+        ++ [{i64_shl, A, B} || {A, B} <- Shifts],
+    Wrong = [{Op, A, B, Got, Want}
+             || {Op, A, B} <- Cases,
+                Want <- [twos(ref(Op, A, B))],
+                Got <- [interpreted({Op, {const, i64, A}, {const, i64, B}})],
+                Got =/= {ok, [Want]}],
+    ?assertEqual([], Wrong),
+    Disagree = [C || {Op, A, B} = C <- Cases,
+                     not agrees({Op, {const, i64, A}, {const, i64, B}},
+                                [0, 0, 0.0, 0.0])],
+    ?assertEqual([], Disagree).
+
+ref(i64_mul, A, B) -> A * B;
+ref(i64_shl, A, B) -> A bsl (B band 63).
+
+twos(V) -> ((V + (1 bsl 63)) band ((1 bsl 64) - 1)) - (1 bsl 63).
+
+interpreted(Tree) ->
+    M = build(wat(Tree)),
+    {R, _Globals} = call(M, #{}, [0, 0, 0.0, 0.0]),
+    R.
 
 shifters() -> [i32_shl, i32_shr_s, i32_shr_u, i32_rotl, i32_rotr].
 shifters64() -> [i64_shl, i64_shr_s, i64_shr_u, i64_rotl, i64_rotr].

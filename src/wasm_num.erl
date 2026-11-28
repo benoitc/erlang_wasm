@@ -144,6 +144,13 @@ wrap_s32(V) ->
 
 -doc "Reduce to the signed 64-bit range, wrapping like two's complement.".
 -spec wrap_s64(integer()) -> integer().
+%% A value that fits a BEAM immediate, 60 bits, is already in range, and it is
+%% what almost every i64 result is. The mask and the fold below use literals
+%% past that range, so they are bignum work however small the value: without
+%% this clause `i64.add' cost twice `i32.add' in the interpreter. The bounds
+%% are immediates too, so the test is two comparisons.
+wrap_s64(V) when V >= -16#800000000000000, V =< 16#7FFFFFFFFFFFFFF ->
+    V;
 wrap_s64(V) ->
     case V band 16#FFFFFFFFFFFFFFFF of
         W when W >= 16#8000000000000000 -> W - 16#10000000000000000;

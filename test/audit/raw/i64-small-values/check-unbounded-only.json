@@ -1,0 +1,288 @@
+{
+ "on": {
+  "null": {
+   "pairs": {
+    "ab": [
+     [
+      {
+       "i64.mul, small": 0.45,
+       "i64.mul, from memory": 26.04,
+       "i64.shl": 24.0,
+       "i64.shl, small": 0.44,
+       "i64.shl, from memory": 24.04,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.43,
+       "i64.mul, from memory": 23.49,
+       "i64.shl": 22.71,
+       "i64.shl, small": 0.43,
+       "i64.shl, from memory": 23.73,
+       "i32.add": 0.44
+      }
+     ],
+     [
+      {
+       "i64.mul, small": 0.42,
+       "i64.mul, from memory": 23.27,
+       "i64.shl": 22.47,
+       "i64.shl, small": 0.48,
+       "i64.shl, from memory": 23.35,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.46,
+       "i64.mul, from memory": 23.53,
+       "i64.shl": 22.41,
+       "i64.shl, small": 0.39,
+       "i64.shl, from memory": 23.83,
+       "i32.add": 0.44
+      }
+     ],
+     [
+      {
+       "i64.mul, small": 0.43,
+       "i64.mul, from memory": 23.22,
+       "i64.shl": 22.42,
+       "i64.shl, small": 0.51,
+       "i64.shl, from memory": 23.75,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.43,
+       "i64.mul, from memory": 22.75,
+       "i64.shl": 23.53,
+       "i64.shl, small": 0.48,
+       "i64.shl, from memory": 23.98,
+       "i32.add": 0.44
+      }
+     ]
+    ],
+    "ba": [
+     [
+      {
+       "i64.mul, small": 0.38,
+       "i64.mul, from memory": 23.67,
+       "i64.shl": 22.86,
+       "i64.shl, small": 0.44,
+       "i64.shl, from memory": 23.63,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.46,
+       "i64.mul, from memory": 23.54,
+       "i64.shl": 22.77,
+       "i64.shl, small": 0.43,
+       "i64.shl, from memory": 23.87,
+       "i32.add": 0.44
+      }
+     ],
+     [
+      {
+       "i64.mul, small": 0.46,
+       "i64.mul, from memory": 23.59,
+       "i64.shl": 22.77,
+       "i64.shl, small": 0.46,
+       "i64.shl, from memory": 24.32,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.47,
+       "i64.mul, from memory": 24.13,
+       "i64.shl": 29.69,
+       "i64.shl, small": 0.46,
+       "i64.shl, from memory": 31.32,
+       "i32.add": 0.44
+      }
+     ],
+     [
+      {
+       "i64.mul, small": 0.45,
+       "i64.mul, from memory": 23.16,
+       "i64.shl": 22.75,
+       "i64.shl, small": 0.48,
+       "i64.shl, from memory": 24.0,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.42,
+       "i64.mul, from memory": 23.75,
+       "i64.shl": 22.39,
+       "i64.shl, small": 0.43,
+       "i64.shl, from memory": 23.91,
+       "i32.add": 0.44
+      }
+     ]
+    ]
+   },
+   "median": {
+    "i32.add": {
+     "ab": 1.0,
+     "ba": 1.0
+    },
+    "i64.mul, from memory": {
+     "ab": 0.9797588285960379,
+     "ba": 1.022891055532005
+    },
+    "i64.mul, small": {
+     "ab": 1.0,
+     "ba": 1.0217391304347825
+    },
+    "i64.shl": {
+     "ab": 0.9973297730307077,
+     "ba": 0.9960629921259843
+    },
+    "i64.shl, from memory": {
+     "ab": 1.0096842105263157,
+     "ba": 1.0101565806178587
+    },
+    "i64.shl, small": {
+     "ab": 0.9411764705882353,
+     "ba": 0.9772727272727273
+    }
+   }
+  },
+  "change": {
+   "pairs": {
+    "ab": [
+     [
+      {
+       "i64.mul, small": 0.47,
+       "i64.mul, from memory": 24.07,
+       "i64.shl": 22.66,
+       "i64.shl, small": 0.46,
+       "i64.shl, from memory": 23.89,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.41,
+       "i64.mul, from memory": 4.28,
+       "i64.shl": 7.41,
+       "i64.shl, small": 0.43,
+       "i64.shl, from memory": 8.98,
+       "i32.add": 0.44
+      }
+     ],
+     [
+      {
+       "i64.mul, small": 0.51,
+       "i64.mul, from memory": 24.25,
+       "i64.shl": 24.26,
+       "i64.shl, small": 0.44,
+       "i64.shl, from memory": 23.96,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.46,
+       "i64.mul, from memory": 4.24,
+       "i64.shl": 6.68,
+       "i64.shl, small": 0.42,
+       "i64.shl, from memory": 8.72,
+       "i32.add": 0.44
+      }
+     ],
+     [
+      {
+       "i64.mul, small": 0.43,
+       "i64.mul, from memory": 24.38,
+       "i64.shl": 23.98,
+       "i64.shl, small": 0.34,
+       "i64.shl, from memory": 24.13,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.44,
+       "i64.mul, from memory": 4.26,
+       "i64.shl": 7.33,
+       "i64.shl, small": 0.54,
+       "i64.shl, from memory": 9.29,
+       "i32.add": 0.44
+      }
+     ]
+    ],
+    "ba": [
+     [
+      {
+       "i64.mul, small": 0.43,
+       "i64.mul, from memory": 23.27,
+       "i64.shl": 22.79,
+       "i64.shl, small": 0.58,
+       "i64.shl, from memory": 23.58,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.46,
+       "i64.mul, from memory": 4.23,
+       "i64.shl": 6.7,
+       "i64.shl, small": 0.54,
+       "i64.shl, from memory": 8.59,
+       "i32.add": 0.44
+      }
+     ],
+     [
+      {
+       "i64.mul, small": 0.44,
+       "i64.mul, from memory": 23.69,
+       "i64.shl": 22.9,
+       "i64.shl, small": 0.49,
+       "i64.shl, from memory": 23.82,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.45,
+       "i64.mul, from memory": 4.29,
+       "i64.shl": 7.06,
+       "i64.shl, small": 0.53,
+       "i64.shl, from memory": 9.13,
+       "i32.add": 0.44
+      }
+     ],
+     [
+      {
+       "i64.mul, small": 0.44,
+       "i64.mul, from memory": 23.91,
+       "i64.shl": 22.9,
+       "i64.shl, small": 0.5,
+       "i64.shl, from memory": 24.25,
+       "i32.add": 0.44
+      },
+      {
+       "i64.mul, small": 0.4,
+       "i64.mul, from memory": 4.25,
+       "i64.shl": 7.1,
+       "i64.shl, small": 0.58,
+       "i64.shl, from memory": 9.14,
+       "i32.add": 0.44
+      }
+     ]
+    ]
+   },
+   "median": {
+    "i32.add": {
+     "ab": 1.0,
+     "ba": 1.0
+    },
+    "i64.mul, from memory": {
+     "ab": 0.17484536082474228,
+     "ba": 0.18108906711692696
+    },
+    "i64.mul, small": {
+     "ab": 0.9019607843137255,
+     "ba": 1.0227272727272727
+    },
+    "i64.shl": {
+     "ab": 0.3056713928273561,
+     "ba": 0.308296943231441
+    },
+    "i64.shl, from memory": {
+     "ab": 0.3758894935119297,
+     "ba": 0.3769072164948454
+    },
+    "i64.shl, small": {
+     "ab": 0.9545454545454545,
+     "ba": 1.0816326530612246
+    }
+   }
+  }
+ }
+}

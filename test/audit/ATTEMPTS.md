@@ -1318,3 +1318,16 @@ lowered bodies between the processes that call one instance".
   It was measured, as the upper bound, in the M1 spike (raw files under
   `test/audit/raw/shared-lowering/`). **What would reopen it**: a module whose
   instances always run most of it.
+
+## An immediate test after every i64.mul and i64.shl in generated code
+
+`wrap_sum/2` made `i64.add` cheap by testing its result against the
+immediate range before masking. The same test after every `i64.mul` and
+`i64.shl` made products of values loaded from memory 5.5 times faster, and
+made `i64.mul` 37% to 65% slower where the compiler already knew the
+operands' range (an `i64.extend_i32_u` of a counter): it removes the mask
+itself there, and the test it is handed instead stays in the code and widens
+the type after it. Kept only where the generator cannot bound the result
+(`wasm_core:fits_immediate/4`); `PERF.md`, "64-bit integers that fit a BEAM
+immediate", has both sets. **What would reopen it**: nothing; the bounded
+form is the same test applied where it pays.

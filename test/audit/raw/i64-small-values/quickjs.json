@@ -1,0 +1,558 @@
+{
+ "null": {
+  "pairs": {
+   "ab": [
+    {
+     "x": {
+      "cold_us": 94502635,
+      "warm_us": [
+       147268,
+       145977,
+       143884
+      ],
+      "warm_med_us": 145977,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.17,
+      "load_end": 1.17,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.17, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 94502635,load_start => 1.17, warm_us => [147268,145977,143884]}.",
+      "attempts": 1,
+      "l0": 1.17,
+      "l1": 1.17,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 95093277,
+      "warm_us": [
+       144935,
+       147283,
+       144037
+      ],
+      "warm_med_us": 144935,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.17,
+      "load_end": 1.18,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.18, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 95093277,load_start => 1.17, warm_us => [144935,147283,144037]}.",
+      "attempts": 1,
+      "l0": 1.17,
+      "l1": 1.18,
+      "side": "ew-base"
+     },
+     "ratio": {
+      "warm_med_us": 0.9928618892017236,
+      "cold_us": 1.0062500056215364,
+      "beam_bytes": 1.0
+     }
+    },
+    {
+     "x": {
+      "cold_us": 93581316,
+      "warm_us": [
+       149898,
+       145874,
+       143722
+      ],
+      "warm_med_us": 145874,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.19,
+      "load_end": 1.2,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.2, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 93581316,load_start => 1.19, warm_us => [149898,145874,143722]}.",
+      "attempts": 1,
+      "l0": 1.19,
+      "l1": 1.2,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 93740262,
+      "warm_us": [
+       149705,
+       146732,
+       145774
+      ],
+      "warm_med_us": 146732,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.2,
+      "load_end": 1.29,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.29, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 93740262,load_start => 1.2, warm_us => [149705,146732,145774]}.",
+      "attempts": 1,
+      "l0": 1.2,
+      "l1": 1.29,
+      "side": "ew-base"
+     },
+     "ratio": {
+      "warm_med_us": 1.0058817883927225,
+      "cold_us": 1.0016984800683932,
+      "beam_bytes": 1.0
+     }
+    },
+    {
+     "x": {
+      "cold_us": 93926347,
+      "warm_us": [
+       151417,
+       145630,
+       147787
+      ],
+      "warm_med_us": 147787,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.29,
+      "load_end": 1.32,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.32, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 93926347,load_start => 1.29, warm_us => [151417,145630,147787]}.",
+      "attempts": 1,
+      "l0": 1.29,
+      "l1": 1.32,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 94269220,
+      "warm_us": [
+       147414,
+       145207,
+       143410
+      ],
+      "warm_med_us": 145207,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.32,
+      "load_end": 1.34,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.34, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 94269220,load_start => 1.32, warm_us => [147414,145207,143410]}.",
+      "attempts": 1,
+      "l0": 1.32,
+      "l1": 1.34,
+      "side": "ew-base"
+     },
+     "ratio": {
+      "warm_med_us": 0.9825424428400333,
+      "cold_us": 1.0036504453856807,
+      "beam_bytes": 1.0
+     }
+    }
+   ],
+   "ba": [
+    {
+     "x": {
+      "cold_us": 95232625,
+      "warm_us": [
+       149015,
+       144985,
+       143063
+      ],
+      "warm_med_us": 144985,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.22,
+      "load_end": 1.19,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.19, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 95232625,load_start => 1.22, warm_us => [149015,144985,143063]}.",
+      "attempts": 1,
+      "l0": 1.22,
+      "l1": 1.19,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 96250528,
+      "warm_us": [
+       151430,
+       144872,
+       142641
+      ],
+      "warm_med_us": 144872,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.18,
+      "load_end": 1.22,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.22, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 96250528,load_start => 1.18, warm_us => [151430,144872,142641]}.",
+      "attempts": 1,
+      "l0": 1.18,
+      "l1": 1.22,
+      "side": "ew-base"
+     },
+     "ratio": {
+      "warm_med_us": 0.9992206090285202,
+      "cold_us": 1.0106885954261997,
+      "beam_bytes": 1.0
+     }
+    },
+    {
+     "x": {
+      "cold_us": 93555386,
+      "warm_us": [
+       152397,
+       146717,
+       144341
+      ],
+      "warm_med_us": 146717,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.32,
+      "load_end": 1.29,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.29, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 93555386,load_start => 1.32, warm_us => [152397,146717,144341]}.",
+      "attempts": 1,
+      "l0": 1.32,
+      "l1": 1.29,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 93920385,
+      "warm_us": [
+       150396,
+       147304,
+       143761
+      ],
+      "warm_med_us": 147304,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.29,
+      "load_end": 1.32,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.32, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 93920385,load_start => 1.29, warm_us => [150396,147304,143761]}.",
+      "attempts": 1,
+      "l0": 1.29,
+      "l1": 1.32,
+      "side": "ew-base"
+     },
+     "ratio": {
+      "warm_med_us": 1.0040008996912424,
+      "cold_us": 1.0039014215600586,
+      "beam_bytes": 1.0
+     }
+    },
+    {
+     "x": {
+      "cold_us": 95506861,
+      "warm_us": [
+       153733,
+       147863,
+       145735
+      ],
+      "warm_med_us": 147863,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.29,
+      "load_end": 1.31,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.31, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 95506861,load_start => 1.29, warm_us => [153733,147863,145735]}.",
+      "attempts": 1,
+      "l0": 1.29,
+      "l1": 1.31,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 93547645,
+      "warm_us": [
+       150607,
+       146727,
+       145885
+      ],
+      "warm_med_us": 146727,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.34,
+      "load_end": 1.29,
+      "raw": "#{tag => \"null\",mode => \"time\",excl => [],load_end => 1.29, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 93547645,load_start => 1.34, warm_us => [150607,146727,145885]}.",
+      "attempts": 1,
+      "l0": 1.34,
+      "l1": 1.29,
+      "side": "ew-base"
+     },
+     "ratio": {
+      "warm_med_us": 0.9923172125548649,
+      "cold_us": 0.9794861229917293,
+      "beam_bytes": 1.0
+     }
+    }
+   ]
+  },
+  "median": {
+   "ab": {
+    "warm_med_us": 0.9928618892017236,
+    "cold_us": 1.0036504453856807,
+    "beam_bytes": 1.0
+   },
+   "ba": {
+    "warm_med_us": 0.9992206090285202,
+    "cold_us": 1.0039014215600586,
+    "beam_bytes": 1.0
+   }
+  }
+ },
+ "change": {
+  "pairs": {
+   "ab": [
+    {
+     "x": {
+      "cold_us": 94272753,
+      "warm_us": [
+       153765,
+       147251,
+       147587
+      ],
+      "warm_med_us": 147587,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.31,
+      "load_end": 1.27,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.27, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 94272753,load_start => 1.31, warm_us => [153765,147251,147587]}.",
+      "attempts": 1,
+      "l0": 1.31,
+      "l1": 1.27,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 95512021,
+      "warm_us": [
+       148107,
+       144553,
+       144263
+      ],
+      "warm_med_us": 144553,
+      "beam_bytes": 12764144,
+      "compiled": 223,
+      "load_start": 1.27,
+      "load_end": 1.4,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.4, beam_bytes => 12764144, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 95512021,load_start => 1.27, warm_us => [148107,144553,144263]}.",
+      "attempts": 1,
+      "l0": 1.27,
+      "l1": 1.4,
+      "side": "ew-change"
+     },
+     "ratio": {
+      "warm_med_us": 0.9794426338363135,
+      "cold_us": 1.0131455586111928,
+      "beam_bytes": 1.0002068721680455
+     }
+    },
+    {
+     "x": {
+      "cold_us": 94603814,
+      "warm_us": [
+       156014,
+       148911,
+       144866
+      ],
+      "warm_med_us": 148911,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.27,
+      "load_end": 1.3,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.3, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 94603814,load_start => 1.27, warm_us => [156014,148911,144866]}.",
+      "attempts": 1,
+      "l0": 1.27,
+      "l1": 1.3,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 95130863,
+      "warm_us": [
+       146912,
+       145035,
+       144321
+      ],
+      "warm_med_us": 145035,
+      "beam_bytes": 12764144,
+      "compiled": 223,
+      "load_start": 1.3,
+      "load_end": 1.35,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.35, beam_bytes => 12764144, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 95130863,load_start => 1.3, warm_us => [146912,145035,144321]}.",
+      "attempts": 1,
+      "l0": 1.3,
+      "l1": 1.35,
+      "side": "ew-change"
+     },
+     "ratio": {
+      "warm_med_us": 0.9739710296754437,
+      "cold_us": 1.00557111788326,
+      "beam_bytes": 1.0002068721680455
+     }
+    },
+    {
+     "x": {
+      "cold_us": 96587621,
+      "warm_us": [
+       150470,
+       146599,
+       144320
+      ],
+      "warm_med_us": 146599,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.37,
+      "load_end": 1.41,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.41, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 96587621,load_start => 1.37, warm_us => [150470,146599,144320]}.",
+      "attempts": 1,
+      "l0": 1.37,
+      "l1": 1.41,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 94735371,
+      "warm_us": [
+       144644,
+       143768,
+       144466
+      ],
+      "warm_med_us": 144466,
+      "beam_bytes": 12764144,
+      "compiled": 223,
+      "load_start": 1.41,
+      "load_end": 1.43,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.43, beam_bytes => 12764144, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 94735371,load_start => 1.41, warm_us => [144644,143768,144466]}.",
+      "attempts": 1,
+      "l0": 1.41,
+      "l1": 1.43,
+      "side": "ew-change"
+     },
+     "ratio": {
+      "warm_med_us": 0.985450105389532,
+      "cold_us": 0.9808231118975381,
+      "beam_bytes": 1.0002068721680455
+     }
+    }
+   ],
+   "ba": [
+    {
+     "x": {
+      "cold_us": 94447976,
+      "warm_us": [
+       153845,
+       147788,
+       145329
+      ],
+      "warm_med_us": 147788,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.34,
+      "load_end": 1.27,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.27, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 94447976,load_start => 1.34, warm_us => [153845,147788,145329]}.",
+      "attempts": 1,
+      "l0": 1.34,
+      "l1": 1.27,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 94167377,
+      "warm_us": [
+       147473,
+       144578,
+       143824
+      ],
+      "warm_med_us": 144578,
+      "beam_bytes": 12764144,
+      "compiled": 223,
+      "load_start": 1.4,
+      "load_end": 1.34,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.34, beam_bytes => 12764144, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 94167377,load_start => 1.4, warm_us => [147473,144578,143824]}.",
+      "attempts": 1,
+      "l0": 1.4,
+      "l1": 1.34,
+      "side": "ew-change"
+     },
+     "ratio": {
+      "warm_med_us": 0.978279697945706,
+      "cold_us": 0.9970290628567837,
+      "beam_bytes": 1.0002068721680455
+     }
+    },
+    {
+     "x": {
+      "cold_us": 93927634,
+      "warm_us": [
+       153211,
+       145967,
+       145437
+      ],
+      "warm_med_us": 145967,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.3,
+      "load_end": 1.37,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.37, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 93927634,load_start => 1.3, warm_us => [153211,145967,145437]}.",
+      "attempts": 1,
+      "l0": 1.3,
+      "l1": 1.37,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 95175777,
+      "warm_us": [
+       146664,
+       145104,
+       143233
+      ],
+      "warm_med_us": 145104,
+      "beam_bytes": 12764144,
+      "compiled": 223,
+      "load_start": 1.35,
+      "load_end": 1.3,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.3, beam_bytes => 12764144, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 95175777,load_start => 1.35, warm_us => [146664,145104,143233]}.",
+      "attempts": 1,
+      "l0": 1.35,
+      "l1": 1.3,
+      "side": "ew-change"
+     },
+     "ratio": {
+      "warm_med_us": 0.9940877047551844,
+      "cold_us": 1.0132883470694045,
+      "beam_bytes": 1.0002068721680455
+     }
+    },
+    {
+     "x": {
+      "cold_us": 97102224,
+      "warm_us": [
+       152206,
+       148210,
+       145929
+      ],
+      "warm_med_us": 148210,
+      "beam_bytes": 12761504,
+      "compiled": 223,
+      "load_start": 1.42,
+      "load_end": 1.34,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.34, beam_bytes => 12761504, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 97102224,load_start => 1.42, warm_us => [152206,148210,145929]}.",
+      "attempts": 1,
+      "l0": 1.42,
+      "l1": 1.34,
+      "side": "ew-base"
+     },
+     "y": {
+      "cold_us": 95975878,
+      "warm_us": [
+       148373,
+       143068,
+       143304
+      ],
+      "warm_med_us": 143304,
+      "beam_bytes": 12764144,
+      "compiled": 223,
+      "load_start": 1.43,
+      "load_end": 1.42,
+      "raw": "#{tag => \"change\",mode => \"time\",excl => [],load_end => 1.42, beam_bytes => 12764144, counts => #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0, entered => 3,reentered => 0}, cold_us => 95975878,load_start => 1.43, warm_us => [148373,143068,143304]}.",
+      "attempts": 1,
+      "l0": 1.43,
+      "l1": 1.42,
+      "side": "ew-change"
+     },
+     "ratio": {
+      "warm_med_us": 0.9668983199514203,
+      "cold_us": 0.9884004098608493,
+      "beam_bytes": 1.0002068721680455
+     }
+    }
+   ]
+  },
+  "median": {
+   "ab": {
+    "warm_med_us": 0.9794426338363135,
+    "cold_us": 1.00557111788326,
+    "beam_bytes": 1.0002068721680455
+   },
+   "ba": {
+    "warm_med_us": 0.978279697945706,
+    "cold_us": 0.9970290628567837,
+    "beam_bytes": 1.0002068721680455
+   }
+  }
+ }
+}

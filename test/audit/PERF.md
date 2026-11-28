@@ -11206,6 +11206,27 @@ without. The interpreter's frames are the garbage, as the `alloc` rows show,
 so the gain is arithmetic time. Driver: `ukg2.erl`, gates
 `unkernel-boot.py`, results `unkernel-boot.json` and `.txt`.
 
-**Not measured.** QuickJS `realbench` and the CPython arms. A
-`realbench qjs on` pair set is what would show the effect on a compiled
-guest, and what the extra code costs its compile.
+### A compiled guest: QuickJS
+
+QuickJS's 223 hot functions, compiled, running `realbench`'s script. The
+driver is `tlbbench` from the 64 KiB translation-cache section with the
+fixture's path as an argument (`qjsbench.erl`). One run per VM gives cold
+compile, from the end of the first `_start` to `wasm_jit:await/2` on the
+second instance, then three warm `_start`, the generated module's size and
+the tier's counts. The guest's output is checked on every run. Base `main`
+(`6a13b14`), change this branch, the same protocol and machine, load at most
+1.5. Gates written first: null in 0.95 to 1.05, and warm, cold and size each
+at or below 1.03.
+
+| measure | null | ratio | before | after | gate |
+| --- | --- | --- | ---: | ---: | --- |
+| warm `_start`, median of three | 0.993 / 0.999 | **0.979 / 0.978** | 147.7 ms | 144.6 ms | at most 1.03 |
+| cold compile | 1.004 / 1.004 | **1.006 / 0.997** | 94.5 s | 95.2 s | at most 1.03 |
+| generated module | 1.000 / 1.000 | **1.000 / 1.000** | 12,761,504 B | 12,764,144 B | at most 1.03 |
+
+All pass. Warm `_start` is 2% faster. The tested products and shifts add
+2,640 bytes, about 70 of them at 37 bytes each, and the compile does not
+measurably change. Every run compiled 223 functions with none failed and
+printed `864318946`. Gates `quickjs.py`, results `quickjs.json` and `.txt`.
+
+**Not measured.** The CPython arms.

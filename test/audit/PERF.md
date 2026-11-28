@@ -11126,3 +11126,64 @@ two comparisons against immediate bounds, and wraps anything else as before.
 words a snippet on both sides, except the wide `i64.shl`, 88 to 86): the
 interpreter's own frames are what it allocates, and masking a small value
 allocated nothing. The gain is time.
+
+### Generated code: test a product or a shift only when nothing bounds it
+
+**First try: an immediate test after every `i64.mul` and `i64.shl`**, as
+`wrap_sum/2` does after an addition. Gates: both on small values at or below
+0.50, the wide `i64.shl` at or below 1.03, `i32.add` at or below 1.03.
+
+| row | null | ratio | before | after |
+| --- | --- | --- | ---: | ---: |
+| `i64.mul`, small | 0.933 / 1.000 | **1.432 / 1.455** | 0.45 | 0.64 |
+| `i64.shl`, small | 1.065 / 1.064 | 0.870 / 0.979 | 0.48 | 0.46 |
+| `i64.shl`, wide values | 1.065 / 0.989 | 0.293 / 0.286 | 23.3 | 6.9 |
+| `i32.add`, the control | 1.000 / 1.000 | 1.000 / 1.000 | 0.44 | 0.44 |
+
+Both small-value gates failed, and `i64.mul` got slower. In those rows the
+operand is an `i64.extend_i32_u` of the loop counter, so the compiler's type
+pass knows the product is between 0 and about 1.3 * 10^10 and the mask costs
+it nothing: 0.45 ns, an addition's price. The test it was given instead is
+`>= 2^59`, which cannot hold for that range but stays in the code, and the
+join after it widens the type, so the addition that follows loses its range
+too. The rows measured the case the compiler already handled. Values loaded
+from memory, globals, parameters and calls are the ones it cannot bound, and
+two rows were added for them, with gates written first: from memory at or
+below 0.50, the counter rows at or below 1.5.
+
+| row | null | ratio | before | after |
+| --- | --- | --- | ---: | ---: |
+| `i64.mul`, from memory | 1.016 / 1.017 | **0.181 / 0.177** | 23.9 | 4.3 |
+| `i64.shl`, from memory | 0.989 / 1.010 | **0.369 / 0.365** | 24.1 | 8.9 |
+| `i64.mul`, small | 0.978 / 0.976 | **1.366 / 1.652** | 0.45 | 0.67 |
+| `i64.shl`, small | 1.135 / 1.020 | 0.808 / 0.882 | 0.50 | 0.43 |
+
+The counter row failed again in one ordering, and the `i64.shl` small null
+was out of band, so that row decides nothing.
+
+**What is kept: the test only where the generator cannot bound the result.**
+The generator records a bound for each `i64.extend_i32_u` result, 2^32 - 1,
+and a constant is its own. A product whose operands' bounds multiply to an
+immediate, or a constant shift of a bounded value that stays one, keeps the
+plain mask, which the compiler removes; everything else gets the test
+(`wasm_core:fits_immediate/4`). Both forms are right for every input, so a
+bound that is too wide only picks the slower one. Same gates:
+
+| row | null | ratio | before | after |
+| --- | --- | --- | ---: | ---: |
+| `i64.mul`, from memory | 0.980 / 1.023 | **0.175 / 0.181** | 23.9 | 4.3 |
+| `i64.shl`, from memory | 1.010 / 1.010 | **0.376 / 0.377** | 23.9 | 9.0 |
+| `i64.mul`, small | 1.000 / 1.022 | **0.902 / 1.023** | 0.45 | 0.44 |
+| `i64.shl`, small | 0.941 / 0.977 | **0.955 / 1.082** | 0.47 | 0.48 |
+| `i64.shl`, wide values | 0.997 / 0.996 | 0.306 / 0.308 | 23.0 | 7.0 |
+| `i32.add`, the control | 1.000 / 1.000 | 1.000 / 1.000 | 0.44 | 0.44 |
+
+**Memory.** `perinstr` in its `alloc` mode, words a snippet, two runs each,
+identical: a product or a shift from memory allocated 2 words on the base
+and allocates none, the wide `i64.shl` 3 and none; the bignums the mask built
+are gone. Each tested `i64.mul` or `i64.shl` adds 37 bytes of generated code
+(287 to 324 bytes a copy, `codesize.erl`); a bounded one is unchanged, 129.
+
+**Not measured.** QuickJS `realbench` and the CPython arms. A
+`realbench qjs on` pair set is what would show the effect on a real guest,
+and what the extra code costs its compile.

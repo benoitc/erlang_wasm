@@ -1,0 +1,36 @@
+ALLOC 1 off base i64.mul, small                86.00      12.29
+ALLOC 1 off base i64.mul, from memory         112.00      12.44
+ALLOC 1 off base i64.shl                       88.00      12.57
+ALLOC 1 off base i64.shl, small                86.00      12.29
+ALLOC 1 off base i64.shl, from memory          99.00      11.00
+ALLOC 1 off base i64.add                       19.00       6.33
+ALLOC 1 off base i32.add                       19.00       4.75
+ALLOC 1 off change i64.mul, small                86.00      12.29
+ALLOC 1 off change i64.mul, from memory         112.00      12.44
+ALLOC 1 off change i64.shl                       86.00      12.29
+ALLOC 1 off change i64.shl, small                86.00      12.29
+ALLOC 1 off change i64.shl, from memory          99.00      11.00
+ALLOC 1 off change i64.add                       19.00       6.33
+ALLOC 1 off change i32.add                       19.00       4.75
+ALLOC 1 on base i64.mul, small                -0.03      -0.00   <- eliminated, or below the noise floor
+ALLOC 1 on base i64.mul, from memory           2.01       0.22
+ALLOC 1 on base i64.shl                        2.97       0.42
+ALLOC 1 on base i64.shl, small                 0.01       0.00   <- eliminated, or below the noise floor
+ALLOC 1 on base i64.shl, from memory           2.01       0.22
+ALLOC 1 on base i64.add                       -0.03      -0.01   <- eliminated, or below the noise floor
+ALLOC 1 on base i32.add                       -0.03      -0.01   <- eliminated, or below the noise floor
+ALLOC 1 on change i64.mul, small                -0.03      -0.00   <- eliminated, or below the noise floor
+ALLOC 1 on change i64.mul, from memory           0.01       0.00   <- eliminated, or below the noise floor
+ALLOC 1 on change i64.shl                       -0.03      -0.00   <- eliminated, or below the noise floor
+ALLOC 1 on change i64.shl, small                 0.01       0.00   <- eliminated, or below the noise floor
+ALLOC 1 on change i64.shl, from memory           0.01       0.00   <- eliminated, or below the noise floor
+ALLOC 1 on change i64.add                       -0.03      -0.01   <- eliminated, or below the noise floor
+ALLOC 1 on change i32.add                       -0.03      -0.01   <- eliminated, or below the noise floor
+base CODESIZE 128.8 bytes/copy (1148, 3724)
+base CODESIZE 287.0 bytes/copy (2452, 8192)
+base CODESIZE 129.0 bytes/copy (1128, 3708)
+base CODESIZE 284.0 bytes/copy (2448, 8128)
+change CODESIZE 128.8 bytes/copy (1148, 3724)
+change CODESIZE 324.0 bytes/copy (2500, 8980)
+change CODESIZE 129.0 bytes/copy (1128, 3708)
+change CODESIZE 321.0 bytes/copy (2500, 8920)

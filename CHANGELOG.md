@@ -26,7 +26,9 @@
   result back into range always did large-number arithmetic, however small
   the value, so the interpreter's 64-bit operations cost about twice their
   32-bit ones. A value already in range is now kept as it is: a 64-bit
-  addition costs what a 32-bit one does.
+  addition costs what a 32-bit one does. In compiled code, a 64-bit multiply
+  or left shift of a value loaded from memory, or of anything else whose size
+  is not known in advance, is about five and three times faster.
 
 ## 0.13.0
 

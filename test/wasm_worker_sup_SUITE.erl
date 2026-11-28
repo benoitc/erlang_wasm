@@ -316,7 +316,7 @@ two_nodes_never_share_a_fallback_root(_Config) ->
         RootB = on(HB, fun fallback_root/0),
         true = RootA =/= RootB,
         [#{id := IdB}] = on(HB, fun() -> some_requests(50) end),
-        true = has_record(RootB, IdB),
+        ok = has_record_or_say_why(HB, RootB, IdB),
         quiet(fun() -> peer:call(PeerA, erlang, halt, [0], 2000) end),
         {PeerA2, HA2} = start_peer(#{}),
         try
@@ -417,6 +417,29 @@ records(Root) ->
 
 has_record(Root, Id) ->
     lists:member(binary_to_list(Id) ++ ".rec", records(Root)).
+
+%% The record is on disk before `submit/2' returns: the reservation is
+%% acknowledged only once the record is renamed into place. So a missing one
+%% means the request ended or the record moved, and the failure says which.
+%% This failed once in a full run under load and not in 28 runs alone.
+has_record_or_say_why(H, Root, Id) ->
+    case has_record(Root, Id) of
+        true -> ok;
+        false ->
+            Journal = filename:join(Root, ".journal"),
+            ReqDir = request_dir(#{id => Id}, Root),
+            ct:fail({no_record,
+                     #{id => Id, root => Root,
+                       view => on(H, fun wasm_script_worker:cleanup_requests/0),
+                       journal => file:list_dir(Journal),
+                       request_dir => filelib:is_dir(ReqDir),
+                       outcome => on(H, fun() ->
+                                     try wasm_script_worker:await(
+                                           get(worker), get(ref), 0)
+                                     catch C:R -> {C, R}
+                                     end
+                                 end)}})
+    end.
 
 dir(Config, Name) ->
     D = filename:join(?config(priv_dir, Config), Name),

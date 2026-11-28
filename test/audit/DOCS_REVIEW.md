@@ -1311,3 +1311,20 @@ question still open from earlier runs: Q2, Q4, Q5, Q7, Q9 and Q11 to Q15.
 **Suggested order.** P13 to P17 in one pull request, documentation and
 comments only, with P14 as Q29 decides. N1 when that code is next changed.
 Then the version bump and the release section of the changelog.
+
+**Decided, 2026-11-28.** P13 to P17 are fixed before the release, in the
+pull request that carries this section. Q29: `wasm_module_cache:stats/0` is
+not supported, so the guide and the changelog no longer point at it, and
+`embedding.md` says the shared bodies are in `persistent_term`, which
+`persistent_term:info/0` counts. Q30: the shared bodies stay outside
+`max_resident_module_bytes`, and each page that states the limit says so.
+Q32: the release is 0.13.1. Q31 stays open. N1 waits for the next change to
+that code.
+
+**Since the review.** Two pull requests come before the release. #165 keeps
+64-bit integers that fit a BEAM immediate out of bignum arithmetic, in the
+interpreter and in generated code. Its changelog entry says what is faster
+in plain words, and no page states what 64-bit arithmetic costs, so none is
+stale (the bignum note in `design-notes.md` is about floats). #166 makes a
+supervision-suite check say what the node held when a fallback root had no
+record. It changes a test only.

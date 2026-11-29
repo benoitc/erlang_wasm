@@ -970,8 +970,10 @@ build(Inst, _Limits, Mode, Stamp, Unit, [_], [{Mod, Token}], COpts, Cached) ->
                   Cached) of
         {ok, Bin} ->
             {module, Mod} = code:load_binary(Mod, "wasm_generated", Bin),
-            ok = wasm_code_slots:publish(Token, [I || {_, I, _, _} <- Unit]),
+            %% Counted first: `await/2' and the next call return as soon as
+            %% it is published, and must find it counted.
             bump(?IX_COMPILED, length(Unit)),
+            ok = wasm_code_slots:publish(Token, [I || {_, I, _, _} <- Unit]),
             adopt(Inst, Mod);
         {error, Reason} ->
             ok = wasm_code_slots:abort(Token),
@@ -1035,9 +1037,9 @@ publish_all(Inst, _Limits, Tokens, Parts, Bins) ->
             %% the calling process, because nothing else was racing the loop.
             _ = [{module, M} = code:load_binary(M, "wasm_generated", B)
                  || {{M, _}, {ok, B}} <- lists:zip(Tokens, Bins)],
+            bump(?IX_COMPILED, lists:sum([length(P) || P <- Parts])),
             _ = [ok = wasm_code_slots:publish(T, [I || {_, I, _, _} <- P])
                  || {{_, T}, P} <- lists:zip(Tokens, Parts)],
-            bump(?IX_COMPILED, lists:sum([length(P) || P <- Parts])),
             adopt(Inst, element(1, hd(Tokens)))
     end.
 

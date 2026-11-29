@@ -26,7 +26,8 @@
 -define(TMP, "/tmp").
 
 all() ->
-    [killing_the_compiler_takes_the_otp_compiler_with_it,
+    [compiled_is_counted_before_the_code_is_published,
+     killing_the_compiler_takes_the_otp_compiler_with_it,
      a_compiler_killed_mid_flight_leaves_no_slot_behind,
      destroying_the_instance_while_it_compiles_is_harmless,
      a_caller_killed_inside_generated_code_leaves_the_slot_usable,
@@ -990,6 +991,41 @@ mutual_wat(Kind) ->
        "   local.get 0 i32.eqz
            if (result i32) i32.const 0
            else local.get 0 i32.const 1 i32.sub call $a i32.const 1 i32.add end))"]).
+
+
+%% `await/2' returns as soon as the code is published, and so does the next
+%% call into it, so `compiled' must already count it then: counted after, a
+%% loaded node read `compiled => 0' beside `entered => 1'. A tracer holds the
+%% compiler at its call to `publish/2' and reads the counters there.
+compiled_is_counted_before_the_code_is_published(_) ->
+    wasm_test_slots:reset(),
+    wasm_jit:reset_counts(),
+    Self = self(),
+    Tracer = spawn(fun() ->
+                       receive
+                           {trace, Pid, call, {wasm_code_slots, publish, _}} ->
+                               true = erlang:suspend_process(Pid),
+                               Self ! {at_publish, wasm_jit:counts()},
+                               receive resume -> erlang:resume_process(Pid) end
+                       end
+                   end),
+    {module, _} = code:ensure_loaded(wasm_code_slots),
+    1 = erlang:trace_pattern({wasm_code_slots, publish, 2}, true, [global]),
+    _ = erlang:trace(all, true, [call, {tracer, Tracer}]),
+    try
+        M = build(~"(module (func (export \"f\") (param i32) (result i32)
+                     local.get 0 i32.const 1 i32.add))"),
+        {ok, I} = wasm:instantiate(M, #{}, #{compile => true, compile_after => 1}),
+        {ok, [2]} = wasm:call(I, ~"f", [1]),
+        Counts = receive {at_publish, C} -> C after 30000 -> timeout end,
+        Tracer ! resume,
+        ok = wasm_jit:await(I, 30000),
+        ?assertMatch(#{compiled := N} when N > 0, Counts),
+        ok = wasm:destroy(I)
+    after
+        _ = erlang:trace(all, false, [call]),
+        _ = erlang:trace_pattern({wasm_code_slots, publish, 2}, false, [global])
+    end.
 
 %%% -------------------------------------------------------------- helpers ---
 

@@ -4,6 +4,10 @@
 
 ### Changes
 
+- **Fixed: `wasm_jit:counts/0` could show compiled code running before it
+  showed it compiled.** The compiler counted a unit's functions after making
+  it available, so a caller of `wasm_jit:await/2` on a busy node could run the
+  compiled code and still read `compiled => 0`.
 - **New: compiled code built ahead of time.** `wasm:precompile/2` compiles a
   module's functions into a unit file you ship with your release, and
   `wasm:preload/1`, called at boot, loads it before the module's first call.

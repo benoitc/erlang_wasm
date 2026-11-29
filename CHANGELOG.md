@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **Faster: compiled code on a memory that cannot grow.** A memory whose
+  maximum is its size, when that size is a power of two above 1 MiB, is now
+  held in one piece, and compiled code reaches any part of it without leaving
+  its fast path. Before, compiled code that worked across more than two
+  64 KiB regions of memory at a time, like the emulator in a Linux kernel
+  compiled to WebAssembly, took a slower path on about half of its memory
+  accesses. That kernel now runs its programs about 14% faster and reaches its
+  shell prompt in 2.8 s instead of 3.3 s. Compiled code cached by an earlier
+  version is compiled again, and unit files built by an earlier version must
+  be built again.
+
 ## 0.14.0
 
 Compiled code you build ahead of time. A unit file shipped with your

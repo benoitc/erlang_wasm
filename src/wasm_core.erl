@@ -69,7 +69,7 @@ every other refusal here: interpret it.
 -export([fun_name/1, frame_name/1, limits/0, atoms/0]).
 -export([supported/1, can_compile/2, ops/0, module/4, module/6]).
 -export([module/7, module/8, module/9, module/10]).
--export([forms/5, forms/6, forms/7, forms/8]).
+-export([forms/5, forms/6, forms/7, forms/8, forms/9, forms/10]).
 
 -include("wasm_exec.hrl").
 -include("wasm_memory.hrl").
@@ -496,14 +496,19 @@ As `module/9`, bounding the heap of the process that runs the OTP compiler.
 `Opts` takes `max_heap_words`, and a unit whose compiler exceeds it answers
 `{error, {limit, {compile_memory, Words}}}` rather than dying. Absent means no
 ceiling, which is the default and what every caller but `wasm_jit` passes.
+
+It also takes `single_chunk`, what the unit knows about memory 0's layout,
+which `forms/10` describes.
 """.
 -spec module(module(), [term()], map(), map(), baseline | full,
              binary() | non_neg_integer(), undefined | module(), module(),
              #{non_neg_integer() => module()},
-             #{max_heap_words => pos_integer()}) ->
+             #{max_heap_words => pos_integer(),
+               single_chunk => undefined | 21..32 | imported}) ->
           {ok, binary()} | {error, term()}.
 module(Name, Unit, Sigs, TSigs, Mode, Stamp, Next, Head, Elsewhere, Opts) ->
-    case forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Mode) of
+    case forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Mode,
+               maps:get(single_chunk, Opts, undefined)) of
         {ok, Core} -> run_compiler(Name, Core, copts(Mode), Opts);
         {error, _} = E -> E
     end.
@@ -656,6 +661,31 @@ overwrite a used one (see `answer/3`).
             baseline | full) ->
           {ok, cerl:c_module()} | {error, term()}.
 forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality) ->
+    forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
+          undefined).
+
+-doc """
+As `forms/9`, for a memory 0 that may be one chunk.
+
+`Single` says what the unit knows about memory 0 ahead of time:
+
+- `undefined`: it is never one chunk. Generated code is what `forms/9` emits.
+- a shift: the module defines memory 0 with a type that makes it one chunk,
+  `wasm_memory:single_chunk_shift/2` of that type.
+- `imported`: the host made memory 0, and only the memory can say.
+
+A function that accesses memory 0 then checks on entry whether the memory it
+was handed is one chunk, and when it is, one cache entry covers the whole
+memory (`tag_bindings/4`). A memory that is not, such as a host's memory that
+grew to its maximum in chunks, takes the usual block, so `Single` only ever
+chooses the faster of two correct paths.
+""".
+-spec forms(module(), [term()], map(), map(), binary() | non_neg_integer(),
+            undefined | module(), module(), #{non_neg_integer() => module()},
+            baseline | full, undefined | 21..32 | imported) ->
+          {ok, cerl:c_module()} | {error, term()}.
+forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
+      Single) ->
     try
         Shapes = classify(Unit),
         Cycles = cycles(Unit),
@@ -670,7 +700,7 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality) ->
         Disp = dispatchers(Unit, Known, Sigs, TSigs),
         Defs = [{cerl:c_fname(fun_name(Pos), arity(F, S)),
                  function(F, IR, S, {Known, Sigs, TSigs, Head, Elsewhere,
-                                     Stamp, Disp, Quality})}
+                                     Stamp, Disp, Quality, Single})}
                 || {{Pos, _Idx, F, IR}, {Pos, S}} <- lists:zip(Unit, Shapes)],
         Dispatch = [dispatch_fn(Sh, Info, Head, Stamp)
                     || {Sh, Info} <- lists:sort(maps:to_list(Disp))],
@@ -1002,7 +1032,7 @@ list_pat([V | Vs]) -> cerl:c_cons(V, list_pat(Vs)).
 function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
              idx = Self} = F,
          IR, Shape,
-         {Unit, Sigs, TSigs, Mod, Elsewhere, Stamp, Disp, Quality}) ->
+         {Unit, Sigs, TSigs, Mod, Elsewhere, Stamp, Disp, Quality, Single}) ->
     NLocals = NP + length(Defaults),
     {Extra, Inst, Mut, D, N0} =
         case Shape of
@@ -1038,7 +1068,7 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
               _ -> undefined
           end,
     %% How much of memory 0 one cache entry covers, decided once on entry and
-    %% only where the body has a cached access: see `tag_bindings/3'.
+    %% only where the body has a cached access: see `tag_bindings/4'.
     Tag = case Tlb =/= undefined andalso cached_access(IR) of
               true -> cerl:c_var('Ts');
               false -> undefined
@@ -1059,7 +1089,8 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
     %% the sign of the ones a signed operation reads and made
     %% `i32.div_s(-10, 3)' answer 1431655762. Every operation now converts what
     %% it reads to the form it needs.
-    cerl:c_fun(Extra ++ Params, tag_bindings(Tag, Mut, seq(IR, G, return))).
+    cerl:c_fun(Extra ++ Params,
+               tag_bindings(Tag, Mut, Single, seq(IR, G, return))).
 
 %% The declared locals' types. A hand-made `#fn{}' without them is treated as
 %% having no i32 local, which keeps it `canon' and correct.
@@ -2504,7 +2535,7 @@ access(Dir, Mut, M, N, Kind, Addr, Val) ->
 %% block of memory, the array it is in, and the difference between a word's
 %% index in that array and its number from the start of memory. A block
 %% is 64 KiB on a memory with no image and 4 KiB on a restored one, chosen once
-%% on entry (`tag_bindings/3'). Only
+%% on entry (`tag_bindings/4'). Only
 %% translations to an array are ever put in it, a private slot or a growth
 %% chunk, and both are set once and never move: a page table entry goes from 0
 %% to a slot once, and growth only appends chunks. So a cached translation can
@@ -2708,15 +2739,26 @@ cached_access(IR) ->
 %% 64 KiB block always lies inside one chunk and an entry can cover it whole.
 %% A memory gets an image only when restore builds it and never loses or gains
 %% one afterwards, so the choice made on entry holds for the whole call. The
-%% two results are literals, so the compiler knows the shift is 12 or 16.
+%% results are literals, so the compiler knows the shift is one of them.
 %%
 %% This relies on 64 KiB WebAssembly pages: a block that was in bounds stays in
 %% bounds because a memory is a whole number of pages and never shrinks.
 %% Only the shift is carried: an entry stores the difference between a word's
 %% array index and its number from the start of memory (`addr_word/1'), which
 %% is the same for every word of a block whatever the block's size.
-tag_bindings(undefined, _Mut, Body) -> Body;
-tag_bindings(Ts, Mut, Body) ->
+%%
+%% `Single' says what the unit knows ahead of time (`forms/10'). `undefined'
+%% emits exactly the two-way choice above. Otherwise a memory with no image
+%% whose own shift is above 20 is the single chunk of a memory that can never
+%% grow (`wasm_memory:single_chunk_shift/2'), and the block is the whole
+%% memory: every access in bounds hits after the first, and one past the end
+%% is in another block, misses, and meets the bounds test. A shift above 20
+%% belongs to no other memory, so a memory 0 that is not one chunk takes
+%% 64 KiB as before. A module that defines memory 0 knows which shift it will
+%% have; for an imported one the shift is read, and the guard keeps it a small
+%% integer the compiler can shift by.
+tag_bindings(undefined, _Mut, _Single, Body) -> Body;
+tag_bindings(Ts, Mut, undefined, Body) ->
     Ib = cerl:c_var('Ib'),
     cerl:c_let([Ib], field(mem_at(Mut, 0), ?MEM_IMG_BYTES),
       cerl:c_let([Ts],
@@ -2724,7 +2766,30 @@ tag_bindings(Ts, Mut, Body) ->
                                                 cerl:abstract(16)),
                                   cerl:c_clause([cerl:c_var('_Ib')],
                                                 cerl:abstract(12))]),
-                 Body)).
+                 Body));
+tag_bindings(Ts, Mut, Single, Body) ->
+    Mz = cerl:c_var('Mz'), Ib = cerl:c_var('Ib'), Sm = cerl:c_var('Sm'),
+    One = case Single of
+              imported ->
+                  cerl:c_clause(
+                    [Sm],
+                    conj([bif(is_integer, [Sm]),
+                          bif('>', [Sm, cerl:abstract(20)]),
+                          bif('=<', [Sm, cerl:abstract(32)])]),
+                    Sm);
+              Shift ->
+                  cerl:c_clause([cerl:abstract(Shift)], cerl:abstract(Shift))
+          end,
+    Whole = cerl:c_case(field(Mz, ?MEM_SHIFT),
+                        [One, cerl:c_clause([cerl:c_var('_Sm')],
+                                            cerl:abstract(16))]),
+    cerl:c_let([Mz], mem_at(Mut, 0),
+      cerl:c_let([Ib], field(Mz, ?MEM_IMG_BYTES),
+        cerl:c_let([Ts],
+                   cerl:c_case(Ib, [cerl:c_clause([cerl:abstract(0)], Whole),
+                                    cerl:c_clause([cerl:c_var('_Ib')],
+                                                  cerl:abstract(12))]),
+                   Body))).
 
 %% Every shape of access to memory 0 in a unit, each once: the functions the
 %% module needs and no others. Read off the bodies, as `shape/1' is, so an

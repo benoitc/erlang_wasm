@@ -161,7 +161,12 @@ moved, because even with all three a refusal still interprets.
 %% 19: a function that reads or writes a global another module can observe, a
 %% cell, compiles; generated code calls `wasm_exec:global_ref_at/2' and
 %% `set_global_ref_at/3' for it.
--define(ABI, 19).
+%%
+%% 20: when memory 0's declared type makes it one chunk
+%% (`wasm_memory:single_chunk_shift/2'), a function that accesses it may take
+%% the whole memory as the translation cache's block, which a 19 unit never
+%% does; the same module's unit at 19 is correct but takes the 64 KiB block.
+-define(ABI, 20).
 
 -define(DEFAULT_AFTER, 32).
 
@@ -1385,7 +1390,9 @@ artifact(Inst, Mod, Unit, Mode, Stamp, Next, Head, Elsewhere, COpts, Cached) ->
             {ok, Bin};
         {miss, Key} ->
             case wasm_core:module(Mod, Unit, sigs(Inst), tsigs(Inst), Mode,
-                                  Stamp, Next, Head, Elsewhere, COpts) of
+                                  Stamp, Next, Head, Elsewhere,
+                                  COpts#{single_chunk => single_chunk(Inst)})
+            of
                 {ok, Bin} = Ok ->
                     Key =:= undefined orelse wasm_code_cache:store(Key, Bin),
                     Ok;
@@ -1466,7 +1473,8 @@ build_unit(View, Hash, Want, Mode, Slot, Opts) ->
                 ok ->
                     try wasm_core:module(Mod, Unit, sigs(View), tsigs(View),
                                          Mode, Hash, undefined, Mod, #{},
-                                         COpts) of
+                                         COpts#{single_chunk =>
+                                                    single_chunk(View)}) of
                         {ok, Beam} ->
                             Fs = [Idx || {_, Idx, _, _} <- Unit],
                             Req = wasm_unit_file:request_digest(
@@ -1664,7 +1672,9 @@ dump(Inst, Which) ->
                     || {Pos, {_, Idx, F, IR}} <- lists:enumerate(0, Some)],
             %% Zero for the stamp: a dump is read, not entered, so there is no
             %% caller whose generation has to match.
-            case wasm_core:forms(dump, Unit, sigs(Inst), tsigs(Inst), 0) of
+            case wasm_core:forms(dump, Unit, sigs(Inst), tsigs(Inst), 0,
+                                 undefined, dump, #{}, full,
+                                 single_chunk(Inst)) of
                 {ok, Core} -> core_pp:format(Core);
                 {error, _} = E -> E
             end
@@ -1675,6 +1685,17 @@ dump(Inst, Which) ->
 %% Every function of the instance, compiled or not, host or guest: a call has to
 %% know how many operands to take and how many to put back whichever side it
 %% lands on.
+%% What the unit can know ahead of time about memory 0's layout, for
+%% `wasm_core:forms/10': the host lays out a memory it hands in, and a memory
+%% the module defines is one chunk exactly when its declared type says so.
+single_chunk(#inst{ctx = #ctx{n_imported_mems = N}}) when N > 0 ->
+    imported;
+single_chunk(#inst{ctx = #ctx{mems = Mems}}) when tuple_size(Mems) > 0 ->
+    #memtype{limits = #limits{min = Min, max = Max}} = element(1, Mems),
+    wasm_memory:single_chunk_shift(Min, Max);
+single_chunk(#inst{}) ->
+    undefined.
+
 sigs(Inst) ->
     maps:from_list(
       [{Idx, sig(F)}

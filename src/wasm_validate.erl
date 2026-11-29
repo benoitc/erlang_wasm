@@ -114,6 +114,7 @@ context(#module{types = Types, imports = Imports, funcs = Funcs, tables = Tables
         elems   = list_to_tuple([T || #elem{type = T} <- Elems]),
         n_datas = length(Datas),
         n_imported_globals = length(ImportedGlobals),
+        n_imported_mems = length(ImportedMems),
         refs    = declared_refs(M),
         shared_globals = shared_globals(M),
         shared_mems = shared_mems(M),

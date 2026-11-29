@@ -1,0 +1,29 @@
+ew-base compile exit 0
+ew-change compile exit 0
+uk compile exit 0
+wasm-units: priv/unkernel.wasm: functions compiled 260, left out 0; 11242413 bytes, slot 5
+       76.64 real        70.80 user         6.45 sys
+          7851884544  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             8289342  page reclaims
+                  13  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                6045  voluntary context switches
+               32076  involuntary context switches
+       1481542650043  instructions retired
+        355058089521  cycles elapsed
+          7846074680  peak memory footprint
+uk unit exit 0
+ew-base single_chunk_shift in wasm_memory.beam: 0
+ew-change single_chunk_shift in wasm_memory.beam: 1
+uk-base single_chunk_shift in wasm_memory.beam: 0
+uk-change single_chunk_shift in wasm_memory.beam: 1
+/Users/benoitc/bench-shared/ukpair/trim: start_preload 1, hot 260, unit 11227793
+/Users/benoitc/bench-shared/fm/uk: start_preload 1, hot 260, unit 11242413

@@ -11397,3 +11397,66 @@ QuickJS **1.007 / 1.008** (308.6 ms against 310.4), CPython **1.002 / 1.007**
 
 All at or below 1.03, and every QuickJS run compiled 223 functions and
 printed `864318946`. Passes.
+
+## A memory that cannot grow is one array (2026-11-29)
+
+**What changed.** A memory whose maximum is its size, when that size is a
+power of two above 1 MiB, is one `atomics` array instead of chunks of 1 MiB
+(`wasm_memory:single_chunk_shift/2`). Generated code that accesses memory 0
+checks on entry whether the memory it was handed is such an array, when the
+module imports memory 0 or defines it with a type that fixes its size, and
+then takes the whole memory as the translation cache's block; any other
+module's code is unchanged. `ABI` 20.
+
+**Why.** A compiled unkernel boot (unkernel_beam `5dd1576`, its 260-function
+unit at `full`) makes 41.7 million accesses to memory 0, and fewer than half
+stayed on the inline path. Counted with a build that calls a counter at every
+access (`memcount-patch.py`, `wasm_memcount.erl`, `ukmc.erl`; counts, not
+times):
+
+| outcome | share |
+| --- | ---: |
+| hit on the first entry, at the site | 47.3% |
+| hit on the second entry, in the miss function | 28.2% |
+| miss and refill | 24.4% |
+| straddle, sent to the helper | 0.02% |
+
+The same accesses replayed into simulated caches that survive calls missed
+23.7% with two entries of 64 KiB, close to the 24.4% measured, so a cache
+starting empty in each function costs almost nothing here: the guest works
+across more blocks than two entries hold (4 entries 7.3%, 8 entries 1.9%; two
+entries of 1 MiB 20.4%). The miss functions' own code was about 29% of the
+kernel's samples in a profile of the same boot. Bignum words, a cost of the
+same path, are smaller: 13% of 8-byte loads and 10% of 8-byte stores. The
+kernel imports its memory with a type that can grow (170 to 65,536 pages) and
+`uk_vm` hands it a fixed 128 MiB, which is why an imported memory 0 is read on
+entry rather than decided from the type.
+
+**Method.** A Mac mini, Apple M5 Pro, OTP 29.1.3, load at most 2.9. Base
+0.14.0 (`f47af10`), change `ad1d7b8`, each from `git archive`. The kernel:
+unkernel_beam `5dd1576` on Hex 0.14.0 against the same unkernel_beam on the
+change through `_checkouts`, each unit built by its own erlang_wasm; the
+compiled `wasm_memory` checked for `single_chunk_shift` on each side before
+the first run. A fresh VM per run, six pairs per ordering, a null set first,
+the 5-minute load below 8 at both ends. Gates written before measuring. Raw
+files: `test/audit/raw/fixed-memory/`.
+
+| gate | null | ratio | base | change | rule |
+| --- | --- | --- | ---: | ---: | --- |
+| K1 kernel compiled boot to prompt | 0.985 / 1.007 | **0.842 / 0.840** | 3.32 s | 2.78 s | at most 0.93 |
+| K2 three programs after boot | 1.002 / 1.001 | **0.855 / 0.859** | 1.88 s | 1.61 s | at most 0.92 |
+| K3 kernel interpreted boot | 1.012 / 0.997 | **0.989 / 0.990** | 21.8 s | 21.4 s | at most 1.03 |
+| Q1 `realbench qjs off` | 1.005 / 1.003 | **0.995 / 0.984** | 10.33 s | 10.32 s | at most 1.03 |
+| Q2 QuickJS compiled, warm | 1.001 / 0.994 | **1.009 / 0.994** | 151.6 ms | 151.7 ms | at most 1.03 |
+| Q2 QuickJS compiled, cold | 1.005 / 1.002 | **0.997 / 1.004** | 98.5 s | 98.9 s | at most 1.03 |
+
+QuickJS's generated Core is identical on both sides, 360,568,062 bytes with
+the same SHA-256 (`test/audit/raw/cell-globals/qdump.erl`), and its module
+is the same size on both, 12,764,144 bytes. The three programs are
+`uname -s`, `sha256sum` of 16 KiB and a shell loop of 300 iterations
+(`ukexec.erl`). All pass.
+
+In the suites, a function reading three blocks of a 2 MiB memory a hundred
+times called the miss function 300 times on 0.14.0 and once on the change,
+for a memory the module defines and for one it imports
+(`wasm_paged_memory_SUITE`).

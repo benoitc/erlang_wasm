@@ -89,6 +89,21 @@ to write on a read-only mount fails with the `read-only` error code. The guest
 path goes to `wasi_fs:open/3`, the same call Preview 1 uses, so the escapes
 listed in [WASI preview 1](wasi.md) are refused here too.
 
+### Make writes durable
+
+A guest makes what it wrote survive a power loss with `sync` or `sync-data`,
+on a file or on a directory. Each does what `fd_sync` and `fd_datasync` do
+in preview 1, including the full flush on macOS; see
+[Make writes durable](wasi.md#make-writes-durable).
+
+- `open-at` refuses `file-integrity-sync`, `data-integrity-sync` and
+  `requested-write-sync` with `unsupported`, as wasmtime does.
+- A write to a file stream writes every byte it is given, or fails.
+- A flush of a file stream calls `fsync(2)`. Call `sync` when the write must
+  survive a power loss.
+- Nothing locks a file, so two writers on one database corrupt it; see
+  [Two writers on one file](wasi.md#two-writers-on-one-file).
+
 ### Grant a network
 
 `network` takes the same grant as the Preview 1 `net` key: `connect` and

@@ -235,6 +235,11 @@ How the preview 1 host is used and sandboxed is in
 `path_readlink`, `path_link`, `proc_exit`, `sched_yield`, `poll_oneoff`,
 `sock_accept`, `sock_recv`, `sock_send`, `sock_shutdown`.
 
+`fd_sync` and `fd_datasync` sync the host file or directory, with a full
+flush of the drive's cache on macOS; `fd_allocate` reserves the space; the
+sync open flags are refused with `ENOTSUP`; and nothing locks a file. See
+[Make writes durable](wasi.md#make-writes-durable).
+
 That is enough for Rust's `std::fs`, `std::env`, `thread::sleep` and
 buffered I/O. The eleven socket extension calls that WasmEdge defined are also
 implemented; they are not part of the specification. See

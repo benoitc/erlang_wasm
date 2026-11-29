@@ -2,8 +2,42 @@
 
 ## Unreleased
 
+A guest's request to make its writes durable now does what it says. A
+database built for WASI could lose transactions it had committed if the
+power failed, because preview 1's sync did nothing and no version could sync
+a directory.
+
 ### Changes
 
+- **Fixed: `fd_sync` and `fd_datasync` did nothing.** They answered success
+  without syncing, so a database in a preview 1 guest believed its commits
+  were on disk when they were not. They now sync the file, and answer
+  `EBADF` for a descriptor that is not open and `ENOTCAPABLE` for one without
+  the right. A read-only preopen does not give that right.
+- **New: a guest can sync a directory**, in preview 1, 0.2 and 0.3. A
+  database needs it to make a file it created, renamed or removed survive a
+  power loss. Without the NIF the guest is told this is not supported.
+- **Changed: on macOS a guest's sync also flushes the drive's cache.** With
+  the NIF, `fd_sync`, `fd_datasync`, `sync` and `sync-data` now wait until
+  the drive has written its cache, as on wasmtime, so the data survives a
+  power loss. Without the NIF a sync keeps writes in order but does not flush
+  that cache.
+- **Fixed: a sync the filesystem cannot make was reported as done.** On a
+  regular file or a directory the guest now gets the error. A pipe or a
+  device still syncs without complaint, since it has nothing to sync.
+- **Changed: the sync open flags are refused.** `DSYNC`, `RSYNC` and `SYNC`
+  in preview 1, and `file-integrity-sync`, `data-integrity-sync` and
+  `requested-write-sync` in 0.2 and 0.3, were accepted and reported back
+  while every write went on as before. The guest now gets `ENOTSUP` or
+  `unsupported`, as on wasmtime, and should sync instead.
+- **Fixed: a long write to a 0.2 file stream lost data.** A
+  `blocking-write-and-flush` of more than 1 MiB wrote the first MiB and
+  reported success. Every byte is written now, or the write fails.
+- **Fixed: `fd_allocate` did not reserve space.** It only grew the file, so
+  a later write into the range could still fail for want of space. The space
+  is reserved now, and a filesystem that cannot reserve it says so.
+- **Fixed: `fd_advise` accepted any number.** It answers `EBADF` for a
+  descriptor that is not open.
 - **Faster: compiled code on a memory that cannot grow.** A memory whose
   maximum is its size, when that size is a power of two above 1 MiB, is now
   held in one piece, and compiled code reaches any part of it without leaving

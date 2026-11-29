@@ -91,6 +91,9 @@ chunk of a chunked body.
 - `read-via-stream` reads the file from its offset when the guest asks for the
   stream, so a large file is held in memory while the guest reads it.
 - Mount files with `preopen`, `writable` and `preopens`, as for 0.2.
+- `sync` and `sync-data`, on a file or a directory, and the sync flags
+  `open-at` refuses, are as for 0.2; see
+  [Make writes durable](wasi-0-2.md#make-writes-durable).
 - Every HTTP body the host holds is limited by `http_max_body_bytes`, 8 MiB
   by default: a request body the guest sends, and a handler's response body
   read by `run_serve/3,4`, which fails with `HTTP-response-body-size` past it.

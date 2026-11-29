@@ -1226,6 +1226,64 @@ static ERL_NIF_TERM fsync_nif(ErlNifEnv *env, int argc,
     return enif_make_atom(env, "ok");
 }
 
+/* Reserve [Off, Off + Len) so that a later write there cannot fail for want of
+ * space, growing the file when that is past its end. Answers 0 or an errno.
+ *
+ * posix_fallocate(3) where the system has it. macOS has F_PREALLOCATE, which
+ * reserves from the end of the file only, so this reserves what lies past the
+ * end and then grows the file over it, the way OTP's `file:allocate/3' does
+ * there: a hole already inside the file is not filled on macOS. A system
+ * with neither cannot reserve space here, and says so with ENOTSUP. */
+static int do_allocate(int fd, off_t off, off_t len) {
+#if defined(__APPLE__) && defined(F_PREALLOCATE)
+    struct stat st;
+    if (fstat(fd, &st) != 0) return errno;
+    off_t want = off + len;
+    if (want <= st.st_size) return 0;
+    fstore_t fs;
+    memset(&fs, 0, sizeof(fs));
+    fs.fst_flags = F_ALLOCATECONTIG;
+    fs.fst_posmode = F_PEOFPOSMODE;
+    fs.fst_offset = 0;
+    fs.fst_length = want - st.st_size;
+    if (fcntl(fd, F_PREALLOCATE, &fs) < 0) {
+        fs.fst_flags = F_ALLOCATEALL;
+        if (fcntl(fd, F_PREALLOCATE, &fs) < 0) return errno;
+    }
+    return ftruncate(fd, want) == 0 ? 0 : errno;
+#elif defined(__linux__) || \
+      (defined(_POSIX_ADVISORY_INFO) && _POSIX_ADVISORY_INFO > 0)
+    int rc;
+    /* posix_fallocate answers the error rather than setting errno. */
+    do { rc = posix_fallocate(fd, off, len); } while (rc == EINTR);
+    return rc;
+#else
+    (void)fd; (void)off; (void)len;
+    return ENOTSUP;
+#endif
+}
+
+/* allocate(Handle, Offset, Len). `wasi_fs' checks first that Len is above zero
+ * and that Offset + Len fits a signed 64-bit offset, so a badarg here means a
+ * caller skipped it. */
+static ERL_NIF_TERM allocate_nif(ErlNifEnv *env, int argc,
+                                 const ERL_NIF_TERM argv[]) {
+    file_handle *h;
+    ErlNifSInt64 off, len;
+    (void)argc;
+    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h) ||
+        !enif_get_int64(env, argv[1], &off) ||
+        !enif_get_int64(env, argv[2], &len) ||
+        off < 0 || len <= 0 || off > INT64_MAX - len)
+        return enif_make_badarg(env);
+    int lerr = handle_lock(h);
+    if (lerr != 0) return mk_errno(env, lerr);
+    int aerr = do_allocate(h->fd, (off_t)off, (off_t)len);
+    enif_mutex_unlock(h->lock);
+    if (aerr != 0) return mk_errno(env, aerr);
+    return enif_make_atom(env, "ok");
+}
+
 static ERL_NIF_TERM close_nif(ErlNifEnv *env, int argc,
                               const ERL_NIF_TERM argv[]) {
     file_handle *h;
@@ -1286,6 +1344,7 @@ static ErlNifFunc funcs[] = {
     {"close",    1, close_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"ftruncate", 2, ftruncate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"fsync",    2, fsync_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"allocate", 3, allocate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"path_op",  4, path_op_nif,  ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"path_op2", 5, path_op2_nif, ERL_NIF_DIRTY_JOB_IO_BOUND}
 };

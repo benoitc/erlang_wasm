@@ -32,7 +32,7 @@ schedulers because they block.
 -export([available/0, open_at/4, open_dir/1, dup/1, pread/3, pwrite/3, fstat/1,
          futimes/2,
          readdir/3, readdir_names/1, path_op/4, path_op2/5,
-         ftruncate/2, fsync/2, close/1]).
+         ftruncate/2, allocate/3, fsync/2, close/1]).
 -on_load(init/0).
 
 -define(NOT_LOADED, erlang:nif_error({nif_not_loaded, ?MODULE})).
@@ -139,6 +139,19 @@ path_op2(_Dir1, _Rel1, _Dir2, _Rel2, _Op) -> ?NOT_LOADED.
 
 -spec ftruncate(term(), non_neg_integer()) -> ok | {error, integer()}.
 ftruncate(_H, _Len) -> ?NOT_LOADED.
+
+-doc """
+Reserve `Len` bytes from `Offset`, so that a later write there cannot fail for
+want of space, growing the file when that is past its end.
+
+`posix_fallocate(3)` where the system has it. On macOS, `fcntl(F_PREALLOCATE)`
+for what lies past the end of the file, then `ftruncate(2)` over it, as
+OTP's `file:allocate/3` does there; a hole inside the file is not filled.
+`ENOTSUP` where the system has neither.
+""".
+-spec allocate(term(), non_neg_integer(), pos_integer()) ->
+          ok | {error, atom()}.
+allocate(_H, _Offset, _Len) -> ?NOT_LOADED.
 
 -doc """
 Flush this file or directory to disk.

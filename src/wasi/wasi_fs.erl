@@ -31,6 +31,7 @@ module's business.
 | --- | --- |
 | opening a path below a preopen | `open/3`, `preopen/1` |
 | reading and writing at an offset | `pread/3`, `pwrite/3`, `pwrite_all/3` |
+| reserving space in a file | `allocate/3` |
 | making a file or a directory durable | `sync/2`, `sync_dir/2`; `sync/1` is a stream flush |
 | the stat shapes, by path and by descriptor | `stat/2`, `stat/3`, `stat_fd/1` |
 | reading a directory | `list_dir/2` |
@@ -45,8 +46,8 @@ the right to read may still be refused a path that escapes its preopen.
 
 -export([open/3, pread/3, pwrite/3, pwrite_all/3, size/1, stat_fd/1, close/1,
          list_dir/2, backend/0]).
--export([truncate/2, sync/1, sync/2, sync_dir/2, preopen/1, forget/1,
-         list/1, readdir/3]).
+-export([truncate/2, allocate/3, sync/1, sync/2, sync_dir/2, preopen/1,
+         forget/1, list/1, readdir/3]).
 -export([open_dir_at/2, dup/1]).
 -export([mkdir/2, unlink/2, rmdir/2, symlink/3, readlink/2, stat/2,
          set_times/4, set_times/5, set_times_fd/3,
@@ -60,6 +61,9 @@ the right to read may still be refused a path that escapes its preopen.
 -define(SYNC_PLAIN, 0).
 -define(SYNC_DATA, 1).
 -define(SYNC_ALL, 2).
+
+%% The largest offset a file can have: `off_t' is signed 64 bits.
+-define(MAX_OFFSET, 16#7FFFFFFFFFFFFFFF).
 
 -doc "An open file, tagged with the backend that opened it.".
 %% The fallback carries the path it was opened from as well as the device.
@@ -272,6 +276,32 @@ truncate({fallback, IoDev, _}, Len) ->
         {ok, _} -> to_error(file:truncate(IoDev));
         {error, R} -> {error, map_posix(R)}
     end.
+
+-doc """
+Reserve `Len` bytes of disk from `Offset`, so that a later write in that range
+cannot fail for want of space, and grow the file to `Offset + Len` when it is
+shorter. It never shrinks.
+
+Both backends ask the system to reserve the space: the native one through
+`posix_fallocate(3)`, the fallback through `file:allocate/3`. On macOS only
+what lies past the end of the file can be reserved, so a hole already inside
+it stays a hole. A system or filesystem that cannot reserve space answers
+`ENOTSUP`, rather than a sparse file that looks reserved and is not.
+""".
+-spec allocate(handle(), non_neg_integer(), non_neg_integer()) ->
+          ok | {error, non_neg_integer()}.
+allocate(_H, _Offset, 0) ->
+    %% As `posix_fallocate(3)': there is nothing to reserve.
+    {error, ?EINVAL};
+allocate(_H, Offset, Len) when Offset + Len > ?MAX_OFFSET ->
+    {error, ?EFBIG};
+allocate({native, H}, Offset, Len) ->
+    case wasi_file_nif:allocate(H, Offset, Len) of
+        ok -> ok;
+        {error, E} -> {error, map_posix(E)}
+    end;
+allocate({fallback, IoDev, _}, Offset, Len) ->
+    to_error(file:allocate(IoDev, Offset, Len)).
 
 -doc """
 Flush to disk as `fsync(2)` does, answering `ok` for anything with nothing to

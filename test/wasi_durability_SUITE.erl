@@ -26,7 +26,8 @@ all() ->
      a_0_3_sync_is_the_same_sync,
      sync_open_flags_are_refused,
      sync_descriptor_flags_are_refused,
-     a_long_stream_write_reaches_the_file_whole].
+     a_long_stream_write_reaches_the_file_whole,
+     fd_allocate_reserves_the_space].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -40,7 +41,8 @@ end_per_suite(_Config) -> ok.
 
 init_per_testcase(_Case, Config) ->
     Priv = ?config(priv_dir, Config),
-    Dir = filename:join(Priv, integer_to_list(erlang:unique_integer([positive]))),
+    Dir = filename:join(Priv,
+                        integer_to_list(erlang:unique_integer([positive]))),
     ok = filelib:ensure_path(filename:join(Dir, "sub")),
     ok = file:write_file(filename:join(Dir, "note.txt"), ~"hello"),
     [{dir, Dir} | Config].
@@ -136,6 +138,35 @@ sync_open_flags_are_refused(Config) ->
     ?assertEqual(?ESUCCESS, call(I, ~"set_flags", [Fd, ?FDFLAGS_APPEND])),
     ?assertEqual(?FDFLAGS_APPEND, fdflags(I, Fd)),
     ok = wasm:destroy(I).
+
+%% `fd_allocate' promises that a later write in the range cannot fail for
+%% want of space, so the space is reserved. It grew the file with `ftruncate'
+%% alone, which leaves a hole: the size said 1 MiB and the disk held none of
+%% it. The file still grows to the end of the range and never shrinks, and a
+%% range that is empty or past the largest offset is refused.
+fd_allocate_reserves_the_space(Config) ->
+    MiB = 1024 * 1024,
+    on_each_backend(
+      fun() ->
+          Name = atom_to_binary(wasi_fs:backend()),
+          Path = filename:join(?config(dir, Config),
+                               atom_to_list(wasi_fs:backend())),
+          I = p1(Config, write),
+          Fd = open(I, Name, ?OFLAGS_CREAT, -1, 0),
+          ?assertEqual(?ESUCCESS, call(I, ~"allocate", [Fd, 0, MiB])),
+          ?assertEqual(MiB, filelib:file_size(Path)),
+          ?assert(allocated(Path) >= MiB),
+          ?assertEqual(?ESUCCESS, call(I, ~"allocate", [Fd, 10, 10])),
+          ?assertEqual(MiB, filelib:file_size(Path)),
+          ?assertEqual(?EINVAL, call(I, ~"allocate", [Fd, 0, 0])),
+          ?assertEqual(?EFBIG, call(I, ~"allocate", [Fd, -1, 1])),
+          ok = wasm:destroy(I)
+      end).
+
+%% The bytes of disk a file holds, which a sparse file does not.
+allocated(Path) ->
+    [Kb | _] = string:lexemes(os:cmd("du -k '" ++ Path ++ "'"), " \t"),
+    list_to_integer(Kb) * 1024.
 
 %%% -------------------------------------------------------- 0.2 and 0.3 ---
 
@@ -377,6 +408,8 @@ p1_module() -> ~"""
     (func $fd_datasync (param i32) (result i32)))
   (import "wasi_snapshot_preview1" "fd_close"
     (func $fd_close (param i32) (result i32)))
+  (import "wasi_snapshot_preview1" "fd_allocate"
+    (func $fd_allocate (param i32 i64 i64) (result i32)))
   (import "wasi_snapshot_preview1" "fd_fdstat_get"
     (func $fd_fdstat_get (param i32 i32) (result i32)))
   (import "wasi_snapshot_preview1" "fd_fdstat_set_flags"
@@ -400,6 +433,9 @@ p1_module() -> ~"""
     (call $fd_datasync (local.get $fd)))
   (func (export "close") (param $fd i32) (result i32)
     (call $fd_close (local.get $fd)))
+  (func (export "allocate") (param $fd i32) (param $off i64) (param $len i64)
+        (result i32)
+    (call $fd_allocate (local.get $fd) (local.get $off) (local.get $len)))
   (func (export "fdstat") (param $fd i32) (result i32)
     (call $fd_fdstat_get (local.get $fd) (i32.const 64)))
   (func (export "set_flags") (param $fd i32) (param $flags i32) (result i32)

@@ -386,32 +386,24 @@ handle(path_filestat_set_times, Ctx,
                  end
              end);
 
-%% Advisory only, and `fd_allocate` is refused rather than silently ignored:
-%% a module that asks for space and gets a lie will fail later and further away.
+%% Advisory only.
 handle(fd_advise, _Ctx, _Args, _Config, _St) ->
     {errno, ?ESUCCESS};
 
-%% Reserve space by growing the file to `Offset + Len' when that is past the
-%% end, and do nothing when it is not.
+%% What the guest is promised by `fd_allocate' is that a later write inside
+%% the range will not fail for want of space. The space is reserved, and the
+%% file grows to `Offset + Len' when it is shorter; where the system cannot
+%% reserve it the answer is `ENOTSUP', which the specification's suite
+%% accepts.
 %%
-%% This used to answer `ENOSYS' on the grounds that pretending to reserve space
-%% is worse than refusing. That reasoning applies to a *lie*; extending the file
-%% is not one. What the guest is promised by `fd_allocate' is that a later write
-%% inside that range will not fail for want of space, and a file that is already
-%% that long delivers it.
+%% This grew the file with `ftruncate' and nothing else, on the reasoning that
+%% a file already that long keeps the promise. It does not: the new part is a
+%% hole, and a write into it can still fail with `ENOSPC'.
 handle(fd_allocate, _Ctx, [Fd, Offset, Len], _Config, St) ->
     with_fd(St, Fd, ?RIGHT_FD_ALLOCATE,
             fun(#wasi_fd{type = file, handle = H}) ->
-                    Want = Offset + Len,
-                    case wasi_fs:size(H) of
-                        {error, E} -> {errno, E};
-                        {ok, Size} when Size >= Want -> {errno, ?ESUCCESS};
-                        {ok, _} ->
-                            case wasi_fs:truncate(H, Want) of
-                                ok -> {errno, ?ESUCCESS};
-                                {error, E} -> {errno, E}
-                            end
-                    end;
+                    errno(wasi_fs:allocate(H, wasm_num:to_u64(Offset),
+                                           wasm_num:to_u64(Len)));
                (_) -> {errno, ?EBADF}
             end);
 

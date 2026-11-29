@@ -29,7 +29,9 @@ all() -> [h1_binding_round_trips, h2_binding_round_trips,
           a_hook_that_raises_denies,
           the_http_grant_takes_the_place_of_network,
           only_http_gives_no_socket_and_no_lookup,
-          a_grant_that_cannot_be_read_is_refused].
+          a_grant_that_cannot_be_read_is_refused,
+          a_server_that_closes_does_not_kill_the_caller,
+          the_connection_goes_down_with_its_caller].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -260,3 +262,82 @@ collect(Owner, Acc) ->
 fixture_path(Name) ->
     filename:join([code:lib_dir(wasm), "..", "..", "..", "..", "test",
                    "fixtures", "component", Name ++ ".component.wasm"]).
+
+%%% --------------------------------------- a server closing its connection ---
+
+%% A server that answers `connection: close' and closes, as any HTTP/1.1
+%% server may. The h1 connection then exits with `{shutdown, peer_closed}',
+%% and it was linked to the caller, the guest's process: a process that does
+%% not trap exits died, at whatever point it had reached, and one that does
+%% kept the connection's messages in its mailbox.
+a_server_that_closes_does_not_kill_the_caller(_) ->
+    {ok, Listen} = gen_tcp:listen(0, [binary, {active, false},
+                                      {ip, {127, 0, 0, 1}}, {reuseaddr, true}]),
+    {ok, Port} = inet:port(Listen),
+    Server = spawn_link(fun() -> close_after_one(Listen) end),
+    Self = self(),
+    Caller = spawn(fun() ->
+        Req = #{host => <<"127.0.0.1">>, port => Port, method => <<"GET">>,
+                path => <<"/">>, headers => [], body => <<>>},
+        Result = wasi_http_h1:request(Req, 5000),
+        %% Wait for anything still linked to this process to go; on the
+        %% connection's exit signal, it would die here.
+        {links, Links} = process_info(self(), links),
+        [begin
+             M = monitor(process, P),
+             receive {'DOWN', M, process, P, _} -> ok after 5000 -> ok end
+         end || P <- Links],
+        {messages, Left} = process_info(self(), messages),
+        Self ! {self(), Result, Links, Left}
+    end),
+    Mon = monitor(process, Caller),
+    receive
+        {Caller, Result, Links, Left} ->
+            ?assertMatch({ok, 200, _, <<"hello">>}, Result),
+            ?assertEqual([], Links),
+            ?assertEqual([], Left);
+        {'DOWN', Mon, process, Caller, Why} ->
+            ct:fail({caller_died, Why})
+    after 10000 ->
+        ct:fail(no_answer)
+    end,
+    unlink(Server),
+    exit(Server, kill),
+    gen_tcp:close(Listen).
+
+close_after_one(Listen) ->
+    {ok, S} = gen_tcp:accept(Listen),
+    {ok, _Request} = gen_tcp:recv(S, 0, 5000),
+    ok = gen_tcp:send(S, <<"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n"
+                           "connection: close\r\n\r\nhello">>),
+    ok = gen_tcp:close(S),
+    receive stop -> ok end.
+
+%% The other way round: a caller killed while it waits for its response takes
+%% the connection down, and the server sees the socket close. The h1
+%% connection watches its owner; the link is no longer what ends it.
+the_connection_goes_down_with_its_caller(_) ->
+    {ok, Listen} = gen_tcp:listen(0, [binary, {active, false},
+                                      {ip, {127, 0, 0, 1}}, {reuseaddr, true}]),
+    {ok, Port} = inet:port(Listen),
+    Self = self(),
+    Server = spawn_link(fun() ->
+        {ok, S} = gen_tcp:accept(Listen),
+        {ok, _Request} = gen_tcp:recv(S, 0, 5000),
+        Self ! {server, got_request},
+        Self ! {server, gen_tcp:recv(S, 0, 10000)}
+    end),
+    Caller = spawn(fun() ->
+        Req = #{host => <<"127.0.0.1">>, port => Port, method => <<"GET">>,
+                path => <<"/">>, headers => [], body => <<>>},
+        wasi_http_h1:request(Req, 30000)
+    end),
+    receive {server, got_request} -> ok after 5000 -> ct:fail(no_request) end,
+    exit(Caller, kill),
+    receive
+        {server, Closed} -> ?assertEqual({error, closed}, Closed)
+    after 12000 ->
+        ct:fail(connection_left_open)
+    end,
+    unlink(Server),
+    gen_tcp:close(Listen).

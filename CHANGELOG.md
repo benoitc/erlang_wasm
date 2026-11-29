@@ -112,9 +112,9 @@ a directory.
   response, as any server answering `connection: close` does, sent the
   process running the guest an exit signal: a process that does not trap
   exits died, during the call or just after it, and one that does found the
-  connection's messages left in its mailbox. The process now survives, its
-  mailbox is left clean, and the connection still closes when the process
-  dies.
+  connection's messages left in its mailbox. With `erlang_h1` 0.14 the
+  process survives, the runtime now leaves its mailbox clean, and the
+  connection still closes when the process dies.
 
 ## 0.14.0
 

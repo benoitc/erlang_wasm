@@ -6,6 +6,14 @@ It opens a connection to the request's authority, sends the method, path, header
 and body, and collects the response into the abstract form `wasi_http` lifts back
 to the guest. This is the default `wasi:http` transport; an h2 or h3 binding
 implements the same behaviour.
+
+The connection runs in its own process, which `h1` does not link to the one
+that opens it, the guest's: it monitors its owner and stops when the guest's
+process does. It tells its owner of every close, as `{h1, Conn, {closed,
+Reason}}`, so a connection the server closes, as any server answering
+`connection: close` does, leaves a message behind. When the response is in,
+`request/2` closes the connection, waits for it to exit and takes every
+message it sent out of the mailbox.
 """.
 
 -behaviour(wasi_http_transport).
@@ -24,12 +32,13 @@ request(#{host := Host, port := Port, method := Method, path := Path,
     Tls = maps:get(tls, Req, []),
     Target = maps:get(address, Req, Host),
     %% The ceiling is enforced here, in `collect_body/7', not by h1's
-    %% `max_body_size': on a client h1 stops the connection over it, and the
-    %% connection is linked to this process, which is the guest's.
+    %% `max_body_size': on a client h1 stops the connection over it, with a
+    %% reason this process, the guest's, would have had to trap.
     Opts = connect_opts(ConnectTimeout, Scheme,
                         wasi_http_transport:tls_opts(Host, Tls)),
     case h1:connect(Target, Port, Opts) of
         {ok, Conn} ->
+            Mon = monitor(process, Conn),
             %% The h1 client connects asynchronously; wait for the socket so a
             %% connect timeout surfaces as connection-timeout, distinct from the
             %% response timeout `collect` reports, and from an outright refusal.
@@ -45,10 +54,30 @@ request(#{host := Host, port := Port, method := Method, path := Path,
                         send(Conn, Method, Path, Headers, Body, Req, Deadline);
                     {error, Reason} -> {error, connect_error(Reason)}
                 end,
-            _ = h1:close(Conn),
+            ok = close(Conn, Mon),
             Result;
         {error, Reason} ->
             {error, connect_error(Reason)}
+    end.
+
+%% Close the connection, whether or not the server has, and wait for it to
+%% exit: everything it sent is then in the mailbox, ahead of the `DOWN', and
+%% is taken out.
+close(Conn, Mon) ->
+    _ = h1:close(Conn),
+    receive
+        {'DOWN', Mon, process, Conn, _} -> ok
+    after 5000 ->
+        exit(Conn, kill),
+        receive {'DOWN', Mon, process, Conn, _} -> ok end
+    end,
+    flush(Conn).
+
+flush(Conn) ->
+    receive
+        {h1, Conn, _} -> flush(Conn)
+    after 0 ->
+        ok
     end.
 
 send(Conn, Method, Path, Headers, Body, Req, Deadline) ->

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.13.1
+
+Faster, with no new function and no change in behaviour. Processes that call
+one instance share what it prepares, a call into another instance stores its
+state only when the call changed it, and 64-bit arithmetic on small values no
+longer does large-number arithmetic.
 
 ### Changes
 

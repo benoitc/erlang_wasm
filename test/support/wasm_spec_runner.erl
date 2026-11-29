@@ -304,8 +304,8 @@ command(#{<<"type">> := <<"action">>} = C, St) ->
 %% The action must raise a WebAssembly exception that nothing caught.
 %%
 %% The runtime reports that as a trap whose *kind* names it, rather than as a
-%% class of its own -- see `wasm_exec:call/5', which pins the carried values
-%% and then raises `uncaught_exception'. So the kind is what this asserts, and
+%% class of its own -- see `wasm:invoke_at/6', which pins the carried values
+%% and then answers `uncaught_exception'. So the kind is what this asserts, and
 %% asserting the class alone would pass on any trap at all.
 command(#{<<"type">> := <<"assert_exception">>} = C, St) ->
     case enabled(execute, St) andalso St#st.inst =/= undefined of

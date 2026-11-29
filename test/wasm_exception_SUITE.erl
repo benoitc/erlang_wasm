@@ -131,42 +131,38 @@ tags_are_identities_not_types(_Config) ->
 %% compiled and sets it; `$b', interpreted, throws; `c' catches above `$a'.
 %% The handler must see the global as it was at the throw.
 a_global_set_below_a_compiled_frame_is_kept(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        same_in_both_tiers(
-          [{ok, [5, 99]}, {ok, [99]}],
-          ~"(module
-             (tag $e (param i32))
-             (global $g (mut i32) (i32.const 0))
-             (func $b (throw $e (i32.const 5)))
-             (func $a (global.set $g (i32.const 99)) (call $b))
-             (func (export \"c\") (result i32 i32)
-               (block $h (result i32)
-                 (try_table (catch $e $h) (call $a))
-                 (unreachable))
-               (global.get $g))
-             (func (export \"g\") (result i32) (global.get $g)))",
-          [{~"c", []}, {~"g", []}])
-    end).
+    same_in_both_tiers(
+      [{ok, [5, 99]}, {ok, [99]}],
+      ~"(module
+         (tag $e (param i32))
+         (global $g (mut i32) (i32.const 0))
+         (func $b (throw $e (i32.const 5)))
+         (func $a (global.set $g (i32.const 99)) (call $b))
+         (func (export \"c\") (result i32 i32)
+           (block $h (result i32)
+             (try_table (catch $e $h) (call $a))
+             (unreachable))
+           (global.get $g))
+         (func (export \"g\") (result i32) (global.get $g)))",
+      [{~"c", []}, {~"g", []}]).
 
 %% A memory that is not exported keeps its size in the instance record too, so
 %% a `memory.grow' below the compiled frame is the same kind of state.
 a_memory_grown_below_a_compiled_frame_keeps_its_size(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        same_in_both_tiers(
-          [{ok, [5, 3]}, {ok, [3]}],
-          ~"(module
-             (tag $e (param i32))
-             (memory 1)
-             (func $b (throw $e (i32.const 5)))
-             (func $a (drop (memory.grow (i32.const 2))) (call $b))
-             (func (export \"c\") (result i32 i32)
-               (block $h (result i32)
-                 (try_table (catch $e $h) (call $a))
-                 (unreachable))
-               (memory.size))
-             (func (export \"size\") (result i32) (memory.size)))",
-          [{~"c", []}, {~"size", []}])
-    end).
+    same_in_both_tiers(
+      [{ok, [5, 3]}, {ok, [3]}],
+      ~"(module
+         (tag $e (param i32))
+         (memory 1)
+         (func $b (throw $e (i32.const 5)))
+         (func $a (drop (memory.grow (i32.const 2))) (call $b))
+         (func (export \"c\") (result i32 i32)
+           (block $h (result i32)
+             (try_table (catch $e $h) (call $a))
+             (unreachable))
+           (memory.size))
+         (func (export \"size\") (result i32) (memory.size)))",
+      [{~"c", []}, {~"size", []}]).
 
 %% Which segments were dropped is instance state as well. The compiled frame
 %% drops the data segment; `elem.drop' is not compiled, so the element segment
@@ -174,51 +170,47 @@ a_memory_grown_below_a_compiled_frame_keeps_its_size(_Config) ->
 %% dropped segment reads as empty, so initialising one byte or one element from
 %% it traps.
 segments_dropped_below_a_compiled_frame_stay_dropped(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        same_in_both_tiers(
-          [{ok, [5]},
-           {error, trap, out_of_bounds_memory_access},
-           {error, trap, out_of_bounds_table_access}],
-          ~"(module
-             (tag $e (param i32))
-             (memory 1)
-             (table 2 funcref)
-             (data $d \"hello\")
-             (elem $s func $b)
-             (func $b (throw $e (i32.const 5)))
-             (func $drop_elem (elem.drop $s) (call $b))
-             (func $a (data.drop $d) (call $drop_elem))
-             (func (export \"c\") (result i32)
-               (block $h (result i32)
-                 (try_table (catch $e $h) (call $a))
-                 (unreachable)))
-             (func (export \"init_data\")
-               (memory.init $d (i32.const 0) (i32.const 1) (i32.const 1)))
-             (func (export \"init_elem\")
-               (table.init $s (i32.const 0) (i32.const 0) (i32.const 1))))",
-          [{~"c", []}, {~"init_data", []}, {~"init_elem", []}])
-    end).
+    same_in_both_tiers(
+      [{ok, [5]},
+       {error, trap, out_of_bounds_memory_access},
+       {error, trap, out_of_bounds_table_access}],
+      ~"(module
+         (tag $e (param i32))
+         (memory 1)
+         (table 2 funcref)
+         (data $d \"hello\")
+         (elem $s func $b)
+         (func $b (throw $e (i32.const 5)))
+         (func $drop_elem (elem.drop $s) (call $b))
+         (func $a (data.drop $d) (call $drop_elem))
+         (func (export \"c\") (result i32)
+           (block $h (result i32)
+             (try_table (catch $e $h) (call $a))
+             (unreachable)))
+         (func (export \"init_data\")
+           (memory.init $d (i32.const 0) (i32.const 1) (i32.const 1)))
+         (func (export \"init_elem\")
+           (table.init $s (i32.const 0) (i32.const 0) (i32.const 1))))",
+      [{~"c", []}, {~"init_data", []}, {~"init_elem", []}]).
 
 %% Two compiled frames, one calling the other inside the unit, each setting a
 %% global before the call that throws.
 state_set_in_two_compiled_frames_is_kept(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        same_in_both_tiers(
-          [{ok, [5, 11, 22]}],
-          ~"(module
-             (tag $e (param i32))
-             (global $g1 (mut i32) (i32.const 0))
-             (global $g2 (mut i32) (i32.const 0))
-             (func $b (throw $e (i32.const 5)))
-             (func $a1 (global.set $g1 (i32.const 11)) (call $b))
-             (func $a2 (global.set $g2 (i32.const 22)) (call $a1))
-             (func (export \"c\") (result i32 i32 i32)
-               (block $h (result i32)
-                 (try_table (catch $e $h) (call $a2))
-                 (unreachable))
-               (global.get $g1) (global.get $g2)))",
-          [{~"c", []}])
-    end).
+    same_in_both_tiers(
+      [{ok, [5, 11, 22]}],
+      ~"(module
+         (tag $e (param i32))
+         (global $g1 (mut i32) (i32.const 0))
+         (global $g2 (mut i32) (i32.const 0))
+         (func $b (throw $e (i32.const 5)))
+         (func $a1 (global.set $g1 (i32.const 11)) (call $b))
+         (func $a2 (global.set $g2 (i32.const 22)) (call $a1))
+         (func (export \"c\") (result i32 i32 i32)
+           (block $h (result i32)
+             (try_table (catch $e $h) (call $a2))
+             (unreachable))
+           (global.get $g1) (global.get $g2)))",
+      [{~"c", []}]).
 
 %% The catcher is interpreted and calls the compiled `$mid', which sets `$h'
 %% and calls a host function. The host function calls back into the instance
@@ -226,94 +218,88 @@ state_set_in_two_compiled_frames_is_kept(_Config) ->
 %% that nested call sets `$g' and throws. Both writes happened before the throw,
 %% so the handler sees both, and so does the next call.
 a_host_function_between_keeps_what_both_sides_set(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        CallBack = fun(#{instance := I} = Ctx, []) ->
-                           {ok, {wasm_func, F, _}} = wasm:extern(I, ~"t"),
-                           F(Ctx, [])
-                   end,
-        same_in_both_tiers(
-          [{ok, [5, 99, 7]}, {ok, [99, 7]}],
-          ~"(module
-             (import \"host\" \"call_back\" (func $call_back))
-             (tag $e (param i32))
-             (global $g (mut i32) (i32.const 0))
-             (global $h (mut i32) (i32.const 0))
-             (func $b (throw $e (i32.const 5)))
-             (func (export \"t\") (global.set $g (i32.const 7)) (call $b))
-             (func $mid (global.set $h (i32.const 99)) (call $call_back))
-             (func (export \"c\") (result i32 i32 i32)
-               (block $k (result i32)
-                 (try_table (catch $e $k) (call $mid))
-                 (unreachable))
-               (global.get $h) (global.get $g))
-             (func (export \"get\") (result i32 i32)
-               (global.get $h) (global.get $g)))",
-          #{{~"host", ~"call_back"} => CallBack},
-          [{~"c", []}, {~"get", []}])
-    end).
+    CallBack = fun(#{instance := I} = Ctx, []) ->
+                       {ok, {wasm_func, F, _}} = wasm:extern(I, ~"t"),
+                       F(Ctx, [])
+               end,
+    same_in_both_tiers(
+      [{ok, [5, 99, 7]}, {ok, [99, 7]}],
+      ~"(module
+         (import \"host\" \"call_back\" (func $call_back))
+         (tag $e (param i32))
+         (global $g (mut i32) (i32.const 0))
+         (global $h (mut i32) (i32.const 0))
+         (func $b (throw $e (i32.const 5)))
+         (func (export \"t\") (global.set $g (i32.const 7)) (call $b))
+         (func $mid (global.set $h (i32.const 99)) (call $call_back))
+         (func (export \"c\") (result i32 i32 i32)
+           (block $k (result i32)
+             (try_table (catch $e $k) (call $mid))
+             (unreachable))
+           (global.get $h) (global.get $g))
+         (func (export \"get\") (result i32 i32)
+           (global.get $h) (global.get $g)))",
+      #{{~"host", ~"call_back"} => CallBack},
+      [{~"c", []}, {~"get", []}]).
 
 %% The compiled `$mid' sets `$h' and calls a host function that calls back into
 %% the instance with `wasm:call/3' and returns; that call sets `$g'. Only then
 %% does `$mid' call the thrower. What both did happened before the throw.
 a_host_call_that_returned_before_the_throw_keeps_its_state(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        same_in_both_tiers(
-          [{ok, [5, 99, 7]}, {ok, [99, 7]}],
-          ~"(module
-             (import \"host\" \"call_back\" (func $call_back))
-             (tag $e (param i32))
-             (global $g (mut i32) (i32.const 0))
-             (global $h (mut i32) (i32.const 0))
-             (func $b (throw $e (i32.const 5)))
-             (func (export \"set_g\") (global.set $g (i32.const 7)))
-             (func $mid
-               (global.set $h (i32.const 99))
-               (call $call_back)
-               (call $b))
-             (func (export \"c\") (result i32 i32 i32)
-               (block $k (result i32)
-                 (try_table (catch $e $k) (call $mid))
-                 (unreachable))
-               (global.get $h) (global.get $g))
-             (func (export \"get\") (result i32 i32)
-               (global.get $h) (global.get $g)))",
-          #{{~"host", ~"call_back"} => fun set_g_from_the_host/2},
-          [{~"c", []}, {~"get", []}])
-    end).
+    same_in_both_tiers(
+      [{ok, [5, 99, 7]}, {ok, [99, 7]}],
+      ~"(module
+         (import \"host\" \"call_back\" (func $call_back))
+         (tag $e (param i32))
+         (global $g (mut i32) (i32.const 0))
+         (global $h (mut i32) (i32.const 0))
+         (func $b (throw $e (i32.const 5)))
+         (func (export \"set_g\") (global.set $g (i32.const 7)))
+         (func $mid
+           (global.set $h (i32.const 99))
+           (call $call_back)
+           (call $b))
+         (func (export \"c\") (result i32 i32 i32)
+           (block $k (result i32)
+             (try_table (catch $e $k) (call $mid))
+             (unreachable))
+           (global.get $h) (global.get $g))
+         (func (export \"get\") (result i32 i32)
+           (global.get $h) (global.get $g)))",
+      #{{~"host", ~"call_back"} => fun set_g_from_the_host/2},
+      [{~"c", []}, {~"get", []}]).
 
 %% The same, with the thrower in another instance reached through a table.
 a_host_call_before_a_throw_through_a_table_keeps_its_state(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        two_instances(
-          {[{ok, [5, 99, 7]}, {ok, [99, 7]}], [{ok, [77]}]},
-          thrower_wat(),
-          ~"(module
-             (import \"b\" \"e\" (tag $e (param i32)))
-             (import \"b\" \"t\" (table $t 1 funcref))
-             (import \"host\" \"call_back\" (func $call_back))
-             (type $v (func))
-             (global $g (mut i32) (i32.const 0))
-             (global $h (mut i32) (i32.const 0))
-             (func (export \"set_g\") (global.set $g (i32.const 7)))
-             (func $mid
-               (global.set $h (i32.const 99))
-               (call $call_back)
-               (call_indirect $t (type $v) (i32.const 0)))
-             (func (export \"c\") (result i32 i32 i32)
-               (block $k (result i32)
-                 (try_table (catch $e $k) (call $mid))
-                 (unreachable))
-               (global.get $h) (global.get $g))
-             (func (export \"get\") (result i32 i32)
-               (global.get $h) (global.get $g)))",
-          fun(B) ->
-                  {ok, E} = wasm:extern(B, ~"e"),
-                  {ok, T} = wasm:extern(B, ~"t"),
-                  #{{~"b", ~"e"} => E, {~"b", ~"t"} => T,
-                    {~"host", ~"call_back"} => fun set_g_from_the_host/2}
-          end,
-          [{~"c", []}, {~"get", []}], [{~"gb", []}])
-    end).
+    two_instances(
+      {[{ok, [5, 99, 7]}, {ok, [99, 7]}], [{ok, [77]}]},
+      thrower_wat(),
+      ~"(module
+         (import \"b\" \"e\" (tag $e (param i32)))
+         (import \"b\" \"t\" (table $t 1 funcref))
+         (import \"host\" \"call_back\" (func $call_back))
+         (type $v (func))
+         (global $g (mut i32) (i32.const 0))
+         (global $h (mut i32) (i32.const 0))
+         (func (export \"set_g\") (global.set $g (i32.const 7)))
+         (func $mid
+           (global.set $h (i32.const 99))
+           (call $call_back)
+           (call_indirect $t (type $v) (i32.const 0)))
+         (func (export \"c\") (result i32 i32 i32)
+           (block $k (result i32)
+             (try_table (catch $e $k) (call $mid))
+             (unreachable))
+           (global.get $h) (global.get $g))
+         (func (export \"get\") (result i32 i32)
+           (global.get $h) (global.get $g)))",
+      fun(B) ->
+              {ok, E} = wasm:extern(B, ~"e"),
+              {ok, T} = wasm:extern(B, ~"t"),
+              #{{~"b", ~"e"} => E, {~"b", ~"t"} => T,
+                {~"host", ~"call_back"} => fun set_g_from_the_host/2}
+      end,
+      [{~"c", []}, {~"get", []}], [{~"gb", []}]).
 
 set_g_from_the_host(#{instance := I}, []) ->
     {ok, []} = wasm:call(I, ~"set_g", []),
@@ -323,57 +309,53 @@ set_g_from_the_host(#{instance := I}, []) ->
 %% global before calling it; A's interpreted `c' catches. A's handler must see
 %% A's state, never B's, and B must keep what it set before the throw.
 a_catcher_in_another_instance_keeps_both_states(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        two_instances(
-          {[{ok, [5, 99]}, {ok, [99]}], [{ok, [77]}]},
-          thrower_wat(),
-          ~"(module
-             (import \"b\" \"e\" (tag $e (param i32)))
-             (import \"b\" \"a\" (func $b_a))
-             (global $ga (mut i32) (i32.const 0))
-             (func $mid (global.set $ga (i32.const 99)) (call $b_a))
-             (func (export \"c\") (result i32 i32)
-               (block $h (result i32)
-                 (try_table (catch $e $h) (call $mid))
-                 (unreachable))
-               (global.get $ga))
-             (func (export \"ga\") (result i32) (global.get $ga)))",
-          fun(B) ->
-                  {ok, E} = wasm:extern(B, ~"e"),
-                  {ok, A} = wasm:extern(B, ~"a"),
-                  #{{~"b", ~"e"} => E, {~"b", ~"a"} => A}
-          end,
-          [{~"c", []}, {~"ga", []}], [{~"gb", []}])
-    end).
+    two_instances(
+      {[{ok, [5, 99]}, {ok, [99]}], [{ok, [77]}]},
+      thrower_wat(),
+      ~"(module
+         (import \"b\" \"e\" (tag $e (param i32)))
+         (import \"b\" \"a\" (func $b_a))
+         (global $ga (mut i32) (i32.const 0))
+         (func $mid (global.set $ga (i32.const 99)) (call $b_a))
+         (func (export \"c\") (result i32 i32)
+           (block $h (result i32)
+             (try_table (catch $e $h) (call $mid))
+             (unreachable))
+           (global.get $ga))
+         (func (export \"ga\") (result i32) (global.get $ga)))",
+      fun(B) ->
+              {ok, E} = wasm:extern(B, ~"e"),
+              {ok, A} = wasm:extern(B, ~"a"),
+              #{{~"b", ~"e"} => E, {~"b", ~"a"} => A}
+      end,
+      [{~"c", []}, {~"ga", []}], [{~"gb", []}]).
 
 %% The same two instances, but A reaches B's function through a table B
 %% exports, so the call is not an import and nothing settles B's call as an
 %% invocation of its own. B must still keep what it set before the throw.
 a_throw_through_a_table_keeps_the_callee_state(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        two_instances(
-          {[{ok, [5, 99]}, {ok, [99]}], [{ok, [77]}]},
-          thrower_wat(),
-          ~"(module
-             (import \"b\" \"e\" (tag $e (param i32)))
-             (import \"b\" \"t\" (table $t 1 funcref))
-             (type $v (func))
-             (global $ga (mut i32) (i32.const 0))
-             (func $mid (global.set $ga (i32.const 99))
-               (call_indirect $t (type $v) (i32.const 0)))
-             (func (export \"c\") (result i32 i32)
-               (block $h (result i32)
-                 (try_table (catch $e $h) (call $mid))
-                 (unreachable))
-               (global.get $ga))
-             (func (export \"ga\") (result i32) (global.get $ga)))",
-          fun(B) ->
-                  {ok, E} = wasm:extern(B, ~"e"),
-                  {ok, T} = wasm:extern(B, ~"t"),
-                  #{{~"b", ~"e"} => E, {~"b", ~"t"} => T}
-          end,
-          [{~"c", []}, {~"ga", []}], [{~"gb", []}])
-    end).
+    two_instances(
+      {[{ok, [5, 99]}, {ok, [99]}], [{ok, [77]}]},
+      thrower_wat(),
+      ~"(module
+         (import \"b\" \"e\" (tag $e (param i32)))
+         (import \"b\" \"t\" (table $t 1 funcref))
+         (type $v (func))
+         (global $ga (mut i32) (i32.const 0))
+         (func $mid (global.set $ga (i32.const 99))
+           (call_indirect $t (type $v) (i32.const 0)))
+         (func (export \"c\") (result i32 i32)
+           (block $h (result i32)
+             (try_table (catch $e $h) (call $mid))
+             (unreachable))
+           (global.get $ga))
+         (func (export \"ga\") (result i32) (global.get $ga)))",
+      fun(B) ->
+              {ok, E} = wasm:extern(B, ~"e"),
+              {ok, T} = wasm:extern(B, ~"t"),
+              #{{~"b", ~"e"} => E, {~"b", ~"t"} => T}
+      end,
+      [{~"c", []}, {~"ga", []}], [{~"gb", []}]).
 
 %% Nothing catches it, and the export that throws is compiled. Interpreted,
 %% `wasm:call/3' answers the error value; compiled, it must answer the same one
@@ -381,18 +363,14 @@ a_throw_through_a_table_keeps_the_callee_state(_Config) ->
 %% it. This module is loaded from bytes and named by its hash; the next case
 %% takes the other compiled entry.
 an_uncaught_exception_from_compiled_code_is_an_error(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        {ok, M} = wasm:load({wat, uncaught_wat()}),
-        same_in_both_tiers(uncaught_outcomes(), M, #{}, uncaught_calls())
-    end).
+    {ok, M} = wasm:load({wat, uncaught_wat()}),
+    same_in_both_tiers(uncaught_outcomes(), M, #{}, uncaught_calls()).
 
 %% The same, for a module compiled from text, which has no hash and is named by
 %% a reference: generated code is entered through the generational entry.
 an_uncaught_exception_from_a_module_from_text_is_an_error(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        {ok, M} = wasm:compile({wat, uncaught_wat()}),
-        same_in_both_tiers(uncaught_outcomes(), M, #{}, uncaught_calls())
-    end).
+    {ok, M} = wasm:compile({wat, uncaught_wat()}),
+    same_in_both_tiers(uncaught_outcomes(), M, #{}, uncaught_calls()).
 
 uncaught_calls() -> [{~"u", []}, {~"g", []}].
 
@@ -407,64 +385,60 @@ uncaught_outcomes() ->
 %% catches it from another instance; the function an export becomes as an
 %% import still lets the exception through to whoever calls it.
 a_nested_call_still_lets_the_exception_reach_its_handler(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        {ok, M} = wasm:load({wat, uncaught_wat()}),
-        same_in_both_tiers([{ok, [5, 1]}, {ok, [1]}], M, #{},
-                           [{~"c", []}, {~"g", []}]),
-        two_instances(
-          {[{ok, [5]}], [{ok, [1]}]},
-          uncaught_wat(),
-          ~"(module
-             (import \"b\" \"e\" (tag $e (param i32)))
-             (import \"b\" \"u\" (func $u))
-             (func $mid (call $u))
-             (func (export \"c\") (result i32)
-               (block $h (result i32)
-                 (try_table (catch $e $h) (call $mid))
-                 (unreachable))))",
-          fun(B) ->
-                  {ok, E} = wasm:extern(B, ~"e"),
-                  {ok, U} = wasm:extern(B, ~"u"),
-                  #{{~"b", ~"e"} => E, {~"b", ~"u"} => U}
-          end,
-          [{~"c", []}], [{~"g", []}]),
-        [{Interpreted, _}, {Compiled, Entered}] = extern_in_both_tiers(M, ~"u"),
-        ?assertMatch({raised, throw, {wasm_exception, _}}, Interpreted),
-        ?assertMatch({raised, throw, {wasm_exception, _}}, Compiled),
-        entered_on_the_first_call([Entered])
-    end).
+    {ok, M} = wasm:load({wat, uncaught_wat()}),
+    same_in_both_tiers([{ok, [5, 1]}, {ok, [1]}], M, #{},
+                       [{~"c", []}, {~"g", []}]),
+    two_instances(
+      {[{ok, [5]}], [{ok, [1]}]},
+      uncaught_wat(),
+      ~"(module
+         (import \"b\" \"e\" (tag $e (param i32)))
+         (import \"b\" \"u\" (func $u))
+         (func $mid (call $u))
+         (func (export \"c\") (result i32)
+           (block $h (result i32)
+             (try_table (catch $e $h) (call $mid))
+             (unreachable))))",
+      fun(B) ->
+              {ok, E} = wasm:extern(B, ~"e"),
+              {ok, U} = wasm:extern(B, ~"u"),
+              #{{~"b", ~"e"} => E, {~"b", ~"u"} => U}
+      end,
+      [{~"c", []}], [{~"g", []}]),
+    [{Interpreted, _}, {Compiled, Entered}] = extern_in_both_tiers(M, ~"u"),
+    ?assertMatch({raised, throw, {wasm_exception, _}}, Interpreted),
+    ?assertMatch({raised, throw, {wasm_exception, _}}, Compiled),
+    entered_on_the_first_call([Entered]).
 
 %% `$inner' catches what `$b' threw above the compiled `$a', keeps the
 %% exception as an `exnref', sets `$k' and rethrows it with `throw_ref'; the
 %% rethrow crosses the compiled `$a2' on its way to `c'. Every frame's write
 %% happened before the rethrow reached `c'.
 a_rethrown_exception_keeps_what_every_frame_set(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        same_in_both_tiers(
-          [{ok, [5, 99, 22, 3]}],
-          ~"(module
-             (tag $e (param i32))
-             (global $g (mut i32) (i32.const 0))
-             (global $g2 (mut i32) (i32.const 0))
-             (global $k (mut i32) (i32.const 0))
-             (func $b (throw $e (i32.const 5)))
-             (func $a (global.set $g (i32.const 99)) (call $b))
-             (func $inner (local $x exnref)
-               (block $h (result i32 exnref)
-                 (try_table (catch_ref $e $h) (call $a))
-                 (unreachable))
-               (local.set $x)
-               (drop)
-               (global.set $k (i32.const 3))
-               (throw_ref (local.get $x)))
-             (func $a2 (global.set $g2 (i32.const 22)) (call $inner))
-             (func (export \"c\") (result i32 i32 i32 i32)
-               (block $h2 (result i32)
-                 (try_table (catch $e $h2) (call $a2))
-                 (unreachable))
-               (global.get $g) (global.get $g2) (global.get $k)))",
-          [{~"c", []}])
-    end).
+    same_in_both_tiers(
+      [{ok, [5, 99, 22, 3]}],
+      ~"(module
+         (tag $e (param i32))
+         (global $g (mut i32) (i32.const 0))
+         (global $g2 (mut i32) (i32.const 0))
+         (global $k (mut i32) (i32.const 0))
+         (func $b (throw $e (i32.const 5)))
+         (func $a (global.set $g (i32.const 99)) (call $b))
+         (func $inner (local $x exnref)
+           (block $h (result i32 exnref)
+             (try_table (catch_ref $e $h) (call $a))
+             (unreachable))
+           (local.set $x)
+           (drop)
+           (global.set $k (i32.const 3))
+           (throw_ref (local.get $x)))
+         (func $a2 (global.set $g2 (i32.const 22)) (call $inner))
+         (func (export \"c\") (result i32 i32 i32 i32)
+           (block $h2 (result i32)
+             (try_table (catch $e $h2) (call $a2))
+             (unreachable))
+           (global.get $g) (global.get $g2) (global.get $k)))",
+      [{~"c", []}]).
 
 %% The controls. An exported global is a cell, linear memory is written in
 %% place and a table is shared, so none of them lives in the instance record
@@ -472,62 +446,35 @@ a_rethrown_exception_keeps_what_every_frame_set(_Config) ->
 %% alone could not fail on the code before the fix, so the case also carries a
 %% non-exported global, which did not survive it.
 state_outside_the_instance_record_is_unchanged(_Config) ->
-    known(?FUNCTION_NAME, fun() ->
-        same_in_both_tiers(
-          [{ok, [5, 1, 1234, 0, 99]}],
-          ~"(module
-             (tag $e (param i32))
-             (global $x (export \"x\") (mut i32) (i32.const 0))
-             (global $g (mut i32) (i32.const 0))
-             (memory 1)
-             (table $t 1 funcref)
-             (elem declare func $f)
-             (func $f)
-             (func $b
-               (table.set $t (i32.const 0) (ref.func $f))
-               (throw $e (i32.const 5)))
-             (func $a
-               (global.set $x (i32.const 1))
-               (i32.store (i32.const 8) (i32.const 1234))
-               (global.set $g (i32.const 99))
-               (call $b))
-             (func (export \"c\") (result i32 i32 i32 i32 i32)
-               (block $h (result i32)
-                 (try_table (catch $e $h) (call $a))
-                 (unreachable))
-               (global.get $x)
-               (i32.load (i32.const 8))
-               (ref.is_null (table.get $t (i32.const 0)))
-               (global.get $g)))",
-          [{~"c", []}])
-    end).
+    same_in_both_tiers(
+      [{ok, [5, 1, 1234, 0, 99]}],
+      ~"(module
+         (tag $e (param i32))
+         (global $x (export \"x\") (mut i32) (i32.const 0))
+         (global $g (mut i32) (i32.const 0))
+         (memory 1)
+         (table $t 1 funcref)
+         (elem declare func $f)
+         (func $f)
+         (func $b
+           (table.set $t (i32.const 0) (ref.func $f))
+           (throw $e (i32.const 5)))
+         (func $a
+           (global.set $x (i32.const 1))
+           (i32.store (i32.const 8) (i32.const 1234))
+           (global.set $g (i32.const 99))
+           (call $b))
+         (func (export \"c\") (result i32 i32 i32 i32 i32)
+           (block $h (result i32)
+             (try_table (catch $e $h) (call $a))
+             (unreachable))
+           (global.get $x)
+           (i32.load (i32.const 8))
+           (ref.is_null (table.get $t (i32.const 0)))
+           (global.get $g)))",
+      [{~"c", []}]).
 
 %%% ---------------------------------------------- running both tiers ---
-
-%% The cases above that fail on the code they were written against, and why.
-%% Each runs, and a failure is reported as a skip naming the reason; a case
-%% that passes while it is still listed fails, so the list cannot outlive the
-%% fix that empties it.
-known_failures() ->
-    Raises = "an exception leaving a compiled outermost export raises in the "
-             "caller instead of answering an error",
-    #{an_uncaught_exception_from_compiled_code_is_an_error => Raises,
-      an_uncaught_exception_from_a_module_from_text_is_an_error => Raises}.
-
-known(Case, Body) ->
-    case maps:find(Case, known_failures()) of
-        error ->
-            Body();
-        {ok, Why} ->
-            try Body() of
-                _ -> ct:fail({known_failure_passes, Case, Why})
-            catch
-                Class:Reason:Stack ->
-                    ct:log("~p fails as known: ~s~n~p:~p~n~p",
-                           [Case, Why, Class, Reason, Stack]),
-                    {skip, {known_failure, Why}}
-            end
-    end.
 
 %% Every function eligible, compiled on the calling process, and a compile
 %% error raised rather than interpreted: what the specification suite's

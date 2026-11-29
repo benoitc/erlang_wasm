@@ -61,7 +61,7 @@ to, so the interpreted and compiled paths cannot disagree; `%%% exceptions`,
 
 ## Most exports are the ABI of generated code
 
-Of the 35 exports, 25 are there for the code `wasm_core` generates, which
+Of the 34 exports, 25 are there for the code `wasm_core` generates, which
 calls them; no other module in `src/` does. 2 more are read by `wasm_core`
 while it generates:
 
@@ -77,9 +77,9 @@ while it generates:
 Their names and arities are what generated code calls, so changing one changes
 generated code's shape: bump `ABI` in `wasm_jit`, as "Bump the ABI when
 generated code changes shape" in `docs/compiled-tier-internals.md` says. Of
-the rest, `call/5`, `call_toplevel/5`, `open_budget/1`, `close_budget/1` and
-`fresh_mems/1` are called from `wasm`; `init_state/4`, `check_depth/2` and
-`table_func/3` have no caller outside this module.
+the rest, `call/5`, `open_budget/1`, `close_budget/1` and `fresh_mems/1` are
+called from `wasm`; `init_state/4`, `check_depth/2` and `table_func/3` have no
+caller outside this module.
 
 ## Why it stays one module
 
@@ -96,7 +96,7 @@ compiled paths cannot disagree.
 -include("wasm.hrl").
 -include("wasm_exec.hrl").
 
--export([call/5, call_toplevel/5, init_state/4]).
+-export([call/5, init_state/4]).
 -export([open_budget/1, close_budget/1]).
 -export([op1/2, op2/3, load_at/5, store_at/6, global_at/2, set_global_at/4,
          global_ref_at/2, set_global_ref_at/3]).
@@ -144,23 +144,6 @@ call(Inst, Mut, FuncIdx, Args, Opts) ->
         #hostfn{} = H ->
             {Results, St1} = call_host(H, Args, St),
             {ok, Results, St1#st.mut}
-    end.
-
--doc """
-Invoke, converting an escaping exception into an error.
-
-Only your own call is the outermost frame; a nested invocation lets the
-exception keep unwinding, which is what `foreign_call/5` relies on.
-""".
--spec call_toplevel(#inst{}, #mut{}, non_neg_integer(), [term()], map()) ->
-          {ok, [term()], #mut{}}.
-call_toplevel(Inst, Mut, FuncIdx, Args, Opts) ->
-    try call(Inst, Mut, FuncIdx, Args, Opts)
-    catch throw:{wasm_exception, #exn{values = Vs}} ->
-            %% The values go into the error the embedder receives, so they are
-            %% leaving the runtime's sight exactly as a call result would.
-            %% Nothing else would keep them alive.
-            [ok = wasm_heap:pin(Inst#inst.heap, V) || V <- Vs], wasm_error:trap(uncaught_exception, #{values => Vs})
     end.
 
 -spec init_state(#inst{}, #mut{}, [term()], map()) -> #st{}.
@@ -1630,8 +1613,9 @@ unwind_frame(Exn, #st{frames = Frames} = St) ->
     end.
 
 %% Thrown rather than turned into an error here, because this invocation may be
-%% nested inside another instance's call. `call/5' converts it at the outermost
-%% frame, which is the only place it is genuinely uncaught.
+%% nested inside another instance's call. `wasm:call/3' converts it at the
+%% outermost frame, which is the only place it is genuinely uncaught, whichever
+%% tier ran.
 %%
 %% The state goes to the checkpoint first, because the frames that carried it
 %% end here. Whatever catches the exception resumes from it, as a compiled

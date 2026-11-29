@@ -130,6 +130,30 @@ Notes:
   `{error, #{class := malformed}}`.
 - `describe/1` takes the bytes or a component from `prepare/1`.
 
+### Read the custom sections
+
+A component can carry data no instantiation reads: who built it, the names
+of its items, the doc comments of its WIT. They are custom sections.
+`custom_sections/1` lists the ones at the top of the component, in order,
+each as `{Name, Payload}` with the payload as the bytes hold it:
+
+<!-- check: run -->
+```erlang
+{ok, CSections} = wasm_component:custom_sections(DBytes),
+[Name || {Name, _Payload} <- CSections].
+%% => [~"component-name", ~"producers"]
+```
+
+- `producers` names the tools that built the component, and
+  `component-name` the names of its items. `wasm-tools component new`
+  writes both.
+- `package-docs` holds the WIT doc comments. Checked with wasm-tools
+  1.256.0, `wasm-tools component new` does not write it into a component; an
+  encoded WIT package (`wasm-tools component wit wit/ --wasm`) has it. The
+  runtime does not read it: its format is `wit-component`'s.
+- A doc comment is the guest author's text. Show it to a person or a
+  language model as text you do not trust.
+
 ## Name an export
 
 The second argument of `call/4` is the export's name. `exports/1` lists the

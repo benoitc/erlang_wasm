@@ -41,6 +41,7 @@ through `wasm_async`.
 | instantiate, with host imports and options | `instantiate/1`, `instantiate/2`, `instantiate/3` |
 | list the exports | `exports/1` |
 | describe every export and import with its types, without running it | `describe/1` |
+| read the custom sections, such as `producers` | `custom_sections/1` |
 | call an export, sync or async | `call/4`, `call_async/4`, `call_async/5` |
 | check arguments against a signature, as a call does first | `check/2` |
 | return when an async export resolves, and run what it left | `start_async/4`, `start_async/5`, `pump/2` |
@@ -65,7 +66,7 @@ The banners divide the file in this order.
 | `%%% holding cores` | `hold/1` |
 | `%%% decode` | `decode/1`: the section walk, the core modules and the export names |
 | `%%% prepare` | `prepare/1`, `source/1`, and `derive/3`, what instantiation reads from the bytes alone |
-| `%%% describe` | `describe/1`, and `composed_exports/1` for a composed component |
+| `%%% describe` | `describe/1`, and `composed_exports/1` for a composed component; `custom_sections/1` |
 | `%%% instantiate` | `instantiate/3`; `instantiate_valid/4` picks the single-core path or `link_in/3`, which hands linked cores to `wasm_component_link` |
 | `%%% composition` | a component with no top-level core: `instantiate_composed/3` folds `compose_step/2` over its graph |
 | `%%% bridges between components` | one nested component calling another, sync (`bridge/3`) or async (`bridge_async/3`), and how a handle crosses (`to_provider/3`, `from_provider/4`) |
@@ -86,7 +87,8 @@ The banners divide the file in this order.
 -export([decode/1, prepare/1, instantiate/1, instantiate/2, instantiate/3, call/4,
          call_async/4, call_async/5, start_async/4, start_async/5, pump/2,
          destroy/1, destroy/2, drop_resource/3]).
--export([import_fun/2, exports/1, hold/1, source/1, describe/1, check/2]).
+-export([import_fun/2, exports/1, hold/1, source/1, describe/1, check/2,
+         custom_sections/1]).
 -export([snapshot/2, restore/3, acquire/1, release/1]).
 -export([host_new/2, host_new/3, host_get/1, host_update/2, host_drop/1, host_live/0]).
 
@@ -472,6 +474,70 @@ describe_graph(Sec) ->
 decode_msg(not_wasm) -> <<"not a WebAssembly binary">>;
 decode_msg(not_a_component) -> <<"a core module, not a component">>;
 decode_msg(_) -> <<"a section is truncated">>.
+
+-doc """
+The component's top-level custom sections, in the order of the binary, as
+`{Name, Payload}`, with each payload as the bytes hold it. Nothing is
+instantiated and no section is interpreted.
+
+```erlang
+{ok, Sections} = wasm_component:custom_sections(Bin),
+Producers = proplists:get_value(~"producers", Sections).
+```
+
+Which sections a component has depends on its toolchain. Checked with
+wasm-tools 1.256.0: `wasm-tools component new` writes `producers` (the
+tools that built it) and `component-name` (the names of its items), and no
+`package-docs`. `package-docs`, the WIT doc comments, is written into an
+encoded WIT package (`wasm-tools component wit wit/ --wasm`); its format is
+`wit-component`'s, so read it with that. Only the top level is listed: a
+custom section of a nested component or of a core module is part of that
+component's or module's bytes.
+
+Bytes that are not a component, a truncated section, or a section name that
+is not valid UTF-8 give `{error, #{class := malformed}}`.
+""".
+-spec custom_sections(binary() | prepared()) ->
+          {ok, [{binary(), binary()}]} | {error, wasm_error:error()}.
+custom_sections(Comp) ->
+    wasm_error:capture(
+      fun() -> {ok, custom_sections_of(source(Comp))} end).
+
+custom_sections_of(<<16#00, 16#61, 16#73, 16#6d, 16#0d, 16#00, 16#01, 16#00,
+                     Rest/binary>>) ->
+    case wasm_component_link:fold_sections(fun custom_section/3, [], Rest) of
+        {ok, Rev} ->
+            lists:reverse(Rev);
+        {truncated, Id} ->
+            wasm_error:malformed(truncated_section,
+                                 decode_msg(truncated_section),
+                                 #{section => Id})
+    end;
+custom_sections_of(<<16#00, 16#61, 16#73, 16#6d, _/binary>>) ->
+    wasm_error:malformed(not_a_component, decode_msg(not_a_component), #{});
+custom_sections_of(_) ->
+    wasm_error:malformed(not_wasm, decode_msg(not_wasm), #{}).
+
+%% A custom section is section 0: a name, then the payload up to its end.
+custom_section(0, Content, Acc) ->
+    [custom_name(Content) | Acc];
+custom_section(_Id, _Content, Acc) ->
+    Acc.
+
+custom_name(Content) ->
+    try wasm_component_types:plain_name(Content) of
+        {Name, Payload} ->
+            case unicode:characters_to_binary(Name, utf8, utf8) of
+                Name -> {Name, Payload};
+                _ -> bad_custom_section()
+            end
+    catch
+        error:_ -> bad_custom_section()
+    end.
+
+bad_custom_section() ->
+    wasm_error:malformed(malformed_custom_section,
+                         <<"a custom section's name is malformed">>, #{}).
 
 %% An export's name split into what it names. A resource's functions carry
 %% the prefix the Component Model gives them.

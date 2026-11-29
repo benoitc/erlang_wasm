@@ -88,6 +88,10 @@ a directory.
   each request by host name before any lookup, and by address after, so you
   can allow `api.example.com` and refuse private addresses. Without `http`,
   nothing changes.
+- **New: read a component's custom sections.**
+  `wasm_component:custom_sections/1` lists the custom sections at the top of
+  a component, such as `producers`, `component-name` and `package-docs`,
+  with their bytes as they are. They were skipped and out of reach.
 
 ## 0.14.0
 

@@ -299,6 +299,10 @@ returns `{error, {unresolved_export, Name}}`.
   answering an empty space, and refuses an answer that still holds a
   `{typeref, N}`.
 
+`custom_sections/1` walks the top-level sections with
+`wasm_component_link:fold_sections/3`, the same walk `decode/1` makes, and
+keeps section 0, whose content is a name and then the payload.
+
 ## A call
 
 `wasm_component:call/4`, after dispatch, inside `wasm_error:capture/1`:
@@ -650,6 +654,7 @@ freed once. `wasi_nn:close_resource/1` and the clause that calls it in
 | --- | --- |
 | `wasm_component_SUITE` | decode, instantiate, call, the ok and error arms of a `result` |
 | `wasm_component_describe_SUITE` | `describe/1` on each kind of component, and a call with each described signature |
+| `wasm_component_custom_sections_SUITE` | `custom_sections/1`: the toolchain's sections, one added anywhere, malformed ones |
 | `wasm_component_vectors_SUITE` | lift and lower of every WIT type at edge values, spill, bad discriminants |
 | `wasm_canon_prop_SUITE` | generated values round-trip through the Canonical ABI |
 | `wasm_canon_check_prop_SUITE` | generated types: every value passes the argument check and round-trips through memory |
@@ -680,6 +685,7 @@ Run the component suites:
 ```sh
 for s in wasm_component_SUITE \
          wasm_component_describe_SUITE \
+         wasm_component_custom_sections_SUITE \
          wasm_component_vectors_SUITE \
          wasm_canon_prop_SUITE \
          wasm_canon_check_prop_SUITE \

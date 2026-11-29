@@ -513,22 +513,25 @@ handle(fd_fdstat_set_rights, _Ctx, [Fd, Base, Inheriting], _Config, St) ->
     end;
 
 %% Only `NONBLOCK', and only on sockets. A file ignores it because a local read
-%% does not block long enough for the distinction to mean anything, and the
-%% sync flags are accepted and ignored as they always were.
+%% does not block long enough for the distinction to mean anything.
+%%
+%% `DSYNC', `RSYNC' and `SYNC' are refused with `ENOTSUP', here and in
+%% `path_open'. They were recorded and reported back by `fd_fdstat_get' while
+%% every write went on as before, so a guest that asked for synchronous writes
+%% was told it had them and had nothing of the kind. wasmtime refuses them
+%% too, so a guest built for WASI already handles the refusal, and the way to
+%% make a write durable here is `fd_sync' or `fd_datasync'.
 handle(fd_fdstat_set_flags, _Ctx, [Fd, Flags], _Config, St) ->
     case fd_lookup(St, Fd) of
         error -> {errno, ?EBADF};
         {ok, #wasi_fd{type = socket} = E} ->
             NonBlock = (Flags band ?FDFLAGS_NONBLOCK) =/= 0,
             {errno, ?ESUCCESS, fd_put(St, Fd, E#wasi_fd{nonblock = NonBlock})};
+        {ok, #wasi_fd{}} when (Flags band ?SYNCFLAGS) =/= 0 ->
+            {errno, ?ENOTSUP};
         {ok, #wasi_fd{} = E} ->
-            %% Append and the sync flags are what a file can carry. They are
-            %% recorded rather than acted on, and reading them back is what a
-            %% guest checks.
             Append = (Flags band ?FDFLAGS_APPEND) =/= 0,
-            {errno, ?ESUCCESS,
-             fd_put(St, Fd, E#wasi_fd{append = Append,
-                                      syncflags = Flags band ?SYNCFLAGS})}
+            {errno, ?ESUCCESS, fd_put(St, Fd, E#wasi_fd{append = Append})}
     end;
 
 handle(fd_filestat_get, Ctx, [Fd, OutPtr], _Config, St) ->
@@ -644,6 +647,9 @@ handle(path_open, Ctx,
                                       =/= 0,
                          case trailing_slash_ok(Root, Guest) of
                              {error, E} -> {errno, E};
+                             ok when (FdFlags band ?SYNCFLAGS) =/= 0 ->
+                                 %% See `fd_fdstat_set_flags'.
+                                 {errno, ?ENOTSUP};
                              ok ->
                                  open_at(Ctx, Path, Root, Guest, OFlags,
                                          FdFlags, Rights, Inh, Own, Follow,
@@ -1085,10 +1091,9 @@ fill(H, Buf, Total, RiFlags, Timeout) ->
 roflags(_Ctx, none) -> {errno, ?ESUCCESS};
 roflags(Ctx, Ptr) -> write_u32(Ctx, Ptr, 0).
 
-fdflags(#wasi_fd{append = Append, nonblock = NonBlock, syncflags = Sync}) ->
+fdflags(#wasi_fd{append = Append, nonblock = NonBlock}) ->
     (case Append of true -> ?FDFLAGS_APPEND; false -> 0 end) bor
-    (case NonBlock of true -> ?FDFLAGS_NONBLOCK; false -> 0 end) bor
-    Sync.
+    (case NonBlock of true -> ?FDFLAGS_NONBLOCK; false -> 0 end).
 
 %% A non-blocking socket does not wait: a read with nothing there is `EAGAIN',
 %% which is what a program built around `poll_oneoff' expects to see.
@@ -1532,8 +1537,7 @@ open_file(Ctx, Root, Guest, OFlags, FdFlags, Rights, Inh, Own, Follow,
                                      filetype = ?FILETYPE_REGULAR_FILE,
                                      rights = Rights band Inh,
                                      rights_inheriting = Inh,
-                                     handle = H, append = Append,
-                                     syncflags = FdFlags band ?SYNCFLAGS},
+                                     handle = H, append = Append},
                     {Fd, St1} = fd_add(St, Entry),
                     emit_fd(Ctx, OutFdPtr, Fd, St1)
             end

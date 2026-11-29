@@ -23,7 +23,9 @@ all() ->
      a_directory_syncs,
      a_component_syncs_a_file_as_preview_1_does,
      a_component_syncs_a_directory,
-     a_0_3_sync_is_the_same_sync].
+     a_0_3_sync_is_the_same_sync,
+     sync_open_flags_are_refused,
+     sync_descriptor_flags_are_refused].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -113,6 +115,27 @@ a_directory_syncs(Config) ->
           ok = wasm:destroy(RO)
       end).
 
+%% `DSYNC', `RSYNC' and `SYNC' ask for every write to be durable as it is
+%% made, and nothing here does that. They were recorded and reported back by
+%% `fd_fdstat_get' while the writes went on as before, so the guest was told
+%% it had synchronous writes. They are refused, at open and later, and the
+%% file a refused open names is not created.
+sync_open_flags_are_refused(Config) ->
+    I = p1(Config, write),
+    [begin
+         ?assertEqual(?ENOTSUP, open_errno(I, ~"f", ?OFLAGS_CREAT, -1, Flag)),
+         ?assertEqual(?ENOTSUP,
+                      open_errno(I, ~"f", ?OFLAGS_CREAT, -1,
+                                 Flag bor ?FDFLAGS_APPEND))
+     end || Flag <- [?FDFLAGS_DSYNC, ?FDFLAGS_RSYNC, ?FDFLAGS_SYNC]],
+    ?assertNot(filelib:is_file(filename:join(?config(dir, Config), "f"))),
+    Fd = open(I, ~"f", ?OFLAGS_CREAT, -1, 0),
+    [?assertEqual(?ENOTSUP, call(I, ~"set_flags", [Fd, Flag]))
+     || Flag <- [?FDFLAGS_DSYNC, ?FDFLAGS_RSYNC, ?FDFLAGS_SYNC]],
+    ?assertEqual(?ESUCCESS, call(I, ~"set_flags", [Fd, ?FDFLAGS_APPEND])),
+    ?assertEqual(?FDFLAGS_APPEND, fdflags(I, Fd)),
+    ok = wasm:destroy(I).
+
 %%% -------------------------------------------------------- 0.2 and 0.3 ---
 
 %% `sync' and `sync-data' make the durable sync preview 1 makes, each with its
@@ -164,6 +187,24 @@ a_0_3_sync_is_the_same_sync(Config) ->
            end,
     ?assertEqual({Want, [all]}, dir_synced(fun() -> Sync([Dir]) end)).
 
+%% `file-integrity-sync', `data-integrity-sync' and `requested-write-sync'
+%% are refused with `unsupported', as wasmtime refuses them. They were
+%% reported back by `get-flags' and did nothing. 0.3's `open-at' is the same
+%% operation.
+sync_descriptor_flags_are_refused(Config) ->
+    I = p2(Config),
+    [?assertEqual(~"unsupported", p2_open_with(I, ~"f", Bit))
+     || Bit <- [1, 2, 4, 7]],
+    ?assertNot(filelib:is_file(filename:join(?config(dir, Config), "f"))),
+    %% `read' and `write', and nothing else.
+    ?assertEqual(~"ok 3", p2_open_with(I, ~"f", 0)),
+    Imports = wasi_p3_filesystem:filesystem(#{preopen => ?config(dir, Config),
+                                              writable => true}),
+    OpenAt = p3_fun(Imports, ~"open-at"),
+    ?assertEqual({error, {~"unsupported", undefined}},
+                 OpenAt([p3_dir(Config), [], ~"g", [~"create"],
+                         [~"read", ~"write", ~"data-integrity-sync"]])).
+
 %%% ------------------------------------------------------------- helpers ---
 
 %% The `wasifs' component over a writable mount of `Dir'.
@@ -174,6 +215,11 @@ p2(Config) ->
                 wasi_preview2:io()),
     {ok, I} = wasm_component:instantiate(?config(wasifs, Config), Imports),
     I.
+
+p2_open_with(I, Name, Bits) ->
+    {ok, R} = wasm_component:call(I, ~"open-with", {[string, u8], string},
+                                  [Name, Bits]),
+    R.
 
 p2_sync_dir(I, Name, DataOnly) ->
     {ok, R} = wasm_component:call(I, ~"sync-dir", {[string, bool], string},
@@ -227,6 +273,12 @@ open(I, Path, OFlags, Rights, FdFlags) ->
 open_errno(I, Path, OFlags, Rights, FdFlags) ->
     ok = wasm:write_memory(I, 1024, Path),
     call(I, ~"open", [1024, byte_size(Path), OFlags, Rights, FdFlags]).
+
+%% The flags `fd_fdstat_get' reports for `Fd'.
+fdflags(I, Fd) ->
+    ?assertEqual(?ESUCCESS, call(I, ~"fdstat", [Fd])),
+    {ok, <<_Type:8, 0:8, Flags:16/little>>} = wasm:read_memory(I, 64, 4),
+    Flags.
 
 write(I, Fd, Bytes) ->
     ok = wasm:write_memory(I, 4096, Bytes),
@@ -292,6 +344,10 @@ p1_module() -> ~"""
     (func $fd_datasync (param i32) (result i32)))
   (import "wasi_snapshot_preview1" "fd_close"
     (func $fd_close (param i32) (result i32)))
+  (import "wasi_snapshot_preview1" "fd_fdstat_get"
+    (func $fd_fdstat_get (param i32 i32) (result i32)))
+  (import "wasi_snapshot_preview1" "fd_fdstat_set_flags"
+    (func $fd_fdstat_set_flags (param i32 i32) (result i32)))
   (memory (export "memory") 1)
   (func (export "open") (param $p i32) (param $n i32) (param $oflags i32)
         (param $rights i64) (param $fdflags i32) (result i32)
@@ -310,5 +366,9 @@ p1_module() -> ~"""
   (func (export "datasync") (param $fd i32) (result i32)
     (call $fd_datasync (local.get $fd)))
   (func (export "close") (param $fd i32) (result i32)
-    (call $fd_close (local.get $fd))))
+    (call $fd_close (local.get $fd)))
+  (func (export "fdstat") (param $fd i32) (result i32)
+    (call $fd_fdstat_get (local.get $fd) (i32.const 64)))
+  (func (export "set_flags") (param $fd i32) (param $flags i32) (result i32)
+    (call $fd_fdstat_set_flags (local.get $fd) (local.get $flags))))
 """.

@@ -49,6 +49,10 @@ streams a descriptor opens are the `output-stream` and `input-stream` resources
         {flags, [<<"read">>, <<"write">>, <<"file-integrity-sync">>,
                  <<"data-integrity-sync">>, <<"requested-write-sync">>,
                  <<"mutate-directory">>]}).
+%% The descriptor-flags that ask for every write to be durable as it is made,
+%% which `open_at/5' refuses.
+-define(SYNC_FLAGS, [<<"file-integrity-sync">>, <<"data-integrity-sync">>,
+                     <<"requested-write-sync">>]).
 -define(OPEN_RESULT, {result, handle, ?ERROR_CODE}).
 -define(READ_AT_RESULT, {result, {tuple, [{list, u8}, bool]}, ?ERROR_CODE}).
 -define(TYPE_RESULT, {result, ?DESC_TYPE, ?ERROR_CODE}).
@@ -262,8 +266,16 @@ get_directories(Mounts) ->
 %% Open a path under a directory descriptor. Write intent is refused on a
 %% read-only filesystem and otherwise turned into open modes. The path is not
 %% resolved here: wasi_fs:open/3 applies the same sandbox Preview 1 does.
+%%
+%% The three sync flags are refused with `unsupported', as wasmtime refuses
+%% them. They were reported back by `get-flags' while every write went on as
+%% before, so a guest that asked for synchronous writes was told it had them.
+%% A write is made durable with `sync' or `sync-data'.
 open_at(Dir, PathFlags, Path, OpenFlags, DescFlags) ->
+    Sync = [F || F <- ?SYNC_FLAGS, lists:member(F, DescFlags)],
     case wasm_component:host_get(Dir) of
+        {ok, {fs_dir, _}} when Sync =/= [] ->
+            {error, <<"unsupported">>};
         {ok, {fs_dir, {Root, Writable}}} ->
             case write_intent(OpenFlags, DescFlags) of
                 true when not Writable ->
@@ -348,14 +360,10 @@ open_file(Root, W, Path, OpenFlags, DescFlags, WantsWrite, Follow) ->
     end.
 
 %% The descriptor-flags a file ends up with: readable and writable as it was
-%% opened, plus whichever sync flags the guest asked for. A write-only open reports
-%% no read, so a guest can tell it apart.
+%% opened. A write-only open reports no read, so a guest can tell it apart.
 eff_flags(DescFlags, WantsWrite) ->
-    Sync = [F || F <- [<<"file-integrity-sync">>, <<"data-integrity-sync">>,
-                       <<"requested-write-sync">>],
-                 lists:member(F, DescFlags)],
     [<<"read">> || wants_read(DescFlags, WantsWrite)]
-        ++ [<<"write">> || WantsWrite] ++ Sync.
+        ++ [<<"write">> || WantsWrite].
 
 %% Read is implied unless the open is write-only (write wanted, read not named).
 wants_read(DescFlags, WantsWrite) ->

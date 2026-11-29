@@ -1,0 +1,6 @@
+# main 5b47d86
+RESULT functions=18217 compilable=11605 words=14760987 compilable_words=4714730 pct_functions=63.70 pct_words=31.94 wasm=~/.cache/ew-main/_build/default/lib/wasm/ebin/wasm_core.beam
+  refused global_get_ref functions=6609 words=10046101
+  refused global_set_ref functions=3 words=156
+# tier-cell-globals
+RESULT functions=18217 compilable=18217 words=14760987 compilable_words=14760987 pct_functions=100.00 pct_words=100.00 wasm=~/Projects/erlang_wasm/_build/default/lib/wasm/ebin/wasm_core.beam

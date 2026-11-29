@@ -255,10 +255,12 @@ supported({i64_const, _}) -> true;
 %% a literal whatever shape it has.
 supported({f32_const, _}) -> true;
 supported({f64_const, _}) -> true;
-%% A global that another module can observe is a cell rather than an inline
-%% value, and reading one is a different instruction. Out of this subset.
 supported({global_get, _}) -> true;
 supported({global_set, _}) -> true;
+%% A global another module can observe is a cell, which generated code reads
+%% and writes through `wasm_exec', as the interpreter does.
+supported({global_get_ref, _}) -> true;
+supported({global_set_ref, _}) -> true;
 %% `select' carries its optional type annotation, which the interpreter ignores
 %% and so does this: the operands are already the right shape.
 supported({select, _}) -> true;
@@ -358,6 +360,8 @@ touches({call, _}) -> 2;
 touches({call_indirect, _, _}) -> 2;
 touches({global_set, _}) -> 2;
 touches({global_get, _}) -> 1;
+touches({global_set_ref, _}) -> 2;
+touches({global_get_ref, _}) -> 1;
 %% The pure vector operations touch nothing; the four that reach memory do.
 touches({simd_load, _, _, _, _, _}) -> 1;
 touches({simd_store, _, _, _}) -> 2;
@@ -1511,6 +1515,18 @@ instr({global_set, I}, Rest, G0, Exit) ->
     cerl:c_let([M1], call_op(set_global_at,
                              [G0#g.inst, G0#g.mut, cerl:abstract(I), Val]),
                seq(Rest, G2#g{mut = M1}, Exit));
+
+%% A cell holds the value outside `#mut{}', so a write leaves the state as it
+%% was. `pop/1' gives the signed form, the one an importer of the cell reads.
+instr({global_get_ref, I}, Rest, G0, Exit) ->
+    {V, G} = var(G0),
+    cerl:c_let([V], call_op(global_ref_at, [G0#g.mut, cerl:abstract(I)]),
+               seq(Rest, push(V, G), Exit));
+
+instr({global_set_ref, I}, Rest, G0, Exit) ->
+    {Val, G1} = pop(G0),
+    cerl:c_seq(call_op(set_global_ref_at, [G0#g.mut, cerl:abstract(I), Val]),
+               seq(Rest, G1, Exit));
 
 %%% ------------------------------------------------------------------ calls ---
 %%

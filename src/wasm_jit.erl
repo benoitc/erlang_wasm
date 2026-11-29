@@ -153,7 +153,11 @@ moved, because even with all three a refusal still interprets.
 %% 18: at `baseline' every memory access answers one tuple; 17 could answer a
 %% value list whose unused values `no_ssa_opt' let overwrite a used one, so a
 %% unit cached at `baseline' by 17 may compute wrong values.
--define(ABI, 18).
+%%
+%% 19: a function that reads or writes a global another module can observe, a
+%% cell, compiles; generated code calls `wasm_exec:global_ref_at/2' and
+%% `set_global_ref_at/3' for it.
+-define(ABI, 19).
 
 -define(DEFAULT_AFTER, 32).
 

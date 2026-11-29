@@ -180,18 +180,16 @@ functions you actually run.
 The compiler handles: i32 and i64 arithmetic, including division and
 remainder that trap, comparisons, conversions, locals, constants, blocks,
 loops, branches (including `br_table`) and `select`, 32-bit memory loads and
-stores, globals that are not exported mutable globals, direct and indirect
-calls, bulk memory (`memory.copy`, `fill`, `size`, `grow`, `init`,
+stores, globals, direct and indirect calls, bulk memory (`memory.copy`, `fill`, `size`, `grow`, `init`,
 `data.drop`), all float instructions and all SIMD instructions. It does not
 handle exceptions, the garbage-collected types, or 64-bit memories.
 
-**Exporting a mutable global stops every function that reads it from
-compiling.** An exported mutable global is stored as a shared cell instead of
-a plain value, and a function that reads one is refused with
-`{unsupported, global_get_ref}`. Nothing in the module looks different and the
-interpreter gives the right answer, so this is easy to miss. If fewer
-functions compile than you expect, check for exported mutable globals:
-removing the exports brings the functions back.
+**A mutable global that is imported or exported costs more to use.** Another
+module can see it, so it is stored as a shared cell instead of a plain value,
+and compiled code reads and writes it through a table lookup: a read costs
+about 25 ns where a plain global costs under 2. A guest that touches one on
+every call, such as a compiler's stack pointer, pays that each time. If you
+control the module, leave a global unexported unless another module needs it.
 
 **Only the hot set is compiled.** For QuickJS that is 223 of its 1,666
 functions, about 23 seconds of one core in the background. The hot set is

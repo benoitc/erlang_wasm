@@ -11273,3 +11273,61 @@ loaded. The new shape in `wasm_paged_memory_SUITE`'s
 
   The tuple costs 1.3 to 2.1 ns an access, at `baseline` only, which is what
   a worker with `compiled => true` runs.
+
+## Functions that use a shared global compile (2026-11-29)
+
+**What changed.** A mutable global that is imported or exported is a cell, an
+ETS row another module can see, and the tier refused any function that read
+or wrote one (`{unsupported, {global_get_ref, Idx}}`). Generated code now calls
+`wasm_exec:global_ref_at/2` and `set_global_ref_at/3`, which do what the
+interpreter does. `ABI` 19.
+
+**Method.** A Mac mini, Apple M5 Pro, OTP 29.1.3, load at most 1.6. Base
+`main` (`5b47d86`), change `6a0bd32`, each from `git archive`, before the
+baseline fix in the section above, which changes only `baseline`; every row
+here is at `full` or interpreted. Six pairs per
+ordering, a null set first, a fresh VM per run, the 5-minute load below 8 at
+both ends of every run. Gates written before measuring. Raw files:
+`test/audit/raw/cell-globals/`.
+
+**G1.1, the kernel's coverage** (`kcoverage.erl`, unkernel at `a392c071…`,
+`wasm_core:can_compile/2` over every function's unfused IR):
+
+| | functions compilable | IR words compilable | refusals |
+| --- | --- | --- | --- |
+| main | 11,605 of 18,217 (63.7%) | 4,714,730 of 14,760,987 (31.9%) | `global_get_ref` 6,609, `global_set_ref` 3 |
+| change | 18,217 (100%) | 14,760,987 (100%) | none |
+
+The gate was at least 99% of words and no cell refusal: passes.
+
+**G1.2, no drift.** `wasm_jit:dump/1` of QuickJS's whole unit is 360,568,062
+bytes on both sides with one SHA-256 (`quickjs-core.txt`). QuickJS imports and
+exports no global, so this is a regression check, not a proof.
+
+**G1.3 and G1.4, QuickJS compiled** (`qjsbench.erl` from
+`raw/i64-small-values/`, gates `quickjs.py`):
+
+| measure | null | ratio | base | change | gate |
+| --- | --- | --- | ---: | ---: | --- |
+| warm `_start`, median of three | 0.994 / 0.995 | **1.003 / 1.002** | 145.2 ms | 145.3 ms | at most 1.03 |
+| cold compile | 0.995 / 1.002 | **0.995 / 1.006** | 95.0 s | 95.2 s | at most 1.03 |
+| generated module | 1.000 / 1.000 | **equal** | 12,764,144 B | 12,764,144 B | equal |
+
+Every run compiled 223 functions, none failed, and every output was
+`864318946`. All pass.
+
+**G1.5, the price of a cell** (`perinstr` `global` rows, three launches per
+side and tier, `perinstr.txt`), ns per snippet, the median launch:
+
+| row | base, tier on | base, interpreted | change, tier on | change, interpreted |
+| --- | ---: | ---: | ---: | ---: |
+| `global.get` + drop | 1.41 | 5.46 | 1.42 | 5.40 |
+| `global.set` | 15.93 | 22.08 | 14.81 | 22.80 |
+| cell `global.get` + drop | 31.63 | 31.22 | **26.57** | 30.96 |
+| cell `global.set` | 52.90 | 53.59 | **45.51** | 52.95 |
+
+On the base the cell rows run interpreted with the tier on, because the
+function is refused. Compiled, a cell read costs 26.6 ns where a plain global
+costs 1.4: the ETS lookup is the price, and compiling saves only the
+dispatch around it. A guest that touches a cell on every call pays about
+25 ns each time. That is the kernel's case: its stack pointer is a cell.

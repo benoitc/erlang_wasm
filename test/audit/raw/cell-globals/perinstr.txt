@@ -1,0 +1,72 @@
+## side=base tier=on launch=1 load=1.51/1.53
+snippet                     ns/snip   ns/instr
+global.get + drop              1.41       0.70
+global.set                    16.22       8.11
+cell global.get + drop        31.63      15.82
+cell global.set               54.13      27.06
+## side=base tier=on launch=2 load=1.53/1.52
+snippet                     ns/snip   ns/instr
+global.get + drop              1.43       0.72
+global.set                    15.84       7.92
+cell global.get + drop        31.54      15.77
+cell global.set               52.84      26.42
+## side=base tier=on launch=3 load=1.52/1.53
+snippet                     ns/snip   ns/instr
+global.get + drop              1.41       0.70
+global.set                    15.93       7.97
+cell global.get + drop        32.08      16.04
+cell global.set               52.90      26.45
+## side=base tier=off launch=1 load=1.53/1.51
+snippet                     ns/snip   ns/instr
+global.get + drop              5.49       2.74
+global.set                    22.08      11.04
+cell global.get + drop        30.91      15.46
+cell global.set               53.19      26.60
+## side=base tier=off launch=2 load=1.51/1.51
+snippet                     ns/snip   ns/instr
+global.get + drop              5.46       2.73
+global.set                    21.10      10.55
+cell global.get + drop        31.22      15.61
+cell global.set               53.59      26.79
+## side=base tier=off launch=3 load=1.51/1.49
+snippet                     ns/snip   ns/instr
+global.get + drop              5.45       2.72
+global.set                    24.27      12.13
+cell global.get + drop        32.05      16.02
+cell global.set               72.77      36.38
+## side=change tier=on launch=1 load=1.49/1.48
+snippet                     ns/snip   ns/instr
+global.get + drop              1.35       0.68
+global.set                    15.43       7.71
+cell global.get + drop        26.53      13.26
+cell global.set               45.40      22.70
+## side=change tier=on launch=2 load=1.48/1.47
+snippet                     ns/snip   ns/instr
+global.get + drop              1.43       0.72
+global.set                    13.80       6.90
+cell global.get + drop        26.67      13.33
+cell global.set               45.65      22.83
+## side=change tier=on launch=3 load=1.47/1.46
+snippet                     ns/snip   ns/instr
+global.get + drop              1.42       0.71
+global.set                    14.81       7.41
+cell global.get + drop        26.57      13.28
+cell global.set               45.51      22.75
+## side=change tier=off launch=1 load=1.46/1.46
+snippet                     ns/snip   ns/instr
+global.get + drop              5.43       2.71
+global.set                    22.80      11.40
+cell global.get + drop        30.96      15.48
+cell global.set               52.95      26.47
+## side=change tier=off launch=2 load=1.46/1.49
+snippet                     ns/snip   ns/instr
+global.get + drop              5.34       2.67
+global.set                    20.91      10.45
+cell global.get + drop        30.84      15.42
+cell global.set               52.91      26.45
+## side=change tier=off launch=3 load=1.49/1.49
+snippet                     ns/snip   ns/instr
+global.get + drop              5.40       2.70
+global.set                    28.30      14.15
+cell global.get + drop        31.25      15.62
+cell global.set               53.79      26.89

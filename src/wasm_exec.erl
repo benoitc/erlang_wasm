@@ -61,13 +61,13 @@ to, so the interpreted and compiled paths cannot disagree; `%%% exceptions`,
 
 ## Most exports are the ABI of generated code
 
-Of the 33 exports, 23 are there for the code `wasm_core` generates, which
+Of the 35 exports, 25 are there for the code `wasm_core` generates, which
 calls them; no other module in `src/` does. 2 more are read by `wasm_core`
 while it generates:
 
 | group | exports |
 | --- | --- |
-| operations and globals | `op1/2`, `op2/3`, `load_at/5`, `store_at/6`, `global_at/2`, `set_global_at/4` |
+| operations and globals | `op1/2`, `op2/3`, `load_at/5`, `store_at/6`, `global_at/2`, `set_global_at/4`, `global_ref_at/2`, `set_global_ref_at/3` |
 | calls out of a compiled unit | `call_out/7`, `shard_call/8`, `indirect_out/9`, `indirect_index/5`, `unreachable_at/7` |
 | the depth limit | `max_depth/1`, `depth_exhausted/0` |
 | memory | `memory_size_at/2`, `memory_grow_at/5`, `memory_fill_at/6`, `memory_copy_at/8`, `memory_init_at/8`, `data_drop_at/3` |
@@ -98,7 +98,8 @@ compiled paths cannot disagree.
 
 -export([call/5, call_toplevel/5, init_state/4]).
 -export([open_budget/1, close_budget/1]).
--export([op1/2, op2/3, load_at/5, store_at/6, global_at/2, set_global_at/4]).
+-export([op1/2, op2/3, load_at/5, store_at/6, global_at/2, set_global_at/4,
+         global_ref_at/2, set_global_ref_at/3]).
 %% Read by `wasm_core` at generation time, so the width and signedness of an
 %% access are decided once and in one place.
 -export([load_spec/1, store_spec/1]).
@@ -1324,6 +1325,20 @@ set_global_at(#inst{ckpt = Key}, Mu, I, V) ->
     Mu1 = Mu#mut{globals = setelement(I + 1, Mu#mut.globals, V)},
     put(Key, Mu1),
     Mu1.
+
+-doc "Read a global that is a shared cell, as `global_get_ref` does.".
+-spec global_ref_at(#mut{}, non_neg_integer()) -> term().
+global_ref_at(Mu, I) -> wasm_global:get(element(I + 1, Mu#mut.globals)).
+
+-doc """
+Write a global that is a shared cell, as `global_set_ref` does.
+
+No checkpoint, as in the interpreter: the write goes to the cell, which every
+instance sharing it already sees, so a trap after it has nothing to keep.
+""".
+-spec set_global_ref_at(#mut{}, non_neg_integer(), term()) -> ok.
+set_global_ref_at(Mu, I, V) ->
+    wasm_global:set(element(I + 1, Mu#mut.globals), V).
 
 %%% -------------------------------------------------------- bulk memory ---
 %%

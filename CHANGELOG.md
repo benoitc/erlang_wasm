@@ -11,6 +11,12 @@
   worker started with `compiled => true` compiles at this quality. Compiled
   code cached by an earlier version is compiled again. Memory accesses at
   this quality cost about 1 to 2 ns more; the default `full` is unchanged.
+- **Compiled: functions that use a shared global.** A function that read or
+  wrote a mutable global another module can see, because it is imported or
+  exported, never compiled and stayed interpreted. It compiles now. A Linux
+  kernel compiled to WebAssembly exports its stack pointer, which kept two
+  thirds of its code out of the compiled tier; all of it can compile now.
+  Compiled code from an earlier version is not reused and is compiled again.
 
 ## 0.13.1
 

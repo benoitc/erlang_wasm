@@ -118,6 +118,10 @@ main([Tier, Only, What]) ->
          {"call_indirect          ", "(call_indirect (type $void) (i32.const 0))", 2},
          {"global.get + drop      ", "(drop (global.get $g))", 2},
          {"global.set             ", "(global.set $g (local.get $i))", 2},
+         %% `$c' is exported, so it is a cell another module could share: an
+         %% ETS row rather than a slot in the instance's state.
+         {"cell global.get + drop ", "(drop (global.get $c))", 2},
+         {"cell global.set        ", "(global.set $c (local.get $i))", 2},
          {"memory.copy 8B         ", "(memory.copy (i32.const 0) (i32.const 4096) (i32.const 8))", 4},
          {"memory.copy 64B        ", "(memory.copy (i32.const 0) (i32.const 4096) (i32.const 64))", 4},
          {"memory.copy 1024B      ", "(memory.copy (i32.const 0) (i32.const 4096) (i32.const 1024))", 4},
@@ -243,6 +247,7 @@ source(Snippet, K) ->
        " (table 1 1 funcref)\n",
        " (elem (i32.const 0) $empty)\n",
        " (global $g (mut i32) (i32.const 0))\n",
+       " (global $c (export \"c\") (mut i32) (i32.const 0))\n",
        " (func (export \"bench\") (param $n i32) (result i32)\n",
        "  (local $i i32) (local $t i32) (local $u i64) (local $f f64)\n",
        "  (local $h i64) (local $sm i64)\n",

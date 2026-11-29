@@ -38,6 +38,18 @@ a directory.
   is reserved now, and a filesystem that cannot reserve it says so.
 - **Fixed: `fd_advise` accepted any number.** It answers `EBADF` for a
   descriptor that is not open.
+- **Fixed: a guest that uses exceptions could answer differently once
+  compiled.** A module that uses WebAssembly exceptions, such as a C or C++
+  guest built with them for `setjmp`/`longjmp` or C++ `throw`, runs partly
+  compiled, because the functions that throw or catch stay interpreted.
+  When an exception passed through compiled functions before it was caught,
+  the handler lost what those functions had changed: a global such as a C
+  stack pointer, a memory that grew, a dropped segment. When nothing caught
+  it and the export was compiled, `wasm:call/3` raised instead of returning
+  the `uncaught_exception` error. Both now behave as they do interpreted, so
+  the guest gives the same answers once the tier compiles it, minutes into a
+  run, as on its first call. An instance an exception left through a table
+  also keeps what it changed before the throw.
 - **Faster: compiled code on a memory that cannot grow.** A memory whose
   maximum is its size, when that size is a power of two above 1 MiB, is now
   held in one piece, and compiled code reaches any part of it without leaving

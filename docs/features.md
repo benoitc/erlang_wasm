@@ -168,6 +168,15 @@ pass every other test.
 A `throw` crosses instance and host-function boundaries: an exception thrown
 in an imported function is caught by its caller's `try_table`.
 
+**Compiled and interpreted give the same answers.** The compiled tier does
+not compile `try_table`, `throw` or `throw_ref`, so a module that uses them
+runs partly compiled, and an exception can pass through compiled functions on
+its way to a handler. The handler sees the instance as it was at the throw,
+and an exception nothing catches is the same error value in both tiers.
+`wasm_exception_SUITE`'s `compiled_frames` group runs every case both ways;
+[The compiled tier](compiled-tier.md#what-gets-compiled) says what a mixed
+module can rely on.
+
 ### Tail calls
 
 `return_call` and `return_call_indirect` do not grow the call depth: the

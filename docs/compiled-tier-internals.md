@@ -491,6 +491,7 @@ moves.
 | `wasm_jit_lifetime_SUITE` | killed compilers and callers, destroyed instances, more modules than slots, the cache directory rules, profiles, the depth limit |
 | `wasm_jit_bounds_SUITE` | splitting into units, the 8,192 refusal, the heap ceiling and the budget, the diagnostics ring |
 | `wasm_spec_SUITE` | the specification suite through generated code, in `compiled_phase` and `unfused_compiled_phase` |
+| `wasm_exception_SUITE`, `compiled_frames` group | exceptions that cross compiled frames, interpreted and compiled: the state the handler resumes from, uncaught exceptions, imports, tables and host functions in between |
 | `wasm_paged_memory_SUITE` | compiled memory accesses over an image, and the size of an access site |
 | `wasm_file_cache_SUITE` | the eviction that the code cache and the snapshot store share |
 

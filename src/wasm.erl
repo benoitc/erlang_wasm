@@ -88,6 +88,7 @@ as an atom for the module bytes, raises as any Erlang function does;
 -export([pin/2, release/2, release_all/1]).
 -export([snapshot/1, snapshot/2, restore/3, snapshot_info/1]).
 -export([save_snapshot/2, load_snapshot/2]).
+-export([precompile/2, preload/1, preload_app/1]).
 -export([acquire/1, release/1]).
 -export([read_memory/3, write_memory/3, memory_size/1]).
 -export([format_error/1]).
@@ -1333,6 +1334,112 @@ from_file(Bin, Handle, M) ->
 %% module claim and the byte charge, and a term cannot say when it is gone.
 adopt(Image, Handle) ->
     start_owner(Image, Handle).
+
+%%% --------------------------------------------- compiled code ahead of time ---
+
+-doc """
+Compile a module's functions now, into the bytes of a unit file, so a node can
+load compiled code before its first call instead of compiling it in the
+background.
+
+Write the bytes to a file you ship in your release and give it to `preload/1`
+at boot. Takes a handle from `load/1`, because the file names the module by its
+content hash. `Opts`:
+
+- `functions`: `all`, the default, or a list of function indexes, at most
+  4,096. A list is what a large guest needs; `wasm_jit:compiled_functions/1`
+  and `wasm_jit:executed/1` give one.
+- `quality`: `full`, the default, or `baseline`.
+
+A function the compiler refuses is left out, and `Info` says how many:
+`#{compiled := N, left_out := M}`.
+""".
+-spec precompile(module_(), #{functions => all | [non_neg_integer()],
+                              quality => full | baseline}) ->
+          {ok, binary(), #{compiled := non_neg_integer(),
+                           left_out := non_neg_integer()}}
+          | {error, wasm_error:error()}.
+precompile({wasm_module, _} = Handle, Opts) when is_map(Opts) ->
+    with_module(Handle, fun(_H, M) ->
+        case wasm_jit:precompile(M, Opts, wasm_jit:home_slot(M)) of
+            {ok, _, _} = Ok -> Ok;
+            {error, Kind, Ctx} -> {error, err(invalid, Kind, precompile_msg(Kind), Ctx)}
+        end
+    end);
+precompile(_Module, _Opts) ->
+    {error, err(invalid, not_a_handle,
+                ~"precompile/2 takes a handle from load/1", #{})}.
+
+precompile_msg(bad_function) -> ~"not a function of this module that can be compiled";
+precompile_msg(bad_quality) -> ~"quality is full or baseline";
+precompile_msg(too_many_functions) -> ~"more functions than one unit holds";
+precompile_msg(nothing_to_compile) -> ~"none of these functions can be compiled";
+precompile_msg(compile_budget) -> ~"the node's compile budget is in use";
+precompile_msg(_) -> ~"the compile failed".
+
+-doc """
+Load a unit file `precompile/2` wrote, before the module's first call.
+
+Call it from your application's `start/2` or your top supervisor's `init/1`:
+the calling process holds the compiled code while it lives. An instance of the
+module then runs compiled code from its first call when the tier is on for it
+(`compile => true`), including a call that never returns. A miss is never an
+error: the module interprets and the tier compiles it as it would have.
+
+| answer | when |
+| --- | --- |
+| `ok` | loaded, or already loaded |
+| `{miss, not_started}` | the `wasm` application is not running |
+| `{miss, not_read}` | the file could not be read |
+| `{miss, corrupt}` | the file is damaged, or larger than any unit |
+| `{miss, format}` | a unit-file format this runtime does not know |
+| `{miss, abi}`, `{miss, otp_release}`, `{miss, emulator}`, `{miss, architecture}` | built for another runtime |
+| `{miss, loading}` | the tier is compiling this module now |
+| `{miss, slot_busy}` | another module holds the slot it was built for |
+| `{miss, load_failed}` | the code server refused it |
+
+Loading holds up other module loads on the node for as long as it takes, up to
+a few seconds for a large guest, so call it before taking traffic.
+""".
+-spec preload(file:filename_all()) -> ok | {miss, atom()}.
+preload(File) ->
+    case whereis(wasm_code_slots) of
+        undefined ->
+            {miss, not_started};
+        _ ->
+            case filelib:file_size(File) > wasm_unit_file:max_bytes() of
+                true ->
+                    {miss, corrupt};
+                false ->
+                    case file:read_file(File) of
+                        {ok, Bin} -> preload_bytes(Bin);
+                        {error, _} -> {miss, not_read}
+                    end
+            end
+    end.
+
+preload_bytes(Bin) ->
+    try wasm_jit:preload_unit(Bin, self())
+    catch exit:_ -> {miss, not_started}
+    end.
+
+-doc """
+`preload/1` for every module your application declares, as
+`{env, [{wasm_modules, [#{file => "priv/x.wasm"}, ...]}]}` in its `.app` file.
+
+Each unit file is the module's file with `.unit` added, in your application's
+directory, where `scripts/wasm-units.escript` writes it at build time.
+""".
+-spec preload_app(atom()) -> [{string(), ok | {miss, atom()}}].
+preload_app(App) ->
+    case code:lib_dir(App) of
+        {error, _} ->
+            [];
+        Dir ->
+            [{F, preload(filename:join(Dir, F ++ ".unit"))}
+             || #{file := F} <- application:get_env(App, wasm_modules, []),
+                is_list(F)]
+    end.
 
 %%% ----------------------------------------------- extern and export types ---
 

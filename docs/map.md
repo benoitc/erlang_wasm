@@ -107,6 +107,7 @@ into one application.
 | `wasm_core` | the Core Erlang back end: generates and compiles the forms | internal |
 | `wasm_code_slots` | who still uses a piece of generated code, and when its slot is reused | internal |
 | `wasm_code_cache` | compiled code kept on disk across node restarts | internal; `purge/0` supported |
+| `wasm_unit_file` | the on-disk form of compiled code built ahead of time | internal |
 | `wasm_jit_sup` | the processes that compile modules, under supervision | internal |
 
 ### `src/`: the application

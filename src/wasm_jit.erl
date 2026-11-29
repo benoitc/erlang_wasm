@@ -85,6 +85,9 @@ moved, because even with all three a refusal still interprets.
 -export([reentered/0, ensure_counts/0]).
 -export([compiler_loop/0]).
 -export([dump/1, dump/2, tsigs/1]).
+-export([precompile/3, home_slot/1, preload_unit/2]).
+-export([compiled_functions/1, executed/1]).
+-export([abi/0]).
 
 -include("wasm.hrl").
 -include("wasm_exec.hrl").
@@ -967,7 +970,7 @@ build(Inst, _Limits, Mode, Stamp, Unit, [_], [{Mod, Token}], COpts, Cached) ->
                   Cached) of
         {ok, Bin} ->
             {module, Mod} = code:load_binary(Mod, "wasm_generated", Bin),
-            ok = wasm_code_slots:publish(Token),
+            ok = wasm_code_slots:publish(Token, [I || {_, I, _, _} <- Unit]),
             bump(?IX_COMPILED, length(Unit)),
             adopt(Inst, Mod);
         {error, Reason} ->
@@ -1032,7 +1035,8 @@ publish_all(Inst, _Limits, Tokens, Parts, Bins) ->
             %% the calling process, because nothing else was racing the loop.
             _ = [{module, M} = code:load_binary(M, "wasm_generated", B)
                  || {{M, _}, {ok, B}} <- lists:zip(Tokens, Bins)],
-            _ = [ok = wasm_code_slots:publish(T) || {_, T} <- Tokens],
+            _ = [ok = wasm_code_slots:publish(T, [I || {_, I, _, _} <- P])
+                 || {{_, T}, P} <- lists:zip(Tokens, Parts)],
             bump(?IX_COMPILED, lists:sum([length(P) || P <- Parts])),
             adopt(Inst, element(1, hd(Tokens)))
     end.
@@ -1384,6 +1388,235 @@ artifact(Inst, Mod, Unit, Mode, Stamp, Next, Head, Elsewhere, COpts, Cached) ->
                     Ok;
                 Error -> Error
             end
+    end.
+
+%%% ------------------------------------------------------- ahead of time ---
+
+-doc """
+Compile `M`'s functions into one unit for slot `Slot` (0 to 15), as the bytes
+of a unit file (`wasm_unit_file`), without an instance.
+
+`M` is a module from the cache, with a content hash. `Opts` takes `functions`,
+`all` or a list of function indexes, and `quality`, `full` or `baseline`. A
+function the generator refuses is left out; `Info` counts both. It claims no
+slot and loads nothing. `wasm:precompile/2` is the documented way in and picks
+the slot; the build script calls this to choose another.
+""".
+-spec precompile(#module{}, map(), 0..15) ->
+          {ok, binary(), #{compiled := non_neg_integer(),
+                           left_out := non_neg_integer()}}
+          | {error, atom(), map()}.
+precompile(#module{identity = {sha256, Hash}} = M, Opts, Slot)
+  when is_integer(Slot), Slot >= 0, Slot =< 15 ->
+    View = wasm_instance:compile_view(M),
+    All = tuple_to_list(View#inst.funcs),
+    Own = [F#fn.idx || F <- All, is_record(F, fn)],
+    Mode = maps:get(quality, Opts, full),
+    case requested(maps:get(functions, Opts, all), Own, length(All)) of
+        {error, _, _} = E ->
+            E;
+        %% One unit only, never split: a split unit names the next one as a
+        %% literal, and that link is in no key a file could be found by.
+        {ok, Want} when Mode =:= full; Mode =:= baseline ->
+            #{max_funs := Max} = wasm_core:limits(),
+            case length(Want) =< Max of
+                true ->
+                    in_own_process(
+                      fun() -> build_unit(View, Hash, Want, Mode, Slot, Opts)
+                      end);
+                false ->
+                    {error, too_many_functions,
+                     #{requested => length(Want), max => Max}}
+            end;
+        {ok, _} ->
+            {error, bad_quality, #{quality => Mode}}
+    end;
+precompile(_M, _Opts, Slot) ->
+    {error, bad_slot, #{slot => Slot}}.
+
+%% Indexes are the module's, imports first, so an import or a number past the
+%% end names no function that can be compiled.
+requested(all, Own, _N) ->
+    {ok, Own};
+requested(L, Own, N) when is_list(L) ->
+    Ok = maps:from_keys(Own, true),
+    case [I || I <- L, not (is_integer(I) andalso I >= 0 andalso I < N
+                            andalso is_map_key(I, Ok))] of
+        [] -> {ok, lists:usort(L)};
+        Bad -> {error, bad_function, #{functions => lists:sublist(Bad, 10)}}
+    end;
+requested(Other, _Own, _N) ->
+    {error, bad_function, #{functions => Other}}.
+
+build_unit(View, Hash, Want, Mode, Slot, Opts) ->
+    case unit(View, Want) of
+        [] ->
+            {error, nothing_to_compile, #{}};
+        Unit ->
+            Mod = wasm_code_slots:slot_module(Slot + 1),
+            {Words, _} = resolve_max_heap_words(),
+            COpts = case Words of 0 -> #{}; _ -> #{max_heap_words => Words} end,
+            {Budget, _} = resolve_budget(),
+            case wasm_code_slots:acquire(reservation(Budget, COpts), Budget) of
+                {error, busy} ->
+                    {error, compile_budget, #{}};
+                ok ->
+                    try wasm_core:module(Mod, Unit, sigs(View), tsigs(View),
+                                         Mode, Hash, undefined, Mod, #{},
+                                         COpts) of
+                        {ok, Beam} ->
+                            Fs = [Idx || {_, Idx, _, _} <- Unit],
+                            Req = wasm_unit_file:request_digest(
+                                    maps:get(functions, Opts, all)),
+                            {ok, unit_file(Hash, Mode, Slot, Req, Fs, Beam),
+                             #{compiled => length(Fs),
+                               left_out => length(Want) - length(Fs)}};
+                        {error, Why} ->
+                            {error, compile_failed, #{reason => Why}}
+                    after
+                        ok = wasm_code_slots:release_budget()
+                    end
+            end
+    end.
+
+unit_file(Hash, Mode, Slot, Req, Fs, Beam) ->
+    {ok, Vsn} = application:get_key(wasm, vsn),
+    wasm_unit_file:encode(
+      #{hash => Hash, abi => ?ABI, quality => Mode, slot => Slot,
+        emulator => erlang:system_info(emu_flavor),
+        otp => list_to_binary(erlang:system_info(otp_release)),
+        version => list_to_binary(Vsn),
+        architecture =>
+            list_to_binary(erlang:system_info(system_architecture)),
+        request => Req, functions => Fs, beam => Beam}).
+
+-doc """
+The function indexes the tier has compiled for the module behind `Handle`, a
+handle from `wasm:load/1`, across every unit it is split into.
+
+Run your representative requests on a development node with the tier on, wait
+for it (`await/2`), and pass this to `wasm:precompile/2` as `functions`: the
+unit you ship is then the one a warm node would have built. `{error,
+not_compiled}` when nothing is compiled for it.
+""".
+-spec compiled_functions(wasm_module_cache:handle()) ->
+          {ok, [non_neg_integer()]} | {error, not_compiled}.
+compiled_functions({wasm_module, Hash}) ->
+    Id = {sha256, Hash},
+    Names = [N || {N, K, _} <- wasm_code_slots:resident(),
+                  K =:= {Id, ?ABI} orelse
+                  (tuple_size(K) =:= 3 andalso element(1, K) =:= Id
+                   andalso element(2, K) =:= ?ABI)],
+    case [Fs || N <- Names, {ok, Fs} <- [wasm_code_slots:functions(N)]] of
+        [] -> {error, not_compiled};
+        Sets -> {ok, lists:usort(lists:append(Sets))}
+    end.
+
+-doc """
+The function indexes the calling process has run in `Inst`, for a guest whose
+calls never return and so never reach the tier: ask in each process that runs
+it and take the union, for `wasm:precompile/2`'s `functions`.
+
+Empty for a module of 256 functions or fewer, whose functions are prepared up
+front rather than on first call: there it says nothing about what ran.
+""".
+-spec executed(#inst{}) -> [non_neg_integer()].
+executed(Inst) -> lists:usort(wasm_instance:executed(Inst)).
+
+-doc """
+The version of generated code this runtime makes and accepts, which a unit
+file records: `scripts/wasm-units.escript` compares it to decide a unit is
+current.
+""".
+-spec abi() -> pos_integer().
+abi() -> ?ABI.
+
+-doc "The slot, 0 to 15, `M`'s compiled code is built for when nothing asks.".
+-spec home_slot(#module{}) -> 0..15.
+home_slot(#module{identity = Id}) ->
+    wasm_code_slots:home({Id, ?ABI}) - 1.
+
+-doc """
+Load a unit file's bytes into the slot it names and publish it, with `Owner`
+holding a lease on it while it lives. `wasm:preload/1` is the way in.
+
+A file built for another runtime, a slot something else holds, or a load the
+code server refuses is a miss, and the module interprets until the tier
+compiles it, as it would have without the file.
+""".
+-spec preload_unit(binary(), pid()) -> ok | {miss, atom()}.
+preload_unit(Bin, Owner) ->
+    case wasm_unit_file:decode(Bin) of
+        {miss, _} = Miss -> Miss;
+        {ok, Unit} -> preload_checked(Unit, Owner)
+    end.
+
+preload_checked(#{abi := Abi}, _) when Abi =/= ?ABI ->
+    {miss, abi};
+preload_checked(#{hash := Hash, slot := Slot, beam := Beam,
+                  functions := Fs} = U, Owner) ->
+    Here = #{otp => list_to_binary(erlang:system_info(otp_release)),
+             emulator => erlang:system_info(emu_flavor),
+             architecture =>
+                 list_to_binary(erlang:system_info(system_architecture))},
+    case [K || K <- [otp, emulator, architecture],
+               maps:get(K, U) =/= maps:get(K, Here)] of
+        [otp | _] -> {miss, otp_release};
+        [K | _] -> {miss, K};
+        [] -> claim_and_load({{sha256, Hash}, ?ABI}, Slot, Beam, Fs, Owner)
+    end.
+
+claim_and_load(Key, Slot, Beam, Fs, Owner) ->
+    Lease = {manual, {preload, make_ref()}},
+    case wasm_code_slots:claim_slot(Key, Slot + 1, Lease, Owner) of
+        {resident, _} -> ok;
+        loading -> {miss, loading};
+        slot_busy -> {miss, slot_busy};
+        {compile, Mod, Token} ->
+            case load_in_passing(Mod, Beam) of
+                ok ->
+                    case wasm_code_slots:publish(Token, Fs) of
+                        ok -> ok;
+                        stale -> {miss, load_failed}
+                    end;
+                error ->
+                    ok = wasm_code_slots:abort(Token),
+                    {miss, load_failed}
+            end
+    end.
+
+%% A load holds up every other module load on the node and the processes
+%% queued on its scheduler, so it runs in a process of its own under a
+%% deadline: a load that never ends gives its slot back.
+-define(PRELOAD_TIMEOUT, 60_000).
+load_in_passing(Mod, Beam) ->
+    Self = self(),
+    {Pid, Ref} = spawn_monitor(
+                   fun() ->
+                       Self ! {self(), code:load_binary(Mod, "wasm_generated",
+                                                        Beam)}
+                   end),
+    receive
+        {Pid, Loaded} ->
+            demonitor(Ref, [flush]),
+            case Loaded of {module, Mod} -> ok; _ -> error end;
+        {'DOWN', Ref, process, Pid, _} ->
+            error
+    after ?PRELOAD_TIMEOUT ->
+        exit(Pid, kill),
+        receive {'DOWN', Ref, process, Pid, _} -> ok end,
+        receive {Pid, _} -> ok after 0 -> ok end,
+        error
+    end.
+
+%% The lowered bodies and the Core are the largest terms a compile builds, and
+%% they go with this process rather than staying on the caller's heap.
+in_own_process(F) ->
+    Self = self(),
+    {Pid, Ref} = spawn_monitor(fun() -> Self ! {self(), F()} end),
+    receive
+        {Pid, R} -> demonitor(Ref, [flush]), R;
+        {'DOWN', Ref, process, Pid, Why} -> {error, crashed, #{reason => Why}}
     end.
 
 %%% ------------------------------------------------------------ inspection ---

@@ -145,7 +145,9 @@ Flush this file to disk.
 
 Answers `ok` for a descriptor that cannot be synced, such as a pipe. A guest
 that calls `fd_sync` defensively should not be failed for holding something
-that has nothing to flush.
+that has nothing to flush. A regular file or a directory whose filesystem
+cannot sync it answers the error: there the data is not durable, and saying
+`ok` would tell the guest it is.
 """.
 -spec fsync(term()) -> ok | {error, integer()}.
 fsync(_H) -> ?NOT_LOADED.

@@ -177,6 +177,11 @@ static const char *errno_name(int e) {
     case ENOTDIR:      return "enotdir";
     case ENOTEMPTY:    return "enotempty";
     case ENOTSUP:      return "enotsup";
+#if defined(EOPNOTSUPP) && EOPNOTSUPP != ENOTSUP
+    /* One number on Linux, two on macOS, where some filesystems answer this
+     * one for the same refusal. */
+    case EOPNOTSUPP:   return "enotsup";
+#endif
     case ENXIO:        return "enxio";
     case EPERM:        return "eperm";
     case EPIPE:        return "epipe";
@@ -1134,6 +1139,27 @@ static ERL_NIF_TERM ftruncate_nif(ErlNifEnv *env, int argc,
     return enif_make_atom(env, "ok");
 }
 
+/* Whether a failed sync is reported.
+ *
+ * A pipe, a socket or a device cannot be synced and does not need to be:
+ * there is no disk behind it, EINVAL or ENOTSUP is how the kernel says so,
+ * and a guest's defensive fsync on one must not fail. On a regular file or a
+ * directory the same two errors mean the filesystem cannot make the data
+ * durable. Answering `ok' there tells a database its commit is safe when it
+ * is not, so it is reported. Asked under the handle's lock, so `fd' is still
+ * the descriptor that failed. */
+static int sync_error_matters(int fd, int err) {
+    if (err != EINVAL && err != ENOTSUP
+#if defined(EOPNOTSUPP) && EOPNOTSUPP != ENOTSUP
+        && err != EOPNOTSUPP
+#endif
+        )
+        return 1;
+    struct stat st;
+    if (fstat(fd, &st) != 0) return 1;
+    return S_ISREG(st.st_mode) || S_ISDIR(st.st_mode);
+}
+
 static ERL_NIF_TERM fsync_nif(ErlNifEnv *env, int argc,
                               const ERL_NIF_TERM argv[]) {
     file_handle *h;
@@ -1142,12 +1168,12 @@ static ERL_NIF_TERM fsync_nif(ErlNifEnv *env, int argc,
         return enif_make_badarg(env);
     int lerr = handle_lock(h);
     if (lerr != 0) return mk_errno(env, lerr);
-    int rc = fsync(h->fd);
+    int rc;
+    do { rc = fsync(h->fd); } while (rc < 0 && errno == EINTR);
     int serr = (rc < 0) ? errno : 0;
+    if (serr != 0 && !sync_error_matters(h->fd, serr)) serr = 0;
     enif_mutex_unlock(h->lock);
-    /* A pipe or a socket cannot be synced and does not need to be. Reporting
-     * that as a failure would make a guest's defensive fsync fatal. */
-    if (rc < 0 && serr != EINVAL && serr != ENOTSUP) return mk_errno(env, serr);
+    if (serr != 0) return mk_errno(env, serr);
     return enif_make_atom(env, "ok");
 }
 

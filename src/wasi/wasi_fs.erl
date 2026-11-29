@@ -265,7 +265,10 @@ truncate({fallback, IoDev, _}, Len) ->
         {error, R} -> {error, map_posix(R)}
     end.
 
--doc "Flush to disk, answering `ok` for anything with nothing to flush.".
+-doc """
+Flush to disk, answering `ok` for anything with nothing to flush, such as a
+pipe. A regular file the filesystem cannot sync answers the error.
+""".
 -spec sync(handle()) -> ok | {error, non_neg_integer()}.
 sync({native, H}) ->
     case wasi_file_nif:fsync(H) of

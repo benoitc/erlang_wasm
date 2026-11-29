@@ -42,6 +42,7 @@ through `wasm_async`.
 | list the exports | `exports/1` |
 | describe every export and import with its types, without running it | `describe/1` |
 | call an export, sync or async | `call/4`, `call_async/4`, `call_async/5` |
+| check arguments against a signature, as a call does first | `check/2` |
 | return when an async export resolves, and run what it left | `start_async/4`, `start_async/5`, `pump/2` |
 | drop a resource the host holds | `drop_resource/3` |
 | free the instance | `destroy/1`, `destroy/2` |
@@ -70,7 +71,7 @@ The banners divide the file in this order.
 | `%%% bridges between components` | one nested component calling another, sync (`bridge/3`) or async (`bridge_async/3`), and how a handle crosses (`to_provider/3`, `from_provider/4`) |
 | `%%% drops and the entry core` | `drop_fun/1`, which reads `resource_closer` and `resource_predrop`; `start/6`, which builds the single core |
 | `%%% snapshots` | `snapshot/2`, `acquire/1`, `release/1`, `restore/3` |
-| `%%% destroy and calls` | `destroy/1`, `destroy/2`, `exports/1`, `call/4` |
+| `%%% destroy and calls` | `destroy/1`, `destroy/2`, `exports/1`, `call/4`, `check/2` |
 | `%%% host boundary` | checking and translating handles on a call: `handle_sig/4`, `lower_handles/3`, `lift_handles/3`, `with_loans/2` |
 | `%%% async calls` | `call_async/5`, `start_async/5`, `pump/2`, and the callback loop, `drive/5` |
 | `%%% host imports and drops` | `import_fun/2`, `drop_resource/3` |
@@ -85,7 +86,7 @@ The banners divide the file in this order.
 -export([decode/1, prepare/1, instantiate/1, instantiate/2, instantiate/3, call/4,
          call_async/4, call_async/5, start_async/4, start_async/5, pump/2,
          destroy/1, destroy/2, drop_resource/3]).
--export([import_fun/2, exports/1, hold/1, source/1, describe/1]).
+-export([import_fun/2, exports/1, hold/1, source/1, describe/1, check/2]).
 -export([snapshot/2, restore/3, acquire/1, release/1]).
 -export([host_new/2, host_new/3, host_get/1, host_update/2, host_drop/1, host_live/0]).
 
@@ -1608,6 +1609,12 @@ Call a lifted export, lowering `Args` and lifting the result by `Sig`.
 `Sig` is `{Params, Result}` of Canonical ABI value descriptors (see `wasm_canon`).
 The post-return function the export's lift declares runs after the result is
 lifted.
+
+Each argument is checked against its descriptor first, as `check/2` does. One
+that does not fit, an integer out of its range for instance, is
+`{error, #{class := invalid, kind := bad_argument}}`, and the guest does not
+run. A value a host function returns to the guest is checked the same way,
+and one that does not fit traps the call with kind `host_error`.
 """.
 -spec call(instance(), binary(),
            {[wasm_canon:desc()], wasm_canon:desc() | none}, [term()]) ->
@@ -1620,12 +1627,43 @@ call(#{} = I, Export, {Params, Result}, Args) ->
     %% or a malformed argument would otherwise raise. `capture/1` turns any such throw
     %% or raw crash into an `{error, _}` value, so nothing raises to the caller (a guest
     %% exception in flight still passes through, to unwind to an outer handler).
+    %% The arguments are checked first, so lowering never masks, wraps or
+    %% half-writes a value that does not fit, and the guest does not run.
     Enc = maps:get(Export, maps:get(str_enc, I, #{}), utf8),
     wasm_error:capture(
       fun() ->
-          wasm_canon:with_string_encoding(
-            Enc, fun() -> do_call(I, Export, {Params, Result}, Args) end)
+          case wasm_canon:check(Params, Args) of
+              ok ->
+                  wasm_canon:with_string_encoding(
+                    Enc,
+                    fun() -> do_call(I, Export, {Params, Result}, Args) end);
+              {error, _} = Bad ->
+                  Bad
+          end
       end).
+
+-doc """
+Check `Args` against the parameters of `Sig` as `call/4` checks them before it
+lowers anything: `ok`, or the error `call/4` would answer, with class `invalid`
+and kind `bad_argument`. No component is needed, so you can check a request
+before you spawn or queue the call that will make it.
+
+```erlang
+ok = wasm_component:check({[u8, string], none}, [255, ~"ok"]),
+{error, #{kind := bad_argument, ctx := #{path := [0], got := 256}}} =
+    wasm_component:check({[u8, string], none}, [256, ~"ok"]).
+```
+
+`ctx` says where the value is and what was expected: `wasm_canon:check/2`
+has the keys. A `Sig` that is not `{Params, Result}` is an error too.
+""".
+-spec check({[wasm_canon:desc()], wasm_canon:desc() | none}, [term()]) ->
+          ok | {error, wasm_error:error()}.
+check(Sig, Args) ->
+    wasm_error:capture(fun() ->
+                               {Params, _Result} = Sig,
+                               wasm_canon:check(Params, Args)
+                       end).
 
 %% A composed component has no core of its own: an export is provided by one of
 %% the instantiated nested components, so the call goes to that sub-instance's
@@ -1970,7 +2008,34 @@ stream), `{timeout, Pending}`, or `{error, Reason}` when a task traps.
 pump(#{}, Timeout) ->
     wasm_error:capture(fun() -> wasm_async:pump(Timeout) end).
 
-do_call_async(I, Export, {Params, Result}, Args, Opts, Mode) ->
+do_call_async(I, Export, {Params, _Result} = Sig, Args, Opts, Mode) ->
+    case check_async_args(Params, Args) of
+        ok -> do_call_async_1(I, Export, Sig, Args, Opts, Mode);
+        {error, _} = Bad -> Bad
+    end.
+
+%% The arguments of an async call, checked as `call/4' checks them, but for
+%% a `future' or `stream' parameter, which takes the forms `call_async/5'
+%% documents (`prepare_async_param/2').
+check_async_args(Params, Args) when is_list(Params), is_list(Args),
+                                    length(Params) =:= length(Args) ->
+    check_each(Params, Args, 0);
+check_async_args(Params, Args) ->
+    wasm_canon:check(Params, Args).
+
+check_each([{K, _} | Ps], [_ | As], I) when K =:= stream; K =:= future ->
+    check_each(Ps, As, I + 1);
+check_each([P | Ps], [A | As], I) ->
+    case wasm_canon:check_value(P, A) of
+        ok ->
+            check_each(Ps, As, I + 1);
+        {error, #{ctx := #{path := Path} = Ctx} = E} ->
+            {error, E#{ctx := Ctx#{path := [I | Path]}}}
+    end;
+check_each([], [], _I) ->
+    ok.
+
+do_call_async_1(I, Export, {Params, Result}, Args, Opts, Mode) ->
     case async_entry(I, Export) of
         {ok, Inst, LiftName, Callback} ->
             Comp = maps:get(res_id, I, undefined),
@@ -2244,6 +2309,7 @@ import_fun({Params, Result}, Fun) ->
         Inst = maps:get(instance, Ctx),
         {Terms, Rest} = wasm_canon:lift_params(Inst, Params, Flats),
         Value = Fun(Terms),
+        ok = wasm_canon:check_host_result(Result, Value),
         lower_import_result(Inst, Result, Rest, Value)
     end.
 

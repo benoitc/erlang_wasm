@@ -11545,3 +11545,75 @@ pull request; `asm.txt` is taken from the pull request's own commits.
 `asm.py` with `asm.txt`, `manifest.json`, `results.json` and
 `confirm-g4.json` with every pair, its loads and attempts, and
 `summary.txt`, what the first run printed.
+
+## Checking a component call's arguments (2026-11-30)
+
+`wasm_component:call/4` now checks every argument against its descriptor
+before it lowers anything, and checks what a host function returns before it
+goes back to the guest. The question is what that walk costs a call.
+
+**Method.** Base `cafcc30` (`main` after #177); change, the commit that adds
+the check, with `describe/1` below it on the branch. Each side built by
+`git archive` (`run.sh`, base given as `BASE`), every run a fresh emulator
+on the Mac mini, six pairs per ordering, base first and change first, a null
+set (base against base) before each arm, a run counted only if the 5-minute
+load average was below 8 at both ends. The arm is
+`bench/paths/checkbench.erl`; the driver is
+`test/audit/raw/component-check/gates.py`.
+
+**Gates, written before measuring.** Median of the paired ratios, change
+over base, in each ordering; both must pass. Null: 0.95 to 1.05, neither side
+bimodal.
+
+| gate | arm | limit |
+| --- | --- | --- |
+| G1 | `record`: `echo-point`, a record of two `s32`, both ways | at or below 1.03 |
+| G2 | `host`: `read-add`, one host function whose `u32` result is checked | at or below 1.03 |
+| G3 | `strings`: `echo-list-string`, 64 strings of 64 bytes | at or below 1.10 |
+| G4 | `string`: `echo-string`, one string of 15 KiB | at or below 1.15 |
+
+**First run, change `8f93fa0`.**
+
+| arm | null | change / base | base | change |
+| --- | --- | --- | ---: | ---: |
+| `record` | 1.010 / 1.012 | 1.071 / 1.076, failed | 2,566 ns | 2,760 ns |
+| `host` | 0.999 / 0.983 | 1.032 / 1.026, failed | 600 ns | 615 ns |
+| `strings` | 0.995 / 0.998 | **0.993 / 0.982** | 916.6 us | 902.4 us |
+| `string` | 1.022 / 1.009 | 1.204 / 1.211, failed | 37.5 us | 45.1 us |
+
+**Where G1's 194 ns went.** Not into the check: `checkparts.erl`, the check
+alone in a loop, gives 27.6 ns for that record, 4.7 ns for two `s32` and
+16.4 ns for a 15-byte string. `checkbench record` on the commit below it,
+`describe/1` alone, three launches each: base 2,555 to 2,637 ns,
+`describe/1` 2,727 to 2,860 ns, both 2,754 to 2,864 ns. `describe/1` resolves
+the type references in the signatures the runtime reads from the binary, and
+the walk that finds resource handles in a call's arguments and result
+(`wasm_component:walk/3`) went past a type reference at once but rebuilds a
+record field by field. A signature with no `own` or `borrow` in it has
+nothing for that walk to do, so it is now marked once at instantiation and a
+call to it skips the walk.
+
+**Second run, with that fix, change `d47ef26`.**
+
+| arm | null | change / base | base | change |
+| --- | --- | --- | ---: | ---: |
+| `record` | 1.012 / 1.006 | **0.960 / 0.932** | 2,782 ns | 2,634 ns |
+| `host` | 0.989 / 1.007 | **0.978 / 0.941** | 647 ns | 622 ns |
+| `strings` | 0.996 / 1.002 | **0.995 / 0.990** | 902.8 us | 893.5 us |
+| `string` | 0.998 / 1.013 | 1.182 / 1.175, failed | 37.3 us | 44.1 us |
+
+**What it says.** G1, G2 and G3 pass. G4 fails: a 15 KiB string costs 6.7 us
+more, which is one more pass of `unicode:characters_to_binary/3` over it,
+about 0.45 ns a byte. The call already made one pass, on the result; it now
+makes one on the argument too, before anything reaches the guest. That pass
+is the check itself: a string that is not valid UTF-8 cannot be written in
+the encoding a guest declares, and a guest that trusts its strings goes
+wrong far from the call that broke it. The maintainer kept the check, and G4
+stays failed here.
+
+Both runs predate the branch's rebase onto #178, #179 and #180, which change
+neither `wasm_component` nor `wasm_canon`.
+
+**Raw.** `test/audit/raw/component-check/`: `gates.py`, `run.sh`,
+`checkparts.erl`, and `run1/` and `run2/`, each with `manifest.txt`,
+`gates.json` holding every pair, and `gates.txt`.

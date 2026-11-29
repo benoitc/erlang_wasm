@@ -1224,6 +1224,7 @@ sync_result(Inst, Result, Rest, Value) ->
             write_return_area(Inst, Result, Rest, Value),
             {ok, []};
         false ->
+            ok = wasm_canon:check_host_result(Result, Value),
             {ok, wasm_canon:lower_value(Inst, Result, Value)}
     end.
 
@@ -1249,7 +1250,11 @@ start_subtask_1(Result, Rest, Value, PFun) ->
 
 write_return_area(_Inst, none, _Rest, _Value)      -> ok;
 write_return_area(_Inst, _Result, [undefined | _], _V) -> ok;
-write_return_area(Inst, Result, [RetPtr | _], V)   -> wasm_canon:store_value(Inst, Result, RetPtr, V);
+write_return_area(Inst, Result, [RetPtr | _], V)   ->
+    %% What a host function returns is checked before it reaches the guest's
+    %% memory, as `wasm_component:import_fun/2' checks it.
+    ok = wasm_canon:check_host_result(Result, V),
+    wasm_canon:store_value(Inst, Result, RetPtr, V);
 write_return_area(_Inst, _Result, [], _Value)      -> ok.
 
 -doc """

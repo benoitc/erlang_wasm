@@ -65,6 +65,20 @@ a directory.
   parameter names included, read from the bytes without running the
   component. You no longer have to write each signature you pass to
   `call/4` by hand: take it from the description.
+- **Fixed: arguments that do not fit their type are refused.** `call/4`,
+  `call_async/4` and `start_async/4` changed a value that did not fit
+  without saying so: 256 passed as a `u8` reached the guest as 0, a negative
+  `u32` wrapped around, and a char or a string that was not valid Unicode
+  went in as it was. A call now checks every argument first, and one that
+  does not fit is an error that says which argument, and where inside it, was
+  wrong; the guest does not run. A value a host function returns is checked
+  the same way. `wasm_component:check/2` runs the check alone. This changes
+  what you get back: see [Upgrading](docs/upgrading.md).
+- **Fixed: two values that could not be passed to a component.** An
+  `option`, `result` or variant argument whose case leaves a floating-point
+  slot unused, such as `none` for an `option<f64>`, was refused or crashed
+  the call; and `flags` with more than 32 names were passed in the wrong
+  form. Both now reach the guest as the Component Model lays them out.
 
 ## 0.14.0
 

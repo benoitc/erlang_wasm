@@ -304,6 +304,7 @@ returns `{error, {unresolved_export, Name}}`.
 `wasm_component:call/4`, after dispatch, inside `wasm_error:capture/1`:
 
 ```text
+  wasm_canon:check/2                      arguments against their descriptors
   with_string_encoding(export's encoding)
     with_instance(res_id)                 resource table current
       target_for(Export)                  {CoreInstance, CoreName}
@@ -321,6 +322,12 @@ returns `{error, {unresolved_export, Name}}`.
 - **Target.** The linker's `export_targets` is used first, because two cores
   can export the same name. Next, the export map gives the core function's
   name. Last, the runtime uses the export's own name on the core that has it.
+- **Checking.** `wasm_canon:check/2` walks the arguments against their
+  descriptors before anything else, and the call answers `bad_argument`
+  when one does not fit. The walk builds nothing; only a value that fails is
+  walked again, by `locate/3`, for the path. `import_fun/2` and the async
+  lowers in `wasm_async` check a host function's result the same way, with
+  `check_host_result/2`, before it is lowered.
 - **Lowering.** Up to 16 flat values (`MAX_FLAT_PARAMS`) are passed directly.
   With more, the parameters are stored in guest memory as one tuple, and one
   pointer is passed. Strings and lists are written into memory allocated by
@@ -627,7 +634,9 @@ freed once. `wasi_nn:close_resource/1` and the clause that calls it in
 **A canonical type.** Every layer has to agree on it:
 
 1. `wasm_canon`: add it to `desc()`, then to `flat_types/1`, `size_align/1`
-   and the private lower, lift, store and load clauses.
+   and the private lower, lift, store and load clauses, and to `valid/2` and
+   `locate/3`, the argument check, which refuses a descriptor it does not
+   know.
 2. `wasm_component_types`: decode its type byte in `valtype`, so lift
    validation, bridges and handle checks see it.
 3. `wasm_component`: if it can contain a handle, add a `walk` clause.
@@ -643,6 +652,8 @@ freed once. `wasi_nn:close_resource/1` and the clause that calls it in
 | `wasm_component_describe_SUITE` | `describe/1` on each kind of component, and a call with each described signature |
 | `wasm_component_vectors_SUITE` | lift and lower of every WIT type at edge values, spill, bad discriminants |
 | `wasm_canon_prop_SUITE` | generated values round-trip through the Canonical ABI |
+| `wasm_canon_check_prop_SUITE` | generated types: every value passes the argument check and round-trips through memory |
+| `wasm_component_check_SUITE` | the argument check: every bound, chars, UTF-8, shapes, the path, host results |
 | `wasm_component_string_SUITE` | the utf16 and latin1+utf16 encodings |
 | `wasm_component_import_SUITE` | host imports by `{Interface, Field}`, `import_fun/2`, a missing import |
 | `wasm_component_version_SUITE` | a versioned import resolves to a bare host key, a 0.3 import to its own, an async import off the linker |
@@ -671,6 +682,8 @@ for s in wasm_component_SUITE \
          wasm_component_describe_SUITE \
          wasm_component_vectors_SUITE \
          wasm_canon_prop_SUITE \
+         wasm_canon_check_prop_SUITE \
+         wasm_component_check_SUITE \
          wasm_component_string_SUITE \
          wasm_component_import_SUITE \
          wasm_component_version_SUITE \

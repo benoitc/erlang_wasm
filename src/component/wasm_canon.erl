@@ -32,6 +32,14 @@ host holds, not from guest bytes. A resource is an `{own, T}` or `{borrow, T}`
 descriptor whose value is the handle `wasm_resources` minted. A parameter list
 that flattens past `MAX_FLAT_PARAMS` is stored in memory as one tuple and passed
 as a pointer, as the specification says.
+
+Lowering trusts its values: `check/2` runs first, on the arguments of a call,
+and `check_host_result/2` on what a host function returns. Each accepts
+exactly the shapes above, which are the shapes lifting produces, with an
+integer in the range of its width, a char that is a Unicode scalar value and a
+string that is valid UTF-8. A case or a result arm with no type takes
+`undefined`, or `none`. The check walks a value without building anything; only
+a value that fails is walked again, by `locate/3`, to say where.
 """.
 
 -export([lower_params/3, lift_result/3, size_align/1, flat_types/1]).
@@ -40,6 +48,7 @@ as a pointer, as the specification says.
 -export([params_spill/1, lift_async_params/3]).
 -export([with_realloc/2, with_string_encoding/2]).
 -export([no_leave/1, may_leave/0]).
+-export([check/2, check_value/2, check_host_result/2]).
 
 -export_type([desc/0]).
 
@@ -142,8 +151,12 @@ lower_flat(Inst, {tuple, Ds}, Tuple) ->
                   || {D, I} <- lists:zip(Ds, lists:seq(1, length(Ds)))]);
 lower_flat(_Inst, {enum, Names}, Name) ->
     [index_of(Name, Names)];
+%% One i32 for each 32 flags, the first holding flags 0 to 31, as
+%% `flat_types/1' counts them.
 lower_flat(_Inst, {flags, Names}, Set) ->
-    [flags_bits(Names, Set)];
+    Bits = flags_bits(Names, Set),
+    [(Bits bsr (32 * W)) band 16#FFFFFFFF
+     || W <- lists:seq(0, (length(Names) + 31) div 32 - 1)];
 lower_flat(Inst, {option, D}, Opt) ->
     lower_variant(Inst, opt_cases(D), opt_to_variant(Opt));
 lower_flat(Inst, {result, OkD, ErrD}, R) ->
@@ -164,11 +177,17 @@ lower_variant(Inst, Cases, {Name, Payload}) ->
     [Disc | coerce_join(PayFlat, PayTypes, Joined)].
 
 %% Widen each payload value into its joined slot (a wider or reinterpreted core
-%% type), and pad the slots the shorter cases do not fill with zero.
+%% type), and pad the slots the shorter cases do not fill with zero. The zero
+%% has the slot's type: an integer 0 in a float slot is refused as a core
+%% argument, and an enclosing variant cannot reinterpret it as float bits.
 coerce_join(_Vals, _Types, []) -> [];
-coerce_join([], [], [_Slot | Slots]) -> [0 | coerce_join([], [], Slots)];
+coerce_join([], [], [Slot | Slots]) ->
+    [zero(Slot) | coerce_join([], [], Slots)];
 coerce_join([V | Vs], [T | Ts], [Slot | Slots]) ->
     [coerce(V, T, Slot) | coerce_join(Vs, Ts, Slots)].
+
+zero(F) when F =:= f32; F =:= f64 -> 0.0;
+zero(_I) -> 0.
 
 %% A float is reinterpreted to its integer bits through `wasm_num`, which handles
 %% infinities and NaN (the runtime carries them as `infinity`/`neg_infinity`/`{nan, _, _}`,
@@ -180,6 +199,315 @@ coerce(V, f32, i64) -> wasm_num:f32_to_bits(V);
 coerce(V, i32, i64) -> V band 16#FFFFFFFF;
 coerce(V, f64, _)   -> wasm_num:f64_to_bits(V);
 coerce(V, _T, _S)   -> V.
+
+%%% -------------------------------------------------------------- checks ---
+
+-doc """
+Check each of `Values` against its descriptor in `Descs`, before anything is
+lowered: `ok`, or `{error, Error}` for the first value that does not fit,
+with class `invalid` and kind `bad_argument`.
+
+`ctx` holds:
+
+- `path`: where the value is, the parameter's position first (from 0), then a
+  record field's name, a list or tuple index (from 0), `{case, Name}` for a
+  variant's payload, and `some`, `ok` or `error`;
+- `expected`: the descriptor the value should fit;
+- `got`: the value when it is an integer, a float or an atom, else its type
+  (`binary`, `list`, `map`, `tuple` and so on), so a large value is never
+  copied into the error, and `missing` for a record field that is not there.
+
+A name that is not one of the type's (a variant case, an enum case, a flag, a
+record field) is in `ctx` under `name`, or `field` for a record. A list of
+values of the wrong length has `path => []`, and the two lengths as
+`expected` and `got`.
+""".
+-spec check([desc()], [term()]) -> ok | {error, wasm_error:error()}.
+check(Descs, Values) ->
+    case valid_params(Descs, Values) of
+        true -> ok;
+        false -> {error, bad_argument(locate_params(Descs, Values))}
+    end.
+
+-doc """
+As `check/2`, for one value, with a path from the value itself: `[]` when the
+value is what does not fit.
+""".
+-spec check_value(desc(), term()) -> ok | {error, wasm_error:error()}.
+check_value(Desc, Value) ->
+    case valid(Desc, Value) of
+        true -> ok;
+        false -> {error, bad_argument(locate(Desc, Value, []))}
+    end.
+
+-doc """
+Check what a host function returns before it is lowered into the guest. A
+value that does not fit is the host's fault, not the guest's: it traps with
+kind `host_error`, the `ctx` of `check_value/2` and its message as `reason`.
+""".
+-spec check_host_result(desc() | none, term()) -> ok.
+check_host_result(none, _Value) ->
+    ok;
+check_host_result(Desc, Value) ->
+    case valid(Desc, Value) of
+        true ->
+            ok;
+        false ->
+            #{msg := Msg, ctx := Ctx} = bad_argument(locate(Desc, Value, [])),
+            wasm_error:trap({host_error, bad_result}, Ctx#{reason => Msg})
+    end.
+
+valid_params([D | Ds], [V | Vs]) -> valid(D, V) andalso valid_params(Ds, Vs);
+valid_params([], []) -> true;
+valid_params(_, _) -> false.
+
+%% Whether `V' fits `D'. It allocates nothing, so a call whose arguments fit
+%% pays one walk of them.
+valid(u8, V) -> is_integer(V) andalso V >= 0 andalso V =< 16#FF;
+valid(u16, V) -> is_integer(V) andalso V >= 0 andalso V =< 16#FFFF;
+valid(u32, V) -> is_integer(V) andalso V >= 0 andalso V =< 16#FFFFFFFF;
+valid(u64, V) ->
+    is_integer(V) andalso V >= 0 andalso V =< 16#FFFFFFFFFFFFFFFF;
+valid(s8, V) -> is_integer(V) andalso V >= -16#80 andalso V =< 16#7F;
+valid(s16, V) -> is_integer(V) andalso V >= -16#8000 andalso V =< 16#7FFF;
+valid(s32, V) ->
+    is_integer(V) andalso V >= -16#80000000 andalso V =< 16#7FFFFFFF;
+valid(s64, V) ->
+    is_integer(V) andalso V >= -16#8000000000000000
+        andalso V =< 16#7FFFFFFFFFFFFFFF;
+valid(f32, V) -> valid_float(V, 16#7FFFFF);
+valid(f64, V) -> valid_float(V, 16#FFFFFFFFFFFFF);
+valid(bool, V) -> is_boolean(V);
+valid(char, V) -> is_integer(V) andalso scalar(V);
+valid(string, V) ->
+    is_binary(V) andalso is_binary(unicode:characters_to_binary(V, utf8, utf8));
+valid({list, u8}, V) -> is_binary(V);
+valid({list, D}, V) -> is_list(V) andalso valid_elems(D, V);
+valid({record, Fields}, V) ->
+    is_map(V) andalso map_size(V) =:= length(Fields)
+        andalso valid_fields(Fields, V);
+valid({tuple, Ds}, V) ->
+    is_tuple(V) andalso tuple_size(V) =:= length(Ds)
+        andalso valid_elements(Ds, V, 1);
+valid({enum, Names}, V) -> is_binary(V) andalso lists:member(V, Names);
+valid({flags, Names}, V) -> is_list(V) andalso valid_flags(Names, V);
+valid({variant, Cases}, {Name, P}) when is_binary(Name) ->
+    case lists:keyfind(Name, 1, Cases) of
+        {_, CaseD} -> valid_arm(CaseD, P);
+        false -> false
+    end;
+valid({option, _}, none) -> true;
+valid({option, D}, {some, V}) -> valid(D, V);
+valid({result, Ok, _}, {ok, V}) -> valid_arm(Ok, V);
+valid({result, _, Err}, {error, V}) -> valid_arm(Err, V);
+valid(D, V) when D =:= handle; D =:= error_context -> handle(V);
+valid({K, _}, V) when K =:= own; K =:= borrow; K =:= stream; K =:= future ->
+    handle(V);
+valid(_D, _V) -> false.
+
+%% A case or a result arm with no type takes `undefined', which lifting
+%% gives, or `none', which the WASI hosts and their transports write.
+valid_arm(none, V) -> V =:= undefined orelse V =:= none;
+valid_arm(D, V) -> valid(D, V).
+
+valid_float(V, _Mantissa) when is_float(V) -> true;
+valid_float(infinity, _Mantissa) -> true;
+valid_float(neg_infinity, _Mantissa) -> true;
+valid_float({nan, S, P}, Mantissa) ->
+    (S =:= 0 orelse S =:= 1) andalso is_integer(P) andalso P > 0
+        andalso P =< Mantissa;
+valid_float(_V, _Mantissa) -> false.
+
+scalar(V) ->
+    (V >= 0 andalso V =< 16#D7FF) orelse (V >= 16#E000 andalso V =< 16#10FFFF).
+
+handle(V) -> is_integer(V) andalso V >= 0 andalso V =< 16#FFFFFFFF.
+
+valid_elems(D, [V | Vs]) -> valid(D, V) andalso valid_elems(D, Vs);
+valid_elems(_D, []) -> true;
+valid_elems(_D, _Tail) -> false.
+
+valid_fields([{N, D} | Fs], M) ->
+    case M of
+        #{N := V} -> valid(D, V) andalso valid_fields(Fs, M);
+        _ -> false
+    end;
+valid_fields([], _M) -> true.
+
+valid_elements([D | Ds], T, I) ->
+    valid(D, element(I, T)) andalso valid_elements(Ds, T, I + 1);
+valid_elements([], _T, _I) -> true.
+
+valid_flags(Names, [F | Fs]) ->
+    is_binary(F) andalso lists:member(F, Names) andalso valid_flags(Names, Fs);
+valid_flags(_Names, []) -> true;
+valid_flags(_Names, _Tail) -> false.
+
+%% Where a list of values does not fit: `{Path, Expected, Value, Msg,
+%% Extra}', the path reversed.
+locate_params(Descs, Values) ->
+    case {proper_length(Descs), proper_length(Values)} of
+        {N, N} when is_integer(N) ->
+            first_bad(Descs, Values, 0);
+        {N, M} when is_integer(N), is_integer(M) ->
+            {[], N, M, <<"wrong number of arguments">>, #{}};
+        {N, _} when is_integer(N) ->
+            {[], N, Values, <<"the arguments are not a list">>, #{}};
+        {_, _} ->
+            {[], Descs, Values, <<"not a list of value descriptors">>, #{}}
+    end.
+
+first_bad([D | Ds], [V | Vs], I) ->
+    case valid(D, V) of
+        true -> first_bad(Ds, Vs, I + 1);
+        false -> locate(D, V, [I])
+    end.
+
+proper_length(L) when is_list(L) ->
+    try length(L) catch error:badarg -> improper end;
+proper_length(_) ->
+    not_a_list.
+
+%% Why `V' does not fit `D', and where, as `locate_params/2' answers it. It
+%% runs only for a value `valid/2' refused.
+locate(D, V, Path) when D =:= u8; D =:= u16; D =:= u32; D =:= u64;
+                        D =:= s8; D =:= s16; D =:= s32; D =:= s64 ->
+    bad(Path, D, V, case is_integer(V) of
+                        true -> <<"integer out of range">>;
+                        false -> <<"not an integer">>
+                    end);
+locate(D, V, Path) when D =:= f32; D =:= f64 ->
+    bad(Path, D, V, <<"not a float">>);
+locate(bool, V, Path) ->
+    bad(Path, bool, V, <<"not a boolean">>);
+locate(char, V, Path) ->
+    bad(Path, char, V, case is_integer(V) of
+                           true -> <<"not a Unicode scalar value">>;
+                           false -> <<"not an integer">>
+                       end);
+locate(string, V, Path) ->
+    bad(Path, string, V, case is_binary(V) of
+                             true -> <<"not valid UTF-8">>;
+                             false -> <<"not a binary">>
+                         end);
+locate({list, u8} = D, V, Path) ->
+    bad(Path, D, V, <<"not a binary">>);
+locate({list, E} = D, V, Path) when is_list(V) ->
+    first_bad_elem(E, V, 0, Path, D);
+locate({record, Fields} = D, V, Path) when is_map(V) ->
+    case [F || {N, _} = F <- Fields, not maps:is_key(N, V)] of
+        [{N, FD} | _] ->
+            {[N | Path], FD, '$missing', <<"missing record field">>, #{}};
+        [] ->
+            case [{N, FD} || {N, FD} <- Fields,
+                             not valid(FD, maps:get(N, V))] of
+                [{N, FD} | _] ->
+                    locate(FD, maps:get(N, V), [N | Path]);
+                [] ->
+                    case maps:keys(V) -- [N || {N, _} <- Fields] of
+                        [Extra | _] ->
+                            {Path, D, V,
+                             <<"a field the record does not declare">>,
+                             name_ctx(field, Extra)};
+                        [] ->
+                            bad(Path, D, V, <<"a record type that names a "
+                                              "field twice">>)
+                    end
+            end
+    end;
+locate({tuple, Ds}, V, Path) when is_tuple(V), tuple_size(V) =:= length(Ds) ->
+    first_bad_element(Ds, V, 1, Path);
+locate({tuple, _} = D, V, Path) when is_tuple(V) ->
+    bad(Path, D, V, <<"a tuple of another size">>);
+locate({enum, _} = D, V, Path) ->
+    {Path, D, V, <<"not a case of the enum">>, name_ctx(name, V)};
+locate({flags, Names} = D, V, Path) when is_list(V) ->
+    first_bad_flag(Names, V, 0, Path, D);
+locate({variant, Cases} = D, {Name, P} = V, Path) when is_binary(Name) ->
+    case lists:keyfind(Name, 1, Cases) of
+        {_, CaseD} -> arm(CaseD, P, [{'case', Name} | Path]);
+        false -> {Path, D, V, <<"not a case of the variant">>,
+                  name_ctx(name, Name)}
+    end;
+locate({variant, _} = D, V, Path) ->
+    bad(Path, D, V, <<"not {Case, Payload}">>);
+locate({option, Inner}, {some, X}, Path) ->
+    locate(Inner, X, [some | Path]);
+locate({option, _} = D, V, Path) ->
+    bad(Path, D, V, <<"not none or {some, Value}">>);
+locate({result, Ok, _}, {ok, X}, Path) ->
+    arm(Ok, X, [ok | Path]);
+locate({result, _, Err}, {error, X}, Path) ->
+    arm(Err, X, [error | Path]);
+locate({result, _, _} = D, V, Path) ->
+    bad(Path, D, V, <<"not {ok, Value} or {error, Value}">>);
+locate(D, V, Path) when D =:= handle; D =:= error_context ->
+    bad(Path, D, V, <<"not a handle">>);
+locate({K, _} = D, V, Path) when K =:= own; K =:= borrow; K =:= stream;
+                                 K =:= future ->
+    bad(Path, D, V, <<"not a handle">>);
+locate({K, _} = D, V, Path) when K =:= list; K =:= flags ->
+    bad(Path, D, V, <<"not a list">>);
+locate({record, _} = D, V, Path) ->
+    bad(Path, D, V, <<"not a map">>);
+locate({tuple, _} = D, V, Path) ->
+    bad(Path, D, V, <<"not a tuple">>);
+locate(D, V, Path) ->
+    bad(Path, D, V, <<"not a value descriptor">>).
+
+arm(none, V, Path) ->
+    bad(Path, none, V, <<"a case with no type takes undefined">>);
+arm(D, V, Path) ->
+    locate(D, V, Path).
+
+first_bad_elem(D, [V | Vs], I, Path, LD) ->
+    case valid(D, V) of
+        true -> first_bad_elem(D, Vs, I + 1, Path, LD);
+        false -> locate(D, V, [I | Path])
+    end;
+first_bad_elem(_D, _Tail, _I, Path, LD) ->
+    bad(Path, LD, [], <<"not a proper list">>).
+
+first_bad_element([D | Ds], T, I, Path) ->
+    case valid(D, element(I, T)) of
+        true -> first_bad_element(Ds, T, I + 1, Path);
+        false -> locate(D, element(I, T), [I - 1 | Path])
+    end.
+
+first_bad_flag(Names, [F | Fs], I, Path, D) ->
+    case is_binary(F) andalso lists:member(F, Names) of
+        true -> first_bad_flag(Names, Fs, I + 1, Path, D);
+        false -> {[I | Path], D, F, <<"not a flag of the type">>,
+                  name_ctx(name, F)}
+    end;
+first_bad_flag(_Names, _Tail, _I, Path, D) ->
+    bad(Path, D, [], <<"not a proper list">>).
+
+bad(Path, D, V, Msg) -> {Path, D, V, Msg, #{}}.
+
+%% A name the caller wrote, kept when it is short enough to read.
+name_ctx(Key, V) when is_binary(V), byte_size(V) =< 255 -> #{Key => V};
+name_ctx(Key, V) when is_atom(V); is_integer(V) -> #{Key => V};
+name_ctx(_Key, _V) -> #{}.
+
+bad_argument({RevPath, Expected, Value, Msg, Extra}) ->
+    #{class => invalid, kind => bad_argument, msg => Msg,
+      ctx => Extra#{path => lists:reverse(RevPath), expected => Expected,
+                    got => got(Value)}}.
+
+%% What an error says it got: the value when it is small by construction,
+%% else its type.
+got('$missing') -> missing;
+got(V) when is_integer(V); is_float(V); is_atom(V) -> V;
+got(V) when is_binary(V) -> binary;
+got(V) when is_bitstring(V) -> bitstring;
+got(V) when is_list(V) -> list;
+got(V) when is_map(V) -> map;
+got(V) when is_tuple(V) -> tuple;
+got(V) when is_function(V) -> function;
+got(V) when is_pid(V) -> pid;
+got(V) when is_port(V) -> port;
+got(V) when is_reference(V) -> reference.
 
 %%% ------------------------------------------------------------- results ---
 

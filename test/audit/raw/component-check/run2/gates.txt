@@ -1,0 +1,10 @@
+G1 null record   ab 1.012 ba 1.006 ok
+G1 record   ab 0.960 ba 0.932 (limit 1.03) base 2782 ns change 2634 ns PASS
+G2 null host     ab 0.989 ba 1.007 ok
+G2 host     ab 0.978 ba 0.941 (limit 1.03) base 647 ns change 622 ns PASS
+G3 null strings  ab 0.996 ba 1.002 ok
+G3 strings  ab 0.995 ba 0.990 (limit 1.10) base 902774 ns change 893488 ns PASS
+G4 null string   ab 0.998 ba 1.013 ok
+G4 string   ab 1.182 ba 1.175 (limit 1.15) base 37341 ns change 44070 ns FAIL
+done
+all done

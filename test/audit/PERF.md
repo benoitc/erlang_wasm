@@ -11230,3 +11230,46 @@ measurably change. Every run compiled 223 functions with none failed and
 printed `864318946`. Gates `quickjs.py`, results `quickjs.json` and `.txt`.
 
 **Not measured.** The CPython arms.
+
+## Memory accesses answer a tuple at baseline (2026-11-29)
+
+**What was wrong.** At `compile_quality => baseline` the OTP compiler runs
+without the SSA optimiser (`no_ssa_opt`), and OTP 29 then lets an unused value
+of a multi-value `let` overwrite a used one (`docs/compiled-tier-internals.md`).
+A memory access answers its result and the translation cache, and orders them
+so that no unused value follows a used one, as far as `cache_use/3` can tell.
+It cannot always: falling off the end of an `if` counts as a use of the cache,
+for a continuation that does not exist when the `if` ends the function. The
+load before it then answered its result with six unused cache values after
+it, and they overwrote it. Found compiling the unkernel kernel: its function
+16719 loads a function pointer and calls through it in such an `if`, and the
+call reached table slot 10, a cache word, instead.
+
+**The fix.** At `baseline` every access answers one tuple; `full` keeps the
+value lists, since the SSA optimiser removes an unused value before registers
+are assigned. `ABI` 18, so a unit cached at `baseline` by 0.13.1 is not
+loaded. The new shape in `wasm_paged_memory_SUITE`'s
+`an_unused_access_result_never_clobbers_a_used_one` fails at `baseline` on
+`main` and passes here.
+
+**Measured.** A Mac mini, Apple M5 Pro, OTP 29.1.3, load at most 1.6. Base
+`main` (`5b47d86`), change `9b725a9`. Raw files:
+`test/audit/raw/baseline-tuple/`.
+
+- `full` does not change. QuickJS's whole unit prints the same Core,
+  360,568,062 bytes with one SHA-256, and its hot set compiles to the same
+  12,764,144 bytes (`fix-qjs.txt`).
+- At `baseline`, `perinstr` (`main baseline`, three launches per side, the
+  median launch, `fix-perinstr.txt`), ns per snippet:
+
+| row | base | change |
+| --- | ---: | ---: |
+| `i32.load` | 3.86 | 5.20 |
+| `i32.store` | 9.50 | 11.64 |
+| `i64.load` | 3.77 | 5.26 |
+| `i64.store` | 4.54 | 6.17 |
+| `f64.load` | 18.21 | 18.97 |
+| `i32.add`, the control | 0.46 | 0.46 |
+
+  The tuple costs 1.3 to 2.1 ns an access, at `baseline` only, which is what
+  a worker with `compiled => true` runs.

@@ -603,7 +603,12 @@ an_unused_access_result_never_clobbers_a_used_one(_Config) ->
             [{~"grow", []}, {~"altmixed", [64, 65544, 1]}],
             [{~"grow", []}, {~"alttrap", [64, 65544, 0]}],
             [{~"grow", []}, {~"alttrap", [64, 65544, 1]}],
-            [{~"grow", []}, {~"altcall", [64, 65544]}]],
+            [{~"grow", []}, {~"altcall", [64, 65544]}],
+            %% Two stores, then a pointer chased twice and called through, by
+            %% an `if' that ends the function: an unkernel function, whose
+            %% loaded pointer `baseline' replaced by a cache word.
+            [{~"setchain", [0, 8, 1]}, {~"chain", [0, 100, 104]}],
+            [{~"setchain", [0, 8, 0]}, {~"chain", [0, 100, 104]}]],
     Run = fun(Q, Extra) ->
                   M = Module(Q),
                   Opts = Extra#{fuel => infinity},
@@ -741,7 +746,25 @@ clobber_wat() ->
         local.get 1 i32.load
         call $two
         local.get 0 i32.load8_u
-        call $peek i32.add)".
+        call $peek i32.add)
+      (type $t3 (func (param i64 i64 i64)))
+      (table 2 funcref)
+      (elem (i32.const 1) $hit)
+      (func $hit (type $t3)
+        i32.const 120 i32.const 120 i32.load i32.const 1 i32.add i32.store)
+      (func (export \"setchain\") (param i64 i64 i64)
+        local.get 0 i64.const 40 i64.add i32.wrap_i64 local.get 1 i64.store
+        local.get 1 i64.const 40 i64.add i32.wrap_i64 local.get 2 i64.store)
+      (func (export \"chain\") (param i64 i64 i64) (local i64)
+        local.get 1 i32.wrap_i64 i32.const 0 i32.store
+        local.get 2 i32.wrap_i64 i32.const 0 i32.store
+        local.get 0 i64.const 40 i64.add i32.wrap_i64 i64.load
+        i64.const 40 i64.add i32.wrap_i64 i64.load
+        local.tee 3 i64.const 0 i64.ne
+        if
+          local.get 0 local.get 1 local.get 2
+          local.get 3 i32.wrap_i64 call_indirect (type $t3)
+        end)".
 
 settle(false, _I) -> ok;
 settle(true, I) -> wasm_jit:await(I, 120_000).

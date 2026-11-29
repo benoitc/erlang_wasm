@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **Fixed: compiled code at `compile_quality => baseline` could compute wrong
+  values.** A function that loaded a value from memory and then used it in an
+  `if` that ended the function could see the value replaced by another, so a
+  call through a loaded pointer could reach the wrong function or trap. A
+  worker started with `compiled => true` compiles at this quality. Compiled
+  code cached by an earlier version is compiled again. Memory accesses at
+  this quality cost about 1 to 2 ns more; the default `full` is unchanged.
+
 ## 0.13.1
 
 Faster, with no new function and no change in behaviour. Processes that call

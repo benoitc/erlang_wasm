@@ -6,4 +6,7 @@ interface streams {
   resource input-stream {
     blocking-read: func(len: u64) -> result<list<u8>, stream-error>;
   }
+  resource output-stream {
+    blocking-write-and-flush: func(contents: list<u8>) -> result<_, stream-error>;
+  }
 }

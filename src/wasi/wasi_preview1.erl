@@ -11,14 +11,14 @@ library.
 ## Grant capabilities explicitly, because nothing is ambient
 
 ```erlang
-Wasi = #{ stdout => group_leader(),
+Wasi = #{ stdout => standard_io,
           dirs   => [{<<"/data">>, "/srv/app/data", read}],
           env    => #{<<"MODE">> => <<"production">>},
           args   => [<<"prog">>, <<"--flag">>],
           clocks => [monotonic],
           random => strong,
           net    => #{connect => [{tcp, <<"10.0.0.0/8">>, 443}]} },
-{ok, Imports} = wasi_preview1:imports(Wasi).
+Imports = wasi_preview1:imports(Wasi).
 ```
 
 Leave a key out and the module does not have that capability: the syscall

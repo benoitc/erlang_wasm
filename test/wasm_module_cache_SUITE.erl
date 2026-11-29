@@ -296,12 +296,16 @@ a_restart_leaves_nothing_published(Config) ->
 published() ->
     length([K || {{wasm_module, _} = K, _} <- persistent_term:get()]).
 
+%% The name is registered before `init/1' runs, so seeing the new pid is not
+%% seeing it started: a call waits for `init/1', and with it for the purge of
+%% whatever the old cache had published. Without it a slow purge, a loaded CI
+%% runner, read as a generation the restart had left behind.
 wait_for_restart(_Old, 0) -> ct:fail(no_restart);
 wait_for_restart(Old, Ms) ->
     case whereis(wasm_module_cache) of
         undefined -> timer:sleep(20), wait_for_restart(Old, Ms - 20);
         Old -> timer:sleep(20), wait_for_restart(Old, Ms - 20);
-        _New -> ok
+        New -> _ = sys:get_state(New), ok
     end.
 
 %% Three points at which a caller can vanish, and the module has to end up

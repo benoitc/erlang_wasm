@@ -31,6 +31,7 @@ module's business.
 | --- | --- |
 | opening a path below a preopen | `open/3`, `preopen/1` |
 | reading and writing at an offset | `pread/3`, `pwrite/3` |
+| making a file durable | `sync/2`; `sync/1` is a stream flush |
 | the stat shapes, by path and by descriptor | `stat/2`, `stat/3`, `stat_fd/1` |
 | reading a directory | `list_dir/2` |
 | the other path operations | `mkdir/2`, `unlink/2`, `rmdir/2`, `symlink/3`, `rename/4`, `link/4` |
@@ -44,7 +45,8 @@ the right to read may still be refused a path that escapes its preopen.
 
 -export([open/3, pread/3, pwrite/3, size/1, stat_fd/1, close/1,
          list_dir/2, backend/0]).
--export([truncate/2, sync/1, preopen/1, forget/1, list/1, readdir/3]).
+-export([truncate/2, sync/1, sync/2, preopen/1, forget/1, list/1,
+         readdir/3]).
 -export([open_dir_at/2, dup/1]).
 -export([mkdir/2, unlink/2, rmdir/2, symlink/3, readlink/2, stat/2,
          set_times/4, set_times/5, set_times_fd/3,
@@ -52,6 +54,12 @@ the right to read may still be refused a path that escapes its preopen.
 
 -include("wasi.hrl").
 -include_lib("kernel/include/file.hrl").
+
+%% What `wasi_file_nif:fsync/2' is asked to make durable, as the NIF numbers
+%% them: a plain `fsync(2)', the data, or the data and the metadata.
+-define(SYNC_PLAIN, 0).
+-define(SYNC_DATA, 1).
+-define(SYNC_ALL, 2).
 
 -doc "An open file, tagged with the backend that opened it.".
 %% The fallback carries the path it was opened from as well as the device.
@@ -266,16 +274,36 @@ truncate({fallback, IoDev, _}, Len) ->
     end.
 
 -doc """
-Flush to disk, answering `ok` for anything with nothing to flush, such as a
-pipe. A regular file the filesystem cannot sync answers the error.
+Flush to disk as `fsync(2)` does, answering `ok` for anything with nothing to
+flush, such as a pipe. A regular file the filesystem cannot sync answers the
+error. This is what a stream flush asks for; a guest's own sync is `sync/2`.
 """.
 -spec sync(handle()) -> ok | {error, non_neg_integer()}.
-sync({native, H}) ->
-    case wasi_file_nif:fsync(H) of
+sync({native, H}) -> native_sync(H, ?SYNC_PLAIN);
+sync({fallback, IoDev, _}) -> to_error(file:sync(IoDev)).
+
+-doc """
+Make a file durable, as the guest asked: `all` for its data and metadata,
+which is `fd_sync` and `sync`, or `data` for what reading it back needs,
+which is `fd_datasync` and `sync-data`.
+
+On macOS the native backend flushes the drive's cache as well
+(`F_FULLFSYNC`), because `fsync(2)` there does not, and a guest asking for
+durability has no other call to make. The fallback can only do what
+`file:sync/1` and `file:datasync/1` do, which on macOS orders the writes
+(`F_BARRIERFSYNC`) without flushing that cache.
+""".
+-spec sync(handle(), all | data) -> ok | {error, non_neg_integer()}.
+sync({native, H}, all) -> native_sync(H, ?SYNC_ALL);
+sync({native, H}, data) -> native_sync(H, ?SYNC_DATA);
+sync({fallback, IoDev, _}, all) -> to_error(file:sync(IoDev));
+sync({fallback, IoDev, _}, data) -> to_error(file:datasync(IoDev)).
+
+native_sync(H, Kind) ->
+    case wasi_file_nif:fsync(H, Kind) of
         ok -> ok;
         {error, E} -> {error, map_posix(E)}
-    end;
-sync({fallback, IoDev, _}) -> to_error(file:sync(IoDev)).
+    end.
 
 to_error(ok) -> ok;
 to_error({error, R}) -> {error, map_posix(R)}.

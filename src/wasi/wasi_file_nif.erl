@@ -32,7 +32,7 @@ schedulers because they block.
 -export([available/0, open_at/4, open_dir/1, dup/1, pread/3, pwrite/3, fstat/1,
          futimes/2,
          readdir/3, readdir_names/1, path_op/4, path_op2/5,
-         ftruncate/2, fsync/1, close/1]).
+         ftruncate/2, fsync/2, close/1]).
 -on_load(init/0).
 
 -define(NOT_LOADED, erlang:nif_error({nif_not_loaded, ?MODULE})).
@@ -141,7 +141,13 @@ path_op2(_Dir1, _Rel1, _Dir2, _Rel2, _Op) -> ?NOT_LOADED.
 ftruncate(_H, _Len) -> ?NOT_LOADED.
 
 -doc """
-Flush this file to disk.
+Flush this file or directory to disk.
+
+`Kind` is `0` for a plain `fsync(2)`, `1` for the data only and `2` for the
+data and the metadata. `1` is `fdatasync(2)` where the system has it. On
+macOS `1` and `2` are `fcntl(F_FULLFSYNC)`, which also flushes the drive's
+cache, and fall back to `fsync(2)` where the descriptor or the filesystem
+cannot do that.
 
 Answers `ok` for a descriptor that cannot be synced, such as a pipe. A guest
 that calls `fd_sync` defensively should not be failed for holding something
@@ -149,8 +155,8 @@ that has nothing to flush. A regular file or a directory whose filesystem
 cannot sync it answers the error: there the data is not durable, and saying
 `ok` would tell the guest it is.
 """.
--spec fsync(term()) -> ok | {error, integer()}.
-fsync(_H) -> ?NOT_LOADED.
+-spec fsync(term(), 0 | 1 | 2) -> ok | {error, atom()}.
+fsync(_H, _Kind) -> ?NOT_LOADED.
 
 -spec close(term()) -> ok.
 close(_H) -> ?NOT_LOADED.

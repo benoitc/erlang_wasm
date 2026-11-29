@@ -1139,6 +1139,53 @@ static ERL_NIF_TERM ftruncate_nif(ErlNifEnv *env, int argc,
     return enif_make_atom(env, "ok");
 }
 
+/* What a sync is asked to make durable. The numbers cross from Erlang, so
+ * `wasi_fs' names the same three. */
+#define SYNC_PLAIN 0    /* fsync(2) as it is: what a stream flush asks for */
+#define SYNC_DATA  1    /* the data, as `fd_datasync' and `sync-data' ask */
+#define SYNC_ALL   2    /* data and metadata, as `fd_sync' and `sync' ask */
+
+/* One sync, answering 0 or an errno.
+ *
+ * On macOS fsync(2) hands the data to the drive and stops there: the drive
+ * may keep it in its cache and lose it when the power goes. F_FULLFSYNC asks
+ * the drive to flush that cache too. It is what Rust's `sync_all', Go's
+ * `File.Sync' and so wasmtime give a guest's fsync, and a guest that asks for
+ * durability gets it here too. Not every descriptor or filesystem can do a
+ * full flush (a pipe answers EBADF, a device ENODEV, an SMB mount ENOTSUP),
+ * and fsync is then the most the system offers, which is what SQLite and Go
+ * fall back to. Any other failure, an I/O error above all, is reported as
+ * itself: a second sync after a failed one can succeed and hide it.
+ *
+ * Elsewhere the data-only sync is fdatasync(2), where the system has it. */
+static int do_sync(int fd, int kind) {
+    int rc;
+#if defined(__APPLE__) && defined(F_FULLFSYNC)
+    if (kind != SYNC_PLAIN) {
+        do { rc = fcntl(fd, F_FULLFSYNC); } while (rc < 0 && errno == EINTR);
+        if (rc == 0) return 0;
+        int e = errno;
+        if (e != ENOTSUP && e != ENODEV && e != ENOTTY && e != EINVAL
+            && e != EBADF
+#if defined(EOPNOTSUPP) && EOPNOTSUPP != ENOTSUP
+            && e != EOPNOTSUPP
+#endif
+            )
+            return e;
+    }
+#elif defined(__linux__) || \
+      (defined(_POSIX_SYNCHRONIZED_IO) && _POSIX_SYNCHRONIZED_IO > 0)
+    if (kind == SYNC_DATA) {
+        do { rc = fdatasync(fd); } while (rc < 0 && errno == EINTR);
+        return rc == 0 ? 0 : errno;
+    }
+#else
+    (void)kind;
+#endif
+    do { rc = fsync(fd); } while (rc < 0 && errno == EINTR);
+    return rc == 0 ? 0 : errno;
+}
+
 /* Whether a failed sync is reported.
  *
  * A pipe, a socket or a device cannot be synced and does not need to be:
@@ -1160,17 +1207,19 @@ static int sync_error_matters(int fd, int err) {
     return S_ISREG(st.st_mode) || S_ISDIR(st.st_mode);
 }
 
+/* fsync(Handle, Kind), for a file or a directory alike. */
 static ERL_NIF_TERM fsync_nif(ErlNifEnv *env, int argc,
                               const ERL_NIF_TERM argv[]) {
     file_handle *h;
+    int kind;
     (void)argc;
-    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h))
+    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h) ||
+        !enif_get_int(env, argv[1], &kind) ||
+        kind < SYNC_PLAIN || kind > SYNC_ALL)
         return enif_make_badarg(env);
     int lerr = handle_lock(h);
     if (lerr != 0) return mk_errno(env, lerr);
-    int rc;
-    do { rc = fsync(h->fd); } while (rc < 0 && errno == EINTR);
-    int serr = (rc < 0) ? errno : 0;
+    int serr = do_sync(h->fd, kind);
     if (serr != 0 && !sync_error_matters(h->fd, serr)) serr = 0;
     enif_mutex_unlock(h->lock);
     if (serr != 0) return mk_errno(env, serr);
@@ -1236,7 +1285,7 @@ static ErlNifFunc funcs[] = {
     {"readdir_names", 1, readdir_names_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"close",    1, close_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"ftruncate", 2, ftruncate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
-    {"fsync",    1, fsync_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"fsync",    2, fsync_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"path_op",  4, path_op_nif,  ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"path_op2", 5, path_op2_nif, ERL_NIF_DIRTY_JOB_IO_BOUND}
 };

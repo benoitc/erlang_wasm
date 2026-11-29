@@ -156,12 +156,17 @@ it applies to the whole node. Most new settings should be something else.
 1. Policy (what compiles, and when) is in `wasm_jit`; the code generator is
    `wasm_core`; resident code is `wasm_code_slots`; the disk cache is
    `wasm_code_cache`. The `plugin` and `script` profiles are `defaults/1` in
-   `wasm`.
+   `wasm`. Compiled code built ahead of time is the `ahead of time` section of
+   `wasm_jit` (`precompile/3`, `preload_unit/2`), its file format
+   `wasm_unit_file`, and its slot claim `wasm_code_slots:claim_slot/4`; its
+   tests are `wasm_precompile_SUITE`.
 2. If generated code changes shape (what it reads, what a continuation
    carries, which helper it calls), bump `ABI` in `wasm_jit` in the same
    commit and say what an older artifact would do wrong. [Compiled tier
    internals](../compiled-tier-internals.md#bump-the-abi-when-generated-code-changes-shape)
-   has the rule and the history.
+   has the rule and the history. A bump also makes every unit file a user
+   built `{miss, abi}`, so the changelog entry tells them to build their unit
+   files again.
 3. Gate cold compile time and generated code size as well as speed. A change
    that sped up calls once quadrupled compile time because no gate looked.
 4. Run `realbench` on QuickJS, five interleaved pairs, both orderings.

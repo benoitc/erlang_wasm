@@ -35,6 +35,7 @@ are in this order in the file.
 | destroy | releasing an instance's claims | `destroy/1`, `do_destroy/1`, `share_ir/1` |
 | snapshots | capturing and restoring an image, and holding one | `snapshot/1`, `snapshot/2`, `restore/3`, `acquire/1`, `release/1`, `snapshot_info/1` |
 | snapshot files | images on disk | `save_snapshot/2`, `load_snapshot/2` |
+| compiled code ahead of time | a unit file built now and loaded at boot | `precompile/2`, `preload/1`, `preload_app/1` |
 | extern and export types | an export in the form another module imports | `extern/2` |
 | extern and export types | a function export's type, without instantiating | `func_type_of/2`, `func_types_of/1` |
 | host helpers | reading and writing linear memory from the host | `read_memory/3`, `write_memory/3`, `memory_size/1` |

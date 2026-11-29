@@ -66,6 +66,13 @@ failure**, both are the signal to interpret this module instead. A compiler
 that cannot fall back has to either kill a caller or grow the atom table, and
 both are worse than being slower.
 
+**Code built ahead of time claims one slot.** A unit file carries the name
+of the slot it was built for, so `claim_slot/4` takes that slot or none: only
+when it is free or holds code nobody leases, and never a second row for a key
+already resident or loading. `publish/2` records the function indexes the
+code holds, which `functions/1` answers and `wasm_jit:compiled_functions/1`
+reads.
+
 ## What it deliberately does not do
 
 It never calls `code:purge/1`, which kills processes still running old code.

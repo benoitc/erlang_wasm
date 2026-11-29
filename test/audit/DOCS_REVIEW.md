@@ -1431,3 +1431,11 @@ Q15 from earlier runs.
 comments only, with P18 as Q35 decides. N3 in its own small change. N2 when
 that code is next changed, as Q34 decides. Then the version bump and the
 release section of the changelog.
+
+**Decided, 2026-11-29.** P18 to P22 are fixed before the release, in the
+pull request that carries this section. Q35: a unit file is trusted as the
+path you name, as a `.beam` file is, with no path checks, and `security.md`
+says so (P18). Q34: `compiled_functions/1` and `executed/1` stay in
+`wasm_jit`, supported through `start-here.md`; N2 waits for the next change
+to that code. Q33: the release is 0.14.0. Q31 stays open. N3 is its own
+small change.

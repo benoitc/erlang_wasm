@@ -560,9 +560,36 @@ handle(fd_filestat_get, Ctx, [Fd, OutPtr], _Config, St) ->
                     write_mem(Ctx, OutPtr, filestat_bare(E#wasi_fd.filetype))
             end);
 
-handle(Sync, _Ctx, [_Fd], _Config, _St)
+%% Make what the guest wrote durable, and say whether that worked. These
+%% answered `ESUCCESS' without looking at the descriptor, so a database built
+%% for WASI was told its commit was on disk when nothing had been synced, and
+%% a descriptor that was closed or never opened synced as well as any other.
+%%
+%% stdio and sockets have no disk behind them and nothing to make durable,
+%% like the pipe the NIF answers `ok' for, so a guest's defensive sync of one
+%% does not fail. Every other descriptor needs the right the call names.
+handle(Sync, _Ctx, [Fd], _Config, St)
   when Sync =:= fd_sync; Sync =:= fd_datasync ->
-    {errno, ?ESUCCESS};
+    {Right, Kind} = case Sync of
+                        fd_sync -> {?RIGHT_FD_SYNC, all};
+                        fd_datasync -> {?RIGHT_FD_DATASYNC, data}
+                    end,
+    case fd_lookup(St, Fd) of
+        error ->
+            {errno, ?EBADF};
+        {ok, #wasi_fd{type = T}} when T =:= stdio; T =:= socket ->
+            {errno, ?ESUCCESS};
+        {ok, _} ->
+            with_fd(St, Fd, Right,
+                    fun(#wasi_fd{type = file, handle = H}) ->
+                            case wasi_fs:sync(H, Kind) of
+                                ok -> {errno, ?ESUCCESS};
+                                {error, E} -> {errno, E}
+                            end;
+                       (_) ->
+                            {errno, ?EINVAL}
+                    end)
+    end;
 
 %%% ------------------------------------------------------------- preopens ---
 

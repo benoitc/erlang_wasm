@@ -352,6 +352,14 @@ to a command component and call its `wasi:cli/run.run` export.
 Options: `stdin` (a binary, default empty), `stdout` and `stderr`
 (`fun((binary()) -> ok)` sinks, default discard). `nn` is a `wasi_nn:grant()`
 and adds `wasi:nn`; without it a component that imports `wasi:nn` is refused.
+
+`network` is a `wasi_net` grant for `wasi:sockets` and, unless `http` is
+given, for `wasi:http`. `http` is a grant for `wasi:http` alone,
+`#{connect => Rules}`: the host resolves the host names a guest's requests
+name, and the guest gets no socket and no name lookup from it.
+`http_authorize` is a `fun(Request) -> allow | deny` that sees each request
+by host name before any lookup, and by address once the grant admitted one;
+`wasi_http:policy/1` says what it is called with.
 """.
 -spec command(#{stdin => binary(),
                 stdout => fun((binary()) -> ok),
@@ -363,6 +371,8 @@ and adds `wasi:nn`; without it a component that imports `wasi:nn` is refused.
                 preopens => [{binary(), file:filename_all(), boolean()}],
                 initial_cwd => binary(),
                 network => term(),
+                http => term(),
+                http_authorize => fun((map()) -> allow | deny),
                 http_transport => module(),
                 http_tls => [ssl:tls_client_option()],
                 http_max_body_bytes => pos_integer(),
@@ -396,15 +406,10 @@ command(Opts) ->
           end,
     %% wasi:http is always present (like the filesystem) so a reactor that imports
     %% its types links with no mount; outbound requests are gated by the grant, so
-    %% without a network grant the types work but a request reaches nowhere.
-    HttpOpts = #{grant => maps:get(network, Opts, none),
-                 transport => maps:get(http_transport, Opts, wasi_http_h1),
-                 tls => maps:get(http_tls, Opts, [])},
-    Http = [wasi_http:http(
-              case maps:find(http_max_body_bytes, Opts) of
-                  {ok, Max} -> HttpOpts#{max_body_bytes => Max};
-                  error -> HttpOpts
-              end)],
+    %% without a network grant the types work but a request reaches nowhere. An
+    %% `http' grant takes the place of `network' for wasi:http alone, and adds
+    %% nothing to wasi:sockets.
+    Http = [wasi_http:http(wasi_http:command_options(Opts))],
     %% wasi:nn is opt-in, as sockets are: only a caller that names a backend
     %% and the models a guest may load gets the interface.
     Nn = case maps:find(nn, Opts) of

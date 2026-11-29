@@ -56,7 +56,11 @@ these:
   private networks and cloud metadata addresses.
 - **HTTP.** `http_max_body_bytes` (8 MiB by default) bounds every HTTP body
   the host holds. Keep `wasi_http_listener` on loopback, its default, unless
-  a proxy in front of it limits requests. See [HTTP](http.md).
+  a proxy in front of it limits requests. For a component that only makes
+  HTTP requests, grant `http` rather than `network`, and name the hosts it
+  may call in `http_authorize`: the component then gets no socket and no
+  name lookup of its own. See
+  [Grant HTTP by host name](http.md#grant-http-by-host-name).
 - **Inference.** The `nn` grant names the models a guest may load; every
   other name answers `not-found`. A guest brings a model of its own only in
   a format you list in `encodings`, and a native engine then parses that

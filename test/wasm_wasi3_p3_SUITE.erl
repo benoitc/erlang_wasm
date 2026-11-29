@@ -44,6 +44,8 @@ middleware ones (not vendored).
          middleware_with_chain/1, middleware_with_chain_host_to_host/1,
          empty_frame_at_end_of_stream/1, data_frame_at_end_of_stream/1,
          empty_frames_interleaved/1, chunks_over_h1/1,
+         outbound_by_host_name_under_the_http_grant/1,
+         outbound_refused_by_the_hook/1,
          p3_cases/1, slow_programs/1]).
 
 all() ->
@@ -59,6 +61,7 @@ all() ->
      middleware_with_chain, middleware_with_chain_host_to_host,
      empty_frame_at_end_of_stream, data_frame_at_end_of_stream,
      empty_frames_interleaved, chunks_over_h1,
+     outbound_by_host_name_under_the_http_grant, outbound_refused_by_the_hook,
      p3_cases, slow_programs].
 
 %% Programs still failing, by group, and why. Each step of the WASI 0.3 work
@@ -89,6 +92,45 @@ end_per_suite(Config) ->
     ok.
 
 %%% --------------------------------------------------------------- cases ---
+
+%% The `http' grant and the `http_authorize' hook at 0.3, which sends
+%% through `wasi_http:perform/4' as 0.2 does: no `network' grant, a server
+%% named `localhost', resolved on the host, and the hook asked by name, then
+%% by address. The 0.3 request is sent from a process of its own.
+outbound_by_host_name_under_the_http_grant(_) ->
+    Self = self(),
+    Hook = fun(R) -> Self ! {authorize, R}, allow end,
+    {Port, Opts} = by_name("p3_http_outbound_request_get", Hook),
+    ?assertMatch({ok, #{exit_code := 0}},
+                 run("p3_http_outbound_request_get", <<>>, Opts)),
+    [First, Second | _] = authorizations(),
+    ?assertMatch(#{host := ~"localhost", port := Port}, First),
+    ?assertNot(maps:is_key(address, First)),
+    ?assertMatch(#{host := ~"localhost", address := {127, 0, 0, 1}}, Second).
+
+%% The `network' grant lets the request through; the hook alone refuses it.
+outbound_refused_by_the_hook(_) ->
+    Name = "p3_http_outbound_request_get",
+    ?assertMatch({ok, #{exit_code := 0}}, run(Name, <<>>, opts(Name))),
+    Refused = (opts(Name))#{http_authorize => fun(_) -> deny end},
+    ?assertNotMatch({ok, #{exit_code := 0}}, run(Name, <<>>, Refused)).
+
+%% The program's options, with the server named `localhost' and reached under
+%% an `http' grant only.
+by_name(Name, Hook) ->
+    [_, PortBin] = binary:split(persistent_term:get({?MODULE, http}), ~":"),
+    Port = binary_to_integer(PortBin),
+    Base = maps:without([network], opts(Name)),
+    Env = [E || {K, _} = E <- maps:get(env, Base), K =/= ~"HTTP_SERVER"],
+    {Port, Base#{http => #{connect => [{tcp, ~"127.0.0.1", Port}]},
+                 http_authorize => Hook,
+                 env => [{~"HTTP_SERVER", <<"localhost:", PortBin/binary>>}
+                         | Env]}}.
+
+authorizations() ->
+    receive {authorize, R} -> [R | authorizations()]
+    after 0 -> []
+    end.
 
 hello_stdout(_) ->
     ?assertMatch({ok, #{exit_code := 0, stdout := <<"hello, world\n">>}},

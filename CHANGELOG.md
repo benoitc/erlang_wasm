@@ -79,6 +79,15 @@ a directory.
   slot unused, such as `none` for an `option<f64>`, was refused or crashed
   the call; and `flags` with more than 32 names were passed in the wrong
   form. Both now reach the guest as the Component Model lays them out.
+- **New: grant HTTP by host name.** `wasi_preview2:command/1` and the 0.3
+  host take an `http` grant, used by `wasi:http` alone: the host resolves the
+  names a component's requests ask for, and the component gets no sockets and
+  no name lookups from it. Before, reaching a host by name took
+  `resolve => allow` in the `network` grant, which also let the component
+  resolve any name through `wasi:sockets`. An `http_authorize` hook decides
+  each request by host name before any lookup, and by address after, so you
+  can allow `api.example.com` and refuse private addresses. Without `http`,
+  nothing changes.
 
 ## 0.14.0
 

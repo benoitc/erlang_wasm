@@ -81,7 +81,7 @@ chunk of a chunked body.
 | `wasi:random` | the same functions as 0.2 |
 | `wasi:filesystem` | the same mounts as 0.2: reads, writes, appends and directory listings through streams, every other call async |
 | `wasi:sockets` | TCP and UDP under the same `network` grant as 0.2: a connection's data through `send` and `receive` streams, `listen` as a stream of accepted sockets, async `connect` and UDP `send` and `receive`, async name lookup |
-| `wasi:http` | `fields`, `request`, `request-options` and `response`; `client.send` through the same transport and grant as 0.2; a `wasi:http/handler` export served by `run_serve/3` and the listener, alone or composed with a middleware that imports `wasi:http/handler` |
+| `wasi:http` | `fields`, `request`, `request-options` and `response`; `client.send` through the same transport, grant and `http_authorize` hook as 0.2; a `wasi:http/handler` export served by `run_serve/3` and the listener, alone or composed with a middleware that imports `wasi:http/handler` |
 
 ## Notes
 
@@ -106,6 +106,10 @@ chunk of a chunked body.
   is destroyed.
 - Grant the network with `network`, as for 0.2. Without it, creating a socket
   is refused with `access-denied`.
+- Grant outbound HTTP alone with `http`, and refuse requests by name with
+  `http_authorize`, as for 0.2: see
+  [HTTP](http.md#grant-http-by-host-name). `client.send` runs in a process
+  of its own, so the hook runs there, not in the instance's process.
 - A TCP connection stays open while its `send` or `receive` stream is open,
   even after the guest drops the socket.
 - Binding, connecting and listening are one call each. `connect` and `listen`

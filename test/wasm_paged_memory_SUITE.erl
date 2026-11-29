@@ -14,6 +14,7 @@
 -include_lib("stdlib/include/assert.hrl").
 -include("wasm.hrl").
 -include("wasm_exec.hrl").
+-include("wasm_memory.hrl").
 
 -define(PAGE, 65536).
 
@@ -45,7 +46,12 @@ all() ->
      generated_code_agrees_on_a_memory_with_no_image,
      a_shared_memory_agrees_with_the_interpreter,
      a_module_with_no_memory_compiles,
-     every_copy_alignment_agrees_with_a_binary].
+     every_copy_alignment_agrees_with_a_binary,
+     a_memory_that_cannot_grow_is_one_chunk,
+     one_entry_covers_a_memory_that_is_one_chunk,
+     one_entry_covers_an_imported_memory_that_is_one_chunk,
+     an_imported_memory_grown_in_chunks_takes_a_block,
+     the_end_of_a_memory_of_one_chunk_traps].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -1305,13 +1311,143 @@ a_module_with_no_memory_compiles(_Config) ->
                          fun() -> wasm:call(I, ~"bump", [10], Opts) end)),
     ok = wasm:destroy(I).
 
+%%% ------------------------------------------------- memories of one chunk ---
+
+%% A memory whose maximum is its size never grows, and when that size is a
+%% power of two above 1 MiB it is one array: `wasm_memory:single_chunk_shift/2'.
+%% Anything else keeps chunks of at most 1 MiB, which is what lets generated
+%% code tell the two apart by the shift.
+a_memory_that_cannot_grow_is_one_chunk(_Config) ->
+    Layout = fun(Pages, Max) ->
+                     {ok, M} = wasm_memory:new(Pages, Max),
+                     L = {element(?MEM_SHIFT, M),
+                          tuple_size(element(?MEM_CHUNKS, M))},
+                     ok = wasm_memory:free(M),
+                     L
+             end,
+    ?assertEqual({21, 1}, Layout(32, 32)),
+    ?assertEqual({22, 1}, Layout(64, 64)),
+    ?assertEqual({20, 2}, Layout(32, 64)),
+    ?assertEqual({20, 2}, Layout(32, undefined)),
+    ?assertEqual({20, 3}, Layout(48, 48)),
+    ?assertEqual({20, 1}, Layout(16, 16)),
+    ?assertEqual(21, wasm_memory:single_chunk_shift(32, 32)),
+    ?assertEqual(32, wasm_memory:single_chunk_shift(65536, 65536)),
+    ?assertEqual(undefined, wasm_memory:single_chunk_shift(16, 16)),
+    ?assertEqual(undefined, wasm_memory:single_chunk_shift(32, 33)),
+    ?assertEqual(undefined, wasm_memory:single_chunk_shift(131072, 131072)).
+
+%% Three blocks of 64 KiB read in turn, a hundred times: two cache entries
+%% miss on most of them, and one entry over the whole memory misses once.
+spread_wat(Memory) ->
+    iolist_to_binary(
+      [~"(module ", Memory, ~"
+      (func (export \"put\") (param i32 i32) local.get 0 local.get 1 i32.store)
+      (func (export \"spread\") (param i32) (result i32) (local i32)
+        (loop $l
+          (local.set 1 (i32.add (local.get 1)
+            (i32.add (i32.load (i32.const 0))
+              (i32.add (i32.load (i32.const 327680))
+                       (i32.load (i32.const 1966080))))))
+          (local.set 0 (i32.sub (local.get 0) (i32.const 1)))
+          (br_if $l (local.get 0)))
+        (local.get 1)))"]).
+
+spread_warm() ->
+    [{~"put", [0, 3]}, {~"put", [327680, 5]}, {~"put", [1966080, 7]},
+     {~"spread", [1]}].
+
+one_entry_covers_a_memory_that_is_one_chunk(_Config) ->
+    ct:timetrap({minutes, 3}),
+    {I, Opts} = forced(spread_wat(~"(memory 32 32)"), spread_warm()),
+    {Got, Misses} = misses(I, wasm_m_load_4_u32,
+                           fun() -> wasm:call(I, ~"spread", [100], Opts) end),
+    ?assertEqual({ok, [1500]}, Got),
+    ?assertEqual(1, Misses),
+    ok = wasm:destroy(I).
+
+%% The module's type lets the host's memory grow to 64 pages; the host made it
+%% one chunk of 32, which only the memory can tell generated code.
+one_entry_covers_an_imported_memory_that_is_one_chunk(_Config) ->
+    ct:timetrap({minutes, 3}),
+    {ok, Mem} = wasm_memory:new(32, 32),
+    {I, Opts} = forced_with(spread_wat(~"(import \"env\" \"mem\" (memory 1 64))"),
+                            #{{~"env", ~"mem"} => Mem}, spread_warm()),
+    {Got, Misses} = misses(I, wasm_m_load_4_u32,
+                           fun() -> wasm:call(I, ~"spread", [100], Opts) end),
+    ?assertEqual({ok, [1500]}, Got),
+    ?assertEqual(1, Misses),
+    ok = wasm:destroy(I),
+    ok = wasm_memory:free(Mem).
+
+%% A host memory that reached its maximum by growing is chunks of 64 KiB, and
+%% its blocks are 64 KiB as before: the misses come back, and every read is
+%% still right.
+an_imported_memory_grown_in_chunks_takes_a_block(_Config) ->
+    ct:timetrap({minutes, 3}),
+    {ok, Mem0} = wasm_memory:new(1, 32),
+    {ok, 1, Mem} = wasm_memory:grow(Mem0, 31),
+    ?assertEqual({16, 32}, {element(?MEM_SHIFT, Mem),
+                            tuple_size(element(?MEM_CHUNKS, Mem))}),
+    {I, Opts} = forced_with(spread_wat(~"(import \"env\" \"mem\" (memory 1 64))"),
+                            #{{~"env", ~"mem"} => Mem}, spread_warm()),
+    {Got, Misses} = misses(I, wasm_m_load_4_u32,
+                           fun() -> wasm:call(I, ~"spread", [100], Opts) end),
+    ?assertEqual({ok, [1500]}, Got),
+    ?assert(Misses >= 100),
+    ok = wasm:destroy(I),
+    ok = wasm_memory:free(Mem).
+
+%% One entry covers every address below the end and none at or past it, so
+%% the last word answers and the first byte past the end traps, inside one
+%% call that has already cached the memory, as it does in the interpreter.
+the_end_of_a_memory_of_one_chunk_traps(_Config) ->
+    ct:timetrap({minutes, 3}),
+    End = 32 * ?PAGE,
+    Wat = ~"(module (memory 32 32)
+      (func (export \"put\") (param i32 i64) local.get 0 local.get 1 i64.store)
+      (func (export \"two32\") (param i32 i32) (result i32)
+        (drop (i32.load (local.get 0))) (i32.load (local.get 1)))
+      (func (export \"two64\") (param i32 i32) (result i64)
+        (drop (i32.load (local.get 0))) (i64.load (local.get 1)))
+      (func (export \"two8\") (param i32 i32) (result i32)
+        (drop (i32.load (local.get 0))) (i32.load8_u (local.get 1)))
+      (func (export \"set32\") (param i32 i32 i32)
+        (drop (i32.load (local.get 0))) (i32.store (local.get 1) (local.get 2))))",
+    {ok, M} = wasm:compile({wat, Wat}),
+    {ok, Plain} = wasm:instantiate(M, #{}, #{fuel => infinity}),
+    {C, Opts} = forced(Wat, [{~"put", [End - 8, -2]}, {~"two32", [0, 0]},
+                             {~"two64", [0, 0]}, {~"two8", [0, 0]},
+                             {~"set32", [0, 0, 0]}]),
+    {ok, []} = wasm:call(Plain, ~"put", [End - 8, -2], #{fuel => infinity}),
+    Cases = [{~"two64", [0, End - 8]}, {~"two32", [0, End - 4]},
+             {~"two8", [0, End - 1]}, {~"two32", [0, End - 2]},
+             {~"two32", [0, End]}, {~"two64", [0, End - 4]},
+             {~"two8", [0, End]}, {~"set32", [0, End - 3, 1]},
+             {~"set32", [0, End, 1]}, {~"two32", [0, 16#ffffffff]}],
+    Want = [{ok, [-2]}, {ok, [-1]}, {ok, [255]}, trap, trap, trap, trap,
+            trap, trap, trap],
+    Run = fun(I, O, Ent) ->
+                  [case entered(Ent, I, fun() -> wasm:call(I, F, A, O) end) of
+                       {ok, _} = Ok -> Ok;
+                       {error, _} -> trap
+                   end || {F, A} <- Cases]
+          end,
+    ?assertEqual(Want, Run(Plain, #{fuel => infinity}, false)),
+    ?assertEqual(Want, Run(C, Opts, true)),
+    ok = wasm:destroy(C),
+    ok = wasm:destroy(Plain).
+
 %% Instantiate with the tier forced, make the warm-up calls, and wait for the
 %% compile, so the next calls are served by generated code.
 forced(Wat, Warm) ->
+    forced_with(Wat, #{}, Warm).
+
+forced_with(Wat, Imports, Warm) ->
     {ok, M} = wasm:compile({wat, Wat}),
     Opts = #{fuel => infinity, compile => true, compile_after => 1,
              compile_force => true},
-    {ok, I} = wasm:instantiate(M, #{}, Opts),
+    {ok, I} = wasm:instantiate(M, Imports, Opts),
     _ = [{ok, _} = wasm:call(I, F, A, Opts) || {F, A} <- Warm],
     ok = wasm_jit:await(I, 120_000),
     {I, Opts}.

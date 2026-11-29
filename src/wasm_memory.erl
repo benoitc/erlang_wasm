@@ -26,7 +26,7 @@ practical at all.
 | you want | look at |
 | --- | --- |
 | a new memory, standalone or for an instance | `new/1`, `new/2`, `new_shared/1`, `create/2`, `create/4` |
-| how large a chunk is | `chunk_shift/1` |
+| how large a chunk is | `chunk_shift/1`, `single_chunk_shift/2` |
 | releasing a memory, and adding a holder | `free/1`, `acquire/3`, `release/2` |
 | `memory.grow` | `grow/2`, `extend/3` |
 | scalar loads and stores | `load/3`, `store/4` |
@@ -44,7 +44,11 @@ a chunk instead of reallocating and copying. A single flat array would make
 growth O(size), and growing to 64 MiB one page at a time would copy about a
 thousand times more than it allocates. A chunk is sized to the memory's
 initial size, between one 64 KiB page and 1 MiB, rounded up to a power of two
-(`chunk_shift/1`), so a one-page module does not pay for a megabyte.
+(`chunk_shift/1`), so a one-page module does not pay for a megabyte. A memory
+that can never grow, because its maximum is its size, is one chunk when that
+size is a power of two above 1 MiB (`single_chunk_shift/2`): nothing is ever
+appended to it, and compiled code then reaches all of it through one cache
+entry.
 
 **Restored memories.** A memory restored from a snapshot image does not copy
 the image. Its lower region reads the image's immutable 64 KiB binaries,
@@ -77,6 +81,7 @@ who holds the memory and releases it when they are all gone.
 -export([load_bytes/3, store_bytes/3, fits/3]).
 -export([field_indices/0, mask/1]).
 -export([grow/2, fill/4, copy/4, copy/5, init/5]).
+-export([single_chunk_shift/2]).
 -export([to_binary/1]).
 -export([store_r/4, refresh/1, image/1]).
 -ifdef(TEST).
@@ -250,7 +255,7 @@ create(#limits{max = Max, index_type = IdxType, shared = Shared}, Opts, Pages,
         end,
     Img = case Image of undefined -> 0; _ -> tuple_size(Image) end,
     Shift = case Img of
-                0 -> chunk_shift(Pages);
+                0 -> chunk_shift(Pages, Max);
                 _ -> image_shift(Img)
             end,
     %% The arena's cell, like the others, exists before the row that names it,
@@ -323,8 +328,38 @@ page_error(instance_limit) -> instance_limit;
 %% can turn into -1 either way.
 page_error(keeper_unavailable) -> page_limit.
 
-%% Chunk size is the memory's initial size, clamped to between one page and
-%% 1 MiB and rounded up to a power of two so decoding stays a shift.
+-doc """
+The shift of a memory of `Pages` pages that may grow to `Max`, when it is one
+chunk, and `undefined` when it is not.
+
+A memory that can never grow, because its maximum is its size, is one chunk
+when that size is a power of two above 1 MiB and at most 4 GiB. Nothing is
+ever appended to it, so the reason for chunks does not apply. Compiled code
+then covers the whole memory with one translation cache entry: `wasm_jit`
+asks this of memory 0's declared type, and generated code uses the answer
+when the memory it finds has that shift (`wasm_core`, `tag_bindings/4`).
+
+The answer is above 20, and no chunk of any other memory is: `chunk_shift/1`
+clamps at 1 MiB. So a shift above 20 means one chunk of exactly the memory's
+size that nothing will ever append to, which is what generated code relies on.
+""".
+-spec single_chunk_shift(non_neg_integer(), undefined | non_neg_integer()) ->
+          undefined | 21..32.
+single_chunk_shift(Pages, Pages) when Pages > ?PAGES_PER_CHUNK,
+                                      Pages =< ?MAX_PAGES_32,
+                                      Pages band (Pages - 1) =:= 0 ->
+    round_up_shift(?PAGE_SIZE_SHIFT, Pages * ?PAGE_SIZE);
+single_chunk_shift(_Pages, _Max) ->
+    undefined.
+
+chunk_shift(Pages, Max) ->
+    case single_chunk_shift(Pages, Max) of
+        undefined -> chunk_shift(Pages);
+        Shift -> Shift
+    end.
+
+%% Otherwise chunk size is the memory's initial size, clamped to between one
+%% page and 1 MiB and rounded up to a power of two so decoding stays a shift.
 %%
 %% Small memories stop paying for large ones, and large memories keep a chunk
 %% big enough that growth does not build an unreasonably long chunk tuple.

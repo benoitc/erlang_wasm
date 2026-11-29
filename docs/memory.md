@@ -57,6 +57,15 @@ of two, so address decoding stays a shift and a mask against `#mem.shift`.
   16 or more      1 MiB
 ```
 
+A memory that can never grow, because its maximum is its size, is one chunk
+when that size is a power of two above 1 MiB, up to 4 GiB:
+`single_chunk_shift/2`.
+Nothing is ever appended to it, and compiled code then reaches the whole
+memory through one cache entry instead of one per 64 KiB. Without that, a
+guest that works across more than two 64 KiB blocks at a time, like the
+emulator inside a kernel with a fixed amount of RAM, leaves the inline path
+on half of its accesses.
+
 With a fixed 1 MiB chunk, a module that declared one page used 1 MiB. That is
 16 times too much, and it was most of the memory one instance used (1080 KB,
 against 11 KB for its process).
@@ -194,8 +203,9 @@ mmap region: B, deferred", has the numbers and what would reopen it.
 Generated code reaches memory 0 through a two-entry cache of translations,
 so that an access does not find its chunk, or in a restored memory read the
 page table, every time. An entry covers a 64 KiB block on a memory with no
-image, which is every memory that was not restored, and a 4 KiB page on a
-restored one, whose untouched pages sit in the page table one by one. It only
+image, which is every memory that was not restored, the whole memory when
+that memory is one chunk, and a 4 KiB page on a restored one, whose untouched
+pages sit in the page table one by one. It only
 caches translations to an array (a private slot or a growth chunk). Neither
 of these ever moves, so no entry ever becomes wrong.
 If you change the code generated for a memory access, read "The translation

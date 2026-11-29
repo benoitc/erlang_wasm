@@ -39,6 +39,10 @@
     %% Globals importable by a constant expression: only imported ones are in
     %% scope for `global.get' in an initialiser.
     n_imported_globals = 0 :: non_neg_integer(),
+    %% Memories that come from the host, the first of `mems'. Generated code
+    %% needs to know whether memory 0 is one, because the host chooses how an
+    %% imported memory is laid out: see `wasm_core:forms/10'.
+    n_imported_mems = 0 :: non_neg_integer(),
     %% Function indices that may appear in `ref.func'. A function is only
     %% referenceable if it is exported, appears in an element segment, or is
     %% named by a declarative segment. Without this set, `ref.func' would let a

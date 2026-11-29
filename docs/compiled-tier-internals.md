@@ -199,13 +199,24 @@ a memory access.
 
 - An entry is a block number, the array that block lives in, and the
   difference between a word's index in that array and the word's number from
-  the start of memory, which is the same for every word of the block. A block is 64 KiB on a memory with no image and
-  4 KiB on a restored one, where untouched pages sit in a table of 4 KiB
-  slots. A function that accesses memory 0 picks the size once, when it is
-  entered (`tag_bindings/3`); a memory never gains or loses an image, so the
-  choice holds for the whole call. Only translations to an array are cached:
-  a private slot or a growth chunk. An untouched image page is read from its
+  the start of memory, which is the same for every word of the block. A
+  block is 64 KiB on a memory with no image and 4 KiB on a restored one,
+  where untouched pages sit in a table of 4 KiB slots. A function that
+  accesses memory 0 picks the size once, when it is entered
+  (`tag_bindings/4`); a memory never gains or loses an image, so the choice
+  holds for the whole call. Only translations to an array are cached: a
+  private slot or a growth chunk. An untouched image page is read from its
   binary and never cached.
+- A memory that can never grow and is a power of two of bytes above 1 MiB is
+  one array (`wasm_memory:single_chunk_shift/2`), and then the block is the
+  whole memory: every access in bounds hits after the first, and one past the
+  end falls in another block, misses, and meets the bounds test. Generated
+  code checks for it on entry when memory 0 is imported, because the host
+  chose its layout, or when the module defines it with a type that fixes its
+  size; any other module's code is unchanged. Without it, a guest that works
+  across more than two 64 KiB blocks at a time misses on every one of them:
+  a Linux kernel's emulator sent half its accesses to the miss function
+  (`test/audit/PERF.md`, "A memory that cannot grow is one array").
 - A hit is one compare per entry, with no bounds test: a block that was in
   bounds stays in bounds, because a memory is a whole number of 64 KiB pages
   and never shrinks. A hit on the second entry swaps the two, so the

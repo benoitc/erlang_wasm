@@ -25,7 +25,8 @@ all() ->
      the_slot_claim_never_takes_what_another_module_holds,
      the_preloader_holds_the_unit_while_it_lives,
      a_damaged_file_makes_no_atom_and_raises_nothing,
-     a_reactor_hands_its_hot_set_to_precompile].
+     a_reactor_hands_its_hot_set_to_precompile,
+     the_build_script_gives_two_modules_two_slots].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -255,6 +256,67 @@ a_reactor_hands_its_hot_set_to_precompile(_) ->
     ?assert(Fs =/= []),
     ?assertMatch({ok, _, #{compiled := N}} when N =:= length(Fs),
                  wasm:precompile(H, #{functions => Fs})).
+
+%% `scripts/wasm-units.escript' over an application that declares two modules
+%% with one home slot: each gets a unit, in different slots, a second run
+%% leaves both alone, and `wasm:preload_app/1' loads both.
+the_build_script_gives_two_modules_two_slots(Config) ->
+    {A, B} = two_with_one_home(),
+    Lib = filename:join(?config(priv_dir, Config), "lib"),
+    App = filename:join(Lib, "twoapp"),
+    ok = filelib:ensure_path(filename:join(App, "ebin")),
+    ok = filelib:ensure_path(filename:join(App, "priv")),
+    WasmLib = filename:dirname(code:lib_dir(wasm)),
+    _ = [file:make_symlink(D, filename:join(Lib, filename:basename(D)))
+         || D <- filelib:wildcard(filename:join(WasmLib, "*"))],
+    ok = file:write_file(filename:join([App, "priv", "a.wat"]), A),
+    ok = file:write_file(filename:join([App, "priv", "b.wat"]), B),
+    ok = file:write_file(
+           filename:join([App, "ebin", "twoapp.app"]),
+           io_lib:format("~p.~n", [{application, twoapp,
+                                    [{vsn, "1"}, {modules, []},
+                                     {applications, [kernel, stdlib]},
+                                     {env, [{wasm_modules,
+                                             [#{file => "priv/a.wat"},
+                                              #{file => "priv/b.wat"}]}]}]}])),
+    Script = filename:join([code:lib_dir(wasm), "..", "..", "..", "..",
+                            "scripts", "wasm-units.escript"]),
+    First = os:cmd("escript " ++ Script ++ " " ++ App),
+    ct:log("~s", [First]),
+    Slots = [S || {ok, Bin} <- [file:read_file(filename:join([App, "priv", F]))
+                                || F <- ["a.wat.unit", "b.wat.unit"]],
+                  {ok, #{slot := S}} <- [wasm_unit_file:decode(Bin)]],
+    ?assertMatch([_, _], Slots),
+    ?assertEqual(2, length(lists:usort(Slots))),
+    Second = os:cmd("escript " ++ Script ++ " " ++ App),
+    ?assertEqual(2, length(binary:matches(list_to_binary(Second),
+                                          <<"up to date">>))),
+    true = code:add_patha(filename:join(App, "ebin")),
+    ok = application:load(twoapp),
+    try
+        ?assertEqual([{"priv/a.wat", ok}, {"priv/b.wat", ok}],
+                     wasm:preload_app(twoapp))
+    after
+        _ = application:unload(twoapp),
+        code:del_path(filename:join(App, "ebin"))
+    end.
+
+%% Two modules whose keys hash to one slot, found by trying constants.
+two_with_one_home() ->
+    %% The cache names a module by the SHA-256 of its bytes, so the slot is
+    %% known without loading anything, which a thousand loads would be refused.
+    Home = fun(Wat) ->
+               {ok, Bytes} = wasm:encode({wat, Wat}),
+               wasm_code_slots:home({{sha256, crypto:hash(sha256, Bytes)},
+                                     wasm_jit:abi()})
+           end,
+    Wat = fun(N) ->
+              iolist_to_binary(["(module (func (export \"f\") (result i32) "
+                                "i32.const ", integer_to_list(N), "))"])
+          end,
+    First = Home(Wat(0)),
+    N = hd([I || I <- lists:seq(1, 1000), Home(Wat(I)) =:= First]),
+    {Wat(0), Wat(N)}.
 
 %%% ------------------------------------------------------------ helpers ---
 

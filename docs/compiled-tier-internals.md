@@ -132,6 +132,17 @@ Neither count promises that everything under it will compile. A unit that is
 split is never saved in the code cache: a unit names the next one as a literal,
 and the key does not describe that link.
 
+**A unit built ahead of time is one unit, so `wasm:precompile/2` refuses more
+than 4,096 functions**, by counting before anything is lowered. It is built for
+the module's home slot (`wasm_code_slots:home/1`): generated code carries its
+slot's module name, so a unit loads into that slot or not at all. The file is
+`wasm_unit_file`'s: the module's hash, `ABI`, the quality, the slot, the OTP
+release, the emulator, the machine, a digest of the request and the function
+indexes, then the BEAM file, under a SHA-256 of all of it. `wasm:preload/1`
+claims that slot with `wasm_code_slots:claim_slot/4`, which takes it only when
+it is free or holds code nobody leases, and records the functions with the
+code (`wasm_code_slots:publish/2`), which is what `compiled_functions/1` reads.
+
 ## Read what it generated
 
 If you change a lowering clause, look at the result rather than guessing:
@@ -421,6 +432,7 @@ change:
 | `FORMAT` | `wasm_code_cache` | the frame around a cached artifact changes | a cache miss |
 | `IMAGE_ABI` | `wasm_snapshot_file`, read with `wasm_snapshot_file:image_abi/0` | the value representation in a snapshot image, or its set of parts, changes | refused with `snapshot_abi_mismatch` |
 | `FORMAT` | `wasm_snapshot_file`, read with `wasm_snapshot_file:format_version/0` | the file layout of a snapshot (its header or sections) changes | refused with `snapshot_format_unknown` |
+| `FORMAT` | `wasm_unit_file` | the layout of a unit file built ahead of time changes | `{miss, format}`; an `ABI` that differs is `{miss, abi}` |
 
 The snapshot numbers are not about generated code: an image holds guest
 state, not compiled functions. They are here because the rule is the same. A

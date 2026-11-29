@@ -56,6 +56,21 @@ module cache and the page budget read theirs when the application starts.
 | `compile_max_heap_words` | unset, no ceiling | the most memory one compile may use, in words | [The compiled tier](compiled-tier.md#limit-the-memory-one-compile-may-use) |
 | `compile_budget_heap_words` | unset, no budget | the most memory all compiles may use together, in words; works only with `compile_max_heap_words` | [The compiled tier](compiled-tier.md#limit-the-memory-all-compiles-may-use-together) |
 
+### Your application's modules
+
+One key belongs to **your** application rather than `wasm`, in your
+`.app.src`: `wasm_modules`, the modules `scripts/wasm-units.escript` builds
+compiled code for and `wasm:preload_app/1` loads. Each is a map:
+
+| key | value |
+| --- | --- |
+| `file` | the module, relative to your application's directory, such as `"priv/guest.wasm"` |
+| `functions` | optional: a file of function indexes, one per line; all functions when absent |
+| `quality` | optional: `full`, the default, or `baseline` |
+
+[The compiled tier](compiled-tier.md#build-compiled-code-ahead-of-time) has the
+steps.
+
 ### Snapshots
 
 | key | default | what it controls | read |

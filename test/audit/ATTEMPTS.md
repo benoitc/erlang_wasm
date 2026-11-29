@@ -947,6 +947,10 @@ worker start costs. The `async` form kept clear of requests only through
 belongs to a build-and-boot lifecycle, where a release loads its compiled
 code before it takes traffic, and not to the worker.
 
+It returned there, 2026-11-29: `wasm:precompile/2` builds a unit file at build
+time, and `wasm:preload/1` loads it at boot, called by the release and not by
+the worker. `PERF.md`, "Compiled code built ahead of time", has the runs.
+
 ## Shared image pages: what was left out, and the constants
 
 **Images for fresh instantiation, built from a module's data segments.** Not

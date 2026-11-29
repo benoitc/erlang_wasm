@@ -17,6 +17,12 @@ not on this page needs no change in your code.
 | an argument of the wrong Erlang type, such as an atom for a `u32`, is `bad_argument`. It used to be `malformed` / `internal` | match `bad_argument` |
 | a value a host function returns to the guest is checked the same way, and one that does not fit traps the call with kind `host_error`. It used to be cut to its width, or lowered as it was | return values that fit the result type of your host function: a `u32` from 0 to `16#FFFFFFFF`, a valid UTF-8 binary for a `string` |
 
+**Dependencies.**
+
+| what changed | what to change |
+| --- | --- |
+| the runtime requires `erlang_h1` 0.14 and `h2` 0.19.1, where it required 0.11 and 0.18 | if your project pins either itself, move it to `~> 0.14.0` and `~> 0.19.1` |
+
 ## 0.10.0
 
 **Network and HTTP.**

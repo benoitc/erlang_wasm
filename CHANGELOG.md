@@ -99,6 +99,22 @@ a directory.
   with the limit and the size the guest asked for, so you can tell a guest
   that ran out of memory from one that crashed. The class and kind of the
   error do not change.
+- **Changed: erlang_h1 0.13.1.** The runtime now requires `erlang_h1`
+  0.13.1 or a later 0.13 release, where it required 0.11. A project that
+  also uses a library built on `erlang_h1` 0.13, such as barrel_mcp, could
+  not be resolved by Mix, and rebar3 picked one of the two versions without
+  saying so.
+- **Changed: erlang_h1 0.14 and h2 0.19.** The runtime now requires
+  `erlang_h1` 0.14 and `h2` 0.19.1, where it required 0.11 and 0.18. A
+  project that pins either library itself must move to these versions.
+- **Fixed: a server closing its connection killed the guest's process.** An
+  outbound HTTP/1.1 request whose server closed the connection after its
+  response, as any server answering `connection: close` does, sent the
+  process running the guest an exit signal: a process that does not trap
+  exits died, during the call or just after it, and one that does found the
+  connection's messages left in its mailbox. The process now survives, its
+  mailbox is left clean, and the connection still closes when the process
+  dies.
 
 ## 0.14.0
 

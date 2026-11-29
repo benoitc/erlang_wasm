@@ -14,7 +14,7 @@
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("kernel/include/file.hrl").
 
-all() -> [{group, link_line}, {group, pins}].
+all() -> [{group, link_line}, {group, pins}, {group, shards}].
 
 groups() ->
     [{link_line, [], [the_link_line_is_found_when_python_wasm_is_up_to_date,
@@ -24,14 +24,16 @@ groups() ->
                  a_checkout_at_its_pin_is_left_alone,
                  a_clean_checkout_elsewhere_is_moved_to_its_pin,
                  a_changed_checkout_elsewhere_stops_the_script,
-                 a_directory_that_is_not_a_checkout_stops_the_script]}].
+                 a_directory_that_is_not_a_checkout_stops_the_script]},
+     {shards, [], [every_suite_is_in_exactly_one_shard]}].
 
 init_per_suite(Config) -> Config.
 
 end_per_suite(_) -> ok.
 
 init_per_group(link_line, Config) -> needs("make", Config);
-init_per_group(pins, Config) -> needs("git", Config).
+init_per_group(pins, Config) -> needs("git", Config);
+init_per_group(shards, Config) -> needs("escript", Config).
 
 end_per_group(_, _) -> ok.
 
@@ -200,3 +202,20 @@ collect(Port, Acc) ->
 
 root() ->
     filename:join([code:lib_dir(wasm), "..", "..", "..", ".."]).
+
+%% CI runs the suites as three shards, each `rebar3 ct' on the list
+%% `scripts/ct-shard.escript 3 N' prints. A suite in no shard would stop
+%% running in CI and nothing would say so; one in two would run twice.
+every_suite_is_in_exactly_one_shard(_Config) ->
+    Root = root(),
+    Script = filename:join([Root, "scripts", "ct-shard.escript"]),
+    All = lists:sort(["test/" ++ filename:basename(F, ".erl")
+                      || F <- filelib:wildcard(
+                                filename:join([Root, "test", "*_SUITE.erl"]))]),
+    Shards = [string:lexemes(
+                string:trim(os:cmd("cd " ++ Root ++ " && " ++ Script ++ " 3 "
+                                   ++ integer_to_list(K))), ",")
+              || K <- [1, 2, 3]],
+    ?assert(length(All) > 100),
+    ?assertEqual(All, lists:sort(lists:append(Shards))),
+    ?assertEqual([], [K || {K, []} <- lists:enumerate(Shards)]).

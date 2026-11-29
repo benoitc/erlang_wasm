@@ -117,10 +117,19 @@ jobs:
           WASM_DOCS_FIXTURES: qjs,python,qjs_reactor,lua_reactor
         run: rebar3 ct --suite=test/wasm_docs_SUITE
 
+  # Three shards in parallel, each under its own time limit. One `rebar3 ct'
+  # took 13 to 18 minutes and, when a suite hung, ran until it was cancelled;
+  # a shard that hangs now stops at 30 minutes and names the suites it held.
+  # `scripts/ct-shard.escript' puts every suite under test/ in exactly one.
   tests:
-    name: Tests
+    name: Tests (${{ matrix.shard }} of 3)
     needs: compile
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
@@ -147,7 +156,17 @@ jobs:
       # nothing.
       - name: Fetch the QuickJS fixture
         run: scripts/fetch-qjs-fixture.sh
-      - run: rebar3 ct
+      - name: Run this shard's suites
+        run: rebar3 ct --suite="$(scripts/ct-shard.escript 3 ${{ matrix.shard }})"
+
+  # One check named Tests, green only when every shard is.
+  tests-all:
+    name: Tests
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.tests.result }}" = success
 
   # wasmtime's own WASI 0.2 and 0.3 test programs, run as wasmtime's tests run
   # them. They are not vendored: `scripts/build-wasmtime-p2.sh' builds them

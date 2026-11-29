@@ -1,0 +1,21 @@
+One compiled boot to the prompt, unkernel_beam main 5dd1576 (260-function
+unit at full) on erlang_wasm 0.14.0 patched by memcount-patch.py, the
+simulations in wasm_memcount, harness ukmc.erl. Counts, not times.
+
+PROMPT 15132 ms
+8-byte int loads: small word 17204151, bignum word 2574017; 8-byte int stores: non-negative 7792441, negative (bignum word) 881629
+ACCESSES 41732924
+  site_hit       19757589   47.3%
+  hit2           11781345   28.2%
+  refill         10187241   24.4%
+  image                 0    0.0%
+  site_slow          6921    0.0%
+  miss_slow             0    0.0%
+SIMULATED, a cache per process that survives calls (misses):
+   2 entries x   64 KiB      9899728   23.7%
+   4 entries x   64 KiB      3031381    7.3%
+   8 entries x   64 KiB       799993    1.9%
+  16 entries x   64 KiB       201995    0.5%
+   2 entries x 1024 KiB      8508943   20.4%
+   4 entries x 1024 KiB      1229171    2.9%
+   8 entries x 1024 KiB        87884    0.2%

@@ -92,6 +92,13 @@ a directory.
   `wasm_component:custom_sections/1` lists the custom sections at the top of
   a component, such as `producers`, `component-name` and `package-docs`,
   with their bytes as they are. They were skipped and out of reach.
+- **New: a trap says when it follows the memory limit.** When
+  `max_memory_pages` refuses a guest's `memory.grow`, a Rust or C guest
+  usually aborts, and the call failed with the same `unreachable` trap as any
+  crash. The error of that call now carries `memory_limit` in its `ctx`,
+  with the limit and the size the guest asked for, so you can tell a guest
+  that ran out of memory from one that crashed. The class and kind of the
+  error do not change.
 
 ## 0.14.0
 

@@ -149,6 +149,15 @@ applies. Because of this, `pages_in_use` can be a little above the node
 budget: pages already used are counted even when the budget is exceeded. While
 it is over, every new request for pages is refused.
 
+When a guest asks for more than `max_memory_pages` allows, `memory.grow`
+answers -1 and the guest goes on. The limit is not a trap: a guest may handle
+the refusal. Most allocators abort instead, and the call ends in a trap of
+the guest's making, such as `unreachable`. That trap's `ctx` then carries
+`memory_limit => #{max_pages, requested}`, and the same for any error that
+ends a call in which a grow was refused, so a log can say the guest ran out
+of memory rather than that it crashed. A grow refused by a memory's own
+declared maximum, or by the node page budget, adds nothing.
+
 `max_memory_pages` does not count tables. A table's contents are rows in ETS,
 outside any memory page and outside the owning process's heap, so neither
 `max_memory_pages` nor `max_heap_words` sees them. A table is bounded by the

@@ -5,6 +5,8 @@
 #     echo     -- run: func(list<u8>) -> result<list<u8>, string>
 #     vectors  -- one echo function per WIT value type (the ABI test vectors)
 #     counter  -- an exported resource (constructor, method, dtor)
+#     limits   -- grow (allocates past a memory limit), boom, spin, forever,
+#                 bump; the same source as erlang_wasm_tools' fixture
 #   import     -- the guest imports an interface the host supplies:
 #     hostcall -- example:host/clock (flat args and results)
 #     hostagg  -- example:agg/host   (a string both ways)
@@ -33,9 +35,9 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
 
 # Fixtures whose core module must import nothing (no host, no WASI world).
-no_import=" echo vectors counter "
+no_import=" echo vectors counter limits "
 
-for name in echo vectors counter hostcall hostagg wasirandom wasiclocks wasienv wasiio wasiin wasiiofull wasifs wasisock wasitcp wasiudp wasiver asyncval asyncimp wasinn; do
+for name in echo vectors counter limits hostcall hostagg wasirandom wasiclocks wasienv wasiio wasiin wasiiofull wasifs wasisock wasitcp wasiudp wasiver asyncval asyncimp wasinn; do
   src="$here/test/fixtures/component/$name"
   out="$here/test/fixtures/component/$name.component.wasm"
   ( cd "$src" && cargo build --release --target wasm32-unknown-unknown )

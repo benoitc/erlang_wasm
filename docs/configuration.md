@@ -115,7 +115,17 @@ preset. A key you leave out takes the value in the first column.
 
 The presets are `wasm_limits:untrusted/0` and `wasm_limits:trusted/0`. A
 value that cannot mean what it says, such as `#{fuel => -1}`, is refused
-with `invalid_limits`. A worker merges your `limits` over `untrusted()` and
+with `invalid_limits`.
+
+A guest that reaches `max_memory_pages` is not stopped: its `memory.grow`
+answers -1, as the specification says, and the guest decides what to do. A
+Rust or C guest whose allocator gets -1 usually aborts, and the call then
+fails as the guest made it fail, often `#{class := trap, kind :=
+unreachable}`. When `max_memory_pages` refused a grow during that call, the
+error's `ctx` has `memory_limit => #{max_pages := N, requested := P}`: `N` is
+the limit and `P` the size in pages the grow asked a memory to reach. So you
+can tell a guest that ran out of the memory you gave it from a guest that
+crashed. A worker merges your `limits` over `untrusted()` and
 adds its own output limits; see
 [Worker configuration](worker-reference.md#per-request-in-the-limits-map).
 [Security](security.md#what-limits-bound) says what each limit bounds, and

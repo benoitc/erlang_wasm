@@ -1,0 +1,19 @@
+package example:limits;
+
+/// Functions that misbehave on purpose, for the limit, cancel and isolation tests.
+world limits {
+    /// Loop `n` times and return a value derived from every step.
+    export spin: func(n: u64) -> u64;
+
+    /// Never return.
+    export forever: func();
+
+    /// Allocate and touch `mib` MiB, then return the memory size in pages.
+    export grow: func(mib: u32) -> u32;
+
+    /// Trap.
+    export boom: func();
+
+    /// Add one to a global counter and return it. A fresh instance returns 1.
+    export bump: func() -> u32;
+}

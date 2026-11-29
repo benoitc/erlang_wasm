@@ -693,7 +693,7 @@ invoke_at(Mode, Inst, Idx, Args, Opts, Depth) ->
                 _ -> fun wasm_exec:call/5
             end,
     try
-        settle(Inst, wasm_error:capture(
+        settle(Inst, memory_limit(Depth, wasm_error:capture(
           fun() ->
               {ok, Results, Mut0} = Entry(Inst, Mut, Idx, Args, Limits),
               %% At depth zero the call has returned and the operand stack is
@@ -714,7 +714,7 @@ invoke_at(Mode, Inst, Idx, Args, Opts, Depth) ->
               end,
               {ok, Results}
           end,
-          #{func => Idx}))
+          #{func => Idx})))
     catch
         %% No handler caught it, and this is the embedder's own call, so it
         %% becomes the error the embedder receives. Here and not in either
@@ -756,6 +756,18 @@ uncaught(#inst{heap = Heap}, Idx, #exn{values = Vs}) ->
           wasm_error:trap(uncaught_exception, #{values => Vs})
       end,
       #{func => Idx}).
+
+%% A trap or error that ends the outermost invocation, after `max_memory_pages'
+%% refused a `memory.grow' in it, says so: a guest whose allocator gives up
+%% traps as any panic does, and nothing else would tell the two apart. The
+%% class and kind stay the guest's.
+memory_limit(0, {error, #{ctx := Ctx} = E}) when is_map(Ctx) ->
+    case wasm_exec:memory_limit() of
+        undefined -> {error, E};
+        Limit -> {error, wasm_error:add_context(E, #{memory_limit => Limit})}
+    end;
+memory_limit(_Depth, Result) ->
+    Result.
 
 %% Collecting with the store to ourselves, from committed state. Every
 %% instance's `#mut{}` has been written back by now, so there is nothing in

@@ -116,7 +116,7 @@ wasm_script_worker:start_link(my_adapter, #{compiled => true}).
 | `fuel` | a maximum, from `wasm_limits:untrusted/0` | `infinity` |
 | option | none | `compiled => true` |
 | what stops a script that runs too long | the fuel budget | **only** the deadline |
-| speed | interpreted | compiled, after several thousand requests |
+| speed | interpreted | compiled, after several thousand requests, or from the first with a preloaded unit |
 
 `compiled => true` sets `fuel => infinity`, `compile => true`,
 `compile_after => 1` and `compile_quality => baseline`. If you set one of
@@ -132,7 +132,10 @@ to 4.4 and CPython from 93.1 to 37.6. Plan for two things:
 - **It takes time to get there.** On QuickJS it takes about 150 s and
   several thousand requests, and all of them run interpreted. Set
   `code_cache_dir` so that a restart does not wait again: a QuickJS worker
-  then has compiled code after 1.5 s instead of 147.
+  then has compiled code after 1.5 s instead of 147. Or build the compiled
+  code ahead of time and preload it at boot, and the first request runs
+  compiled on a node that never ran the guest: see
+  [Build compiled code ahead of time](compiled-tier.md#build-compiled-code-ahead-of-time).
 - **Time is the only limit.** In this configuration, only the deadline stops
   an untrusted guest.
 

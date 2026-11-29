@@ -39,6 +39,7 @@ Instantiation is only the first part. The banners are the map:
 | a body lowered on first call, kept per process, shared | `body_of/2`, in `%%% lowering` |
 | turning one body into IR | `ir/2`, in `%%% IR` |
 | the compiler's IR, and the compiled-code slot | `compiler_ir/2`, `code_slot/1`, in `%%% compiled code` |
+| a module seen as a compile sees it, with no instance | `compile_view/1`, in `%%% funcs` |
 | what is erased when an instance goes | `unshared_ir/1`, `forget_ir/1`, in `%%% instance by name` |
 | reading and writing `#mut{}` | `mut/1`, `set_mut/2`, in `%%% mutable-state holder` |
 | the lease counters a capture and a destroy use | `enter_call/1`, `begin_capture/1`, in `%%% leases` |

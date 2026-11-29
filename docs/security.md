@@ -65,7 +65,8 @@ these:
 - **Trusted directories.** `snapshot_dir` and `code_cache_dir` writable only
   by the node's user; see
   [Snapshot images are trusted the same way](#snapshot-images-are-trusted-the-same-way)
-  and the section before it.
+  and the section before it. A unit file you preload is code as well; see
+  [A unit file is code you ship](#a-unit-file-is-code-you-ship).
 - **Snapshots shared across tenants.** An image keeps every random value and
   clock reading the guest took before the capture, such as CPython's hash
   seed, so every tenant restored from it sees the same values. Capture only
@@ -348,6 +349,22 @@ already inside.
 If you need to trust files written by someone who may **not** run code in
 your node, this is not enough. You would need to authenticate the files, and
 this runtime does not do that.
+
+## A unit file is code you ship
+
+`wasm:preload/1` loads compiled code built ahead of time, a unit file, from a
+path you name, with `code:load_binary/3`. **Loading a unit file runs what is in
+it.** Trust it as you trust the `.beam` files of your release: build it with
+the release, ship it inside the release's own directories, and do not load one
+from a place another user can write.
+
+The runtime checks the file's frame and its checksum, which catch a damaged or
+truncated file, and that it was built for this runtime, its OTP release, its
+emulator and its machine. Nothing in the file becomes an atom. It does **not**
+check who wrote the file or the path it came from: unlike `code_cache_dir`,
+whose directory the runtime picks files from, a unit file is a path you chose,
+as a `.beam` file is. Every refusal is `{miss, Reason}`, and the module then
+runs interpreted.
 
 ## Snapshot images are trusted the same way
 

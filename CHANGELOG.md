@@ -18,7 +18,9 @@
   build, and `scripts/wasm-units.escript` builds units at compile time for the
   modules your application lists under `wasm_modules`, for
   `wasm:preload_app/1` to load. A file that does not fit the running node is
-  skipped, and the module compiles in the background as before.
+  skipped, and the module compiles in the background as before. A unit file is
+  built for one version of this runtime, OTP release and machine: build it
+  again when you upgrade.
 - **Fixed: compiled code at `compile_quality => baseline` could compute wrong
   values.** A function that loaded a value from memory and then used it in an
   `if` that ended the function could see the value replaced by another, so a

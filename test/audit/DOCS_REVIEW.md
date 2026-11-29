@@ -1328,3 +1328,114 @@ in plain words, and no page states what 64-bit arithmetic costs, so none is
 stale (the bignum note in `design-notes.md` is about floats). #166 makes a
 supervision-suite check say what the node held when a fallback root had no
 record. It changes a test only.
+
+## Before the release after 0.13.1
+
+Reviewed on `main` at `90811db`, 2026-11-29. Since 0.13.1 four pull requests
+merged. #169 makes every memory access answer one tuple at `baseline`, which
+fixed a miscompilation. #170 runs CI's suites as three shards. #171 lets the
+tier compile functions that use a shared global. #172 builds compiled code
+ahead of time: `wasm:precompile/2`, `wasm:preload/1`, `wasm:preload_app/1`,
+`wasm_jit:compiled_functions/1` and `executed/1`, the new module
+`wasm_unit_file` and `scripts/wasm-units.escript`. Two small fixes are in
+flight, a module-cache test race and `counts/0` counted before publish. 103
+modules, 110 suites. `wasm_jit` grew from 1,596 lines to 1,837,
+`wasm_code_slots` from 1,018 to 1,095, `wasm` from 1,548 to 1,655 (39
+exports), `wasm_instance` from 2,273 to 2,308; `wasm_unit_file` is 147.
+
+**What is already right.** The new feature is documented where a user looks:
+a section of `compiled-tier.md` with the three steps, the build hook and its
+notes, the unit file and the slot claim in `compiled-tier-internals.md`, the
+two `wasm_jit` functions in `start-here.md`, the application key in
+`configuration.md`, the module in `map.md`, `architecture.md` and the ex_doc
+groups. `wasm:precompile/2` and `preload/1` document every option and every
+miss. The ABI history has entries 18 and 19 with what an old artifact would
+do wrong. `PERF.md` has a section per pull request with raw files, and
+`ATTEMPTS.md` says where the withdrawn preload returned. The changelog entries
+say what was wrong or new in plain words.
+
+**Found, small.**
+
+- **P18. `security.md` does not say a unit file is code.** It has a section
+  for `code_cache_dir` and one for `snapshot_dir`, and the summary list names
+  both. `wasm:preload/1` calls `code:load_binary/3` on the bytes of a file the
+  caller names, and checks nothing about the path: only the digest, which
+  catches damage. One section in the same words: trust a unit file as you
+  trust your `.beam` files, ship it inside the release. Q35 asks whether
+  `preload/1` should check the path as `code_cache_dir` does. Primary
+  problem: documentation.
+- **P19. The slot limit says a slot frees when no instance exists.**
+  `compiled-tier.md`, "The node-wide limit: 16 compiled units at a time":
+  a preloaded unit holds its slot for as long as the process that loaded it
+  lives, with or without an instance, and a 17th is `{miss, slot_busy}`. One
+  bullet. Primary problem: documentation.
+- **P20. Two pages still say a worker interprets thousands of requests.**
+  `scripting.md` ("compiled, after several thousand requests"; "Compiled
+  helps once the code is hot") and the readiness note in `compiled-tier.md`
+  ("a known gap"). A worker host that preloads a unit runs request 1 compiled
+  (`PERF.md`, G2.1). A sentence and a link in each. Primary problem:
+  documentation.
+- **P21. The tier recipe does not name the ahead-of-time path.**
+  `recipes.md`, "Change the compiled tier", lists the policy, generator,
+  slots and cache modules but not `wasm_unit_file`, the `%%% ahead of time`
+  half of `wasm_jit` or `claim_slot/4`, nor `wasm_precompile_SUITE`. And step
+  2 should say what an `ABI` bump now also does: every unit file a user
+  shipped becomes `{miss, abi}` until rebuilt, so the changelog entry must
+  tell them to rebuild. Primary problem: navigation.
+- **P22. Four module maps miss the new functions.** `wasm`'s "Where things
+  are" has no row for its `compiled code ahead of time` banner; `wasm_jit`'s
+  has none for its `ahead of time` section; `wasm_instance`'s does not list
+  `compile_view/1`; `wasm_code_slots`' moduledoc does not mention
+  `claim_slot/4` or the function sets `publish/2` records. Comment and
+  moduledoc changes only. Primary problem: navigation.
+
+**Found, in the code.**
+
+- **N2. `wasm_jit` holds two lifecycles.** The tier (entry, ask, compile,
+  adopt) and, since #172, building and loading unit files (`precompile/3`,
+  `preload_unit/2`, `compiled_functions/1`, `executed/1`, `home_slot/1`,
+  `abi/0`, about 230 lines). They share `unit/2`, `sigs/1`, `tsigs/1` and
+  the budget, so the split is not free. Documenting it in the module map
+  (P22) is enough for this release; Q34 asks whether it should become a module
+  of its own. Primary problem: module organisation.
+- **N3. The shard weights came from a local run.** On CI shard 1 takes about
+  a minute and shards 2 and 3 take eight to eleven, because
+  `wasm_docs_SUITE`, the heaviest locally, mostly skips without the language
+  fixtures. Reweighting from CI's timings is a one-line change to
+  `scripts/ct-shard.escript`. Not documentation.
+
+**Questions for the maintainer.**
+
+- **Q33. Which version.** New supported functions, so by the practice so far
+  a minor release, 0.14.0. Confirm.
+- **Q34. Where the ahead-of-time API lives.** `compiled_functions/1` and
+  `executed/1` are supported functions of an internal module, listed in
+  `start-here.md`, as `await/2` and `counts/0` are. Keep them there, or give
+  the facade `wasm:compiled_functions/1`? And should the ahead-of-time half of
+  `wasm_jit` be its own module (N2)?
+- **Q35. Should `preload/1` check the unit file's path?** `code_cache_dir`
+  is refused unless absolute, owned by the node's user, with no group or
+  other write bit up the path and no symlink. A unit file has none of those
+  checks today; the design said you name it as you name a `.beam` file. Keep
+  that, and say so in `security.md` (P18), or apply the cache's checks?
+- **Q36. The order after the release.** unkernel_beam's change needs 0.14.0
+  on Hex for its dependency; its gate passed (boot to prompt 0.317 / 0.318 of
+  interpreted, 22.8 s to 7.25 s). Release, publish, then its pull request.
+
+**Still open.** Q31, whether the records in `include/wasm.hrl` are an
+interface; unkernel_beam now relies on `#module{}` and `#import{}` and on
+`wasm:compile/2`'s `identity`. O1 and O2, and Q2, Q4, Q5, Q7, Q9 and Q11 to
+Q15 from earlier runs.
+
+**Suggested order.** P18 to P22 in one pull request, documentation and
+comments only, with P18 as Q35 decides. N3 in its own small change. N2 when
+that code is next changed, as Q34 decides. Then the version bump and the
+release section of the changelog.
+
+**Decided, 2026-11-29.** P18 to P22 are fixed before the release, in the
+pull request that carries this section. Q35: a unit file is trusted as the
+path you name, as a `.beam` file is, with no path checks, and `security.md`
+says so (P18). Q34: `compiled_functions/1` and `executed/1` stay in
+`wasm_jit`, supported through `start-here.md`; N2 waits for the next change
+to that code. Q33: the release is 0.14.0. Q31 stays open. N3 is its own
+small change.

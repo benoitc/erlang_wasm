@@ -156,7 +156,9 @@ functions, so it pays the full first-start cost and saves a second entry.
 **The readiness limitation.** `wasm_jit:await/2` waits on an instance, and a
 worker destroys its instance after every request, so a worker host has nothing
 to wait on. Waiting would help: on Lua it would mean 32 interpreted requests
-instead of 3,835. This is a known gap; `test/audit/PERF.md` has the numbers.
+instead of 3,835. A worker host that does not want to wait at all preloads the
+compiled code at boot instead, and its first request runs compiled: see the
+next section.
 
 ## Build compiled code ahead of time
 
@@ -336,7 +338,9 @@ A node has **16 slots**, and each loaded unit takes one. In practice:
 - A 17th module is **not refused for good**: it runs interpreted, and is
   compiled on a later call once a slot is free.
 - A slot becomes free when no instance of its module exists and no call is
-  running in its code.
+  running in its code. A unit you preloaded holds its slot for as long as the
+  process that loaded it lives, with or without an instance; a preload whose
+  slot another module holds is `{miss, slot_busy}`.
 - **At most 16 compiles run at once**, one per slot being filled.
 
 The number is fixed because each slot has a module name written into the

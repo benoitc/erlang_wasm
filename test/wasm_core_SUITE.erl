@@ -70,6 +70,8 @@ all() ->
      a_table_call_to_another_instance_still_crosses,
      a_read_only_call_into_another_instance_stores_nothing,
      a_call_that_changes_another_instance_stores_its_state,
+     a_function_that_uses_a_shared_global_compiles,
+     a_shared_global_is_one_value_across_compiled_instances,
      a_table_call_into_the_unit_is_a_local_dispatch,
      a_table_nothing_can_change_is_resolved_when_compiled].
 
@@ -1619,6 +1621,58 @@ a_call_that_changes_another_instance_stores_its_state(_) ->
     ?assertEqual({ok, [10]}, wasm:call(Ic, ~"f", [3])),
     ?assertEqual({ok, [10]}, wasm:call(O, ~"n", [])),
     ok = wasm:destroy(Ic), ok = wasm:destroy(Ii), ok = wasm:destroy(O).
+
+%% An exported mutable global is a cell, and a function that reads and writes
+%% one compiles. The sum crosses the sign bit, so a cell that held an i32 in
+%% another form would answer differently from the interpreter.
+a_function_that_uses_a_shared_global_compiles(_) ->
+    M = build(~"(module
+        (global $g (export \"g\") (mut i32) (i32.const 2147483646))
+        (func (export \"f\") (param i32) (result i32)
+          global.get $g local.get 0 i32.add global.set $g global.get $g))"),
+    Opts = #{compile => true, compile_whole => true, compile_sync => true,
+             compile_after => 1},
+    {ok, Ic} = wasm:instantiate(M, #{}, Opts),
+    {ok, Ii} = wasm:instantiate(M, #{}, #{}),
+    _ = wasm:call(Ic, ~"f", [0]),
+    _ = wasm:call(Ii, ~"f", [0]),
+    E0 = maps:get(entered, wasm_jit:counts()),
+    Compiled = [wasm:call(Ic, ~"f", [N]) || N <- [1, 1, 5, -9]],
+    ?assert(maps:get(entered, wasm_jit:counts()) > E0),
+    Interpreted = [wasm:call(Ii, ~"f", [N]) || N <- [1, 1, 5, -9]],
+    ?assertEqual(Interpreted, Compiled),
+    ?assertMatch([{ok, [2147483647]}, {ok, [-2147483648]} | _], Compiled),
+    ?assertEqual(wasm:get_global(Ii, ~"g"), wasm:get_global(Ic, ~"g")),
+    ok = wasm:destroy(Ic), ok = wasm:destroy(Ii).
+
+%% The cell is one value: a write made by compiled code is what its importer
+%% reads, and the reverse, with both sides compiled.
+a_shared_global_is_one_value_across_compiled_instances(_) ->
+    Exporter = build(~"(module
+        (global $g (export \"g\") (mut i32) (i32.const 7))
+        (func (export \"get\") (result i32) global.get $g)
+        (func (export \"set\") (param i32) local.get 0 global.set $g))"),
+    Importer = build(~"(module
+        (global $g (import \"env\" \"g\") (mut i32))
+        (func (export \"get\") (result i32) global.get $g)
+        (func (export \"set\") (param i32) local.get 0 global.set $g))"),
+    Opts = #{compile => true, compile_whole => true, compile_sync => true,
+             compile_after => 1},
+    {ok, A} = wasm:instantiate(Exporter, #{}, Opts),
+    {ok, Ext} = wasm:extern(A, ~"g"),
+    {ok, B} = wasm:instantiate(Importer, #{{~"env", ~"g"} => Ext}, Opts),
+    {ok, [7]} = wasm:call(A, ~"get", []),
+    {ok, [7]} = wasm:call(B, ~"get", []),
+    {ok, []} = wasm:call(A, ~"set", [7]),
+    {ok, []} = wasm:call(B, ~"set", [7]),
+    E0 = maps:get(entered, wasm_jit:counts()),
+    {ok, []} = wasm:call(B, ~"set", [-42]),
+    ?assertEqual({ok, [-42]}, wasm:call(A, ~"get", [])),
+    {ok, []} = wasm:call(A, ~"set", [99]),
+    ?assertEqual({ok, [99]}, wasm:call(B, ~"get", [])),
+    ?assert(maps:get(entered, wasm_jit:counts()) >= E0 + 4),
+    ?assertMatch({ok, [99]}, wasm:get_global(A, ~"g")),
+    ok = wasm:destroy(B), ok = wasm:destroy(A).
 
 %% An owner that exports a table holding `$f', and two users that call it
 %% through that table: one compiled, one interpreted.

@@ -320,7 +320,8 @@ wat(Tree) ->
     iolist_to_binary(
       ["(module (memory 1)\n",
        %% Not exported: an exported mutable global is a shared cell, which
-       %% the compiler refuses, and `f' would never compile.
+       %% compiled code reaches through a helper, and these are meant to be
+       %% the inline ones.
        [["(global $g_", T, " (mut ", T, ") (", T, ".const 0))\n"] || T <- Types],
        [["(type $t_", T, " (func (param ", T, ") (result ", T, ")))\n"]
         || T <- Types],

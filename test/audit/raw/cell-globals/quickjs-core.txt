@@ -1,0 +1,4 @@
+G1.2, QuickJS whole unit, wasm_jit:dump/1
+main 5b47d86:      bytes=360568062 sha256=74256bf6b40095f268406c6c272af970bda22e37d7742bf48d0972c06f0a198d
+tier-cell-globals: bytes=360568062 sha256=74256bf6b40095f268406c6c272af970bda22e37d7742bf48d0972c06f0a198d
+cmp: identical

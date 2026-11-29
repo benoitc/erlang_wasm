@@ -996,14 +996,14 @@ a_request_past_the_ceiling_is_refused_before_it_is_lowered(_) ->
                                  [call_count])
     end.
 
-%% `f` compiles; every other function reads an exported mutable global, which
-%% becomes a reference cell and is refused with `global_get_ref`.
+%% `f` compiles; every other function holds a `ref.null`, which is outside the
+%% generator's subset and refused.
 unsupported_wat(N) ->
     iolist_to_binary(
-      ["(module (global $g (export \"g\") (mut i32) (i32.const 0))
+      ["(module
          (func (export \"f\") (param i32) (result i32)
            local.get 0 i32.const 1 i32.add)",
-       [["(func (param i32) (result i32) global.get $g drop local.get 0"
+       [["(func (param i32) (result i32) ref.null func drop local.get 0"
          " i32.const ", integer_to_list(I rem 100), " i32.add)"]
         || I <- lists:seq(2, N)],
        ")"]).

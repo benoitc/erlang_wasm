@@ -737,9 +737,8 @@ every_tier_bounds_recursion_at_the_same_depth(_) ->
     Mixed = build(mutual_wat(mixed)),
     %% First, and on a clean slot table, because the arms below leave the module
     %% resident and a later instance would adopt rather than compile: the mixed
-    %% module really is mixed. `b` reads an exported mutable global, which the
-    %% generator refuses with `global_get_ref`, so exactly one of the two is
-    %% compiled. Without this the case could pass by never splitting the tiers.
+    %% module really is mixed. `b` holds a `ref.null`, which the generator
+    %% refuses, so exactly one of the two is compiled. Without this the case could pass by never splitting the tiers.
     wasm_test_slots:reset(),
     wasm_jit:reset_counts(),
     {ok, I} = wasm:instantiate(Mixed, #{}, depth_opts()),
@@ -940,20 +939,19 @@ peer_wat(1) ->
           else local.get 0 i32.const 1 i32.sub i32.const 1
                call_indirect (type $ii) i32.const 1 i32.add end))".
 
-%% `a` calls the import, then `b`, which calls `a`. With `b` reading an exported
-%% mutable global it is refused, so every other level is a crossing and every
-%% level makes a host call.
+%% `a` calls the import, then `b`, which calls `a`. With a `ref.null` in it `b`
+%% is refused, so every other level is a crossing and every level makes a host
+%% call.
 host_loop_wat() ->
     ~"(module
         (import \"env\" \"tick\" (func $tick))
-        (global $g (export \"g\") (mut i32) (i32.const 0))
         (func $a (export \"a\") (param i32) (result i32)
           call $tick
           local.get 0 i32.eqz
           if (result i32) i32.const 0
           else local.get 0 i32.const 1 i32.sub call $b i32.const 1 i32.add end)
         (func $b (param i32) (result i32)
-          global.get $g drop
+          ref.null func drop
           local.get 0 i32.eqz
           if (result i32) i32.const 0
           else local.get 0 i32.const 1 i32.sub call $a i32.const 1 i32.add end))".
@@ -974,17 +972,16 @@ depth_call(M, Opts, N) ->
 
 %% `a` calls `b` calls `a`, one frame per level, with a base case at zero.
 %%
-%% `mixed` gives `b` a read of an exported mutable global, which becomes a
-%% reference cell rather than a value and is refused with
-%% `{unsupported, global_get_ref}`. `a` still compiles, so every level crosses
-%% the boundary.
+%% `mixed` gives `b` a `ref.null`, which is outside the generator's subset and
+%% refused with `{unsupported, {ref_null, func}}`. `a` still compiles, so every
+%% level crosses the boundary.
 mutual_wat(Kind) ->
     Read = case Kind of
-               mixed -> " global.get $g drop";
+               mixed -> " ref.null func drop";
                plain -> ""
            end,
     iolist_to_binary(
-      ["(module (global $g (export \"g\") (mut i32) (i32.const 0))
+      ["(module
          (func $a (export \"a\") (param i32) (result i32)
            local.get 0 i32.eqz
            if (result i32) i32.const 0

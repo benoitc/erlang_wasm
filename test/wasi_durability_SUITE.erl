@@ -19,7 +19,19 @@ preview 1 cases run on each backend this build has.
 all() ->
     [fd_sync_syncs_the_host_file,
      a_descriptor_that_is_not_open_does_not_sync,
-     a_descriptor_without_the_right_does_not_sync].
+     a_descriptor_without_the_right_does_not_sync,
+     a_component_syncs_a_file_as_preview_1_does,
+     a_0_3_sync_is_the_same_sync].
+
+init_per_suite(Config) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    {ok, Bin} = file:read_file(
+                  filename:join([code:lib_dir(wasm), "..", "..", "..", "..",
+                                 "test", "fixtures", "component",
+                                 "wasifs.component.wasm"])),
+    [{wasifs, Bin} | Config].
+
+end_per_suite(_Config) -> ok.
 
 init_per_testcase(_Case, Config) ->
     Priv = ?config(priv_dir, Config),
@@ -73,7 +85,64 @@ a_descriptor_without_the_right_does_not_sync(Config) ->
                  synced(fun() -> call(I, ~"datasync", [Fd]) end)),
     ok = wasm:destroy(I).
 
+%%% -------------------------------------------------------- 0.2 and 0.3 ---
+
+%% `sync' and `sync-data' make the durable sync preview 1 makes, each with its
+%% own kind. Both made the plain `fsync(2)' of a stream flush, which on macOS
+%% leaves the data in the drive's cache.
+a_component_syncs_a_file_as_preview_1_does(Config) ->
+    on_each_backend(
+      fun() ->
+          I = p2(Config),
+          ?assertEqual({~"ok", [all]},
+                       synced(fun() -> p2_sync_file(I, ~"db", false) end)),
+          ?assertEqual({~"ok", [data]},
+                       synced(fun() -> p2_sync_file(I, ~"db", true) end))
+      end).
+
+%% 0.3 serves the same descriptors through the 0.2 operations, so its `sync'
+%% and `sync-data' are the same two calls.
+a_0_3_sync_is_the_same_sync(Config) ->
+    Imports = wasi_p3_filesystem:filesystem(#{preopen => ?config(dir, Config),
+                                              writable => true}),
+    Sync = p3_fun(Imports, ~"sync"),
+    SyncData = p3_fun(Imports, ~"sync-data"),
+    File = p3_file(Config, ~"db"),
+    ?assertEqual({{ok, undefined}, [all]}, synced(fun() -> Sync([File]) end)),
+    ?assertEqual({{ok, undefined}, [data]},
+                 synced(fun() -> SyncData([File]) end)).
+
 %%% ------------------------------------------------------------- helpers ---
+
+%% The `wasifs' component over a writable mount of `Dir'.
+p2(Config) ->
+    Imports = maps:merge(
+                wasi_preview2:filesystem(#{preopen => ?config(dir, Config),
+                                           writable => true}),
+                wasi_preview2:io()),
+    {ok, I} = wasm_component:instantiate(?config(wasifs, Config), Imports),
+    I.
+
+p2_sync_file(I, Name, DataOnly) ->
+    {ok, R} = wasm_component:call(I, ~"sync-file", {[string, bool], string},
+                                  [Name, DataOnly]),
+    R.
+
+%% A 0.3 descriptor method, as the host serves it: it completes at once, so
+%% its function is called here with the handles a guest would pass.
+p3_fun(Imports, Method) ->
+    {async_import, _Sig, Fun} =
+        maps:get({~"wasi:filesystem/types@0.3",
+                  <<"[method]descriptor.", Method/binary>>}, Imports),
+    Fun.
+
+%% A file opened for writing beneath the mount, as 0.3's `open-at' opens it.
+p3_file(Config, Name) ->
+    [{Dir, _} | _] = wasi_p2_filesystem:get_directories(
+                       [{~"/", ?config(dir, Config), true}]),
+    {ok, File} = wasi_p2_filesystem:open_at(Dir, [], Name, [~"create"],
+                                            [~"read", ~"write"]),
+    File.
 
 %% A preview 1 instance with `Dir' preopened at descriptor 3.
 p1(Config, Access) ->

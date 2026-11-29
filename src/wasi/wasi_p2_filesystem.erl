@@ -19,7 +19,7 @@ streams a descriptor opens are the `output-stream` and `input-stream` resources
 -export([mounts_of/1, get_directories/1, open_at/5, create_directory_at/2,
          unlink_file_at/2, remove_directory_at/2, rename_at/4, symlink_at/3,
          link_at/5, readlink_at/2, set_size/2, set_times/3, set_times_at/5,
-         sync_fd/1, is_same_object/2, metadata_hash/1, metadata_hash_at/3,
+         sync_fd/2, is_same_object/2, metadata_hash/1, metadata_hash_at/3,
          type_of/1, stat/1, stat_at/3, get_flags/1, fs_drop/1, write_at/3,
          readable_file/1, read_all/3, dir_entries/1, errno_name/1]).
 
@@ -176,10 +176,12 @@ filesystem(Opts) ->
             fun([_H, _Off, _Len, _Advice]) -> {ok, undefined} end),
       {Types, <<"[method]descriptor.sync">>} =>
           wasm_component:import_fun(
-            {[handle], {result, none, ?ERROR_CODE}}, fun([H]) -> sync_fd(H) end),
+            {[handle], {result, none, ?ERROR_CODE}},
+            fun([H]) -> sync_fd(H, all) end),
       {Types, <<"[method]descriptor.sync-data">>} =>
           wasm_component:import_fun(
-            {[handle], {result, none, ?ERROR_CODE}}, fun([H]) -> sync_fd(H) end),
+            {[handle], {result, none, ?ERROR_CODE}},
+            fun([H]) -> sync_fd(H, data) end),
       {Types, <<"[method]descriptor.is-same-object">>} =>
           wasm_component:import_fun(
             {[handle, handle], bool}, fun([A, B]) -> is_same_object(A, B) end),
@@ -614,9 +616,13 @@ follow_of(PathFlags) ->
         false -> nofollow
     end.
 
-sync_fd(H) ->
+%% `sync' asks for `all', `sync-data' for `data', and each gets the durable
+%% sync preview 1's `fd_sync' and `fd_datasync' make. Both used to make the
+%% plain `fsync(2)' a stream flush makes, which on macOS leaves the data in
+%% the drive's cache.
+sync_fd(H, Kind) ->
     case wasm_component:host_get(H) of
-        {ok, {fs_file, {Handle, _, _}}} -> fs_unit(wasi_fs:sync(Handle));
+        {ok, {fs_file, {Handle, _, _}}} -> fs_unit(wasi_fs:sync(Handle, Kind));
         {ok, {fs_dir, {_Root, _}}}   -> {ok, undefined};
         error                   -> {error, <<"bad-descriptor">>}
     end.

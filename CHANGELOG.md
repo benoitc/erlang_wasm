@@ -1,13 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
+
+Compiled code you build ahead of time. A unit file shipped with your
+release is loaded at boot, so a node runs compiled code from its first call,
+and a guest whose calls never return runs compiled at all. Functions that use
+a shared global now compile, and compiled code at baseline quality no longer
+computes wrong values. Compiled code cached by an earlier version is compiled
+again.
 
 ### Changes
 
-- **Fixed: `wasm_jit:counts/0` could show compiled code running before it
-  showed it compiled.** The compiler counted a unit's functions after making
-  it available, so a caller of `wasm_jit:await/2` on a busy node could run the
-  compiled code and still read `compiled => 0`.
 - **New: compiled code built ahead of time.** `wasm:precompile/2` compiles a
   module's functions into a unit file you ship with your release, and
   `wasm:preload/1`, called at boot, loads it before the module's first call.
@@ -21,6 +24,12 @@
   skipped, and the module compiles in the background as before. A unit file is
   built for one version of this runtime, OTP release and machine: build it
   again when you upgrade.
+- **Compiled: functions that use a shared global.** A function that read or
+  wrote a mutable global another module can see, because it is imported or
+  exported, never compiled and stayed interpreted. It compiles now. A Linux
+  kernel compiled to WebAssembly exports its stack pointer, which kept two
+  thirds of its code out of the compiled tier; all of it can compile now.
+  Compiled code from an earlier version is not reused and is compiled again.
 - **Fixed: compiled code at `compile_quality => baseline` could compute wrong
   values.** A function that loaded a value from memory and then used it in an
   `if` that ended the function could see the value replaced by another, so a
@@ -28,12 +37,10 @@
   worker started with `compiled => true` compiles at this quality. Compiled
   code cached by an earlier version is compiled again. Memory accesses at
   this quality cost about 1 to 2 ns more; the default `full` is unchanged.
-- **Compiled: functions that use a shared global.** A function that read or
-  wrote a mutable global another module can see, because it is imported or
-  exported, never compiled and stayed interpreted. It compiles now. A Linux
-  kernel compiled to WebAssembly exports its stack pointer, which kept two
-  thirds of its code out of the compiled tier; all of it can compile now.
-  Compiled code from an earlier version is not reused and is compiled again.
+- **Fixed: `wasm_jit:counts/0` could show compiled code running before it
+  showed it compiled.** The compiler counted a unit's functions after making
+  it available, so a caller of `wasm_jit:await/2` on a busy node could run the
+  compiled code and still read `compiled => 0`.
 
 ## 0.13.1
 

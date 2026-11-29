@@ -2039,12 +2039,10 @@ do_read(Ctx, #wasi_fd{type = file, handle = H, offset = Off}, Specs, NReadPtr,
             end;
         {error, E} -> {errno, E}
     end;
-%% stdin is a capability like any other. Absent, it reports end of file, which
-%% is honest and is what a module can cope with. Present, it may be a binary
-%% (consumed progressively across reads), or a fun returning `{ok, Data}` or
-%% `eof` so the embedder can stream.
-do_read(Ctx, #wasi_fd{type = stdio, device = none}, _Specs, NReadPtr, _St, _Fd) ->
-    write_u32(Ctx, NReadPtr, 0);
+%% stdin is a capability like any other. Absent, it carries no rights
+%% (`stdio_entry/2'), so `with_fd/4' refuses a read with `ENOTCAPABLE' before it
+%% gets here. Present, it may be a binary (consumed progressively across reads),
+%% or a fun returning `{ok, Data}` or `eof` so the embedder can stream.
 do_read(Ctx, #wasi_fd{type = stdio, device = Dev, offset = Off}, Specs,
         NReadPtr, St, Fd) ->
     Want = lists:sum([L || {_, L} <- Specs]),

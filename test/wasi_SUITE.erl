@@ -15,6 +15,7 @@
 
 all() ->
     [stdout_goes_to_the_configured_sink,
+     stdout_is_a_capability,
      args_and_env_are_what_was_granted,
      absent_capabilities_are_refused,
      opens_a_file_inside_the_preopen,
@@ -98,6 +99,17 @@ open(I, Path) ->
     Errno.
 
 %%% ----------------------------------------------------------------- basics ---
+
+%% Output is a capability too: with no `stdout' granted, a write is refused
+%% with `ENOTCAPABLE' rather than discarded as if it had gone somewhere.
+stdout_is_a_capability(Config) ->
+    {ok, I} = wasm:instantiate(?config(mod, Config),
+                               wasi_preview1:imports(#{})),
+    ?assertEqual({ok, [?ENOTCAPABLE]}, wasm:call(I, <<"say">>, [])),
+    ?assertEqual({ok, [0]}, wasm:call(I, <<"nwritten">>, [])),
+    receive {wasi_output, _, Data} -> ct:fail({written, Data})
+    after 100 -> ok
+    end.
 
 stdout_goes_to_the_configured_sink(Config) ->
     I = with_data(Config, read),
@@ -405,12 +417,16 @@ no_dirs_means_no_filesystem(Config) ->
     ?assertEqual({ok, [?EBADF]}, wasm:call(I, <<"prestat">>, [])),
     ?assertEqual(?EBADF, open(I, "note.txt")).
 
-%% stdin is granted like anything else. Absent it reports end of file; present
-%% as a binary it is consumed progressively rather than repeating.
+%% stdin is granted like anything else. Absent, a read is refused with
+%% `ENOTCAPABLE' and reads nothing; present as a binary it is consumed
+%% progressively rather than repeating.
 stdin_is_a_capability(Config) ->
     Absent = with_data(Config, read),
-    ?assertEqual({ok, [?ESUCCESS]}, wasm:call(Absent, <<"say">>, [])),
-    %% Reading with no stdin granted must not invent data.
+    %% Reading with no stdin granted must not invent data, and must not pass
+    %% for an empty stream either.
+    ?assertEqual({ok, [?ENOTCAPABLE]},
+                 wasm:call(Absent, <<"read_opened">>, [0])),
+    ?assertEqual({ok, [0]}, wasm:call(Absent, <<"nread">>, [])),
     Granted = instance(Config, #{stdin => <<"hello stdin">>,
                                  dirs => [{<<"/data">>, ?config(data, Config), read}]}),
     {ok, [?ESUCCESS]} = wasm:call(Granted, <<"read_opened">>, [0]),

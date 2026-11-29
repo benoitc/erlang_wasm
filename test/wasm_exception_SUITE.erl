@@ -509,28 +509,10 @@ state_outside_the_instance_record_is_unchanged(_Config) ->
 %% that passes while it is still listed fails, so the list cannot outlive the
 %% fix that empties it.
 known_failures() ->
-    Lost = "the state below a compiled frame is dropped when the exception "
-           "is caught above it",
     Raises = "an exception leaving a compiled outermost export raises in the "
              "caller instead of answering an error",
-    #{a_global_set_below_a_compiled_frame_is_kept => Lost,
-      a_memory_grown_below_a_compiled_frame_keeps_its_size => Lost,
-      segments_dropped_below_a_compiled_frame_stay_dropped => Lost,
-      state_set_in_two_compiled_frames_is_kept => Lost,
-      a_host_function_between_keeps_what_both_sides_set =>
-          "what a nested call into the instance set before the throw is "
-          "dropped by the frames above the host function, in both tiers",
-      a_host_call_that_returned_before_the_throw_keeps_its_state => Lost,
-      a_host_call_before_a_throw_through_a_table_keeps_its_state => Lost,
-      a_catcher_in_another_instance_keeps_both_states => Lost,
-      a_throw_through_a_table_keeps_the_callee_state =>
-          "the callee instance's state at the throw is never stored when "
-          "the exception leaves it through a table call, in both tiers",
-      an_uncaught_exception_from_compiled_code_is_an_error => Raises,
-      an_uncaught_exception_from_a_module_from_text_is_an_error => Raises,
-      a_nested_call_still_lets_the_exception_reach_its_handler => Lost,
-      a_rethrown_exception_keeps_what_every_frame_set => Lost,
-      state_outside_the_instance_record_is_unchanged => Lost}.
+    #{an_uncaught_exception_from_compiled_code_is_an_error => Raises,
+      an_uncaught_exception_from_a_module_from_text_is_an_error => Raises}.
 
 known(Case, Body) ->
     case maps:find(Case, known_failures()) of

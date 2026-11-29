@@ -1225,14 +1225,24 @@ indirect_out(Inst, Mut, TypeIdx, TableIdx, I, Args, Depth, Mod, Gen) ->
             %% branch ignored its `Depth` entirely, so two instances calling
             %% each other through a shared table evaded `max_depth` the same way
             %% a mixed tier did.
-            {ok, Results, FMut1} =
-                with_depth(Depth,
+            try with_depth(Depth,
                            fun(Extra) ->
                                call(FInst, FMut, F, Args,
                                     maps:merge(FInst#inst.limits, Extra))
-                           end),
-            ok = store_changed(FInst, FMut, FMut1),
-            {Results, Mut}
+                           end) of
+                {ok, Results, FMut1} ->
+                    ok = store_changed(FInst, FMut, FMut1),
+                    {Results, Mut}
+            catch
+                %% As in `foreign_call/5', the callee's state at the throw is
+                %% stored. This instance's is the one the compiled frames
+                %% carried here, and it goes to the checkpoint for the frame
+                %% that catches the exception above them.
+                throw:{wasm_exception, _} = E ->
+                    ok = left_callee(FInst, FMut),
+                    _ = put(Inst#inst.ckpt, Mut),
+                    erlang:throw(E)
+            end
     end.
 
 -doc "A memory load, for generated code. Bounds-checks and traps as the interpreter does.".
@@ -1611,8 +1621,8 @@ match_catch(E, [{catch_all_ref, _, L} | _], _Tags) -> {ok, L, [E]}.
 %% embedder sees rather than something a module can observe.
 unwind_frame(Exn, #st{frames = Frames} = St) ->
     case Frames of
-        [toplevel] -> uncaught(Exn);
-        [] -> uncaught(Exn);
+        [toplevel] -> uncaught(Exn, St);
+        [] -> uncaught(Exn, St);
         [{_Cont, CallerCtrl, Locals, CallerStack} | Rest] ->
             throw_exn(Exn, CallerCtrl,
                       St#st{stack = CallerStack, locals = Locals,
@@ -1622,8 +1632,42 @@ unwind_frame(Exn, #st{frames = Frames} = St) ->
 %% Thrown rather than turned into an error here, because this invocation may be
 %% nested inside another instance's call. `call/5' converts it at the outermost
 %% frame, which is the only place it is genuinely uncaught.
--spec uncaught(#exn{}) -> no_return().
-uncaught(Exn) -> erlang:throw({wasm_exception, Exn}).
+%%
+%% The state goes to the checkpoint first, because the frames that carried it
+%% end here. Whatever catches the exception resumes from it, as a compiled
+%% frame's caller does in `resumed/1', or stores it, as an invocation does when
+%% the exception leaves it.
+-spec uncaught(#exn{}, #st{}) -> no_return().
+uncaught(Exn, St) ->
+    _ = checkpoint(St, St#st.mut),
+    erlang:throw({wasm_exception, Exn}).
+
+%% The state to resume from once an exception has left frames that carried
+%% this instance's `#mut{}': compiled frames, a host function, or a call into
+%% another instance. Whichever of them the exception left last wrote the state
+%% at the throw to the checkpoint (`uncaught/2', `call_host/3',
+%% `indirect_out/9'), and it is newer than the state before the call: what the
+%% frames below changed is in it, and so is what a nested call into this
+%% instance stored. The state before the call stands only when nothing wrote
+%% one.
+%%
+%% The checkpoint is keyed by instance, so a catcher can only ever read its own
+%% instance's state, never the state of the instance that threw.
+resumed(#st{inst = #inst{ckpt = Key}} = St) ->
+    case get(Key) of
+        undefined -> St;
+        Mut -> St#st{mut = Mut}
+    end.
+
+%% The callee of a call into another instance through a table or a reference,
+%% which an exception has just left. Its state at the throw is in its
+%% checkpoint, and no invocation of its own will store it as an import's
+%% would, so it is stored here as a return would store it, and forgotten.
+left_callee(#inst{ckpt = Key} = FInst, FMut) ->
+    case erase(Key) of
+        undefined -> ok;
+        FMut1 -> store_changed(FInst, FMut, FMut1)
+    end.
 
 tag_arity({wasm_tag, _Id, _Canon, #functype{params = P}}) -> {func, length(P)}.
 
@@ -1678,13 +1722,22 @@ do_call(F, Cont, Ctrl, #st{code = {Mod, Gen}, inst = Inst, mut = Mu} = St) ->
                 %% can call out to interpreted code that does, and that throw
                 %% would unwind straight past this instance's `try_table`
                 %% frames. Put back into the interpreter's own unwinding at the
-                %% point of the call, exactly as a host call is.
+                %% point of the call, exactly as a host call is, from the state
+                %% the compiled frames had at the throw.
                 throw:{wasm_exception, Exn} ->
-                    throw_exn(Exn, Ctrl, St1)
+                    left_compiled(Exn, Ctrl, St1)
             end;
         #hostfn{} ->
             interpreted_call(F, Cont, Ctrl, St)
     end.
+
+%% An exception left the compiled frames `do_call/4' entered. It is counted as
+%% an entry, as the outermost entry counts one that leaves this way, and
+%% unwinding goes on from the state at the throw. Its own function so that the
+%% handler in `do_call/4' stays one call.
+left_compiled(Exn, Ctrl, St) ->
+    ok = wasm_jit:reentered(),
+    throw_exn(Exn, Ctrl, resumed(St)).
 
 interpreted_call(F, Cont, Ctrl, St) ->
     case element(F + 1, (St#st.inst)#inst.funcs) of
@@ -1703,7 +1756,7 @@ interpreted_call(F, Cont, Ctrl, St) ->
                     run(Cont, Ctrl, St1#st{stack = lists:reverse(Results) ++ Stack1})
             catch
                 throw:{wasm_exception, Exn} ->
-                    throw_exn(Exn, Ctrl, St#st{stack = Stack1})
+                    throw_exn(Exn, Ctrl, resumed(St#st{stack = Stack1}))
             end
     end.
 
@@ -1756,8 +1809,13 @@ call_host(#hostfn{fun_ = Fun, nresults = NRes, name = Name}, Args, St) ->
         throw:{wasm_error, _} = E -> erlang:throw(E);
         %% A wasm exception raised by an imported function keeps unwinding in
         %% this instance rather than becoming a host error, so a `try_table'
-        %% here can catch what a `throw' over there raised.
-        throw:{wasm_exception, _} = E -> erlang:throw(E);
+        %% here can catch what a `throw' over there raised. The published
+        %% state is this call's own, or newer if a nested call into this
+        %% instance stored one before the throw; the frame that catches
+        %% resumes from it.
+        throw:{wasm_exception, _} = E ->
+            _ = checkpoint(St, wasm_instance:published(Inst)),
+            erlang:throw(E);
         Class:Reason:Stack ->
             wasm_error:trap({host_error, Reason},
                             #{host => Name, class => Class, stacktrace => Stack})
@@ -1966,7 +2024,7 @@ foreign_call(FInst, F, Cont, Ctrl, St) ->
     %% `with_depth/2` for the same reason as every other nested invocation. Fuel
     %% is *not* settled here and that is a known gap: a callee that spends fuel
     %% and then throws loses its final value, because only `leave/2` publishes
-    %% and `uncaught/1` throws and nothing else. See `test/audit/PERF.md`.
+    %% and `uncaught/2` throws and nothing else. See `test/audit/PERF.md`.
     try with_depth(St#st.depth,
                    fun(Extra) ->
                        wasm_exec:call(FInst, FMut, F, Args,
@@ -1977,6 +2035,7 @@ foreign_call(FInst, F, Cont, Ctrl, St) ->
             run(Cont, Ctrl, St#st{stack = lists:reverse(Results) ++ Stack1})
     catch
         throw:{wasm_exception, Exn} ->
+            ok = left_callee(FInst, FMut),
             throw_exn(Exn, Ctrl, St#st{stack = Stack1})
     end.
 

@@ -166,7 +166,11 @@ write_via_stream(File, Stream, Where) ->
                                     append -> end_of(File);
                                     _ -> counters:get(Pos, 1)
                                 end,
-                           case wasi_p2_filesystem:write_at(File, Bytes, At) of
+                           %% All of it: a stream has no short count to
+                           %% give back, so a short write kept the count and
+                           %% lost the rest.
+                           case wasi_p2_filesystem:write_all_at(File, Bytes,
+                                                                At) of
                                {ok, N} -> ok = counters:put(Pos, 1, At + N), ok;
                                {error, E} ->
                                    _ = wasm_async:host_future_resolve(W, {error, code(E)}),

@@ -25,7 +25,8 @@ all() ->
      a_component_syncs_a_directory,
      a_0_3_sync_is_the_same_sync,
      sync_open_flags_are_refused,
-     sync_descriptor_flags_are_refused].
+     sync_descriptor_flags_are_refused,
+     a_long_stream_write_reaches_the_file_whole].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -205,6 +206,32 @@ sync_descriptor_flags_are_refused(Config) ->
                  OpenAt([p3_dir(Config), [], ~"g", [~"create"],
                          [~"read", ~"write", ~"data-integrity-sync"]])).
 
+%% One `blocking-write-and-flush' of 3 MiB to a file stream, at the start
+%% and then at the end, and the file holds every byte of both. The native
+%% backend writes at most 1 MiB per call, and the stream kept what one call
+%% wrote and dropped the rest: the file held the first MiB and the guest was
+%% told the write succeeded.
+a_long_stream_write_reaches_the_file_whole(Config) ->
+    on_each_backend(
+      fun() ->
+          I = p2(Config),
+          A = crypto:strong_rand_bytes(3 * 1024 * 1024),
+          B = crypto:strong_rand_bytes(3 * 1024 * 1024 + 7),
+          File = filename:join(?config(dir, Config), "long"),
+          ?assertEqual(~"ok", p2_stream_write(I, ~"long", A, false)),
+          ?assertEqual(digest(A), digest(File)),
+          ?assertEqual(~"ok", p2_stream_write(I, ~"long", B, true)),
+          ?assertEqual(digest(<<A/binary, B/binary>>), digest(File))
+      end).
+
+%% The size and hash of some bytes or of a file, so a failure prints two
+%% short terms rather than megabytes.
+digest(Bytes) when is_binary(Bytes) ->
+    {byte_size(Bytes), crypto:hash(sha256, Bytes)};
+digest(File) ->
+    {ok, Bytes} = file:read_file(File),
+    digest(Bytes).
+
 %%% ------------------------------------------------------------- helpers ---
 
 %% The `wasifs' component over a writable mount of `Dir'.
@@ -215,6 +242,12 @@ p2(Config) ->
                 wasi_preview2:io()),
     {ok, I} = wasm_component:instantiate(?config(wasifs, Config), Imports),
     I.
+
+p2_stream_write(I, Name, Data, Append) ->
+    {ok, R} = wasm_component:call(I, ~"stream-write",
+                                  {[string, {list, u8}, bool], string},
+                                  [Name, Data, Append]),
+    R.
 
 p2_open_with(I, Name, Bits) ->
     {ok, R} = wasm_component:call(I, ~"open-with", {[string, u8], string},

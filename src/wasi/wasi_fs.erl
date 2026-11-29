@@ -30,7 +30,7 @@ module's business.
 | you want | look at |
 | --- | --- |
 | opening a path below a preopen | `open/3`, `preopen/1` |
-| reading and writing at an offset | `pread/3`, `pwrite/3` |
+| reading and writing at an offset | `pread/3`, `pwrite/3`, `pwrite_all/3` |
 | making a file or a directory durable | `sync/2`, `sync_dir/2`; `sync/1` is a stream flush |
 | the stat shapes, by path and by descriptor | `stat/2`, `stat/3`, `stat_fd/1` |
 | reading a directory | `list_dir/2` |
@@ -43,7 +43,7 @@ handle safe to share. The path sandbox is `wasi_path`, and a descriptor with
 the right to read may still be refused a path that escapes its preopen.
 """.
 
--export([open/3, pread/3, pwrite/3, size/1, stat_fd/1, close/1,
+-export([open/3, pread/3, pwrite/3, pwrite_all/3, size/1, stat_fd/1, close/1,
          list_dir/2, backend/0]).
 -export([truncate/2, sync/1, sync/2, sync_dir/2, preopen/1, forget/1,
          list/1, readdir/3]).
@@ -655,6 +655,31 @@ pwrite({fallback, D, _}, Offset, Data) ->
     case file:pwrite(D, Offset, Data) of
         ok -> {ok, byte_size(Data)};
         {error, R} -> {error, map_posix(R)}
+    end.
+
+-doc """
+Write all of `Data` at `Offset`, or answer the error that stopped it.
+
+`pwrite/3` may write less than it is given, as `pwrite(2)` may, and the
+native backend writes at most 1 MiB per call so that one call cannot hold a
+dirty scheduler for long. A caller that can hand the guest a count, such as
+`fd_write`, passes the short count on. A stream cannot, so a file stream
+writes through this, and the rest of a long write is not dropped.
+""".
+-spec pwrite_all(handle(), non_neg_integer(), binary()) ->
+          ok | {error, non_neg_integer()}.
+pwrite_all(_H, _Offset, <<>>) ->
+    ok;
+pwrite_all(H, Offset, Data) ->
+    case pwrite(H, Offset, Data) of
+        {ok, N} when N > 0, N =< byte_size(Data) ->
+            <<_:N/binary, Rest/binary>> = Data,
+            pwrite_all(H, Offset + N, Rest);
+        {ok, _} ->
+            %% Nothing written and no error: asking again would loop for ever.
+            {error, ?EIO};
+        {error, _} = Error ->
+            Error
     end.
 
 -doc """

@@ -21,6 +21,7 @@ streams a descriptor opens are the `output-stream` and `input-stream` resources
          link_at/5, readlink_at/2, set_size/2, set_times/3, set_times_at/5,
          sync_fd/2, is_same_object/2, metadata_hash/1, metadata_hash_at/3,
          type_of/1, stat/1, stat_at/3, get_flags/1, fs_drop/1, write_at/3,
+         write_all_at/3,
          readable_file/1, read_all/3, dir_entries/1, errno_name/1]).
 
 %% wasi:filesystem enums, in WIT order (the enum discriminant is the index).
@@ -442,6 +443,19 @@ writable_file(File) ->
                 %% asserts EBADF/ENOTCAPABLE/EACCES).
                 {false, true} ->
                     {error, <<"bad-descriptor">>}
+            end;
+        _ ->
+            {error, <<"bad-descriptor">>}
+    end.
+
+%% As `write_at/3', writing all of `Data' or failing: for a stream, which has
+%% no short count to give back to the guest.
+write_all_at(File, Data, Off) ->
+    case wasm_component:host_get(File) of
+        {ok, {fs_file, {Handle, _, _}}} ->
+            case wasi_fs:pwrite_all(Handle, Off, Data) of
+                ok             -> {ok, byte_size(Data)};
+                {error, Errno} -> {error, errno_name(Errno)}
             end;
         _ ->
             {error, <<"bad-descriptor">>}

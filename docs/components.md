@@ -55,9 +55,80 @@ ok = wasm_component:destroy(Inst).
 The third argument is the export's signature as `{Params, Result}`: `Params` is
 a list of one descriptor per parameter, and `Result` is one descriptor or
 `none`. The signature is the WIT function type, written with the descriptors
-below. You write it by hand because the runtime reads types out of the binary
-only where it must, to connect composed components and to check resource
-handles; a direct call takes its value types from you.
+below. You can write it by hand, or read it from the binary with
+`describe/1`, as the next section shows; `call/4` lowers and lifts by the
+signature you pass.
+
+## Describe a component
+
+`describe/1` lists every export and import of a component, with the type of
+each function, read from the bytes. It does not instantiate the component and
+runs no guest code, so you can call it on a component before you decide what
+to grant it. Use it to list what a component offers, or to build the
+signature you pass to `call/4`:
+
+<!-- check: run -->
+```erlang
+{ok, DBytes} = file:read_file("test/fixtures/component/vectors.component.wasm"),
+{ok, #{exports := DExports}} = wasm_component:describe(DBytes),
+[EchoPoint] = [E || #{name := ~"echo-point"} = E <- DExports],
+maps:get(params, EchoPoint).
+%% => [{~"v", {record, [{~"x", s32}, {~"y", s32}]}}]
+```
+
+`echo-point` takes one parameter, `v`, a `point` record, and returns a
+`point`, as its WIT says in [From WIT to a call](#from-wit-to-a-call).
+
+Take the descriptors out of `params` and call:
+
+<!-- check: run -->
+```erlang
+#{params := DParams, result := DResult} = EchoPoint,
+{ok, DInst} = wasm_component:instantiate(DBytes),
+DAnswer = wasm_component:call(DInst, ~"echo-point",
+                              {[D || {_Name, D} <- DParams], DResult},
+                              [#{~"x" => 3, ~"y" => -4}]),
+ok = wasm_component:destroy(DInst),
+DAnswer.
+%% => {ok, #{~"x" := 3, ~"y" := -4}}
+```
+
+Each export is a map:
+
+| key | what it holds |
+| --- | --- |
+| `name` | the name `call/4` and `call_async/4` take, such as `~"example:counter/counters#[method]counter.increment"` |
+| `interface` | the exported interface, with its version, or `none` for a function of the world |
+| `func` | the function's WIT name: `~"increment"` for that method, and the resource's name for a constructor |
+| `kind` | `func`, `constructor`, `method` or `static` |
+| `resource` | the resource's name, for a constructor, a method or a static function only |
+| `params` | `[{Name, Descriptor}]`, one per parameter, with its WIT name |
+| `result` | the result's descriptor, or `none` |
+| `async` | `true` when the export is lifted async: call it with `call_async/4` |
+
+Each import is `#{name, kind, funcs}`. `name` is the interface or function as
+the component imports it, with its version; `kind` is `interface` or `func`;
+`funcs` lists `#{func, params, result, async}`, where `func` is the name your
+imports map keys the function by, such as `~"[method]descriptor.read"`. Build
+a host function from it with `import_fun/2`.
+
+Notes:
+
+- Every descriptor is one `call/4` takes. A record, variant, enum or flags
+  type that the world names is written out in full wherever a function uses
+  it.
+- A resource handle is `{own, T}` or `{borrow, T}`, with `T` the resource
+  type's index in the component, as in [Resources](#resources).
+- Both lists keep the order of the binary.
+- A composed component (see [Compose components](#compose-components))
+  describes the exports of the nested components it re-exports, under the
+  names you call them by.
+- A function with several named results has `result => {named, [{Name,
+  Descriptor}]}`. Only an older encoding of the Component Model can declare
+  one, and no descriptor stands for it, so `call/4` cannot call it.
+- Bytes that are not a component, or a type the runtime cannot read, give
+  `{error, #{class := malformed}}`.
+- `describe/1` takes the bytes or a component from `prepare/1`.
 
 ## Name an export
 

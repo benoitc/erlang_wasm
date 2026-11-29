@@ -208,12 +208,13 @@ sent them down the name-based path.
 Where the rule is applied: each reader of the graph folds it on its own
 (`alias_step/2`, `cfe_step/2`, `lb_step/2`, `lift_types/1`, `index_step/2`,
 `step/2` and `export_funcs_step/2` in `wasm_component_link`,
-`compose_step/2` in `wasm_component`). A change to what takes an index
-changes all of them. The component instance space is counted three ways:
-`export_funcs_step/2` counts every instance, an exported one included;
-`compose_step/2` counts imported, aliased and instantiated ones but not an
-inline instance or an exported one; and the linker's `step/2` counts only
-imported instances, which are the only ones it looks up. One pass that
+`compose_step/2` and `shape_step/2` in `wasm_component`). A change to what
+takes an index changes all of them. The component instance space is counted
+three ways: `export_funcs_step/2` counts every instance, an exported one
+included; `compose_step/2`, and `shape_step/2` with it, count imported,
+aliased and instantiated ones but not an inline instance or an exported one;
+and the linker's `step/2` counts only imported instances, which are the only
+ones it looks up. One pass that
 builds every index space once is open work, recorded in
 `test/audit/DOCS_REVIEW.md`.
 
@@ -269,6 +270,34 @@ come from the nested component's own type section, through
 `call/4` on a composed instance looks the export up in `dispatch` and calls the
 sub-instance. If an export only comes from an imported interface, the call
 returns `{error, {unresolved_export, Name}}`.
+
+### Describing a component
+
+`wasm_component:describe/1` reads the graph and the type space that
+`prepare/1` reads, and builds nothing:
+
+- **Exports.** `wasm_component_link:describe_exports/2` takes each exported
+  function in the order of the export sections (`export_func_list/1`, the
+  ordered form of `export_funcs/1`), with the function type its `canon lift`
+  declares. `async` comes from the lift's options, because that is what
+  decides between `call/4` and `call_async/4`.
+- **Imports.** `wasm_component_types:imports/2` reads the import sections in
+  order, and each interface's functions in the order its instance type
+  declares them.
+- **Composed.** `composed_exports/1` folds the graph with `shape_step/2`,
+  which numbers instances and functions as `compose_step/2` does, so each
+  export names the nested component `call/4` dispatches it to. That nested
+  component is described in turn.
+- **Types.** The type decoder keeps parameter names and named results, and
+  the async flag of a `0x43` function type; a signature (`func_sig/2`) drops
+  them, so the lift check, the bridges and the handle checks see what they
+  always saw. A type imported or exported as equal to a value type, as
+  `(import "point" (type (eq 0)))`, is that value type at its new index. A
+  resource stays opaque there: its handles are checked by the index the
+  component defines it at. `describe/1` reads the type space with
+  `strict_type_space/1`, which throws on a section it cannot read instead of
+  answering an empty space, and refuses an answer that still holds a
+  `{typeref, N}`.
 
 ## A call
 
@@ -611,6 +640,7 @@ freed once. `wasi_nn:close_resource/1` and the clause that calls it in
 | Suite | Covers |
 | --- | --- |
 | `wasm_component_SUITE` | decode, instantiate, call, the ok and error arms of a `result` |
+| `wasm_component_describe_SUITE` | `describe/1` on each kind of component, and a call with each described signature |
 | `wasm_component_vectors_SUITE` | lift and lower of every WIT type at edge values, spill, bad discriminants |
 | `wasm_canon_prop_SUITE` | generated values round-trip through the Canonical ABI |
 | `wasm_component_string_SUITE` | the utf16 and latin1+utf16 encodings |
@@ -638,6 +668,7 @@ Run the component suites:
 
 ```sh
 for s in wasm_component_SUITE \
+         wasm_component_describe_SUITE \
          wasm_component_vectors_SUITE \
          wasm_canon_prop_SUITE \
          wasm_component_string_SUITE \

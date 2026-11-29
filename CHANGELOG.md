@@ -60,6 +60,11 @@ a directory.
   shell prompt in 2.8 s instead of 3.3 s. Compiled code cached by an earlier
   version is compiled again, and unit files built by an earlier version must
   be built again.
+- **New: describe a component.** `wasm_component:describe/1` lists every
+  export and import of a component with the types of its functions,
+  parameter names included, read from the bytes without running the
+  component. You no longer have to write each signature you pass to
+  `call/4` by hand: take it from the description.
 
 ## 0.14.0
 

@@ -41,6 +41,7 @@ that shows you how.
 | a module in the text format, or one built in Erlang, that you want as a `.wasm` | `wasm:encode/1`, and `wasm:load/1` with `{wat, Source}` | [Turn text into a `.wasm` file](getting-started.md#turn-text-into-a-wasm-file) |
 | a program with a `main` (a WASI command) | `wasi` | [WASI preview 1](wasi.md) |
 | a WASI 0.2 or 0.3 component | `wasm_component`, `wasi_preview2`, `wasi_preview3` | [Components](components.md), [WASI 0.2](wasi-0-2.md), [WASI 0.3](wasi-0-3.md) |
+| a component whose exports and imports you want listed with their types, without running it | `wasm_component:describe/1` | [Describe a component](components.md#describe-a-component) |
 | untrusted code, one instance per request | `wasm_instance_worker` | [Using workers](worker.md) |
 | a component that keeps state and handles messages from other actors | `wasm_actor` | [Actors](actors.md) |
 | a script (JavaScript, Python, Lua) sent with each request | `wasm_script_worker` and an adapter | [Hosting scripting languages](scripting.md) |
@@ -109,7 +110,7 @@ call these modules and no others.
 | area | supported modules |
 | --- | --- |
 | load, run and limit modules | `wasm`, `wasi`, `wasi_preview1`, `wasm_limits`, `wasm_engine`, `wasm_error` |
-| components | `wasm_component`, `wasi_preview2`, `wasi_preview3` |
+| components | `wasm_component`, `wasi_preview2`, `wasi_preview3`; `wasm_component` reads a component without running it with `describe/1` |
 | HTTP | `wasi_http`, `wasi_http_listener`, and the transports `wasi_http_h1` and `wasi_http_h2` |
 | inference | `wasi_nn`, a release candidate: it follows `wasi:nn`, which is one upstream, and may change with it |
 | workers | `wasm_instance_worker`, `wasm_actor`, `wasm_script_worker`, `wasm_worker_error` |

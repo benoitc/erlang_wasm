@@ -1,0 +1,391 @@
+%% Compiled code built ahead of time: `wasm:precompile/2', the unit file, and
+%% `wasm:preload/1'.
+%%
+%% A unit file is built from a module alone, loaded into the slot it names
+%% before any call, and held by the process that loaded it. Everything that
+%% can go wrong with one is a miss, after which the module interprets as it
+%% would have; nothing raises and nothing in a file becomes an atom.
+-module(wasm_precompile_SUITE).
+
+-compile([export_all, nowarn_export_all]).
+
+-include_lib("common_test/include/ct.hrl").
+-include_lib("stdlib/include/assert.hrl").
+-include_lib("wasm/include/wasm.hrl").
+-include_lib("wasm/include/wasm_exec.hrl").
+
+all() ->
+    [a_unit_built_without_an_instance_is_the_one_an_instance_builds,
+     precompile_refuses_what_it_cannot_build,
+     a_request_past_one_unit_is_refused_before_it_is_lowered,
+     a_preloaded_unit_runs_from_the_first_call,
+     a_call_that_never_returns_runs_compiled,
+     the_tier_decides_whether_a_preloaded_unit_is_entered,
+     every_miss_is_named,
+     the_slot_claim_never_takes_what_another_module_holds,
+     the_preloader_holds_the_unit_while_it_lives,
+     a_damaged_file_makes_no_atom_and_raises_nothing,
+     a_reactor_hands_its_hot_set_to_precompile,
+     the_build_script_gives_two_modules_two_slots].
+
+init_per_suite(Config) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    Config.
+
+end_per_suite(_) -> ok.
+
+init_per_testcase(_Case, Config) ->
+    ok = wasm_test_slots:reset(),
+    wasm_jit:reset_counts(),
+    Config.
+
+end_per_testcase(_Case, _Config) ->
+    ok = wasm_test_slots:reset().
+
+%%% --------------------------------------------------------------- cases ---
+
+%% `compile_view/1' stands in for an instance: the unit it builds must be the
+%% unit an instance of the same module builds, here an import, a table call
+%% and a static table, and QuickJS where the fixture is fetched.
+a_unit_built_without_an_instance_is_the_one_an_instance_builds(_) ->
+    {ok, H} = wasm:load({wat, mixed_wat()}),
+    {ok, M} = wasm_module_cache:get(H),
+    {ok, I} = wasm:instantiate(H, #{{~"env", ~"tick"} => fun(_, []) -> {ok, []} end},
+                               #{}),
+    ?assertEqual(iolist_to_binary(wasm_jit:dump(I)),
+                 iolist_to_binary(wasm_jit:dump(wasm_instance:compile_view(M)))),
+    ok = wasm:destroy(I),
+    Qjs = filename:join([code:lib_dir(wasm), "..", "..", "..", "..", "test",
+                         "fixtures", "lang", "qjs.wasm"]),
+    case file:read_file(Qjs) of
+        {ok, Bin} ->
+            {ok, QH} = wasm:load(Bin),
+            {ok, QM} = wasm_module_cache:get(QH),
+            {ok, QI} = wasm:instantiate(QH, wasi_preview1:imports(#{}), #{}),
+            A = crypto:hash(sha256, wasm_jit:dump(QI)),
+            ok = wasm:destroy(QI),
+            ?assertEqual(A, crypto:hash(sha256, wasm_jit:dump(
+                                                  wasm_instance:compile_view(QM))));
+        {error, _} ->
+            ct:comment("no QuickJS fixture: only the small module checked")
+    end.
+
+precompile_refuses_what_it_cannot_build(_) ->
+    {ok, H} = wasm:load({wat, sum_wat()}),
+    {ok, M} = wasm:compile({wat, sum_wat()}),
+    ?assertMatch({error, #{kind := not_a_handle}}, wasm:precompile(M, #{})),
+    ?assertMatch({error, #{kind := bad_function}},
+                 wasm:precompile(H, #{functions => [7]})),
+    {ok, Mixed} = wasm:load({wat, mixed_wat()}),
+    %% Function 0 is the import.
+    ?assertMatch({error, #{kind := bad_function}},
+                 wasm:precompile(Mixed, #{functions => [0]})),
+    ?assertMatch({error, #{kind := bad_quality}},
+                 wasm:precompile(H, #{quality => fast})),
+    {ok, Refused} = wasm:load({wat, ~"(module (func (export \"f\")
+                                  ref.null func drop))"}),
+    ?assertMatch({error, #{kind := nothing_to_compile}},
+                 wasm:precompile(Refused, #{})),
+    ?assertMatch({ok, <<"WASMUNT", 0, _/binary>>, #{compiled := 1, left_out := 0}},
+                 wasm:precompile(H, #{})).
+
+%% One unit holds 4,096 functions. A request past that is refused by counting,
+%% before any function is lowered.
+a_request_past_one_unit_is_refused_before_it_is_lowered(_) ->
+    #{max_funs := Max} = wasm_core:limits(),
+    {ok, H} = wasm:load({wat, many_wat(Max + 1)}),
+    {module, _} = code:ensure_loaded(wasm_instance),
+    1 = erlang:trace_pattern({wasm_instance, compiler_ir, 2}, true, [call_count]),
+    try
+        ?assertMatch({error, #{kind := too_many_functions,
+                               ctx := #{requested := N, max := Max}}}
+                       when N =:= Max + 1, wasm:precompile(H, #{})),
+        {call_count, Lowered} =
+            erlang:trace_info({wasm_instance, compiler_ir, 2}, call_count),
+        ?assertEqual(0, Lowered)
+    after
+        _ = erlang:trace_pattern({wasm_instance, compiler_ir, 2}, false,
+                                 [call_count])
+    end.
+
+a_preloaded_unit_runs_from_the_first_call(Config) ->
+    File = unit_file(Config, sum_wat(), #{}),
+    ?assertEqual(ok, wasm:preload(File)),
+    {ok, H} = wasm:load({wat, sum_wat()}),
+    {ok, I} = wasm:instantiate(H, #{}, #{compile => true}),
+    ?assertEqual({ok, [500500]}, wasm:call(I, ~"sum", [1000])),
+    ?assertMatch(#{entered := 1, compiled := 0}, wasm_jit:counts()),
+    ?assertEqual({ok, [0]}, wasm_jit:compiled_functions(H)),
+    %% A second preload of the same unit finds it and holds it again.
+    ?assertEqual(ok, wasm:preload(File)),
+    ok = wasm:destroy(I).
+
+%% The kernel's shape: the only call parks in a host function and never
+%% returns, so the tier never asks for a compile. The host function looks at
+%% its own stack, which shows the generated module it was called from.
+a_call_that_never_returns_runs_compiled(Config) ->
+    File = unit_file(Config, parked_wat(), #{}),
+    ?assertEqual(ok, wasm:preload(File)),
+    {ok, H} = wasm:load({wat, parked_wat()}),
+    Self = self(),
+    Park = fun(_, []) ->
+               {current_stacktrace, St} = process_info(self(), current_stacktrace),
+               Self ! {frames, [M || {M, _, _, _} <- St]},
+               {ok, [7]}
+           end,
+    {ok, I} = wasm:instantiate(H, #{{~"env", ~"park"} => Park},
+                               #{compile => true}),
+    ?assertEqual({ok, [8]}, wasm:call(I, ~"run", [])),
+    Frames = receive {frames, F} -> F after 5000 -> [] end,
+    ?assert(lists:any(fun(M) -> lists:prefix("wasm_code_", atom_to_list(M)) end,
+                      Frames)),
+    ok = wasm:destroy(I).
+
+%% A unit is entered only where the tier is on for the call: off for the
+%% instance, on for one call through its options.
+the_tier_decides_whether_a_preloaded_unit_is_entered(Config) ->
+    File = unit_file(Config, sum_wat(), #{}),
+    ok = wasm:preload(File),
+    {ok, H} = wasm:load({wat, sum_wat()}),
+    {ok, I} = wasm:instantiate(H, #{}, #{}),
+    {ok, [55]} = wasm:call(I, ~"sum", [10]),
+    ?assertMatch(#{entered := 0}, wasm_jit:counts()),
+    {ok, [55]} = wasm:call(I, ~"sum", [10], #{compile => true}),
+    ?assertMatch(#{entered := 1}, wasm_jit:counts()),
+    ok = wasm:destroy(I).
+
+every_miss_is_named(Config) ->
+    File = unit_file(Config, sum_wat(), #{}),
+    {ok, Bin} = file:read_file(File),
+    {ok, U} = wasm_unit_file:decode(Bin),
+    Write = fun(Name, Bytes) ->
+                Path = filename:join(?config(priv_dir, Config), Name),
+                ok = file:write_file(Path, Bytes),
+                Path
+            end,
+    Field = fun(K, V) -> wasm_unit_file:encode(U#{K => V}) end,
+    <<Head:14/binary, Digest:32/binary, Payload/binary>> = Bin,
+    Cases =
+        [{not_read, filename:join(?config(priv_dir, Config), "none.unit")},
+         {corrupt, Write("digest.unit",
+                         <<Head/binary, (flip(Digest))/binary, Payload/binary>>)},
+         {corrupt, Write("short.unit", binary:part(Bin, 0, byte_size(Bin) - 1))},
+         {corrupt, Write("magic.unit", <<"WASMIMG", 0, (binary:part(Bin, 8, 20))/binary>>)},
+         {format, Write("format.unit", <<"WASMUNT", 0, 2:16, 0:32>>)},
+         {abi, Write("abi.unit", Field(abi, wasm_jit:abi() + 1))},
+         {otp_release, Write("otp.unit", Field(otp, ~"21"))},
+         {emulator, Write("emu.unit", Field(emulator, other_flavor()))},
+         {architecture, Write("arch.unit", Field(architecture, ~"pdp11"))},
+         {load_failed, Write("beam.unit", Field(beam, <<"not a beam">>))}],
+    [?assertEqual({Why, {miss, Why}}, {Why, wasm:preload(P)}) || {Why, P} <- Cases],
+    %% A failed load gives its slot back: the good file loads after it.
+    ?assertEqual(ok, wasm:preload(File)),
+    ok = wasm_test_slots:reset(),
+    %% Loading: a compiler is filling a slot for this module.
+    {ok, {wasm_module, Hash}} = wasm:load({wat, sum_wat()}),
+    Key = {{sha256, Hash}, wasm_jit:abi()},
+    {compile, _, Token} = wasm_code_slots:claim_loading(Key, {manual, t}, self()),
+    ?assertEqual({miss, loading}, wasm:preload(File)),
+    ok = wasm_code_slots:abort(Token).
+
+%% The named slot is taken only when it is free or holds code nobody leases;
+%% the key already resident anywhere is a lease on it, and loading anywhere is
+%% `loading', so one key never has two rows.
+the_slot_claim_never_takes_what_another_module_holds(_) ->
+    {ok, {wasm_module, Hash}} = wasm:load({wat, sum_wat()}),
+    Key = {{sha256, Hash}, wasm_jit:abi()},
+    Other = {{sha256, <<0:256>>}, wasm_jit:abi()},
+    Slot = wasm_code_slots:home(Key),
+    %% Another key holds the slot with a lease: busy.
+    {compile, Name, T1} = wasm_code_slots:claim_slot(Other, Slot, {manual, a}, self()),
+    ok = wasm_code_slots:publish(T1),
+    ?assertEqual(slot_busy, wasm_code_slots:claim_slot(Key, Slot, {manual, b}, self())),
+    %% With no lease left it may be taken.
+    ok = wasm_code_slots:release(Other, {manual, a}),
+    {compile, Name, T2} = wasm_code_slots:claim_slot(Key, Slot, {manual, b}, self()),
+    ?assertEqual(loading, wasm_code_slots:claim_slot(Key, Slot rem 16 + 1,
+                                                     {manual, c}, self())),
+    ok = wasm_code_slots:publish(T2),
+    ?assertEqual({resident, Name},
+                 wasm_code_slots:claim_slot(Key, Slot rem 16 + 1, {manual, c}, self())).
+
+%% The process that preloads holds the unit: another module wanting the slot
+%% does not get it while that process lives, and may once it has gone.
+the_preloader_holds_the_unit_while_it_lives(Config) ->
+    File = unit_file(Config, sum_wat(), #{}),
+    {ok, {wasm_module, Hash}} = wasm:load({wat, sum_wat()}),
+    Slot = wasm_code_slots:home({{sha256, Hash}, wasm_jit:abi()}),
+    Holder = spawn(fun() -> ok = wasm:preload(File), receive stop -> ok end end),
+    ok = until(fun() -> wasm_code_slots:resident() =/= [] end),
+    Other = {{sha256, <<1:256>>}, wasm_jit:abi()},
+    ?assertEqual(slot_busy, wasm_code_slots:claim_slot(Other, Slot, {manual, o},
+                                                       self())),
+    Ref = monitor(process, Holder),
+    Holder ! stop,
+    receive {'DOWN', Ref, _, _, _} -> ok end,
+    ok = until(fun() ->
+                   case wasm_code_slots:claim_slot(Other, Slot, {manual, o}, self()) of
+                       {compile, _, T} -> ok = wasm_code_slots:abort(T), true;
+                       _ -> false
+                   end
+               end).
+
+a_damaged_file_makes_no_atom_and_raises_nothing(Config) ->
+    File = unit_file(Config, sum_wat(), #{}),
+    {ok, Bin} = file:read_file(File),
+    Path = filename:join(?config(priv_dir, Config), "damaged.unit"),
+    Before = erlang:system_info(atom_count),
+    rand:seed(exsss, {7, 8, 9}),
+    _ = [begin
+             ok = file:write_file(Path, damage(Bin)),
+             {miss, _} = wasm:preload(Path)
+         end || _ <- lists:seq(1, 200)],
+    ?assertEqual(Before, erlang:system_info(atom_count)).
+
+%% The path a reactor's hot set takes: run it with the tier on, read what was
+%% compiled, build a unit of exactly that, load it on a node that has nothing.
+a_reactor_hands_its_hot_set_to_precompile(_) ->
+    {ok, H} = wasm:load({wat, mixed_wat()}),
+    Imports = #{{~"env", ~"tick"} => fun(_, []) -> {ok, []} end},
+    {ok, I} = wasm:instantiate(H, Imports, #{compile => true, compile_after => 1,
+                                             compile_sync => true}),
+    {ok, [7]} = wasm:call(I, ~"run", [3]),
+    ok = wasm_jit:await(I, 30000),
+    {ok, Fs} = wasm_jit:compiled_functions(H),
+    ok = wasm:destroy(I),
+    ?assert(Fs =/= []),
+    ?assertMatch({ok, _, #{compiled := N}} when N =:= length(Fs),
+                 wasm:precompile(H, #{functions => Fs})).
+
+%% `scripts/wasm-units.escript' over an application that declares two modules
+%% with one home slot: each gets a unit, in different slots, a second run
+%% leaves both alone, and `wasm:preload_app/1' loads both.
+the_build_script_gives_two_modules_two_slots(Config) ->
+    {A, B} = two_with_one_home(),
+    Lib = filename:join(?config(priv_dir, Config), "lib"),
+    App = filename:join(Lib, "twoapp"),
+    ok = filelib:ensure_path(filename:join(App, "ebin")),
+    ok = filelib:ensure_path(filename:join(App, "priv")),
+    WasmLib = filename:dirname(code:lib_dir(wasm)),
+    _ = [file:make_symlink(D, filename:join(Lib, filename:basename(D)))
+         || D <- filelib:wildcard(filename:join(WasmLib, "*"))],
+    ok = file:write_file(filename:join([App, "priv", "a.wat"]), A),
+    ok = file:write_file(filename:join([App, "priv", "b.wat"]), B),
+    ok = file:write_file(
+           filename:join([App, "ebin", "twoapp.app"]),
+           io_lib:format("~p.~n", [{application, twoapp,
+                                    [{vsn, "1"}, {modules, []},
+                                     {applications, [kernel, stdlib]},
+                                     {env, [{wasm_modules,
+                                             [#{file => "priv/a.wat"},
+                                              #{file => "priv/b.wat"}]}]}]}])),
+    Script = filename:join([code:lib_dir(wasm), "..", "..", "..", "..",
+                            "scripts", "wasm-units.escript"]),
+    First = os:cmd("escript " ++ Script ++ " " ++ App),
+    ct:log("~s", [First]),
+    Slots = [S || {ok, Bin} <- [file:read_file(filename:join([App, "priv", F]))
+                                || F <- ["a.wat.unit", "b.wat.unit"]],
+                  {ok, #{slot := S}} <- [wasm_unit_file:decode(Bin)]],
+    ?assertMatch([_, _], Slots),
+    ?assertEqual(2, length(lists:usort(Slots))),
+    Second = os:cmd("escript " ++ Script ++ " " ++ App),
+    ?assertEqual(2, length(binary:matches(list_to_binary(Second),
+                                          <<"up to date">>))),
+    true = code:add_patha(filename:join(App, "ebin")),
+    ok = application:load(twoapp),
+    try
+        ?assertEqual([{"priv/a.wat", ok}, {"priv/b.wat", ok}],
+                     wasm:preload_app(twoapp))
+    after
+        _ = application:unload(twoapp),
+        code:del_path(filename:join(App, "ebin"))
+    end.
+
+%% Two modules whose keys hash to one slot, found by trying constants.
+two_with_one_home() ->
+    %% The cache names a module by the SHA-256 of its bytes, so the slot is
+    %% known without loading anything, which a thousand loads would be refused.
+    Home = fun(Wat) ->
+               {ok, Bytes} = wasm:encode({wat, Wat}),
+               wasm_code_slots:home({{sha256, crypto:hash(sha256, Bytes)},
+                                     wasm_jit:abi()})
+           end,
+    Wat = fun(N) ->
+              iolist_to_binary(["(module (func (export \"f\") (result i32) "
+                                "i32.const ", integer_to_list(N), "))"])
+          end,
+    First = Home(Wat(0)),
+    N = hd([I || I <- lists:seq(1, 1000), Home(Wat(I)) =:= First]),
+    {Wat(0), Wat(N)}.
+
+%%% ------------------------------------------------------------ helpers ---
+
+unit_file(Config, Wat, Opts) ->
+    {ok, H} = wasm:load({wat, Wat}),
+    {ok, Bin, _} = wasm:precompile(H, Opts),
+    Path = filename:join(?config(priv_dir, Config),
+                         integer_to_list(erlang:unique_integer([positive]))
+                         ++ ".unit"),
+    ok = file:write_file(Path, Bin),
+    Path.
+
+flip(<<B, Rest/binary>>) -> <<(B bxor 1), Rest/binary>>.
+
+other_flavor() ->
+    case erlang:system_info(emu_flavor) of jit -> emu; emu -> jit end.
+
+%% A byte changed, a run of bytes cut out, or the file cut short.
+damage(Bin) ->
+    N = byte_size(Bin),
+    case rand:uniform(3) of
+        1 -> P = rand:uniform(N) - 1,
+             <<A:P/binary, B, C/binary>> = Bin,
+             <<A/binary, (B bxor rand:uniform(255)), C/binary>>;
+        2 -> P = rand:uniform(N) - 1, L = rand:uniform(N - P),
+             <<A:P/binary, _:L/binary, C/binary>> = Bin,
+             <<A/binary, C/binary>>;
+        3 -> binary:part(Bin, 0, rand:uniform(N) - 1)
+    end.
+
+until(F) -> until(F, 100).
+until(_F, 0) -> {error, timeout};
+until(F, N) ->
+    case F() of
+        true -> ok;
+        false -> timer:sleep(20), until(F, N - 1)
+    end.
+
+sum_wat() ->
+    ~"(module (func (export \"sum\") (param $n i32) (result i32) (local $acc i32)
+        (block $done (loop $next
+          (br_if $done (i32.eqz (local.get $n)))
+          (local.set $acc (i32.add (local.get $acc) (local.get $n)))
+          (local.set $n (i32.sub (local.get $n) (i32.const 1)))
+          (br $next)))
+        (local.get $acc)))".
+
+%% An import, a function reached through a table nothing writes, and a loop.
+mixed_wat() ->
+    ~"(module
+        (import \"env\" \"tick\" (func $tick))
+        (type $ii (func (param i32) (result i32)))
+        (table 2 funcref)
+        (elem (i32.const 0) $dbl $inc)
+        (func $dbl (type $ii) local.get 0 i32.const 2 i32.mul)
+        (func $inc (type $ii) local.get 0 i32.const 1 i32.add)
+        (func (export \"run\") (param i32) (result i32)
+          call $tick
+          local.get 0 i32.const 0 call_indirect (type $ii)
+          i32.const 1 call_indirect (type $ii)))".
+
+parked_wat() ->
+    ~"(module
+        (import \"env\" \"park\" (func $park (result i32)))
+        (func (export \"run\") (result i32) call $park i32.const 1 i32.add))".
+
+many_wat(N) ->
+    iolist_to_binary(
+      ["(module ",
+       [["(func (export \"f", integer_to_list(I), "\") (result i32) i32.const ",
+         integer_to_list(I), ")"] || I <- lists:seq(1, N)],
+       ")"]).

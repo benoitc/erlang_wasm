@@ -1,0 +1,917 @@
+module 'dump' ['invoke'/6]
+    attributes []
+'invoke'/6 =
+    fun (Inst,Mut,Idx,Args,Depth,Stamp) ->
+	case call 'erlang':'=:='
+		 (Stamp, 0) of
+	  <'true'> when 'true' ->
+	      let <Max> =
+		  call 'wasm_exec':'max_depth'
+		      (Inst)
+	      in  case <> of
+		    <>
+			when call 'erlang':'and'
+			      (call 'erlang':'is_integer'
+				   (Depth),
+			       call 'erlang':'and'
+				   (call 'erlang':'>='
+					(Depth,
+					 0),
+				    call 'erlang':'and'
+					(call 'erlang':'is_integer'
+					     (Max),
+					 call 'erlang':'>='
+					     (Max,
+					      0)))) ->
+			let <Left> =
+			    call 'erlang':'-'
+				(Max, Depth)
+			in  case Idx of
+			      <16719> when 'true' ->
+				  case Args of
+				    <[_1,_2,_3]> when 'true' ->
+					case apply 'wasm_f_0'/6
+						 (Inst, Mut, Left, _1, _2, _3) of
+					  <{[],M1}> when 'true' ->
+					      {'ok',[],M1}
+					end
+				  end
+			      <_X_Other> when 'true' ->
+				  {'error','not_compiled'}
+			    end
+		    <> when 'true' ->
+			{'error','not_compiled'}
+		  end
+	  <_X_Other> when 'true' ->
+	      {'error','stale'}
+	end
+'wasm_f_0'/6 =
+    fun (_3,_4,_5,_0,_1,_2) ->
+	let <Ib> =
+	    call 'erlang':'element'
+		(12, call 'erlang':'element'
+			 (1, call 'erlang':'element'
+				 (4, _4)))
+	in  let <Ts> =
+		case Ib of
+		  <0> when 'true' ->
+		      16
+		  <_X_Ib> when 'true' ->
+		      12
+		end
+	    in  let <_6> =
+		    call 'erlang':'band'
+			(_1, 4294967295)
+		in  let <_11,_12,_8,_9,_10,_7,_13> =
+			let <A> = _6
+			in  let <Bit> =
+				call 'erlang':'*'
+				    (call 'erlang':'band'
+					 (A, 7), 8)
+			    in  let <Pg> =
+				    call 'erlang':'bsr'
+					(A, Ts)
+				in  case call 'erlang':'=<'
+					     (call 'erlang':'+'
+						  (Bit, 32), 64) of
+				      <'true'> when 'true' ->
+					  case call 'erlang':'=:='
+						   (Pg, -1) of
+					    <'true'> when 'true' ->
+						let <Ix> =
+						    call 'erlang':'+'
+							(0, call 'erlang':'bsr'
+								(A, 3))
+						in  <'none',0,'none',0,-1,-1,do  let <V> = 0
+										 in  let <Vm> =
+											 call 'erlang':'band'
+											     (V, 4294967295)
+										     in  let <Old> =
+											     call 'atomics':'get'
+												 ('none', Ix)
+											 in  call 'atomics':'put'
+												 ('none', Ix, case Bit of
+														<0> when 'true' ->
+														    call 'erlang':'bor'
+															(call 'erlang':'bsl'
+															     (call 'erlang':'bsr'
+																  (Old, 32), 32), Vm)
+														<32> when 'true' ->
+														    call 'erlang':'bor'
+															(call 'erlang':'band'
+															     (Old, 4294967295), call 'erlang':'bsl'
+																		    (Vm, 32))
+														<_X_Bit> when 'true' ->
+														    call 'erlang':'bor'
+															(call 'erlang':'band'
+															     (Old, call 'erlang':'bxor'
+																       (18446744073709551615, call 'erlang':'bsl'
+																				  (4294967295, Bit))), call 'erlang':'bsl'
+																							   (Vm, Bit))
+													      end)
+										 _4>
+					    <_X_No> when 'true' ->
+						case apply 'wasm_m_store_4_int'/10
+							 (_4, A, 0, -1, 'none', 0, -1, 'none', 0, Ts) of
+						  <{Or,Op,Oa,Ob,Op2,Oa2,Ob2}> when 'true' ->
+						      <Oa2,Ob2,Oa,Ob,Op2,Op,Or>
+						end
+					  end
+				      <_X_No> when 'true' ->
+					  <'none',0,'none',0,-1,-1,call 'wasm_exec':'store_at'
+								       (_4, 0, 4, 'int', A, 0)>
+				    end
+		    in  let <_14> =
+			    call 'erlang':'band'
+				(_2, 4294967295)
+			in  let <_19,_20,_16,_17,_18,_15,_21> =
+				let <A> = _14
+				in  let <Bit> =
+					call 'erlang':'*'
+					    (call 'erlang':'band'
+						 (A, 7), 8)
+				    in  let <Pg> =
+					    call 'erlang':'bsr'
+						(A, Ts)
+					in  case call 'erlang':'=<'
+						     (call 'erlang':'+'
+							  (Bit, 32), 64) of
+					      <'true'> when 'true' ->
+						  case call 'erlang':'=:='
+							   (Pg, _7) of
+						    <'true'> when 'true' ->
+							let <Ix> =
+							    call 'erlang':'+'
+								(_9, call 'erlang':'bsr'
+									 (A, 3))
+							in  <_11,_12,_8,_9,_10,_7,do  let <V> = 0
+										      in  let <Vm> =
+											      call 'erlang':'band'
+												  (V, 4294967295)
+											  in  let <Old> =
+												  call 'atomics':'get'
+												      (_8, Ix)
+											      in  call 'atomics':'put'
+												      (_8, Ix, case Bit of
+														 <0> when 'true' ->
+														     call 'erlang':'bor'
+															 (call 'erlang':'bsl'
+															      (call 'erlang':'bsr'
+																   (Old, 32), 32), Vm)
+														 <32> when 'true' ->
+														     call 'erlang':'bor'
+															 (call 'erlang':'band'
+															      (Old, 4294967295), call 'erlang':'bsl'
+																		     (Vm, 32))
+														 <_X_Bit> when 'true' ->
+														     call 'erlang':'bor'
+															 (call 'erlang':'band'
+															      (Old, call 'erlang':'bxor'
+																	(18446744073709551615, call 'erlang':'bsl'
+																				   (4294967295, Bit))), call 'erlang':'bsl'
+																							    (Vm, Bit))
+													       end)
+										      _13>
+						    <_X_No> when 'true' ->
+							case apply 'wasm_m_store_4_int'/10
+								 (_13, A, 0, _7, _8, _9, _10, _11, _12, Ts) of
+							  <{Or,Op,Oa,Ob,Op2,Oa2,Ob2}> when 'true' ->
+							      <Oa2,Ob2,Oa,Ob,Op2,Op,Or>
+							end
+						  end
+					      <_X_No> when 'true' ->
+						  <_11,_12,_8,_9,_10,_7,call 'wasm_exec':'store_at'
+									    (_13, 0, 4, 'int', A, 0)>
+					    end
+			    in  let <_22> =
+				    case call 'erlang':'+'
+					     (_0, 40) of
+				      <_23>
+					  when call 'erlang':'and'
+						(call 'erlang':'>='
+						     (_23,
+						      -576460752303423488),
+						 call 'erlang':'=<'
+						     (_23,
+						      576460752303423487)) ->
+					  _23
+				      <_23>
+					  when call 'erlang':'and'
+						(call 'erlang':'>='
+						     (_23,
+						      -9223372036854775808),
+						 call 'erlang':'<'
+						     (_23,
+						      9223372036854775808)) ->
+					  _23
+				      <_23>
+					  when call 'erlang':'>='
+						(_23,
+						 9223372036854775808) ->
+					  call 'erlang':'-'
+					      (_23, 18446744073709551616)
+				      <_23> when 'true' ->
+					  call 'erlang':'+'
+					      (_23, 18446744073709551616)
+				    end
+				in  let <_24> =
+					call 'erlang':'band'
+					    (_22, 4294967295)
+				    in  let <_31,_29,_30,_26,_27,_28,_25> =
+					    let <A> = _24
+					    in  let <Bit> =
+						    call 'erlang':'*'
+							(call 'erlang':'band'
+							     (A, 7), 8)
+						in  let <Pg> =
+							call 'erlang':'bsr'
+							    (A, Ts)
+						    in  case call 'erlang':'=<'
+								 (call 'erlang':'+'
+								      (Bit, 64), 64) of
+							  <'true'> when 'true' ->
+							      case call 'erlang':'=:='
+								       (Pg, _15) of
+								<'true'> when 'true' ->
+								    let <Ix> =
+									call 'erlang':'+'
+									    (_17, call 'erlang':'bsr'
+										      (A, 3))
+								    in  <case call 'atomics':'get'
+										  (_16, Ix) of
+									   <Rw>
+									       when call 'erlang':'=<'
+										     (Rw,
+										      576460752303423487) ->
+									       Rw
+									   <Rw>
+									       when call 'erlang':'<'
+										     (Rw,
+										      9223372036854775808) ->
+									       Rw
+									   <Rw> when 'true' ->
+									       call 'erlang':'-'
+										   (Rw, 18446744073709551616)
+									 end,_19,_20,_16,_17,_18,_15>
+								<_X_No> when 'true' ->
+								    case apply 'wasm_m_load_8_i64_u'/9
+									     (_21, A, _15, _16, _17, _18, _19, _20, Ts) of
+								      <{Or,Op,Oa,Ob,Op2,Oa2,Ob2}> when 'true' ->
+									  <Or,Oa2,Ob2,Oa,Ob,Op2,Op>
+								    end
+							      end
+							  <_X_No> when 'true' ->
+							      <call 'wasm_exec':'load_at'
+								   (_21, 0, 8, 'i64_u', A),_19,_20,_16,_17,_18,_15>
+							end
+					in  let <_32> =
+						case call 'erlang':'+'
+							 (_31, 40) of
+						  <_33>
+						      when call 'erlang':'and'
+							    (call 'erlang':'>='
+								 (_33,
+								  -576460752303423488),
+							     call 'erlang':'=<'
+								 (_33,
+								  576460752303423487)) ->
+						      _33
+						  <_33>
+						      when call 'erlang':'and'
+							    (call 'erlang':'>='
+								 (_33,
+								  -9223372036854775808),
+							     call 'erlang':'<'
+								 (_33,
+								  9223372036854775808)) ->
+						      _33
+						  <_33>
+						      when call 'erlang':'>='
+							    (_33,
+							     9223372036854775808) ->
+						      call 'erlang':'-'
+							  (_33, 18446744073709551616)
+						  <_33> when 'true' ->
+						      call 'erlang':'+'
+							  (_33, 18446744073709551616)
+						end
+					    in  let <_34> =
+						    call 'erlang':'band'
+							(_32, 4294967295)
+						in  let <_41,_39,_40,_36,_37,_38,_35> =
+							let <A> = _34
+							in  let <Bit> =
+								call 'erlang':'*'
+								    (call 'erlang':'band'
+									 (A, 7), 8)
+							    in  let <Pg> =
+								    call 'erlang':'bsr'
+									(A, Ts)
+								in  case call 'erlang':'=<'
+									     (call 'erlang':'+'
+										  (Bit, 64), 64) of
+								      <'true'> when 'true' ->
+									  case call 'erlang':'=:='
+										   (Pg, _25) of
+									    <'true'> when 'true' ->
+										let <Ix> =
+										    call 'erlang':'+'
+											(_27, call 'erlang':'bsr'
+												  (A, 3))
+										in  <case call 'atomics':'get'
+											      (_26, Ix) of
+										       <Rw>
+											   when call 'erlang':'=<'
+												 (Rw,
+												  576460752303423487) ->
+											   Rw
+										       <Rw>
+											   when call 'erlang':'<'
+												 (Rw,
+												  9223372036854775808) ->
+											   Rw
+										       <Rw> when 'true' ->
+											   call 'erlang':'-'
+											       (Rw, 18446744073709551616)
+										     end,_29,_30,_26,_27,_28,_25>
+									    <_X_No> when 'true' ->
+										case apply 'wasm_m_load_8_i64_u'/9
+											 (_21, A, _25, _26, _27, _28, _29, _30, Ts) of
+										  <{Or,Op,Oa,Ob,Op2,Oa2,Ob2}> when 'true' ->
+										      <Or,Oa2,Ob2,Oa,Ob,Op2,Op>
+										end
+									  end
+								      <_X_No> when 'true' ->
+									  <call 'wasm_exec':'load_at'
+									       (_21, 0, 8, 'i64_u', A),_29,_30,_26,_27,_28,_25>
+								    end
+						    in  let <_42> =
+							    case call 'erlang':'=/='
+								     (_41, 0) of
+							      <'true'> when 'true' ->
+								  1
+							      <'false'> when 'true' ->
+								  0
+							    end
+							in  case _42 of
+							      <0> when 'true' ->
+								  {[],_21}
+							      <_X_C> when 'true' ->
+								  let <_44> =
+								      call 'erlang':'band'
+									  (_41, 4294967295)
+								  in  case call 'erlang':'=<'
+									       (_5, 1) of
+									<'true'> when 'true' ->
+									    call 'wasm_exec':'depth_exhausted'
+										()
+									<'false'> when 'true' ->
+									    case case call 'wasm_exec':'indirect_index'
+											  (11, 0, case call 'erlang':'>='
+													   (_44, 2147483648) of
+												    <'true'> when 'true' ->
+													call 'erlang':'-'
+													    (_44, 4294967296)
+												    <'false'> when 'true' ->
+													_44
+												  end, _3, _21) of
+										   <_45>
+										       when call 'erlang':'is_integer'
+											     (_45) ->
+										       apply 'wasm_i_0'/7
+											   (_3, _21, call 'erlang':'-'
+													 (_5, 1), _45, _0, _1, _2)
+										   <_X_Foreign> when 'true' ->
+										       case call 'wasm_exec':'indirect_out'
+												(_3, _21, 11, 0, case call 'erlang':'>='
+															  (_44, 2147483648) of
+														   <'true'> when 'true' ->
+														       call 'erlang':'-'
+															   (_44, 4294967296)
+														   <'false'> when 'true' ->
+														       _44
+														 end, [_0,_1,_2], call 'erlang':'+'
+																      (call 'erlang':'-'
+																	   (call 'wasm_exec':'max_depth'
+																		(_3), _5), 1), 'dump', 0) of
+											 <{[],_47}> when 'true' ->
+											     {_47}
+										       end
+										 end of
+									      <{_46}> when 'true' ->
+										  {[],_46}
+									    end
+								      end
+							    end
+'wasm_m_load_8_i64_u'/9 =
+    fun (Mu,A,P1,A1,B1,P2,A2,B2,Ts) ->
+	let <Bit> =
+	    call 'erlang':'*'
+		(call 'erlang':'band'
+		     (A, 7), 8)
+	in  let <Pg> =
+		call 'erlang':'bsr'
+		    (A, Ts)
+	    in  case call 'erlang':'=:='
+			 (Pg, P2) of
+		  <'true'> when 'true' ->
+		      let <Ix> =
+			  call 'erlang':'+'
+			      (B2, call 'erlang':'bsr'
+				       (A, 3))
+		      in  let <Tr> =
+			      case call 'atomics':'get'
+				       (A2, Ix) of
+				<Rw>
+				    when call 'erlang':'=<'
+					  (Rw,
+					   576460752303423487) ->
+				    Rw
+				<Rw>
+				    when call 'erlang':'<'
+					  (Rw,
+					   9223372036854775808) ->
+				    Rw
+				<Rw> when 'true' ->
+				    call 'erlang':'-'
+					(Rw, 18446744073709551616)
+			      end
+			  in  let <Tp> = P2
+			      in  let <Ta> = A2
+				  in  let <Tb> = B2
+				      in  let <Tp2> = P1
+					  in  let <Ta2> = A1
+					      in  let <Tb2> = B1
+						  in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+		  <_X_No> when 'true' ->
+		      let <Mem> =
+			  call 'erlang':'element'
+			      (1, call 'erlang':'element'
+				      (4, Mu))
+		      in  case call 'erlang':'=<'
+				   (call 'erlang':'+'
+					(Bit, 64), 64) of
+			    <'true'> when 'true' ->
+				case call 'erlang':'=<'
+					 (call 'erlang':'+'
+					      (A, 8), call 'erlang':'*'
+							  (call 'erlang':'element'
+							       (4, Mem), 65536)) of
+				  <'true'> when 'true' ->
+				      case call 'erlang':'>='
+					       (A, call 'erlang':'element'
+						       (12, Mem)) of
+					<'true'> when 'true' ->
+					    let <Sh> =
+						call 'erlang':'element'
+						    (10, Mem)
+					    in  let <Ci> =
+						    call 'erlang':'bsr'
+							(A, Sh)
+						in  let <Ck> =
+							call 'erlang':'element'
+							    (call 'erlang':'+'
+								 (Ci, 1), call 'erlang':'element'
+									      (3, Mem))
+						    in  let <Ix> =
+							    call 'erlang':'+'
+								(call 'erlang':'bsr'
+								     (call 'erlang':'band'
+									  (A, call 'erlang':'-'
+										  (call 'erlang':'bsl'
+										       (1, Sh), 1)), 3), 1)
+							in  let <Tr> =
+								case call 'atomics':'get'
+									 (Ck, Ix) of
+								  <Rw>
+								      when call 'erlang':'=<'
+									    (Rw,
+									     576460752303423487) ->
+								      Rw
+								  <Rw>
+								      when call 'erlang':'<'
+									    (Rw,
+									     9223372036854775808) ->
+								      Rw
+								  <Rw> when 'true' ->
+								      call 'erlang':'-'
+									  (Rw, 18446744073709551616)
+								end
+							    in  let <Tp> = Pg
+								in  let <Ta> = Ck
+								    in  let <Tb> =
+									    call 'erlang':'-'
+										(Ix, call 'erlang':'bsr'
+											 (A, 3))
+									in  let <Tp2> = P1
+									    in  let <Ta2> = A1
+										in  let <Tb2> = B1
+										    in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+					<_X_Img> when 'true' ->
+					    let <E> =
+						call 'atomics':'get'
+						    (call 'erlang':'element'
+							 (14, Mem), call 'erlang':'+'
+									(call 'erlang':'bsr'
+									     (A, 12), 1))
+					    in  case E of
+						  <0> when 'true' ->
+						      let <Pb> =
+							  call 'erlang':'element'
+							      (call 'erlang':'+'
+								   (call 'erlang':'bsr'
+									(A, 16), 1), call 'erlang':'element'
+											 (13, Mem))
+						      in  case Pb of
+							    <'zero'> when 'true' ->
+								let <Tr> = 0
+								in  let <Tp> = P1
+								    in  let <Ta> = A1
+									in  let <Tb> = B1
+									    in  let <Tp2> = P2
+										in  let <Ta2> = A2
+										    in  let <Tb2> = B2
+											in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+							    <_X_Bin> when 'true' ->
+								let <Po> =
+								    call 'erlang':'band'
+									(A, 65535)
+								in  case Pb of
+								      <#{#<_X_Pre>(Po,8,'binary',['unsigned'|['big']]),
+									 #<Px>(64,1,'integer',['signed'|['little']]),
+									 #<_X_Post>('all',8,'binary',['unsigned'|['big']])}#> when 'true' ->
+									  let <Tr> = Px
+									  in  let <Tp> = P1
+									      in  let <Ta> = A1
+										  in  let <Tb> = B1
+										      in  let <Tp2> = P2
+											  in  let <Ta2> = A2
+											      in  let <Tb2> = B2
+												  in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+								      <_X_Short> when 'true' ->
+									  let <Tr> =
+									      call 'wasm_exec':'load_at'
+										  (Mu, 0, 8, 'i64_u', A)
+									  in  let <Tp> = P1
+									      in  let <Ta> = A1
+										  in  let <Tb> = B1
+										      in  let <Tp2> = P2
+											  in  let <Ta2> = A2
+											      in  let <Tb2> = B2
+												  in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+								    end
+							  end
+						  <_X_Slot> when 'true' ->
+						      let <K> =
+							  call 'erlang':'bsr'
+							      (E, 16)
+						      in  let <Ar> =
+							      call 'erlang':'element'
+								  (15, Mem)
+							  in  case call 'erlang':'=<'
+								       (K, call 'erlang':'tuple_size'
+									       (Ar)) of
+								<'true'> when 'true' ->
+								    let <Ck> =
+									call 'erlang':'element'
+									    (K, Ar)
+								    in  let <Ix> =
+									    call 'erlang':'+'
+										(call 'erlang':'+'
+										     (call 'erlang':'*'
+											  (call 'erlang':'band'
+											       (E, 65535), 512), call 'erlang':'bsr'
+														     (call 'erlang':'band'
+															  (A, 4095), 3)), 1)
+									in  let <Tr> =
+										case call 'atomics':'get'
+											 (Ck, Ix) of
+										  <Rw>
+										      when call 'erlang':'=<'
+											    (Rw,
+											     576460752303423487) ->
+										      Rw
+										  <Rw>
+										      when call 'erlang':'<'
+											    (Rw,
+											     9223372036854775808) ->
+										      Rw
+										  <Rw> when 'true' ->
+										      call 'erlang':'-'
+											  (Rw, 18446744073709551616)
+										end
+									    in  let <Tp> = Pg
+										in  let <Ta> = Ck
+										    in  let <Tb> =
+											    call 'erlang':'-'
+												(Ix, call 'erlang':'bsr'
+													 (A, 3))
+											in  let <Tp2> = P1
+											    in  let <Ta2> = A1
+												in  let <Tb2> = B1
+												    in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+								<_X_Unseen> when 'true' ->
+								    let <Tr> =
+									call 'wasm_exec':'load_at'
+									    (Mu, 0, 8, 'i64_u', A)
+								    in  let <Tp> = P1
+									in  let <Ta> = A1
+									    in  let <Tb> = B1
+										in  let <Tp2> = P2
+										    in  let <Ta2> = A2
+											in  let <Tb2> = B2
+											    in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+							      end
+						end
+				      end
+				  <_X_No> when 'true' ->
+				      let <Tr> =
+					  call 'wasm_exec':'load_at'
+					      (Mu, 0, 8, 'i64_u', A)
+				      in  let <Tp> = P1
+					  in  let <Ta> = A1
+					      in  let <Tb> = B1
+						  in  let <Tp2> = P2
+						      in  let <Ta2> = A2
+							  in  let <Tb2> = B2
+							      in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+				end
+			    <_X_No> when 'true' ->
+				let <Tr> =
+				    call 'wasm_exec':'load_at'
+					(Mu, 0, 8, 'i64_u', A)
+				in  let <Tp> = P1
+				    in  let <Ta> = A1
+					in  let <Tb> = B1
+					    in  let <Tp2> = P2
+						in  let <Ta2> = A2
+						    in  let <Tb2> = B2
+							in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+			  end
+		end
+'wasm_m_store_4_int'/10 =
+    fun (Mu,A,Val,P1,A1,B1,P2,A2,B2,Ts) ->
+	let <Bit> =
+	    call 'erlang':'*'
+		(call 'erlang':'band'
+		     (A, 7), 8)
+	in  let <Pg> =
+		call 'erlang':'bsr'
+		    (A, Ts)
+	    in  case call 'erlang':'=:='
+			 (Pg, P2) of
+		  <'true'> when 'true' ->
+		      let <Ix> =
+			  call 'erlang':'+'
+			      (B2, call 'erlang':'bsr'
+				       (A, 3))
+		      in  let <Tr> =
+			      do  let <V> = Val
+				  in  let <Vm> =
+					  call 'erlang':'band'
+					      (V, 4294967295)
+				      in  let <Old> =
+					      call 'atomics':'get'
+						  (A2, Ix)
+					  in  call 'atomics':'put'
+						  (A2, Ix, case Bit of
+							     <0> when 'true' ->
+								 call 'erlang':'bor'
+								     (call 'erlang':'bsl'
+									  (call 'erlang':'bsr'
+									       (Old, 32), 32), Vm)
+							     <32> when 'true' ->
+								 call 'erlang':'bor'
+								     (call 'erlang':'band'
+									  (Old, 4294967295), call 'erlang':'bsl'
+												 (Vm, 32))
+							     <_X_Bit> when 'true' ->
+								 call 'erlang':'bor'
+								     (call 'erlang':'band'
+									  (Old, call 'erlang':'bxor'
+										    (18446744073709551615, call 'erlang':'bsl'
+													       (4294967295, Bit))), call 'erlang':'bsl'
+																	(Vm, Bit))
+							   end)
+				  Mu
+			  in  let <Tp> = P2
+			      in  let <Ta> = A2
+				  in  let <Tb> = B2
+				      in  let <Tp2> = P1
+					  in  let <Ta2> = A1
+					      in  let <Tb2> = B1
+						  in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+		  <_X_No> when 'true' ->
+		      let <Mem> =
+			  call 'erlang':'element'
+			      (1, call 'erlang':'element'
+				      (4, Mu))
+		      in  case call 'erlang':'=<'
+				   (call 'erlang':'+'
+					(Bit, 32), 64) of
+			    <'true'> when 'true' ->
+				case call 'erlang':'=<'
+					 (call 'erlang':'+'
+					      (A, 4), call 'erlang':'*'
+							  (call 'erlang':'element'
+							       (4, Mem), 65536)) of
+				  <'true'> when 'true' ->
+				      case call 'erlang':'>='
+					       (A, call 'erlang':'element'
+						       (12, Mem)) of
+					<'true'> when 'true' ->
+					    let <Sh> =
+						call 'erlang':'element'
+						    (10, Mem)
+					    in  let <Ci> =
+						    call 'erlang':'bsr'
+							(A, Sh)
+						in  let <Ck> =
+							call 'erlang':'element'
+							    (call 'erlang':'+'
+								 (Ci, 1), call 'erlang':'element'
+									      (3, Mem))
+						    in  let <Ix> =
+							    call 'erlang':'+'
+								(call 'erlang':'bsr'
+								     (call 'erlang':'band'
+									  (A, call 'erlang':'-'
+										  (call 'erlang':'bsl'
+										       (1, Sh), 1)), 3), 1)
+							in  let <Tr> =
+								do  let <V> = Val
+								    in  let <Vm> =
+									    call 'erlang':'band'
+										(V, 4294967295)
+									in  let <Old> =
+										call 'atomics':'get'
+										    (Ck, Ix)
+									    in  call 'atomics':'put'
+										    (Ck, Ix, case Bit of
+											       <0> when 'true' ->
+												   call 'erlang':'bor'
+												       (call 'erlang':'bsl'
+													    (call 'erlang':'bsr'
+														 (Old, 32), 32), Vm)
+											       <32> when 'true' ->
+												   call 'erlang':'bor'
+												       (call 'erlang':'band'
+													    (Old, 4294967295), call 'erlang':'bsl'
+																   (Vm, 32))
+											       <_X_Bit> when 'true' ->
+												   call 'erlang':'bor'
+												       (call 'erlang':'band'
+													    (Old, call 'erlang':'bxor'
+														      (18446744073709551615, call 'erlang':'bsl'
+																		 (4294967295, Bit))), call 'erlang':'bsl'
+																					  (Vm, Bit))
+											     end)
+								    Mu
+							    in  let <Tp> = Pg
+								in  let <Ta> = Ck
+								    in  let <Tb> =
+									    call 'erlang':'-'
+										(Ix, call 'erlang':'bsr'
+											 (A, 3))
+									in  let <Tp2> = P1
+									    in  let <Ta2> = A1
+										in  let <Tb2> = B1
+										    in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+					<_X_Img> when 'true' ->
+					    let <E> =
+						call 'atomics':'get'
+						    (call 'erlang':'element'
+							 (14, Mem), call 'erlang':'+'
+									(call 'erlang':'bsr'
+									     (A, 12), 1))
+					    in  case E of
+						  <0> when 'true' ->
+						      let <Tr> =
+							  call 'wasm_exec':'store_at'
+							      (Mu, 0, 4, 'int', A, Val)
+						      in  let <Tp> = P1
+							  in  let <Ta> = A1
+							      in  let <Tb> = B1
+								  in  let <Tp2> = P2
+								      in  let <Ta2> = A2
+									  in  let <Tb2> = B2
+									      in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+						  <_X_Slot> when 'true' ->
+						      let <K> =
+							  call 'erlang':'bsr'
+							      (E, 16)
+						      in  let <Ar> =
+							      call 'erlang':'element'
+								  (15, Mem)
+							  in  case call 'erlang':'=<'
+								       (K, call 'erlang':'tuple_size'
+									       (Ar)) of
+								<'true'> when 'true' ->
+								    let <Ck> =
+									call 'erlang':'element'
+									    (K, Ar)
+								    in  let <Ix> =
+									    call 'erlang':'+'
+										(call 'erlang':'+'
+										     (call 'erlang':'*'
+											  (call 'erlang':'band'
+											       (E, 65535), 512), call 'erlang':'bsr'
+														     (call 'erlang':'band'
+															  (A, 4095), 3)), 1)
+									in  let <Tr> =
+										do  let <V> = Val
+										    in  let <Vm> =
+											    call 'erlang':'band'
+												(V, 4294967295)
+											in  let <Old> =
+												call 'atomics':'get'
+												    (Ck, Ix)
+											    in  call 'atomics':'put'
+												    (Ck, Ix, case Bit of
+													       <0> when 'true' ->
+														   call 'erlang':'bor'
+														       (call 'erlang':'bsl'
+															    (call 'erlang':'bsr'
+																 (Old, 32), 32), Vm)
+													       <32> when 'true' ->
+														   call 'erlang':'bor'
+														       (call 'erlang':'band'
+															    (Old, 4294967295), call 'erlang':'bsl'
+																		   (Vm, 32))
+													       <_X_Bit> when 'true' ->
+														   call 'erlang':'bor'
+														       (call 'erlang':'band'
+															    (Old, call 'erlang':'bxor'
+																      (18446744073709551615, call 'erlang':'bsl'
+																				 (4294967295, Bit))), call 'erlang':'bsl'
+																							  (Vm, Bit))
+													     end)
+										    Mu
+									    in  let <Tp> = Pg
+										in  let <Ta> = Ck
+										    in  let <Tb> =
+											    call 'erlang':'-'
+												(Ix, call 'erlang':'bsr'
+													 (A, 3))
+											in  let <Tp2> = P1
+											    in  let <Ta2> = A1
+												in  let <Tb2> = B1
+												    in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+								<_X_Unseen> when 'true' ->
+								    let <Tr> =
+									call 'wasm_exec':'store_at'
+									    (Mu, 0, 4, 'int', A, Val)
+								    in  let <Tp> = P1
+									in  let <Ta> = A1
+									    in  let <Tb> = B1
+										in  let <Tp2> = P2
+										    in  let <Ta2> = A2
+											in  let <Tb2> = B2
+											    in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+							      end
+						end
+				      end
+				  <_X_No> when 'true' ->
+				      let <Tr> =
+					  call 'wasm_exec':'store_at'
+					      (Mu, 0, 4, 'int', A, Val)
+				      in  let <Tp> = P1
+					  in  let <Ta> = A1
+					      in  let <Tb> = B1
+						  in  let <Tp2> = P2
+						      in  let <Ta2> = A2
+							  in  let <Tb2> = B2
+							      in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+				end
+			    <_X_No> when 'true' ->
+				let <Tr> =
+				    call 'wasm_exec':'store_at'
+					(Mu, 0, 4, 'int', A, Val)
+				in  let <Tp> = P1
+				    in  let <Ta> = A1
+					in  let <Tb> = B1
+					    in  let <Tp2> = P2
+						in  let <Ta2> = A2
+						    in  let <Tb2> = B2
+							in  {Tr,Tp,Ta,Tb,Tp2,Ta2,Tb2}
+			  end
+		end
+'wasm_i_0'/7 =
+    fun (_0,_1,_2,_3,_4,_5,_6) ->
+	case _3 of
+	  <16719> when 'true' ->
+	      case apply 'wasm_f_0'/6
+		       (_0, _1, _2, _4, _5, _6) of
+		<{[],_7}> when 'true' ->
+		    {_7}
+	      end
+	  <_X_Other> when 'true' ->
+	      case call 'wasm_exec':'call_out'
+		       (_0, _1, _3, [_4,_5,_6], call 'erlang':'-'
+						    (call 'wasm_exec':'max_depth'
+							 (_0), _2), 'dump', 0) of
+		<{[],_7}> when 'true' ->
+		    {_7}
+	      end
+	end
+end

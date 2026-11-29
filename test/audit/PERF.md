@@ -11331,3 +11331,69 @@ function is refused. Compiled, a cell read costs 26.6 ns where a plain global
 costs 1.4: the ETS lookup is the price, and compiling saves only the
 dispatch around it. A guest that touches a cell on every call pays about
 25 ns each time. That is the kernel's case: its stack pointer is a cell.
+
+## Compiled code built ahead of time (2026-11-29)
+
+**What changed.** `wasm:precompile/2` compiles a module's functions into a
+unit file, from the module alone (`wasm_instance:compile_view/1`), and
+`wasm:preload/1` loads it into the slot it was built for before any call,
+held by the process that loaded it. A guest whose calls never return, which
+the tier never asks to compile, then runs compiled code; a reactor worker on a
+node that has never run the guest runs compiled code from request 1.
+
+**Method.** A Mac mini, Apple M5 Pro, OTP 29.1.3, load at most 1.7. Base
+`main` (`1c06df3`), change `fd8edec`, each from `git archive`; the commits
+after it change documentation and tests only. A fresh VM per run, the
+5-minute load below 8 at both ends of every timed run, gates written before
+measuring. Raw files: `test/audit/raw/unit-files/`.
+
+**Step 1b, the kernel** (scratch, `kernel-1b/`, before this was built: PR 1
+and the baseline fix with `wasm_jit:compile/4` exported, `uk_vm` loading
+through `wasm:load/1` with a hook before `_start`). The functions every task
+had lowered at the prompt of one interpreted boot, 2,604 of them
+(`unkernel.hot`), compiled at `baseline` into one unit in 115 s, peak 8.7 GB,
+32.1 MB. Boot to prompt with that unit loaded from the code cache before
+`_start`, against interpreted, six pairs per ordering, 32 MiB task floor on
+both sides:
+
+| | null | ratio | interpreted | compiled |
+| --- | --- | --- | ---: | ---: |
+| boot to prompt, load included | 1.022 / 1.002 | **0.392 / 0.396** | 17.6 s | 6.9 s |
+
+The stop rule was at most 0.70. In every compiled boot 26 to 28 parked tasks
+were in generated code. The first attempt trapped
+(`indirect_call_type_mismatch`); bisecting the set named one function, 16719,
+whose loaded function pointer `baseline` replaced by a cache word: the
+"Memory accesses answer a tuple at baseline" section above, found here.
+
+**G2.1, request 1 is compiled.** `workerbench aot`: `build` drives a compiled
+reactor worker until its module is resident and writes a unit of
+`wasm_jit:compiled_functions/1`; `boot`, in a fresh VM, preloads it and serves
+one request.
+
+| reactor | requests to residency, cold | functions | unit | preload | request 1 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Lua | 2,205 (14.3 s) | 224 | 4.5 MB | 89 ms | entered 1, reentered 5 |
+| QuickJS | 4,486 (46.5 s) | 264 | 12.8 MB | 308 ms | entered 1 |
+| CPython | 3,259 (64.1 s) | 897 | 19.3 MB | 600 ms | entered 1 |
+
+Nothing was compiled on the booting node in any of the three. Passes.
+
+**G2.2, a preload costs the load.** `boot`'s preload against `loadonly`, the
+same unit decoded and given to `code:load_binary/3`, six pairs per ordering:
+QuickJS **1.007 / 1.008** (308.6 ms against 310.4), CPython **1.002 / 1.007**
+(599.2 ms against 601.9). The gate was at most 1.10. Passes.
+
+**G2.3, the call path is untouched**, base against change, null first:
+
+| measure | null | ratio | base | change |
+| --- | --- | --- | ---: | ---: |
+| `pathbench inst_small` | 1.026 / 0.997 | **1.004 / 1.011** | 5.19 us | 5.23 us |
+| `pathbench call` (`call-fac-10`) | 1.000 / 0.997 | **0.992 / 1.003** | 776 ns | 766 ns |
+| `realbench qjs off` | 1.001 / 0.999 | **1.005 / 1.003** | 9.90 s | 10.07 s |
+| QuickJS compiled, warm `_start` | 1.002 / 0.996 | **1.003 / 0.998** | 145.9 ms | 145.4 ms |
+| QuickJS compiled, cold compile | 1.009 / 0.995 | **0.996 / 0.996** | 94.6 s | 94.3 s |
+| QuickJS compiled, generated module | 1.000 / 1.000 | **equal** | 12,764,144 B | 12,764,144 B |
+
+All at or below 1.03, and every QuickJS run compiled 223 functions and
+printed `864318946`. Passes.

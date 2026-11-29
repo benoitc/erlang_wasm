@@ -100,10 +100,11 @@ reasoning.
 -behaviour(gen_server).
 
 -export([start_link/0, ensure_table/0]).
--export([claim_loading/3, publish/1, abort/1]).
+-export([claim_loading/3, claim_slot/4, publish/1, publish/2, abort/1]).
+-export([functions/1]).
 -export([lease/3, release/2, lookup/1, slots/0, slot_module/1, resident/0]).
 -export([lease_ref/1, lease_at/2, release_at/2]).
--export([resident_module/1]).
+-export([resident_module/1, home/1]).
 -export([lease_call/1, lease_call/2, release_call/1, calls_in/1]).
 -export([hot/2]).
 -export([cache_verdict/2, forget_cache_verdicts/0]).
@@ -157,6 +158,10 @@ reasoning.
 %% so a row of any other shape there crashes this manager at startup and takes
 %% the JIT subtree with it.
 -define(PATHS, wasm_code_cache_paths).
+%% Which functions the code in each slot holds, by name: `{Name, Gen, Indexes}'.
+%% Written when the code is published, read by `wasm_jit:compiled_functions/1';
+%% a row whose generation is not the slot's describes code that has gone.
+-define(FUNS, wasm_code_slot_functions).
 
 %% How long a caller waits for a path to be judged. Generous, because the work
 %% is a walk up a path and a `make_dir', and a caller that gives up answers
@@ -248,6 +253,13 @@ ensure_table() ->
         undefined ->
             ?PATHS = ets:new(?PATHS, [named_table, public, set,
                                       {read_concurrency, true}]),
+            ok;
+        _ -> ok
+    end,
+    case ets:info(?FUNS, name) of
+        undefined ->
+            ?FUNS = ets:new(?FUNS, [named_table, public, set,
+                                    {read_concurrency, true}]),
             ok;
         _ -> ok
     end,
@@ -426,6 +438,21 @@ claim_loading(Key, Lease, Owner) ->
     gen_server:call(?MODULE, {claim_loading, Key, Lease, Owner}).
 
 -doc """
+As `claim_loading/3`, for one slot named by index from 1, which is the only
+one compiled code built ahead of time can load into.
+
+`Key` resident anywhere is a lease on it and `{resident, Name}`, and loading
+anywhere is `loading`, exactly as `claim_loading/3` answers: one key never
+has two rows. Otherwise the slot is taken only when it holds nothing, or
+holds code nobody has a lease on; anything else is `slot_busy`.
+""".
+-spec claim_slot(key(), pos_integer(), lease(), pid()) ->
+          {resident, module()} | loading | slot_busy
+          | {compile, module(), token()}.
+claim_slot(Key, Slot, Lease, Owner) ->
+    gen_server:call(?MODULE, {claim_slot, Key, Slot, Lease, Owner}).
+
+-doc """
 Finish a reservation, after `code:load_binary/3` has succeeded.
 
 Answers `stale` when the slot has moved on to a later reservation, which is what
@@ -434,6 +461,25 @@ not publish over whatever took its place.
 """.
 -spec publish(token()) -> ok | stale.
 publish(Token) -> gen_server:call(?MODULE, {publish, Token}).
+
+-doc "As `publish/1`, recording the function indexes the code holds.".
+-spec publish(token(), [non_neg_integer()]) -> ok | stale.
+publish({Name, Gen} = Token, Functions) ->
+    case publish(Token) of
+        ok -> true = ets:insert(?FUNS, {Name, Gen, Functions}), ok;
+        stale -> stale
+    end.
+
+-doc """
+The function indexes the code in slot `Name` holds, as published, or `error`
+when the slot holds nothing or code published without them.
+""".
+-spec functions(module()) -> {ok, [non_neg_integer()]} | error.
+functions(Name) ->
+    case {ets:lookup(?TAB, Name), ets:lookup(?FUNS, Name)} of
+        {[{Name, Gen, {resident, _}, _}], [{Name, Gen, Fs}]} -> {ok, Fs};
+        _ -> error
+    end.
 
 -doc "Give up a reservation. The slot goes back to the pool.".
 -spec abort(token()) -> ok.
@@ -626,6 +672,16 @@ lookup(Key) ->
 slots() -> ?NAMES.
 
 -doc """
+The slot a key prefers, by index from 1: where its compiled code goes when
+that slot is free.
+
+A compiled module carries its slot's name, so code built for one slot loads
+only into that slot. `wasm:precompile/2` builds for this one.
+""".
+-spec home(key()) -> pos_integer().
+home(Key) -> erlang:phash2(Key, length(?NAMES)) + 1.
+
+-doc """
 The module name in one slot, by index.
 
 `lists:nth/2` over the name list is fine where a slot is resolved once per
@@ -755,6 +811,25 @@ handle_call({claim_loading, Key, Lease, Owner}, _From, S) ->
             reserve(Key, Lease, Owner, S)
     end;
 
+handle_call({claim_slot, Key, Slot, Lease, Owner}, _From, S) ->
+    case find(Key) of
+        {ok, {_N, _G, {loading, _}, _}} ->
+            {reply, loading, S};
+        {ok, {Name, Gen, {resident, _} = St, Leases}} ->
+            {reply, {resident, Name}, add(Name, Gen, St, Leases, Lease, Owner, S)};
+        error ->
+            Name = slot_module(Slot),
+            [{Name, _, St, L}] = ets:lookup(?TAB, Name),
+            %% `reusable/1' reads only the counter, not the row, so a slot
+            %% loading or leased for another key is ruled out here.
+            Free = St =:= free orelse
+                   (map_size(L) =:= 0 andalso element(1, St) =:= resident),
+            case Free andalso reusable([Name]) of
+                {ok, Name} -> take(Name, Key, Lease, Owner, S);
+                _ -> {reply, slot_busy, S}
+            end
+    end;
+
 handle_call({publish, {Name, Gen} = Token}, _From, S) ->
     case ets:lookup(?TAB, Name) of
         [{Name, Gen, {loading, Key}, Leases}] ->
@@ -795,21 +870,23 @@ handle_call(_Req, _From, S) -> {reply, {error, unknown}, S}.
 %% aborts. `free_slot/1' leaves the counter at `?EXCL', and it stays there: that
 %% is the whole difference from the old `claim/3', which released it before the
 %% binary existed.
-reserve(Key, Lease, Owner, #state{loading = Ls} = S) ->
+reserve(Key, Lease, Owner, S) ->
     case free_slot(Key) of
-        {ok, Name} ->
-            [{Name, Gen0, _, _}] = ets:lookup(?TAB, Name),
-            Gen = Gen0 + 1,
-            true = ets:insert(?TAB, {Name, Gen, {loading, Key}, #{}}),
-            S1 = add(Name, Gen, {loading, Key}, #{}, Lease, Owner, S),
-            Ref = erlang:monitor(process, Owner),
-            Token = {Name, Gen},
-            {reply, {compile, Name, Token},
-             S1#state{loading = Ls#{Ref => Token}}};
-        error ->
-            %% Interpret it. Every alternative is worse.
-            {reply, {error, no_slot}, S}
+        {ok, Name} -> take(Name, Key, Lease, Owner, S);
+        %% Interpret it. Every alternative is worse.
+        error -> {reply, {error, no_slot}, S}
     end.
+
+%% A slot already held exclusively: the loading row, the lease and the
+%% compiler's monitor.
+take(Name, Key, Lease, Owner, #state{loading = Ls} = S) ->
+    [{Name, Gen0, _, _}] = ets:lookup(?TAB, Name),
+    Gen = Gen0 + 1,
+    true = ets:insert(?TAB, {Name, Gen, {loading, Key}, #{}}),
+    S1 = add(Name, Gen, {loading, Key}, #{}, Lease, Owner, S),
+    Ref = erlang:monitor(process, Owner),
+    Token = {Name, Gen},
+    {reply, {compile, Name, Token}, S1#state{loading = Ls#{Ref => Token}}}.
 
 unwatch(Token, #state{loading = Ls} = S) ->
     case [R || {R, T} <- maps:to_list(Ls), T =:= Token] of

@@ -1,0 +1,542 @@
+{
+ "null": {
+  "pairs": {
+   "ab": [
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "16990",
+      "load": "0.75",
+      "attempts": 1,
+      "l0": 0.72,
+      "l1": 0.75
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17841",
+      "load": "0.78",
+      "attempts": 1,
+      "l0": 0.75,
+      "l1": 0.78
+     },
+     "ratio": 1.050088287227781
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17294",
+      "load": "0.87",
+      "attempts": 1,
+      "l0": 0.85,
+      "l1": 0.87
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17772",
+      "load": "0.91",
+      "attempts": 1,
+      "l0": 0.87,
+      "l1": 0.91
+     },
+     "ratio": 1.0276396438071007
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "18032",
+      "load": "0.99",
+      "attempts": 1,
+      "l0": 0.95,
+      "l1": 0.99
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17504",
+      "load": "1.00",
+      "attempts": 1,
+      "l0": 0.99,
+      "l1": 1.0
+     },
+     "ratio": 0.9707187222715173
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17704",
+      "load": "1.13",
+      "attempts": 1,
+      "l0": 1.08,
+      "l1": 1.13
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "18062",
+      "load": "1.16",
+      "attempts": 1,
+      "l0": 1.13,
+      "l1": 1.16
+     },
+     "ratio": 1.020221418888387
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17679",
+      "load": "1.14",
+      "attempts": 1,
+      "l0": 1.16,
+      "l1": 1.14
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17381",
+      "load": "1.14",
+      "attempts": 1,
+      "l0": 1.14,
+      "l1": 1.14
+     },
+     "ratio": 0.983143842977544
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17137",
+      "load": "1.31",
+      "attempts": 1,
+      "l0": 1.28,
+      "l1": 1.31
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17533",
+      "load": "1.29",
+      "attempts": 1,
+      "l0": 1.31,
+      "l1": 1.29
+     },
+     "ratio": 1.0231078951975259
+    }
+   ],
+   "ba": [
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17460",
+      "load": "0.85",
+      "attempts": 1,
+      "l0": 0.82,
+      "l1": 0.85
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17107",
+      "load": "0.82",
+      "attempts": 1,
+      "l0": 0.78,
+      "l1": 0.82
+     },
+     "ratio": 0.9797823596792669
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17437",
+      "load": "0.95",
+      "attempts": 1,
+      "l0": 0.93,
+      "l1": 0.95
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17492",
+      "load": "0.93",
+      "attempts": 1,
+      "l0": 0.91,
+      "l1": 0.93
+     },
+     "ratio": 1.0031542123071628
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17206",
+      "load": "1.08",
+      "attempts": 1,
+      "l0": 1.06,
+      "l1": 1.08
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17418",
+      "load": "1.06",
+      "attempts": 1,
+      "l0": 1.0,
+      "l1": 1.06
+     },
+     "ratio": 1.0123212832732769
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17618",
+      "load": "1.16",
+      "attempts": 1,
+      "l0": 1.15,
+      "l1": 1.16
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17460",
+      "load": "1.15",
+      "attempts": 1,
+      "l0": 1.16,
+      "l1": 1.15
+     },
+     "ratio": 0.9910318991940061
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17524",
+      "load": "1.28",
+      "attempts": 1,
+      "l0": 1.24,
+      "l1": 1.28
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17600",
+      "load": "1.24",
+      "attempts": 1,
+      "l0": 1.14,
+      "l1": 1.24
+     },
+     "ratio": 1.0043369093814198
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17561",
+      "load": "1.30",
+      "attempts": 1,
+      "l0": 1.32,
+      "l1": 1.3
+     },
+     "y": {
+      "mode": "interp",
+      "prompt_ms": "17565",
+      "load": "1.32",
+      "attempts": 1,
+      "l0": 1.29,
+      "l1": 1.32
+     },
+     "ratio": 1.00022777746142
+    }
+   ]
+  },
+  "median": {
+   "ab": 1.0216646570429564,
+   "ba": 1.0016909948842914
+  }
+ },
+ "change": {
+  "pairs": {
+   "ab": [
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17555",
+      "load": "1.28",
+      "attempts": 1,
+      "l0": 1.3,
+      "l1": 1.28
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3310",
+      "prompt_ms": "6957",
+      "tasks": "32",
+      "tasks_in_generated_code": "27",
+      "counts": "#{failed",
+      "load": "1.28",
+      "attempts": 1,
+      "l0": 1.28,
+      "l1": 1.28
+     },
+     "ratio": 0.39629735118199944
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17434",
+      "load": "1.29",
+      "attempts": 1,
+      "l0": 1.25,
+      "l1": 1.29
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3263",
+      "prompt_ms": "6832",
+      "tasks": "31",
+      "tasks_in_generated_code": "27",
+      "counts": "#{failed",
+      "load": "1.28",
+      "attempts": 1,
+      "l0": 1.29,
+      "l1": 1.28
+     },
+     "ratio": 0.3918779396581393
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17680",
+      "load": "1.30",
+      "attempts": 1,
+      "l0": 1.32,
+      "l1": 1.3
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3283",
+      "prompt_ms": "6967",
+      "tasks": "31",
+      "tasks_in_generated_code": "26",
+      "counts": "#{failed",
+      "load": "1.31",
+      "attempts": 1,
+      "l0": 1.3,
+      "l1": 1.31
+     },
+     "ratio": 0.39406108597285067
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17790",
+      "load": "1.26",
+      "attempts": 1,
+      "l0": 1.28,
+      "l1": 1.26
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3268",
+      "prompt_ms": "6909",
+      "tasks": "31",
+      "tasks_in_generated_code": "26",
+      "counts": "#{failed",
+      "load": "1.26",
+      "attempts": 1,
+      "l0": 1.26,
+      "l1": 1.26
+     },
+     "ratio": 0.38836424957841487
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17699",
+      "load": "1.24",
+      "attempts": 1,
+      "l0": 1.24,
+      "l1": 1.24
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3271",
+      "prompt_ms": "6928",
+      "tasks": "32",
+      "tasks_in_generated_code": "28",
+      "counts": "#{failed",
+      "load": "1.23",
+      "attempts": 1,
+      "l0": 1.24,
+      "l1": 1.23
+     },
+     "ratio": 0.3914345443245381
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17896",
+      "load": "1.29",
+      "attempts": 1,
+      "l0": 1.26,
+      "l1": 1.29
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3307",
+      "prompt_ms": "6960",
+      "tasks": "31",
+      "tasks_in_generated_code": "27",
+      "counts": "#{failed",
+      "load": "1.30",
+      "attempts": 1,
+      "l0": 1.29,
+      "l1": 1.3
+     },
+     "ratio": 0.38891372373714794
+    }
+   ],
+   "ba": [
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17432",
+      "load": "1.25",
+      "attempts": 1,
+      "l0": 1.27,
+      "l1": 1.25
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3262",
+      "prompt_ms": "6833",
+      "tasks": "31",
+      "tasks_in_generated_code": "27",
+      "counts": "#{failed",
+      "load": "1.27",
+      "attempts": 1,
+      "l0": 1.28,
+      "l1": 1.27
+     },
+     "ratio": 0.3919802661771455
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17512",
+      "load": "1.32",
+      "attempts": 1,
+      "l0": 1.29,
+      "l1": 1.32
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3261",
+      "prompt_ms": "7026",
+      "tasks": "32",
+      "tasks_in_generated_code": "28",
+      "counts": "#{failed",
+      "load": "1.29",
+      "attempts": 1,
+      "l0": 1.28,
+      "l1": 1.29
+     },
+     "ratio": 0.40121059844677937
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "18017",
+      "load": "1.28",
+      "attempts": 1,
+      "l0": 1.3,
+      "l1": 1.28
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3259",
+      "prompt_ms": "6932",
+      "tasks": "31",
+      "tasks_in_generated_code": "26",
+      "counts": "#{failed",
+      "load": "1.30",
+      "attempts": 1,
+      "l0": 1.31,
+      "l1": 1.3
+     },
+     "ratio": 0.384747738247211
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17307",
+      "load": "1.24",
+      "attempts": 1,
+      "l0": 1.26,
+      "l1": 1.24
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3266",
+      "prompt_ms": "6938",
+      "tasks": "31",
+      "tasks_in_generated_code": "27",
+      "counts": "#{failed",
+      "load": "1.26",
+      "attempts": 1,
+      "l0": 1.26,
+      "l1": 1.26
+     },
+     "ratio": 0.4008782573525163
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17770",
+      "load": "1.26",
+      "attempts": 1,
+      "l0": 1.23,
+      "l1": 1.26
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3247",
+      "prompt_ms": "6913",
+      "tasks": "31",
+      "tasks_in_generated_code": "27",
+      "counts": "#{failed",
+      "load": "1.23",
+      "attempts": 1,
+      "l0": 1.23,
+      "l1": 1.23
+     },
+     "ratio": 0.38902644907146877
+    },
+    {
+     "x": {
+      "mode": "interp",
+      "prompt_ms": "17354",
+      "load": "1.33",
+      "attempts": 1,
+      "l0": 1.3,
+      "l1": 1.33
+     },
+     "y": {
+      "mode": "boot",
+      "result": "{ok,7}",
+      "load_ms": "3263",
+      "prompt_ms": "7029",
+      "tasks": "31",
+      "tasks_in_generated_code": "26",
+      "counts": "#{failed",
+      "load": "1.30",
+      "attempts": 1,
+      "l0": 1.3,
+      "l1": 1.3
+     },
+     "ratio": 0.4050363028696554
+    }
+   ]
+  },
+  "median": {
+   "ab": 0.3916562419913387,
+   "ba": 0.3964292617648309
+  }
+ }
+}

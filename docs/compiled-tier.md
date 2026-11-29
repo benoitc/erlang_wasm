@@ -131,15 +131,16 @@ interpreted before the compile starts, and it only helps when the node runs
 the same functions as the run that filled it.
 
 1. **Set an absolute, private, persistent `code_cache_dir`**, as above.
-2. **Load the guest from its bytes**, with `wasm:load/1`. A module built from
-   the text format gets a new identity each time it is validated and is
-   **never cached**.
+2. **Load the guest with `wasm:load/1`**, from its bytes or its text: the
+   cache names a module by its bytes. A module from `wasm:compile/1` has no
+   such name and is **never cached**.
 3. **Run the same representative request at every start.** The cache key
    includes the set of functions that ran, so a different first request makes
    a different key.
 4. **There is no supported way to wait until compiled code is ready** in a
    worker host; see the limitation below.
-5. **Accept traffic knowing the first requests run interpreted.**
+5. **Accept traffic knowing the first requests run interpreted**, or build
+   the compiled code ahead of time, below, so that none do.
 
 What it is worth on a reactor worker:
 
@@ -156,6 +157,85 @@ functions, so it pays the full first-start cost and saves a second entry.
 worker destroys its instance after every request, so a worker host has nothing
 to wait on. Waiting would help: on Lua it would mean 32 interpreted requests
 instead of 3,835. This is a known gap; `test/audit/PERF.md` has the numbers.
+
+## Build compiled code ahead of time
+
+A **unit file** is compiled code you build once, ship with your release and
+load at boot. A node that has never run the guest then runs compiled code from
+the first call. Use it when the first start matters, on a fresh or an
+autoscaled node, and when the guest's calls never return, as a kernel's do:
+the tier asks for a compile only when a call returns, so it never compiles
+such a guest.
+
+1. **Find the functions worth compiling.** For a guest the tier compiles,
+   run your representative requests on a development node with the tier on,
+   wait for the compile, and ask what it compiled:
+
+   ```erlang
+   {ok, Functions} = wasm_jit:compiled_functions(Handle).
+   ```
+
+   For a guest whose calls never return, ask each process that runs it with
+   `wasm_jit:executed(Instance)` and take the union. A module of up to 4,096
+   functions can take `all`, which is the default.
+
+2. **Build the unit file**, from a handle `wasm:load/1` gave you:
+
+   ```erlang
+   {ok, Unit, #{compiled := _, left_out := _}} =
+       wasm:precompile(Handle, #{functions => Functions}),
+   ok = file:write_file("priv/guest.wasm.unit", Unit).
+   ```
+
+3. **Load it at boot**, from your application's `start/2` or your top
+   supervisor's `init/1`, before taking traffic. The calling process holds the
+   compiled code while it lives:
+
+   ```erlang
+   ok = wasm:preload(filename:join(code:priv_dir(my_app), "guest.wasm.unit")).
+   ```
+
+   An instance of the module with `compile => true` then runs compiled code
+   from its first call. Any reason the file cannot be used, listed in
+   `wasm:preload/1`, is `{miss, Reason}` and never an error: the module
+   interprets and the tier compiles it, as it would have without the file.
+
+To build at compile time instead, declare the modules in your application's
+`.app.src` and add one hook to your `rebar.config`. The script writes
+`<file>.unit` beside each module, leaves a current one alone, and
+`wasm:preload_app/1` loads them all:
+
+```erlang
+{env, [{wasm_modules, [#{file => "priv/guest.wasm"},
+                       #{file => "priv/kernel.wasm",
+                         functions => "priv/kernel.hot",
+                         quality => baseline}]}]}
+```
+
+```erlang
+{post_hooks,
+ [{compile, "escript \"$REBAR_DEPS_DIR/wasm/scripts/wasm-units.escript\""
+            " \"$REBAR_DEPS_DIR/my_app\""}]}.
+```
+
+A `.hot` file holds one function index per line.
+
+Short notes:
+
+- **A unit is built for one runtime**: the module's bytes, this version's
+  generated code, the OTP release, the emulator and the machine. Build it with
+  the release that ships it, and keep `.unit` files out of a Hex package. An
+  OS update can change the machine string and make a miss until you rebuild.
+- **A unit file is code.** Name it as you name your `.beam` files: loading
+  one runs what is in it. Its checksum catches a damaged file, not a planted
+  one.
+- **It takes one of the 16 slots** while its loader lives. Two modules built
+  separately can want the same slot; the second is `{miss, slot_busy}` and
+  compiles in the background.
+- **Loading stalls other code loading** on the node for as long as it takes,
+  about 0.1 s for Lua's unit and a few seconds for a large guest's.
+- **A function outside the set stays interpreted** for as long as the unit is
+  loaded, as with the tier's own compile.
 
 ## What gets compiled
 

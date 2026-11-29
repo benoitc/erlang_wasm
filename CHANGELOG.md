@@ -4,6 +4,17 @@
 
 ### Changes
 
+- **New: compiled code built ahead of time.** `wasm:precompile/2` compiles a
+  module's functions into a unit file you ship with your release, and
+  `wasm:preload/1`, called at boot, loads it before the module's first call.
+  A node that has never run the guest then runs compiled code from its first
+  request instead of after thousands of interpreted ones, and a guest whose
+  calls never return, which the tier never compiled, runs compiled at all.
+  `wasm_jit:compiled_functions/1` and `executed/1` say which functions to
+  build, and `scripts/wasm-units.escript` builds units at compile time for the
+  modules your application lists under `wasm_modules`, for
+  `wasm:preload_app/1` to load. A file that does not fit the running node is
+  skipped, and the module compiles in the background as before.
 - **Fixed: compiled code at `compile_quality => baseline` could compute wrong
   values.** A function that loaded a value from memory and then used it in an
   `if` that ended the function could see the value replaced by another, so a

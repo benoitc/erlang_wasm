@@ -1,0 +1,8 @@
+HOOK {ok,7} in 3258 ms; slot 7
+TRACE <0.138.0> indirect_index index=658 args=none mem=none
+TRACE <0.139.0> indirect_index index=628 args=none mem=none
+TRACE <0.140.0> indirect_index index=628 args=none mem=none
+TRACE <0.141.0> indirect_index index=628 args=none mem=none
+TRACE <0.141.0> indirect_index index=642 args=none mem=none
+TRACE <0.141.0> indirect_index index=641 args=none mem=none
+PROMPT

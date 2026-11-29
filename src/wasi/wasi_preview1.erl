@@ -386,32 +386,29 @@ handle(path_filestat_set_times, Ctx,
                  end
              end);
 
-%% Advisory only, and `fd_allocate` is refused rather than silently ignored:
-%% a module that asks for space and gets a lie will fail later and further away.
-handle(fd_advise, _Ctx, _Args, _Config, _St) ->
-    {errno, ?ESUCCESS};
+%% Advisory, and nothing here acts on the advice. The descriptor is still
+%% checked, as for every other call on one: this answered `ESUCCESS' for a
+%% descriptor that was closed or never opened.
+handle(fd_advise, _Ctx, [Fd, _Offset, _Len, _Advice], _Config, St) ->
+    with_fd(St, Fd, ?RIGHT_FD_ADVISE,
+            fun(#wasi_fd{type = file}) -> {errno, ?ESUCCESS};
+               (_) -> {errno, ?EBADF}
+            end);
 
-%% Reserve space by growing the file to `Offset + Len' when that is past the
-%% end, and do nothing when it is not.
+%% What the guest is promised by `fd_allocate' is that a later write inside
+%% the range will not fail for want of space. The space is reserved, and the
+%% file grows to `Offset + Len' when it is shorter; where the system cannot
+%% reserve it the answer is `ENOTSUP', which the specification's suite
+%% accepts.
 %%
-%% This used to answer `ENOSYS' on the grounds that pretending to reserve space
-%% is worse than refusing. That reasoning applies to a *lie*; extending the file
-%% is not one. What the guest is promised by `fd_allocate' is that a later write
-%% inside that range will not fail for want of space, and a file that is already
-%% that long delivers it.
+%% This grew the file with `ftruncate' and nothing else, on the reasoning that
+%% a file already that long keeps the promise. It does not: the new part is a
+%% hole, and a write into it can still fail with `ENOSPC'.
 handle(fd_allocate, _Ctx, [Fd, Offset, Len], _Config, St) ->
     with_fd(St, Fd, ?RIGHT_FD_ALLOCATE,
             fun(#wasi_fd{type = file, handle = H}) ->
-                    Want = Offset + Len,
-                    case wasi_fs:size(H) of
-                        {error, E} -> {errno, E};
-                        {ok, Size} when Size >= Want -> {errno, ?ESUCCESS};
-                        {ok, _} ->
-                            case wasi_fs:truncate(H, Want) of
-                                ok -> {errno, ?ESUCCESS};
-                                {error, E} -> {errno, E}
-                            end
-                    end;
+                    errno(wasi_fs:allocate(H, wasm_num:to_u64(Offset),
+                                           wasm_num:to_u64(Len)));
                (_) -> {errno, ?EBADF}
             end);
 
@@ -513,22 +510,25 @@ handle(fd_fdstat_set_rights, _Ctx, [Fd, Base, Inheriting], _Config, St) ->
     end;
 
 %% Only `NONBLOCK', and only on sockets. A file ignores it because a local read
-%% does not block long enough for the distinction to mean anything, and the
-%% sync flags are accepted and ignored as they always were.
+%% does not block long enough for the distinction to mean anything.
+%%
+%% `DSYNC', `RSYNC' and `SYNC' are refused with `ENOTSUP', here and in
+%% `path_open'. They were recorded and reported back by `fd_fdstat_get' while
+%% every write went on as before, so a guest that asked for synchronous writes
+%% was told it had them and had nothing of the kind. wasmtime refuses them
+%% too, so a guest built for WASI already handles the refusal, and the way to
+%% make a write durable here is `fd_sync' or `fd_datasync'.
 handle(fd_fdstat_set_flags, _Ctx, [Fd, Flags], _Config, St) ->
     case fd_lookup(St, Fd) of
         error -> {errno, ?EBADF};
         {ok, #wasi_fd{type = socket} = E} ->
             NonBlock = (Flags band ?FDFLAGS_NONBLOCK) =/= 0,
             {errno, ?ESUCCESS, fd_put(St, Fd, E#wasi_fd{nonblock = NonBlock})};
+        {ok, #wasi_fd{}} when (Flags band ?SYNCFLAGS) =/= 0 ->
+            {errno, ?ENOTSUP};
         {ok, #wasi_fd{} = E} ->
-            %% Append and the sync flags are what a file can carry. They are
-            %% recorded rather than acted on, and reading them back is what a
-            %% guest checks.
             Append = (Flags band ?FDFLAGS_APPEND) =/= 0,
-            {errno, ?ESUCCESS,
-             fd_put(St, Fd, E#wasi_fd{append = Append,
-                                      syncflags = Flags band ?SYNCFLAGS})}
+            {errno, ?ESUCCESS, fd_put(St, Fd, E#wasi_fd{append = Append})}
     end;
 
 handle(fd_filestat_get, Ctx, [Fd, OutPtr], _Config, St) ->
@@ -560,9 +560,35 @@ handle(fd_filestat_get, Ctx, [Fd, OutPtr], _Config, St) ->
                     write_mem(Ctx, OutPtr, filestat_bare(E#wasi_fd.filetype))
             end);
 
-handle(Sync, _Ctx, [_Fd], _Config, _St)
+%% Make what the guest wrote durable, and say whether that worked. These
+%% answered `ESUCCESS' without looking at the descriptor, so a database built
+%% for WASI was told its commit was on disk when nothing had been synced, and
+%% a descriptor that was closed or never opened synced as well as any other.
+%%
+%% stdio and sockets have no disk behind them and nothing to make durable,
+%% like the pipe the NIF answers `ok' for, so a guest's defensive sync of one
+%% does not fail. Every other descriptor needs the right the call names. A
+%% directory syncs too, which is what makes a file created, renamed or
+%% removed in it durable; a writable preopen grants the right.
+handle(Sync, _Ctx, [Fd], _Config, St)
   when Sync =:= fd_sync; Sync =:= fd_datasync ->
-    {errno, ?ESUCCESS};
+    {Right, Kind} = case Sync of
+                        fd_sync -> {?RIGHT_FD_SYNC, all};
+                        fd_datasync -> {?RIGHT_FD_DATASYNC, data}
+                    end,
+    case fd_lookup(St, Fd) of
+        error ->
+            {errno, ?EBADF};
+        {ok, #wasi_fd{type = T}} when T =:= stdio; T =:= socket ->
+            {errno, ?ESUCCESS};
+        {ok, _} ->
+            with_fd(St, Fd, Right,
+                    fun(#wasi_fd{type = file, handle = H}) ->
+                            errno(wasi_fs:sync(H, Kind));
+                       (#wasi_fd{type = dir, root = Root}) ->
+                            errno(wasi_fs:sync_dir(Root, Kind))
+                    end)
+    end;
 
 %%% ------------------------------------------------------------- preopens ---
 
@@ -618,6 +644,9 @@ handle(path_open, Ctx,
                                       =/= 0,
                          case trailing_slash_ok(Root, Guest) of
                              {error, E} -> {errno, E};
+                             ok when (FdFlags band ?SYNCFLAGS) =/= 0 ->
+                                 %% See `fd_fdstat_set_flags'.
+                                 {errno, ?ENOTSUP};
                              ok ->
                                  open_at(Ctx, Path, Root, Guest, OFlags,
                                          FdFlags, Rights, Inh, Own, Follow,
@@ -1059,10 +1088,9 @@ fill(H, Buf, Total, RiFlags, Timeout) ->
 roflags(_Ctx, none) -> {errno, ?ESUCCESS};
 roflags(Ctx, Ptr) -> write_u32(Ctx, Ptr, 0).
 
-fdflags(#wasi_fd{append = Append, nonblock = NonBlock, syncflags = Sync}) ->
+fdflags(#wasi_fd{append = Append, nonblock = NonBlock}) ->
     (case Append of true -> ?FDFLAGS_APPEND; false -> 0 end) bor
-    (case NonBlock of true -> ?FDFLAGS_NONBLOCK; false -> 0 end) bor
-    Sync.
+    (case NonBlock of true -> ?FDFLAGS_NONBLOCK; false -> 0 end).
 
 %% A non-blocking socket does not wait: a read with nothing there is `EAGAIN',
 %% which is what a program built around `poll_oneoff' expects to see.
@@ -1506,8 +1534,7 @@ open_file(Ctx, Root, Guest, OFlags, FdFlags, Rights, Inh, Own, Follow,
                                      filetype = ?FILETYPE_REGULAR_FILE,
                                      rights = Rights band Inh,
                                      rights_inheriting = Inh,
-                                     handle = H, append = Append,
-                                     syncflags = FdFlags band ?SYNCFLAGS},
+                                     handle = H, append = Append},
                     {Fd, St1} = fd_add(St, Entry),
                     emit_fd(Ctx, OutFdPtr, Fd, St1)
             end
@@ -2349,6 +2376,10 @@ with_dir(St, Fd, Fun) ->
     end.
 
 fd_lookup(#{fds := Fds}, Fd) -> maps:find(Fd, Fds).
+
+%% A `wasi_fs' answer as the errno a syscall returns.
+errno(ok) -> {errno, ?ESUCCESS};
+errno({error, E}) -> {errno, E}.
 
 fd_add(#{fds := Fds, next := Next} = St, Entry) ->
     {Next, St#{fds := maps:put(Next, Entry, Fds), next := Next + 1}}.

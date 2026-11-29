@@ -12,4 +12,8 @@ world app {
   export write-file: func(name: string, data: list<u8>) -> u64;
   export make-dir: func(name: string) -> bool;
   export remove: func(name: string) -> bool;
+  export stream-write: func(name: string, data: list<u8>, append: bool) -> string;
+  export sync-file: func(name: string, data-only: bool) -> string;
+  export sync-dir: func(name: string, data-only: bool) -> string;
+  export open-with: func(name: string, sync-flags: u8) -> string;
 }

@@ -843,19 +843,22 @@ write_stream(Handle, Bytes) ->
 %% advances so the next write continues where this ended. A send to a closed or
 %% shut-down peer, or a sink whose reader is gone, is the `closed` stream-error;
 %% any other failure is reported as itself.
+%%
+%% A file takes the whole write or fails. A stream has no count to give back,
+%% and this kept what one `pwrite' wrote and dropped the rest: the native
+%% backend writes at most 1 MiB a call, so a longer `blocking-write-and-flush'
+%% lost everything past the first MiB and reported success.
 write_backing(Handle, P, {file, Own, Fh, Off}, Bytes) ->
-    case wasi_fs:pwrite(Fh, Off, Bytes) of
-        {ok, N} ->
-            wasm_component:host_update(Handle, {ostream, P, false, {file, Own, Fh, Off + N}});
+    case wasi_fs:pwrite_all(Fh, Off, Bytes) of
+        ok ->
+            Next = {file, Own, Fh, Off + byte_size(Bytes)},
+            wasm_component:host_update(Handle, {ostream, P, false, Next});
         {error, _} = Err ->
             Err
     end;
 write_backing(_Handle, _P, {file_append, _Own, Fh}, Bytes) ->
     End = case wasi_fs:size(Fh) of {ok, S} -> S; _ -> 0 end,
-    case wasi_fs:pwrite(Fh, End, Bytes) of
-        {ok, _}          -> ok;
-        {error, _} = Err -> Err
-    end;
+    wasi_fs:pwrite_all(Fh, End, Bytes);
 write_backing(_Handle, _P, {socket, Conn}, Bytes) ->
     case wasi_sock2:send(Conn, Bytes) of
         ok                              -> ok;

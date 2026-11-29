@@ -177,6 +177,11 @@ static const char *errno_name(int e) {
     case ENOTDIR:      return "enotdir";
     case ENOTEMPTY:    return "enotempty";
     case ENOTSUP:      return "enotsup";
+#if defined(EOPNOTSUPP) && EOPNOTSUPP != ENOTSUP
+    /* One number on Linux, two on macOS, where some filesystems answer this
+     * one for the same refusal. */
+    case EOPNOTSUPP:   return "enotsup";
+#endif
     case ENXIO:        return "enxio";
     case EPERM:        return "eperm";
     case EPIPE:        return "epipe";
@@ -1134,20 +1139,148 @@ static ERL_NIF_TERM ftruncate_nif(ErlNifEnv *env, int argc,
     return enif_make_atom(env, "ok");
 }
 
+/* What a sync is asked to make durable. The numbers cross from Erlang, so
+ * `wasi_fs' names the same three. */
+#define SYNC_PLAIN 0    /* fsync(2) as it is: what a stream flush asks for */
+#define SYNC_DATA  1    /* the data, as `fd_datasync' and `sync-data' ask */
+#define SYNC_ALL   2    /* data and metadata, as `fd_sync' and `sync' ask */
+
+/* One sync, answering 0 or an errno.
+ *
+ * On macOS fsync(2) hands the data to the drive and stops there: the drive
+ * may keep it in its cache and lose it when the power goes. F_FULLFSYNC asks
+ * the drive to flush that cache too. It is what Rust's `sync_all', Go's
+ * `File.Sync' and so wasmtime give a guest's fsync, and a guest that asks for
+ * durability gets it here too. Not every descriptor or filesystem can do a
+ * full flush (a pipe answers EBADF, a device ENODEV, an SMB mount ENOTSUP),
+ * and fsync is then the most the system offers, which is what SQLite and Go
+ * fall back to. Any other failure, an I/O error above all, is reported as
+ * itself: a second sync after a failed one can succeed and hide it.
+ *
+ * Elsewhere the data-only sync is fdatasync(2), where the system has it. */
+static int do_sync(int fd, int kind) {
+    int rc;
+#if defined(__APPLE__) && defined(F_FULLFSYNC)
+    if (kind != SYNC_PLAIN) {
+        do { rc = fcntl(fd, F_FULLFSYNC); } while (rc < 0 && errno == EINTR);
+        if (rc == 0) return 0;
+        int e = errno;
+        if (e != ENOTSUP && e != ENODEV && e != ENOTTY && e != EINVAL
+            && e != EBADF
+#if defined(EOPNOTSUPP) && EOPNOTSUPP != ENOTSUP
+            && e != EOPNOTSUPP
+#endif
+            )
+            return e;
+    }
+#elif defined(__linux__) || \
+      (defined(_POSIX_SYNCHRONIZED_IO) && _POSIX_SYNCHRONIZED_IO > 0)
+    if (kind == SYNC_DATA) {
+        do { rc = fdatasync(fd); } while (rc < 0 && errno == EINTR);
+        return rc == 0 ? 0 : errno;
+    }
+#else
+    (void)kind;
+#endif
+    do { rc = fsync(fd); } while (rc < 0 && errno == EINTR);
+    return rc == 0 ? 0 : errno;
+}
+
+/* Whether a failed sync is reported.
+ *
+ * A pipe, a socket or a device cannot be synced and does not need to be:
+ * there is no disk behind it, EINVAL or ENOTSUP is how the kernel says so,
+ * and a guest's defensive fsync on one must not fail. On a regular file or a
+ * directory the same two errors mean the filesystem cannot make the data
+ * durable. Answering `ok' there tells a database its commit is safe when it
+ * is not, so it is reported. Asked under the handle's lock, so `fd' is still
+ * the descriptor that failed. */
+static int sync_error_matters(int fd, int err) {
+    if (err != EINVAL && err != ENOTSUP
+#if defined(EOPNOTSUPP) && EOPNOTSUPP != ENOTSUP
+        && err != EOPNOTSUPP
+#endif
+        )
+        return 1;
+    struct stat st;
+    if (fstat(fd, &st) != 0) return 1;
+    return S_ISREG(st.st_mode) || S_ISDIR(st.st_mode);
+}
+
+/* fsync(Handle, Kind), for a file or a directory alike. */
 static ERL_NIF_TERM fsync_nif(ErlNifEnv *env, int argc,
                               const ERL_NIF_TERM argv[]) {
     file_handle *h;
+    int kind;
     (void)argc;
-    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h))
+    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h) ||
+        !enif_get_int(env, argv[1], &kind) ||
+        kind < SYNC_PLAIN || kind > SYNC_ALL)
         return enif_make_badarg(env);
     int lerr = handle_lock(h);
     if (lerr != 0) return mk_errno(env, lerr);
-    int rc = fsync(h->fd);
-    int serr = (rc < 0) ? errno : 0;
+    int serr = do_sync(h->fd, kind);
+    if (serr != 0 && !sync_error_matters(h->fd, serr)) serr = 0;
     enif_mutex_unlock(h->lock);
-    /* A pipe or a socket cannot be synced and does not need to be. Reporting
-     * that as a failure would make a guest's defensive fsync fatal. */
-    if (rc < 0 && serr != EINVAL && serr != ENOTSUP) return mk_errno(env, serr);
+    if (serr != 0) return mk_errno(env, serr);
+    return enif_make_atom(env, "ok");
+}
+
+/* Reserve [Off, Off + Len) so that a later write there cannot fail for want of
+ * space, growing the file when that is past its end. Answers 0 or an errno.
+ *
+ * posix_fallocate(3) where the system has it. macOS has F_PREALLOCATE, which
+ * reserves from the end of the file only, so this reserves what lies past the
+ * end and then grows the file over it, the way OTP's `file:allocate/3' does
+ * there: a hole already inside the file is not filled on macOS. A system
+ * with neither cannot reserve space here, and says so with ENOTSUP. */
+static int do_allocate(int fd, off_t off, off_t len) {
+#if defined(__APPLE__) && defined(F_PREALLOCATE)
+    struct stat st;
+    if (fstat(fd, &st) != 0) return errno;
+    off_t want = off + len;
+    if (want <= st.st_size) return 0;
+    fstore_t fs;
+    memset(&fs, 0, sizeof(fs));
+    fs.fst_flags = F_ALLOCATECONTIG;
+    fs.fst_posmode = F_PEOFPOSMODE;
+    fs.fst_offset = 0;
+    fs.fst_length = want - st.st_size;
+    if (fcntl(fd, F_PREALLOCATE, &fs) < 0) {
+        fs.fst_flags = F_ALLOCATEALL;
+        if (fcntl(fd, F_PREALLOCATE, &fs) < 0) return errno;
+    }
+    return ftruncate(fd, want) == 0 ? 0 : errno;
+#elif defined(__linux__) || \
+      (defined(_POSIX_ADVISORY_INFO) && _POSIX_ADVISORY_INFO > 0)
+    int rc;
+    /* posix_fallocate answers the error rather than setting errno. */
+    do { rc = posix_fallocate(fd, off, len); } while (rc == EINTR);
+    return rc;
+#else
+    (void)fd; (void)off; (void)len;
+    return ENOTSUP;
+#endif
+}
+
+/* allocate(Handle, Offset, Len). `wasi_fs' checks first that Len is above zero
+ * and that Offset + Len fits a signed 64-bit offset, so a badarg here means a
+ * caller skipped it. */
+static ERL_NIF_TERM allocate_nif(ErlNifEnv *env, int argc,
+                                 const ERL_NIF_TERM argv[]) {
+    file_handle *h;
+    ErlNifSInt64 off, len;
+    (void)argc;
+    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h) ||
+        !enif_get_int64(env, argv[1], &off) ||
+        !enif_get_int64(env, argv[2], &len) ||
+        off < 0 || len <= 0 || off > INT64_MAX - len)
+        return enif_make_badarg(env);
+    int lerr = handle_lock(h);
+    if (lerr != 0) return mk_errno(env, lerr);
+    int aerr = do_allocate(h->fd, (off_t)off, (off_t)len);
+    enif_mutex_unlock(h->lock);
+    if (aerr != 0) return mk_errno(env, aerr);
     return enif_make_atom(env, "ok");
 }
 
@@ -1210,7 +1343,8 @@ static ErlNifFunc funcs[] = {
     {"readdir_names", 1, readdir_names_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"close",    1, close_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"ftruncate", 2, ftruncate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
-    {"fsync",    1, fsync_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"fsync",    2, fsync_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"allocate", 3, allocate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"path_op",  4, path_op_nif,  ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"path_op2", 5, path_op2_nif, ERL_NIF_DIRTY_JOB_IO_BOUND}
 };

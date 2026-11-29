@@ -83,8 +83,10 @@ filesystem(Opts) ->
                                   fun([D]) -> read_directory(D) end)},
        Async(~"advise", {[handle, u64, u64, ?ADVICE], ?UNIT},
              fun(_) -> {ok, undefined} end),
-       Async(~"sync-data", {[handle], ?UNIT}, fun([H]) -> unit(P2:sync_fd(H)) end),
-       Async(~"sync", {[handle], ?UNIT}, fun([H]) -> unit(P2:sync_fd(H)) end),
+       Async(~"sync-data", {[handle], ?UNIT},
+             fun([H]) -> unit(P2:sync_fd(H, data)) end),
+       Async(~"sync", {[handle], ?UNIT},
+             fun([H]) -> unit(P2:sync_fd(H, all)) end),
        Async(~"get-flags", {[handle], {result, ?DESC_FLAGS, ?ERROR_CODE}},
              fun([H]) -> err(P2:get_flags(H)) end),
        Async(~"get-type", {[handle], {result, ?DESC_TYPE, ?ERROR_CODE}},
@@ -164,7 +166,11 @@ write_via_stream(File, Stream, Where) ->
                                     append -> end_of(File);
                                     _ -> counters:get(Pos, 1)
                                 end,
-                           case wasi_p2_filesystem:write_at(File, Bytes, At) of
+                           %% All of it: a stream has no short count to
+                           %% give back, so a short write kept the count and
+                           %% lost the rest.
+                           case wasi_p2_filesystem:write_all_at(File, Bytes,
+                                                                At) of
                                {ok, N} -> ok = counters:put(Pos, 1, At + N), ok;
                                {error, E} ->
                                    _ = wasm_async:host_future_resolve(W, {error, code(E)}),

@@ -30,7 +30,8 @@ all() ->
      path_operations_refuse_what_the_walk_refuses,
      requiring_the_native_backend_grants_nothing_on_the_fallback,
      the_nif_refuses_a_nul_in_a_path,
-     zeros_in_a_timestamp_buffer_are_data].
+     zeros_in_a_timestamp_buffer_are_data,
+     a_sync_the_filesystem_cannot_make_is_reported].
 
 init_per_testcase(_Case, Config) ->
     Priv = ?config(priv_dir, Config),
@@ -499,4 +500,33 @@ zeros_in_a_timestamp_buffer_are_data(Config) ->
                                     [{time, posix}]),
             ?assertEqual(0, M),
             wasi_file_nif:close(D)
+    end.
+
+%% A pipe or a device cannot be synced and has nothing to sync, so its
+%% `EINVAL' is not a failure. A regular file is different: the same answer
+%% there means the filesystem cannot make the data durable, and the NIF turned
+%% it into `ok', which tells a database its commit is safe when it is not.
+%% procfs is a filesystem whose regular files cannot be synced, which makes the
+%% difference observable, so this needs Linux. The FIFO is the other half: a
+%% fix that reported every failure would fail a guest's defensive fsync on one.
+%% Fail-first: on the parent the procfs file answered `ok'.
+a_sync_the_filesystem_cannot_make_is_reported(Config) ->
+    case {wasi_fs:backend(), os:type()} of
+        {native, {unix, linux}} ->
+            {ok, Proc} = wasi_fs:preopen("/proc/self"),
+            {ok, Status} = wasi_fs:open(Proc, ~"status", [read]),
+            ?assertMatch({ok, #{type := regular}}, wasi_fs:stat_fd(Status)),
+            ?assertEqual({error, ?EINVAL}, wasi_fs:sync(Status)),
+            ok = wasi_fs:close(Status),
+            ok = wasi_fs:forget(Proc),
+            Data = ?config(data, Config),
+            ?assertEqual("", os:cmd("mkfifo " ++ filename:join(Data, "fifo"))),
+            Root = root(Data),
+            {ok, Fifo} = wasi_fs:open(Root, ~"fifo", [read, write]),
+            ?assertMatch({ok, #{type := other}}, wasi_fs:stat_fd(Fifo)),
+            ?assertEqual(ok, wasi_fs:sync(Fifo)),
+            ok = wasi_fs:close(Fifo),
+            ok = wasi_fs:forget(Root);
+        _ ->
+            {skip, "needs Linux procfs and the native backend"}
     end.

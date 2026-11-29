@@ -267,6 +267,14 @@ security boundary.
    A guest's `path_open` goes through `wasi_fs` and gets this protection.
    `wasi_SUITE` tests it with a behaviour that only the native backend has.
 
+9. **Nothing locks a file.** No WASI version has a lock call, and the host
+   takes no lock of its own. Two instances, two nodes or another program can
+   open the same database file at once, and two writers corrupt it. Give each
+   instance that writes its own directory, or send every write through one
+   process. If the runtime gains locking, it will be a capability you grant,
+   not something a guest gets without asking. See
+   [Two writers on one file](wasi.md#two-writers-on-one-file).
+
 ## What a network grant does not cover
 
 A `net` grant says which addresses an instance may reach. It says nothing

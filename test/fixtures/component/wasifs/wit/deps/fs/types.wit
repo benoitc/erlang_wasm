@@ -1,7 +1,7 @@
 package wasi:filesystem;
 
 interface types {
-  use wasi:io/streams.{input-stream};
+  use wasi:io/streams.{input-stream, output-stream};
   enum error-code {
     access, would-block, already, bad-descriptor, busy, deadlock, quota,
     exist, file-too-large, illegal-byte-sequence, in-progress, interrupted,
@@ -50,6 +50,11 @@ interface types {
     write: func(buffer: list<u8>, offset: filesize) -> result<filesize, error-code>;
     create-directory-at: func(path: string) -> result<_, error-code>;
     unlink-file-at: func(path: string) -> result<_, error-code>;
+    write-via-stream: func(offset: filesize) -> result<output-stream, error-code>;
+    append-via-stream: func() -> result<output-stream, error-code>;
+    sync: func() -> result<_, error-code>;
+    sync-data: func() -> result<_, error-code>;
+    get-flags: func() -> result<descriptor-flags, error-code>;
   }
 }
 

@@ -30,7 +30,9 @@ module's business.
 | you want | look at |
 | --- | --- |
 | opening a path below a preopen | `open/3`, `preopen/1` |
-| reading and writing at an offset | `pread/3`, `pwrite/3` |
+| reading and writing at an offset | `pread/3`, `pwrite/3`, `pwrite_all/3` |
+| reserving space in a file | `allocate/3` |
+| making a file or a directory durable | `sync/2`, `sync_dir/2`; `sync/1` is a stream flush |
 | the stat shapes, by path and by descriptor | `stat/2`, `stat/3`, `stat_fd/1` |
 | reading a directory | `list_dir/2` |
 | the other path operations | `mkdir/2`, `unlink/2`, `rmdir/2`, `symlink/3`, `rename/4`, `link/4` |
@@ -42,9 +44,10 @@ handle safe to share. The path sandbox is `wasi_path`, and a descriptor with
 the right to read may still be refused a path that escapes its preopen.
 """.
 
--export([open/3, pread/3, pwrite/3, size/1, stat_fd/1, close/1,
+-export([open/3, pread/3, pwrite/3, pwrite_all/3, size/1, stat_fd/1, close/1,
          list_dir/2, backend/0]).
--export([truncate/2, sync/1, preopen/1, forget/1, list/1, readdir/3]).
+-export([truncate/2, allocate/3, sync/1, sync/2, sync_dir/2, preopen/1,
+         forget/1, list/1, readdir/3]).
 -export([open_dir_at/2, dup/1]).
 -export([mkdir/2, unlink/2, rmdir/2, symlink/3, readlink/2, stat/2,
          set_times/4, set_times/5, set_times_fd/3,
@@ -52,6 +55,15 @@ the right to read may still be refused a path that escapes its preopen.
 
 -include("wasi.hrl").
 -include_lib("kernel/include/file.hrl").
+
+%% What `wasi_file_nif:fsync/2' is asked to make durable, as the NIF numbers
+%% them: a plain `fsync(2)', the data, or the data and the metadata.
+-define(SYNC_PLAIN, 0).
+-define(SYNC_DATA, 1).
+-define(SYNC_ALL, 2).
+
+%% The largest offset a file can have: `off_t' is signed 64 bits.
+-define(MAX_OFFSET, 16#7FFFFFFFFFFFFFFF).
 
 -doc "An open file, tagged with the backend that opened it.".
 %% The fallback carries the path it was opened from as well as the device.
@@ -265,14 +277,77 @@ truncate({fallback, IoDev, _}, Len) ->
         {error, R} -> {error, map_posix(R)}
     end.
 
--doc "Flush to disk, answering `ok` for anything with nothing to flush.".
--spec sync(handle()) -> ok | {error, non_neg_integer()}.
-sync({native, H}) ->
-    case wasi_file_nif:fsync(H) of
+-doc """
+Reserve `Len` bytes of disk from `Offset`, so that a later write in that range
+cannot fail for want of space, and grow the file to `Offset + Len` when it is
+shorter. It never shrinks.
+
+Both backends ask the system to reserve the space: the native one through
+`posix_fallocate(3)`, the fallback through `file:allocate/3`. On macOS only
+what lies past the end of the file can be reserved, so a hole already inside
+it stays a hole. A system or filesystem that cannot reserve space answers
+`ENOTSUP`, rather than a sparse file that looks reserved and is not.
+""".
+-spec allocate(handle(), non_neg_integer(), non_neg_integer()) ->
+          ok | {error, non_neg_integer()}.
+allocate(_H, _Offset, 0) ->
+    %% As `posix_fallocate(3)': there is nothing to reserve.
+    {error, ?EINVAL};
+allocate(_H, Offset, Len) when Offset + Len > ?MAX_OFFSET ->
+    {error, ?EFBIG};
+allocate({native, H}, Offset, Len) ->
+    case wasi_file_nif:allocate(H, Offset, Len) of
         ok -> ok;
         {error, E} -> {error, map_posix(E)}
     end;
+allocate({fallback, IoDev, _}, Offset, Len) ->
+    to_error(file:allocate(IoDev, Offset, Len)).
+
+-doc """
+Flush to disk as `fsync(2)` does, answering `ok` for anything with nothing to
+flush, such as a pipe. A regular file the filesystem cannot sync answers the
+error. This is what a stream flush asks for; a guest's own sync is `sync/2`.
+""".
+-spec sync(handle()) -> ok | {error, non_neg_integer()}.
+sync({native, H}) -> native_sync(H, ?SYNC_PLAIN);
 sync({fallback, IoDev, _}) -> to_error(file:sync(IoDev)).
+
+-doc """
+Make a file durable, as the guest asked: `all` for its data and metadata,
+which is `fd_sync` and `sync`, or `data` for what reading it back needs,
+which is `fd_datasync` and `sync-data`.
+
+On macOS the native backend flushes the drive's cache as well
+(`F_FULLFSYNC`), because `fsync(2)` there does not, and a guest asking for
+durability has no other call to make. The fallback can only do what
+`file:sync/1` and `file:datasync/1` do, which on macOS orders the writes
+(`F_BARRIERFSYNC`) without flushing that cache.
+""".
+-spec sync(handle(), all | data) -> ok | {error, non_neg_integer()}.
+sync({native, H}, all) -> native_sync(H, ?SYNC_ALL);
+sync({native, H}, data) -> native_sync(H, ?SYNC_DATA);
+sync({fallback, IoDev, _}, all) -> to_error(file:sync(IoDev));
+sync({fallback, IoDev, _}, data) -> to_error(file:datasync(IoDev)).
+
+-doc """
+Make a directory durable: the names created, renamed or removed in it, which
+a database that writes a journal or replaces a file needs to survive a power
+loss. `Kind` is as for `sync/2`.
+
+The native backend syncs the directory it holds open. The fallback cannot:
+Erlang does not open a directory, so it answers `ENOTSUP` rather than
+`ok` for a sync it did not make.
+""".
+-spec sync_dir(root(), all | data) -> ok | {error, non_neg_integer()}.
+sync_dir({native, H}, all) -> native_sync(H, ?SYNC_ALL);
+sync_dir({native, H}, data) -> native_sync(H, ?SYNC_DATA);
+sync_dir({fallback, _Path}, _Kind) -> {error, ?ENOTSUP}.
+
+native_sync(H, Kind) ->
+    case wasi_file_nif:fsync(H, Kind) of
+        ok -> ok;
+        {error, E} -> {error, map_posix(E)}
+    end.
 
 to_error(ok) -> ok;
 to_error({error, R}) -> {error, map_posix(R)}.
@@ -610,6 +685,31 @@ pwrite({fallback, D, _}, Offset, Data) ->
     case file:pwrite(D, Offset, Data) of
         ok -> {ok, byte_size(Data)};
         {error, R} -> {error, map_posix(R)}
+    end.
+
+-doc """
+Write all of `Data` at `Offset`, or answer the error that stopped it.
+
+`pwrite/3` may write less than it is given, as `pwrite(2)` may, and the
+native backend writes at most 1 MiB per call so that one call cannot hold a
+dirty scheduler for long. A caller that can hand the guest a count, such as
+`fd_write`, passes the short count on. A stream cannot, so a file stream
+writes through this, and the rest of a long write is not dropped.
+""".
+-spec pwrite_all(handle(), non_neg_integer(), binary()) ->
+          ok | {error, non_neg_integer()}.
+pwrite_all(_H, _Offset, <<>>) ->
+    ok;
+pwrite_all(H, Offset, Data) ->
+    case pwrite(H, Offset, Data) of
+        {ok, N} when N > 0, N =< byte_size(Data) ->
+            <<_:N/binary, Rest/binary>> = Data,
+            pwrite_all(H, Offset + N, Rest);
+        {ok, _} ->
+            %% Nothing written and no error: asking again would loop for ever.
+            {error, ?EIO};
+        {error, _} = Error ->
+            Error
     end.
 
 -doc """

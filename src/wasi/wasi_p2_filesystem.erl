@@ -19,8 +19,9 @@ streams a descriptor opens are the `output-stream` and `input-stream` resources
 -export([mounts_of/1, get_directories/1, open_at/5, create_directory_at/2,
          unlink_file_at/2, remove_directory_at/2, rename_at/4, symlink_at/3,
          link_at/5, readlink_at/2, set_size/2, set_times/3, set_times_at/5,
-         sync_fd/1, is_same_object/2, metadata_hash/1, metadata_hash_at/3,
+         sync_fd/2, is_same_object/2, metadata_hash/1, metadata_hash_at/3,
          type_of/1, stat/1, stat_at/3, get_flags/1, fs_drop/1, write_at/3,
+         write_all_at/3,
          readable_file/1, read_all/3, dir_entries/1, errno_name/1]).
 
 %% wasi:filesystem enums, in WIT order (the enum discriminant is the index).
@@ -49,6 +50,10 @@ streams a descriptor opens are the `output-stream` and `input-stream` resources
         {flags, [<<"read">>, <<"write">>, <<"file-integrity-sync">>,
                  <<"data-integrity-sync">>, <<"requested-write-sync">>,
                  <<"mutate-directory">>]}).
+%% The descriptor-flags that ask for every write to be durable as it is made,
+%% which `open_at/5' refuses.
+-define(SYNC_FLAGS, [<<"file-integrity-sync">>, <<"data-integrity-sync">>,
+                     <<"requested-write-sync">>]).
 -define(OPEN_RESULT, {result, handle, ?ERROR_CODE}).
 -define(READ_AT_RESULT, {result, {tuple, [{list, u8}, bool]}, ?ERROR_CODE}).
 -define(TYPE_RESULT, {result, ?DESC_TYPE, ?ERROR_CODE}).
@@ -176,10 +181,12 @@ filesystem(Opts) ->
             fun([_H, _Off, _Len, _Advice]) -> {ok, undefined} end),
       {Types, <<"[method]descriptor.sync">>} =>
           wasm_component:import_fun(
-            {[handle], {result, none, ?ERROR_CODE}}, fun([H]) -> sync_fd(H) end),
+            {[handle], {result, none, ?ERROR_CODE}},
+            fun([H]) -> sync_fd(H, all) end),
       {Types, <<"[method]descriptor.sync-data">>} =>
           wasm_component:import_fun(
-            {[handle], {result, none, ?ERROR_CODE}}, fun([H]) -> sync_fd(H) end),
+            {[handle], {result, none, ?ERROR_CODE}},
+            fun([H]) -> sync_fd(H, data) end),
       {Types, <<"[method]descriptor.is-same-object">>} =>
           wasm_component:import_fun(
             {[handle, handle], bool}, fun([A, B]) -> is_same_object(A, B) end),
@@ -260,8 +267,16 @@ get_directories(Mounts) ->
 %% Open a path under a directory descriptor. Write intent is refused on a
 %% read-only filesystem and otherwise turned into open modes. The path is not
 %% resolved here: wasi_fs:open/3 applies the same sandbox Preview 1 does.
+%%
+%% The three sync flags are refused with `unsupported', as wasmtime refuses
+%% them. They were reported back by `get-flags' while every write went on as
+%% before, so a guest that asked for synchronous writes was told it had them.
+%% A write is made durable with `sync' or `sync-data'.
 open_at(Dir, PathFlags, Path, OpenFlags, DescFlags) ->
+    Sync = [F || F <- ?SYNC_FLAGS, lists:member(F, DescFlags)],
     case wasm_component:host_get(Dir) of
+        {ok, {fs_dir, _}} when Sync =/= [] ->
+            {error, <<"unsupported">>};
         {ok, {fs_dir, {Root, Writable}}} ->
             case write_intent(OpenFlags, DescFlags) of
                 true when not Writable ->
@@ -346,14 +361,10 @@ open_file(Root, W, Path, OpenFlags, DescFlags, WantsWrite, Follow) ->
     end.
 
 %% The descriptor-flags a file ends up with: readable and writable as it was
-%% opened, plus whichever sync flags the guest asked for. A write-only open reports
-%% no read, so a guest can tell it apart.
+%% opened. A write-only open reports no read, so a guest can tell it apart.
 eff_flags(DescFlags, WantsWrite) ->
-    Sync = [F || F <- [<<"file-integrity-sync">>, <<"data-integrity-sync">>,
-                       <<"requested-write-sync">>],
-                 lists:member(F, DescFlags)],
     [<<"read">> || wants_read(DescFlags, WantsWrite)]
-        ++ [<<"write">> || WantsWrite] ++ Sync.
+        ++ [<<"write">> || WantsWrite].
 
 %% Read is implied unless the open is write-only (write wanted, read not named).
 wants_read(DescFlags, WantsWrite) ->
@@ -432,6 +443,19 @@ writable_file(File) ->
                 %% asserts EBADF/ENOTCAPABLE/EACCES).
                 {false, true} ->
                     {error, <<"bad-descriptor">>}
+            end;
+        _ ->
+            {error, <<"bad-descriptor">>}
+    end.
+
+%% As `write_at/3', writing all of `Data' or failing: for a stream, which has
+%% no short count to give back to the guest.
+write_all_at(File, Data, Off) ->
+    case wasm_component:host_get(File) of
+        {ok, {fs_file, {Handle, _, _}}} ->
+            case wasi_fs:pwrite_all(Handle, Off, Data) of
+                ok             -> {ok, byte_size(Data)};
+                {error, Errno} -> {error, errno_name(Errno)}
             end;
         _ ->
             {error, <<"bad-descriptor">>}
@@ -614,11 +638,19 @@ follow_of(PathFlags) ->
         false -> nofollow
     end.
 
-sync_fd(H) ->
+%% `sync' asks for `all', `sync-data' for `data', and each gets the durable
+%% sync preview 1's `fd_sync' and `fd_datasync' make. Both used to make the
+%% plain `fsync(2)' a stream flush makes, which on macOS leaves the data in
+%% the drive's cache.
+%%
+%% A directory is synced as well, which is what makes a file created, renamed
+%% or removed in it durable. It answered `ok' without syncing anything; where
+%% the backend cannot sync one, the answer is `unsupported'.
+sync_fd(H, Kind) ->
     case wasm_component:host_get(H) of
-        {ok, {fs_file, {Handle, _, _}}} -> fs_unit(wasi_fs:sync(Handle));
-        {ok, {fs_dir, {_Root, _}}}   -> {ok, undefined};
-        error                   -> {error, <<"bad-descriptor">>}
+        {ok, {fs_file, {Handle, _, _}}} -> fs_unit(wasi_fs:sync(Handle, Kind));
+        {ok, {fs_dir, {Root, _}}} -> fs_unit(wasi_fs:sync_dir(Root, Kind));
+        error -> {error, <<"bad-descriptor">>}
     end.
 
 %% Two descriptors name the same object when their device and inode agree.

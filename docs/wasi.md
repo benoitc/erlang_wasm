@@ -161,6 +161,73 @@ preopen is refused, like a `..` that climbs above the root.
 
 To build the NIF, or to change it, read [The file NIF](contributing/nif.md).
 
+## Make writes durable
+
+A write is **durable** when it survives a crash or a power loss: the data is
+on the disk, not only in a cache. A database built for WASI makes a commit
+durable by calling `fd_sync` or `fd_datasync`, and trusts the answer. Read
+this section if you run such a guest, to know what the host does for each
+call and where it cannot do what the guest asks.
+
+| the guest calls | `native` | `fallback` |
+| --- | --- | --- |
+| `fd_sync` on a file | `fsync(2)`; on macOS `fcntl(F_FULLFSYNC)` | `file:sync/1` |
+| `fd_datasync` on a file | `fdatasync(2)`; on macOS `fcntl(F_FULLFSYNC)` | `file:datasync/1` |
+| `fd_sync` or `fd_datasync` on a directory | the same calls on the directory | `ENOTSUP` |
+| `fd_allocate` | `posix_fallocate(3)`; on macOS `fcntl(F_PREALLOCATE)` | `file:allocate/3` |
+| `path_open` or `fd_fdstat_set_flags` with `DSYNC`, `RSYNC` or `SYNC` | `ENOTSUP` | `ENOTSUP` |
+
+- **A sync answers what really happened.** If the filesystem cannot sync a
+  file or a directory, the guest gets the error, not `ESUCCESS`. stdout,
+  stderr and sockets have nothing on a disk to sync, so a sync of one
+  succeeds, as it does for a pipe.
+- **Each call needs its right.** `fd_sync` needs `FD_SYNC` and `fd_datasync`
+  needs `FD_DATASYNC`, otherwise the answer is `ENOTCAPABLE`. A `write`
+  preopen passes both on to what the guest opens under it. A `read` preopen
+  passes neither: nothing is written through it.
+- **Sync the directory after you create, rename or remove a file in it.**
+  That makes the change to the name durable, which a journal or a file
+  replaced by a rename needs. Without the NIF, Erlang cannot open a
+  directory, so the guest gets `ENOTSUP` and knows the change is not synced.
+- **The sync open flags are refused.** They ask for every write to be
+  durable as it is made, and the host does not do that. The guest gets
+  `ENOTSUP`, as it does on wasmtime, and should call `fd_sync` instead.
+- **`fd_allocate` reserves the space.** A later write in the range cannot
+  fail for want of space, and the file grows to the end of the range. A
+  filesystem that cannot reserve space answers `ENOTSUP`. On macOS only the
+  part past the end of the file is reserved: a hole already in the file
+  stays a hole.
+
+### On macOS
+
+On macOS, `fsync(2)` gives the data to the drive, which may keep it in its
+own cache and lose it if the power fails. `fcntl(F_FULLFSYNC)` also asks the
+drive to write its cache. So with the NIF, `fd_sync` and `fd_datasync` use
+`F_FULLFSYNC`, as wasmtime does through Rust's `File::sync_all`, and as
+SQLite does with `PRAGMA fullfsync`. A full flush waits until the drive has
+written its cache. Where a filesystem cannot do a full flush, the host uses
+`fsync(2)`, which is the most that filesystem offers.
+
+Without the NIF, a sync is what `file:sync/1` does. On macOS that is
+`fcntl(F_BARRIERFSYNC)`: it keeps the writes in order, but does not ask the
+drive to write its cache. Build the NIF if a guest's commits must survive a
+power loss on macOS.
+
+On Linux, `fsync(2)` and `fdatasync(2)` already include the drive's cache,
+on both backends.
+
+### Two writers on one file
+
+The host has no file locks. Preview 1 has no lock call, and the host does not
+use `flock`, `fcntl` locks or `lockf` for the guest. So nothing stops two
+instances, two nodes, or another program from opening the same database file
+at the same time, and two writers will corrupt it.
+
+Make sure that only one instance writes to a database:
+
+- grant each instance its own directory;
+- or send every write through one process that owns the instance.
+
 ## Grant a network
 
 Name what may be reached, the way you name a directory:

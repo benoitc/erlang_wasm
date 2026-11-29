@@ -89,8 +89,9 @@
 -define(FDFLAGS_NONBLOCK, 16#4).
 -define(FDFLAGS_RSYNC,    16#8).
 -define(FDFLAGS_SYNC,     16#10).
-%% The three that say "make it durable". Grouped because nothing here treats
-%% them differently: every write is followed through to the file already.
+%% The three that ask for every write to be durable as it is made. Grouped
+%% because they are refused alike: see `fd_fdstat_set_flags' in
+%% `wasi_preview1'.
 -define(SYNCFLAGS, (?FDFLAGS_DSYNC bor ?FDFLAGS_RSYNC bor ?FDFLAGS_SYNC)).
 
 %% `fd_filestat_set_times' and `path_filestat_set_times'. The two pairs are
@@ -229,7 +230,10 @@
          bor ?RIGHT_PATH_FILESTAT_SET_TIMES
          %% A directory descriptor's own times can be set through it, so this
          %% is a base right on a directory and not only an inherited one.
-         bor ?RIGHT_FD_FILESTAT_SET_TIMES)).
+         bor ?RIGHT_FD_FILESTAT_SET_TIMES
+         %% So is syncing it, which is what makes a file created, renamed or
+         %% removed in it survive a power loss.
+         bor ?RIGHT_FD_SYNC bor ?RIGHT_FD_DATASYNC)).
 -define(RIGHTS_FILE_READ,
         (?RIGHT_FD_READ bor ?RIGHT_FD_SEEK bor ?RIGHT_FD_TELL
          bor ?RIGHT_FD_FILESTAT_GET bor ?RIGHT_FD_ADVISE
@@ -291,12 +295,6 @@
     %% `EAGAIN' rather than a wait. Files ignore it: a local read does not
     %% block long enough for the distinction to mean anything.
     nonblock = false :: boolean(),
-    %% `SYNC', `DSYNC' and `RSYNC' exactly as the guest asked for them at open.
-    %% Every write here is followed by the write reaching the file, so there is
-    %% nothing behaviourally to do with them; what a guest can tell is whether
-    %% `fd_fdstat_get' gives back the flags it opened with, and it used to give
-    %% back zero. Kept rather than acted on, and honestly so.
-    syncflags = 0    :: non_neg_integer(),
     preopen = false  :: boolean()
 }).
 

@@ -68,6 +68,7 @@ restore twice. The bounds are still checked, because they trap.
 -export([commit_inflight/0, refresh_inflight/0]).
 -export([get_extra/2, set_extra/3, on_destroy/2, run_cleanups/1]).
 -export([note_entry/2, prep/1, shared_prep/1, unshared_ir/1]).
+-export([compile_view/1]).
 
 -define(DEFAULT_LIMITS, #{fuel => infinity, max_depth => 1024}).
 
@@ -357,6 +358,40 @@ shared_prep(#module{}) ->
 own_funcs(Funcs, Ctx, NHost, Lazy) ->
     [compile_fn(F, Ctx, Idx, Lazy)
      || {Idx, F} <- lists:enumerate(NHost, Funcs)].
+
+-doc """
+An instance of `M` that only a compile reads.
+
+A build of compiled code ahead of time has no host functions to instantiate
+with, and a compile reads none of what they would give: it reads the
+functions, the validation context, the types, their canonical ids and the
+module's identity (`wasm_jit:precompile/3`). This answers exactly those, with
+the module's own functions deferred and each import a host function that
+traps, since nothing is ever called on it. It has no memory, table, global or
+state, and is never registered, so it cannot be called or found.
+""".
+-spec compile_view(#module{}) -> #inst{}.
+compile_view(#module{imports = Imports, funcs = Funcs, identity = Id} = M) ->
+    {Ctx, Shared} = case shared_prep(M) of
+                        {ok, Prep, _Hash} -> Prep;
+                        error -> prep(M)
+                    end,
+    Host = [view_import(I, Ctx) || #import{desc = {func, _}} = I <- Imports],
+    Own = case Shared of
+              undefined -> own_funcs(Funcs, Ctx, length(Host), true);
+              _ -> Shared
+          end,
+    #inst{id = make_ref(), ckpt = make_ref(), types = Ctx#ctx.types,
+          funcs = list_to_tuple(Host ++ Own), exports = #{}, elems = {},
+          datas = {}, canon = Ctx#ctx.canon, identity = Id, limits = #{},
+          ctx = Ctx}.
+
+view_import(#import{module = Mod, name = Name, desc = {func, TypeIdx}}, Ctx) ->
+    #functype{params = P, results = R} = Ft = functype_at(TypeIdx, Ctx),
+    #hostfn{nparams = length(P), nresults = length(R),
+            fun_ = fun(_, _) -> wasm_error:trap(unreachable) end,
+            name = {Mod, Name},
+            type = {canon_at(TypeIdx, Ctx), canon_supers(TypeIdx, Ctx), Ft}}.
 
 -doc """
 What instantiating a module derives from it alone, for the module cache to

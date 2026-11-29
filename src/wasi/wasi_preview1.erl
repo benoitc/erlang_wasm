@@ -763,9 +763,9 @@ handle(sched_yield, _Ctx, [], _Config, _St) ->
     {errno, ?ESUCCESS};
 
 %% Clock subscriptions are what `thread::sleep` and timeouts use. Socket
-%% readiness is real; file readiness still returns `ENOSYS`, because telling a
-%% module a file is ready when that cannot be known produces misbehaviour which
-%% is very hard to trace back here, and a truthful refusal is more useful.
+%% readiness is real. A regular file and a stdio stream are always ready, as
+%% POSIX has it for a file (`resolve_subs/3'); for stdin that means a guest
+%% cannot wait for input here, only in `fd_read'.
 handle(poll_oneoff, Ctx, [InPtr, OutPtr, NSubs, NEventsPtr], Config, St) ->
     case read_subscriptions(Ctx, InPtr, NSubs) of
         {error, E} ->

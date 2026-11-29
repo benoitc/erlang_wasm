@@ -32,7 +32,7 @@ the few internal functions a guide documents.
 | `test/fixtures/` | the WebAssembly files suites load; [Fixtures](contributing/fixtures.md) says where each comes from |
 | `test/audit/` | the measurement record: `PERF.md`, `ATTEMPTS.md` and the reviews |
 | `bench/` | the benchmark arms; `bench/paths/README.md` says what each measures |
-| `scripts/` | build and fetch scripts for the NIF and the fixtures, and the dependency audit |
+| `scripts/` | build and fetch scripts for the NIF and the fixtures, the dependency audit, and how CI splits the suites into shards |
 | `docs/` | the pages the documentation site is built from |
 
 The folders under `src/` are for finding modules. They are not namespaces:

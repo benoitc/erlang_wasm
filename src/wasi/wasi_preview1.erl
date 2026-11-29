@@ -567,7 +567,9 @@ handle(fd_filestat_get, Ctx, [Fd, OutPtr], _Config, St) ->
 %%
 %% stdio and sockets have no disk behind them and nothing to make durable,
 %% like the pipe the NIF answers `ok' for, so a guest's defensive sync of one
-%% does not fail. Every other descriptor needs the right the call names.
+%% does not fail. Every other descriptor needs the right the call names. A
+%% directory syncs too, which is what makes a file created, renamed or
+%% removed in it durable; a writable preopen grants the right.
 handle(Sync, _Ctx, [Fd], _Config, St)
   when Sync =:= fd_sync; Sync =:= fd_datasync ->
     {Right, Kind} = case Sync of
@@ -582,12 +584,9 @@ handle(Sync, _Ctx, [Fd], _Config, St)
         {ok, _} ->
             with_fd(St, Fd, Right,
                     fun(#wasi_fd{type = file, handle = H}) ->
-                            case wasi_fs:sync(H, Kind) of
-                                ok -> {errno, ?ESUCCESS};
-                                {error, E} -> {errno, E}
-                            end;
-                       (_) ->
-                            {errno, ?EINVAL}
+                            errno(wasi_fs:sync(H, Kind));
+                       (#wasi_fd{type = dir, root = Root}) ->
+                            errno(wasi_fs:sync_dir(Root, Kind))
                     end)
     end;
 
@@ -2376,6 +2375,10 @@ with_dir(St, Fd, Fun) ->
     end.
 
 fd_lookup(#{fds := Fds}, Fd) -> maps:find(Fd, Fds).
+
+%% A `wasi_fs' answer as the errno a syscall returns.
+errno(ok) -> {errno, ?ESUCCESS};
+errno({error, E}) -> {errno, E}.
 
 fd_add(#{fds := Fds, next := Next} = St, Entry) ->
     {Next, St#{fds := maps:put(Next, Entry, Fds), next := Next + 1}}.

@@ -20,7 +20,9 @@ all() ->
     [fd_sync_syncs_the_host_file,
      a_descriptor_that_is_not_open_does_not_sync,
      a_descriptor_without_the_right_does_not_sync,
+     a_directory_syncs,
      a_component_syncs_a_file_as_preview_1_does,
+     a_component_syncs_a_directory,
      a_0_3_sync_is_the_same_sync].
 
 init_per_suite(Config) ->
@@ -85,6 +87,32 @@ a_descriptor_without_the_right_does_not_sync(Config) ->
                  synced(fun() -> call(I, ~"datasync", [Fd]) end)),
     ok = wasm:destroy(I).
 
+%% A directory is synced, which is what makes a file created, renamed or
+%% removed in it survive a power loss: the preopen and a directory opened
+%% beneath it alike. The fallback cannot open a directory to sync it and says
+%% `ENOTSUP' rather than succeeding. Both answered `ESUCCESS' and synced
+%% nothing. A read-only preopen does not grant the right.
+a_directory_syncs(Config) ->
+    on_each_backend(
+      fun() ->
+          Want = case wasi_fs:backend() of
+                     native -> ?ESUCCESS;
+                     fallback -> ?ENOTSUP
+                 end,
+          I = p1(Config, write),
+          Sub = open(I, ~"sub", ?OFLAGS_DIRECTORY, ?RIGHTS_DIR_WRITE, 0),
+          [begin
+               ?assertEqual({Want, [all]},
+                            dir_synced(fun() -> call(I, ~"sync", [Fd]) end)),
+               ?assertEqual({Want, [data]},
+                            dir_synced(fun() -> call(I, ~"datasync", [Fd]) end))
+           end || Fd <- [3, Sub]],
+          ok = wasm:destroy(I),
+          RO = p1(Config, read),
+          ?assertEqual(?ENOTCAPABLE, call(RO, ~"sync", [3])),
+          ok = wasm:destroy(RO)
+      end).
+
 %%% -------------------------------------------------------- 0.2 and 0.3 ---
 
 %% `sync' and `sync-data' make the durable sync preview 1 makes, each with its
@@ -100,8 +128,26 @@ a_component_syncs_a_file_as_preview_1_does(Config) ->
                        synced(fun() -> p2_sync_file(I, ~"db", true) end))
       end).
 
+%% A directory descriptor is synced, the preopen and one opened beneath it.
+%% It answered `ok' and synced nothing; the fallback says `unsupported'.
+a_component_syncs_a_directory(Config) ->
+    on_each_backend(
+      fun() ->
+          Want = case wasi_fs:backend() of
+                     native -> ~"ok";
+                     fallback -> ~"unsupported"
+                 end,
+          I = p2(Config),
+          [begin
+               ?assertEqual({Want, [all]},
+                            dir_synced(fun() -> p2_sync_dir(I, D, false) end)),
+               ?assertEqual({Want, [data]},
+                            dir_synced(fun() -> p2_sync_dir(I, D, true) end))
+           end || D <- [~"", ~"sub"]]
+      end).
+
 %% 0.3 serves the same descriptors through the 0.2 operations, so its `sync'
-%% and `sync-data' are the same two calls.
+%% and `sync-data' are the same two calls, for a file and a directory.
 a_0_3_sync_is_the_same_sync(Config) ->
     Imports = wasi_p3_filesystem:filesystem(#{preopen => ?config(dir, Config),
                                               writable => true}),
@@ -110,7 +156,13 @@ a_0_3_sync_is_the_same_sync(Config) ->
     File = p3_file(Config, ~"db"),
     ?assertEqual({{ok, undefined}, [all]}, synced(fun() -> Sync([File]) end)),
     ?assertEqual({{ok, undefined}, [data]},
-                 synced(fun() -> SyncData([File]) end)).
+                 synced(fun() -> SyncData([File]) end)),
+    Dir = p3_dir(Config),
+    Want = case wasi_fs:backend() of
+               native -> {ok, undefined};
+               fallback -> {error, {~"unsupported", undefined}}
+           end,
+    ?assertEqual({Want, [all]}, dir_synced(fun() -> Sync([Dir]) end)).
 
 %%% ------------------------------------------------------------- helpers ---
 
@@ -122,6 +174,11 @@ p2(Config) ->
                 wasi_preview2:io()),
     {ok, I} = wasm_component:instantiate(?config(wasifs, Config), Imports),
     I.
+
+p2_sync_dir(I, Name, DataOnly) ->
+    {ok, R} = wasm_component:call(I, ~"sync-dir", {[string, bool], string},
+                                  [Name, DataOnly]),
+    R.
 
 p2_sync_file(I, Name, DataOnly) ->
     {ok, R} = wasm_component:call(I, ~"sync-file", {[string, bool], string},
@@ -135,6 +192,11 @@ p3_fun(Imports, Method) ->
         maps:get({~"wasi:filesystem/types@0.3",
                   <<"[method]descriptor.", Method/binary>>}, Imports),
     Fun.
+
+p3_dir(Config) ->
+    [{Dir, _} | _] = wasi_p2_filesystem:get_directories(
+                       [{~"/", ?config(dir, Config), true}]),
+    Dir.
 
 %% A file opened for writing beneath the mount, as 0.3's `open-at' opens it.
 p3_file(Config, Name) ->
@@ -173,8 +235,13 @@ write(I, Fd, Bytes) ->
 %% What `Fun' answered, and the kind of each `wasi_fs:sync/2' it made, in
 %% order. A guest's host calls run in the process that calls the guest, so
 %% tracing this process sees them.
-synced(Fun) ->
-    {R, Calls} = traced({wasi_fs, sync}, Fun),
+synced(Fun) -> kinds({wasi_fs, sync}, Fun).
+
+%% The same for `wasi_fs:sync_dir/2'.
+dir_synced(Fun) -> kinds({wasi_fs, sync_dir}, Fun).
+
+kinds(MF, Fun) ->
+    {R, Calls} = traced(MF, Fun),
     {R, [Kind || [_Handle, Kind] <- Calls]}.
 
 %% What `Fun' answered, and the arguments of every call to `M:F' it made.

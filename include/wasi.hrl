@@ -229,7 +229,10 @@
          bor ?RIGHT_PATH_FILESTAT_SET_TIMES
          %% A directory descriptor's own times can be set through it, so this
          %% is a base right on a directory and not only an inherited one.
-         bor ?RIGHT_FD_FILESTAT_SET_TIMES)).
+         bor ?RIGHT_FD_FILESTAT_SET_TIMES
+         %% So is syncing it, which is what makes a file created, renamed or
+         %% removed in it survive a power loss.
+         bor ?RIGHT_FD_SYNC bor ?RIGHT_FD_DATASYNC)).
 -define(RIGHTS_FILE_READ,
         (?RIGHT_FD_READ bor ?RIGHT_FD_SEEK bor ?RIGHT_FD_TELL
          bor ?RIGHT_FD_FILESTAT_GET bor ?RIGHT_FD_ADVISE

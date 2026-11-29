@@ -31,7 +31,7 @@ module's business.
 | --- | --- |
 | opening a path below a preopen | `open/3`, `preopen/1` |
 | reading and writing at an offset | `pread/3`, `pwrite/3` |
-| making a file durable | `sync/2`; `sync/1` is a stream flush |
+| making a file or a directory durable | `sync/2`, `sync_dir/2`; `sync/1` is a stream flush |
 | the stat shapes, by path and by descriptor | `stat/2`, `stat/3`, `stat_fd/1` |
 | reading a directory | `list_dir/2` |
 | the other path operations | `mkdir/2`, `unlink/2`, `rmdir/2`, `symlink/3`, `rename/4`, `link/4` |
@@ -45,8 +45,8 @@ the right to read may still be refused a path that escapes its preopen.
 
 -export([open/3, pread/3, pwrite/3, size/1, stat_fd/1, close/1,
          list_dir/2, backend/0]).
--export([truncate/2, sync/1, sync/2, preopen/1, forget/1, list/1,
-         readdir/3]).
+-export([truncate/2, sync/1, sync/2, sync_dir/2, preopen/1, forget/1,
+         list/1, readdir/3]).
 -export([open_dir_at/2, dup/1]).
 -export([mkdir/2, unlink/2, rmdir/2, symlink/3, readlink/2, stat/2,
          set_times/4, set_times/5, set_times_fd/3,
@@ -298,6 +298,20 @@ sync({native, H}, all) -> native_sync(H, ?SYNC_ALL);
 sync({native, H}, data) -> native_sync(H, ?SYNC_DATA);
 sync({fallback, IoDev, _}, all) -> to_error(file:sync(IoDev));
 sync({fallback, IoDev, _}, data) -> to_error(file:datasync(IoDev)).
+
+-doc """
+Make a directory durable: the names created, renamed or removed in it, which
+a database that writes a journal or replaces a file needs to survive a power
+loss. `Kind` is as for `sync/2`.
+
+The native backend syncs the directory it holds open. The fallback cannot:
+Erlang does not open a directory, so it answers `ENOTSUP` rather than
+`ok` for a sync it did not make.
+""".
+-spec sync_dir(root(), all | data) -> ok | {error, non_neg_integer()}.
+sync_dir({native, H}, all) -> native_sync(H, ?SYNC_ALL);
+sync_dir({native, H}, data) -> native_sync(H, ?SYNC_DATA);
+sync_dir({fallback, _Path}, _Kind) -> {error, ?ENOTSUP}.
 
 native_sync(H, Kind) ->
     case wasi_file_nif:fsync(H, Kind) of

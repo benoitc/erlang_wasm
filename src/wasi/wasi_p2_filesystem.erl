@@ -620,11 +620,15 @@ follow_of(PathFlags) ->
 %% sync preview 1's `fd_sync' and `fd_datasync' make. Both used to make the
 %% plain `fsync(2)' a stream flush makes, which on macOS leaves the data in
 %% the drive's cache.
+%%
+%% A directory is synced as well, which is what makes a file created, renamed
+%% or removed in it durable. It answered `ok' without syncing anything; where
+%% the backend cannot sync one, the answer is `unsupported'.
 sync_fd(H, Kind) ->
     case wasm_component:host_get(H) of
         {ok, {fs_file, {Handle, _, _}}} -> fs_unit(wasi_fs:sync(Handle, Kind));
-        {ok, {fs_dir, {_Root, _}}}   -> {ok, undefined};
-        error                   -> {error, <<"bad-descriptor">>}
+        {ok, {fs_dir, {Root, _}}} -> fs_unit(wasi_fs:sync_dir(Root, Kind));
+        error -> {error, <<"bad-descriptor">>}
     end.
 
 %% Two descriptors name the same object when their device and inode agree.

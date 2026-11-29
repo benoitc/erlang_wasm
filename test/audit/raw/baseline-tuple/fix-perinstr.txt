@@ -1,0 +1,348 @@
+## side=base launch=1 load=0.69/1.00
+snippet                     ns/snip   ns/instr
+nop                           -0.01      -0.01   <- eliminated, or below the noise floor
+i32.const + drop              -0.00      -0.00   <- eliminated, or below the noise floor
+local.get + drop               0.00       0.00   <- eliminated, or below the noise floor
+local.get + local.set         -0.00      -0.00   <- eliminated, or below the noise floor
+i32.add                        0.46       0.12
+i32.eqz -> local               0.11       0.04
+i32.eqz in br_if               1.05       0.35
+i32.wrap_i64                   0.14       0.05
+i64.extend_i32_u              -0.01      -0.00   <- eliminated, or below the noise floor
+i32.ge_u + drop                0.22       0.05
+i64.add                        0.40       0.13
+f64.add                        5.83       1.94
+i32.load                       3.86       1.29
+call (empty func)              0.69       0.69
+i32.store                      8.99       3.00
+i32.load8_u                    3.86       1.29
+i32.store8                     9.31       3.10
+i64.load                       3.74       1.25
+i64.store                      4.54       1.51
+f64.load                      18.15       6.05
+f64.store                      8.87       2.96
+f64.convert_i32_u             11.61       2.32
+i32.trunc_f64_u                6.20       2.07
+f64.mul                       11.33       3.78
+i32.xor, the null arm          0.44       0.11
+i32.mul                        1.87       0.31
+i32.div_u                      6.79       1.70
+i32.shl                        1.40       0.23
+i64.shl                        1.01       0.14
+i64.mul, small                22.39       3.20
+i64.shl, small                21.41       3.06
+i64.mul, from memory           4.79       0.53
+i64.shl, from memory           4.68       0.52
+call_indirect                  2.07       1.04
+global.get + drop              1.35       0.67
+global.set                    13.99       7.00
+memory.copy 8B                33.69       8.42
+memory.copy 64B               92.57      23.14
+memory.copy 1024B           1025.95     256.49
+memory.fill 1024B            586.19     146.55
+block, empty                   0.45       0.45
+block x8 nested                0.47       0.06
+i64.lt_s, small                1.08       0.12
+i64.lt_u, small                7.70       0.86
+i64.lt_s, high bit             0.85       0.09
+i64.lt_u, high bit            12.57       1.40
+i64.ge_s, high bit             0.82       0.09
+i64.ge_u, high bit            12.65       1.41
+i64.shr_s, small              24.73       2.25
+i64.shr_u, small              53.69       4.88
+i64.shr_s, high bit           24.74       2.25
+i64.shr_u, high bit           74.73       6.79
+i64.shr_s, high >> 47          1.18       0.11
+i64.shr_u, high >> 47         36.56       3.32
+i64.shr_u, small >> 47        30.04       2.73
+br_table 4 of 8 nested         0.46       0.05
+## side=base launch=2 load=1.00/1.08
+snippet                     ns/snip   ns/instr
+nop                           -0.01      -0.01   <- eliminated, or below the noise floor
+i32.const + drop               0.00       0.00   <- eliminated, or below the noise floor
+local.get + drop              -0.00      -0.00   <- eliminated, or below the noise floor
+local.get + local.set          0.01       0.00   <- eliminated, or below the noise floor
+i32.add                        0.45       0.11
+i32.eqz -> local               0.11       0.04
+i32.eqz in br_if               1.12       0.37
+i32.wrap_i64                   0.15       0.05
+i64.extend_i32_u               0.00       0.00   <- eliminated, or below the noise floor
+i32.ge_u + drop                0.22       0.05
+i64.add                        0.48       0.16
+f64.add                        5.94       1.98
+i32.load                       3.84       1.28
+call (empty func)              0.69       0.69
+i32.store                      9.50       3.17
+i32.load8_u                    3.89       1.30
+i32.store8                     9.59       3.20
+i64.load                       3.77       1.26
+i64.store                      4.72       1.57
+f64.load                      18.21       6.07
+f64.store                      8.96       2.99
+f64.convert_i32_u             11.81       2.36
+i32.trunc_f64_u                6.26       2.09
+f64.mul                       11.90       3.97
+i32.xor, the null arm          0.45       0.11
+i32.mul                        1.87       0.31
+i32.div_u                      7.61       1.90
+i32.shl                        1.39       0.23
+i64.shl                        0.96       0.14
+i64.mul, small                21.77       3.11
+i64.shl, small                21.49       3.07
+i64.mul, from memory           4.79       0.53
+i64.shl, from memory           4.76       0.53
+call_indirect                  2.06       1.03
+global.get + drop              1.36       0.68
+global.set                    14.67       7.33
+memory.copy 8B                34.69       8.67
+memory.copy 64B               94.19      23.55
+memory.copy 1024B           1030.88     257.72
+memory.fill 1024B            584.45     146.11
+block, empty                   0.45       0.45
+block x8 nested                0.45       0.06
+i64.lt_s, small                1.15       0.13
+i64.lt_u, small                7.85       0.87
+i64.lt_s, high bit             1.14       0.13
+i64.lt_u, high bit            13.30       1.48
+i64.ge_s, high bit             0.79       0.09
+i64.ge_u, high bit            13.07       1.45
+i64.shr_s, small              24.21       2.20
+i64.shr_u, small              55.32       5.03
+i64.shr_s, high bit           25.15       2.29
+i64.shr_u, high bit           74.65       6.79
+i64.shr_s, high >> 47          1.23       0.11
+i64.shr_u, high >> 47         37.57       3.42
+i64.shr_u, small >> 47        30.21       2.75
+br_table 4 of 8 nested         0.47       0.05
+## side=base launch=3 load=1.08/1.35
+snippet                     ns/snip   ns/instr
+nop                            0.00       0.00   <- eliminated, or below the noise floor
+i32.const + drop               0.01       0.01   <- eliminated, or below the noise floor
+local.get + drop               0.01       0.01   <- eliminated, or below the noise floor
+local.get + local.set          0.02       0.01   <- eliminated, or below the noise floor
+i32.add                        0.46       0.12
+i32.eqz -> local               0.11       0.04
+i32.eqz in br_if               1.24       0.41
+i32.wrap_i64                   0.23       0.08
+i64.extend_i32_u              -0.00      -0.00   <- eliminated, or below the noise floor
+i32.ge_u + drop                0.22       0.05
+i64.add                        0.45       0.15
+f64.add                        6.51       2.17
+i32.load                       4.24       1.41
+call (empty func)              0.70       0.70
+i32.store                      9.57       3.19
+i32.load8_u                    3.94       1.31
+i32.store8                     9.95       3.32
+i64.load                       3.83       1.28
+i64.store                      4.46       1.49
+f64.load                      18.25       6.08
+f64.store                      9.15       3.05
+f64.convert_i32_u             11.63       2.33
+i32.trunc_f64_u                6.23       2.08
+f64.mul                       11.37       3.79
+i32.xor, the null arm          0.45       0.11
+i32.mul                        1.86       0.31
+i32.div_u                      6.81       1.70
+i32.shl                        1.40       0.23
+i64.shl                        1.29       0.18
+i64.mul, small                21.86       3.12
+i64.shl, small                21.74       3.11
+i64.mul, from memory           4.87       0.54
+i64.shl, from memory           4.77       0.53
+call_indirect                  2.08       1.04
+global.get + drop              1.36       0.68
+global.set                    15.06       7.53
+memory.copy 8B                36.20       9.05
+memory.copy 64B               96.36      24.09
+memory.copy 1024B           1055.23     263.81
+memory.fill 1024B            595.20     148.80
+block, empty                   0.46       0.46
+block x8 nested                0.46       0.06
+i64.lt_s, small                0.87       0.10
+i64.lt_u, small                7.62       0.85
+i64.lt_s, high bit             0.84       0.09
+i64.lt_u, high bit            13.07       1.45
+i64.ge_s, high bit             1.05       0.12
+i64.ge_u, high bit            13.11       1.46
+i64.shr_s, small              24.43       2.22
+i64.shr_u, small              54.81       4.98
+i64.shr_s, high bit           24.95       2.27
+i64.shr_u, high bit           78.65       7.15
+i64.shr_s, high >> 47          1.15       0.10
+i64.shr_u, high >> 47         37.49       3.41
+i64.shr_u, small >> 47        30.23       2.75
+br_table 4 of 8 nested         0.47       0.05
+## side=fix launch=1 load=1.35/1.60
+snippet                     ns/snip   ns/instr
+nop                           -0.01      -0.01   <- eliminated, or below the noise floor
+i32.const + drop               0.01       0.00   <- eliminated, or below the noise floor
+local.get + drop               0.00       0.00   <- eliminated, or below the noise floor
+local.get + local.set         -0.00      -0.00   <- eliminated, or below the noise floor
+i32.add                        0.46       0.11
+i32.eqz -> local               0.11       0.04
+i32.eqz in br_if               1.28       0.43
+i32.wrap_i64                   0.14       0.05
+i64.extend_i32_u              -0.00      -0.00   <- eliminated, or below the noise floor
+i32.ge_u + drop                0.22       0.05
+i64.add                        0.46       0.15
+f64.add                        5.53       1.84
+i32.load                       5.18       1.73
+call (empty func)              0.69       0.69
+i32.store                     11.64       3.88
+i32.load8_u                    5.23       1.74
+i32.store8                    11.37       3.79
+i64.load                       5.26       1.75
+i64.store                      6.11       2.04
+f64.load                      18.87       6.29
+f64.store                      9.96       3.32
+f64.convert_i32_u             11.64       2.33
+i32.trunc_f64_u                6.20       2.07
+f64.mul                       11.83       3.94
+i32.xor, the null arm          0.45       0.11
+i32.mul                        1.86       0.31
+i32.div_u                      7.63       1.91
+i32.shl                        1.40       0.23
+i64.shl                        0.81       0.12
+i64.mul, small                22.70       3.24
+i64.shl, small                21.90       3.13
+i64.mul, from memory           6.19       0.69
+i64.shl, from memory           6.29       0.70
+call_indirect                  2.08       1.04
+global.get + drop              1.36       0.68
+global.set                    16.17       8.09
+memory.copy 8B                36.75       9.19
+memory.copy 64B               97.97      24.49
+memory.copy 1024B           1064.77     266.19
+memory.fill 1024B            604.94     151.23
+block, empty                   0.45       0.45
+block x8 nested                0.46       0.06
+i64.lt_s, small                0.79       0.09
+i64.lt_u, small                7.74       0.86
+i64.lt_s, high bit             0.84       0.09
+i64.lt_u, high bit            12.92       1.44
+i64.ge_s, high bit             0.70       0.08
+i64.ge_u, high bit            12.81       1.42
+i64.shr_s, small              24.53       2.23
+i64.shr_u, small              54.40       4.95
+i64.shr_s, high bit           24.21       2.20
+i64.shr_u, high bit           74.22       6.75
+i64.shr_s, high >> 47          1.16       0.11
+i64.shr_u, high >> 47         37.02       3.37
+i64.shr_u, small >> 47        29.87       2.72
+br_table 4 of 8 nested         0.47       0.05
+## side=fix launch=2 load=1.60/1.42
+snippet                     ns/snip   ns/instr
+nop                           -0.02      -0.02   <- eliminated, or below the noise floor
+i32.const + drop              -0.01      -0.01   <- eliminated, or below the noise floor
+local.get + drop              -0.00      -0.00   <- eliminated, or below the noise floor
+local.get + local.set          0.00       0.00   <- eliminated, or below the noise floor
+i32.add                        0.45       0.11
+i32.eqz -> local               0.11       0.04
+i32.eqz in br_if               1.07       0.36
+i32.wrap_i64                   0.22       0.07
+i64.extend_i32_u               0.01       0.00   <- eliminated, or below the noise floor
+i32.ge_u + drop                0.22       0.06
+i64.add                        0.33       0.11
+f64.add                        5.90       1.97
+i32.load                       5.23       1.74
+call (empty func)              0.70       0.70
+i32.store                     13.10       4.37
+i32.load8_u                    5.25       1.75
+i32.store8                    11.64       3.88
+i64.load                       7.90       2.63
+i64.store                      6.32       2.11
+f64.load                      19.05       6.35
+f64.store                     10.03       3.34
+f64.convert_i32_u             11.16       2.23
+i32.trunc_f64_u                6.19       2.06
+f64.mul                       12.80       4.27
+i32.xor, the null arm          0.45       0.11
+i32.mul                        1.87       0.31
+i32.div_u                      6.85       1.71
+i32.shl                        1.40       0.23
+i64.shl                        1.10       0.16
+i64.mul, small                21.96       3.14
+i64.shl, small                22.03       3.15
+i64.mul, from memory           5.90       0.66
+i64.shl, from memory           6.42       0.71
+call_indirect                  2.13       1.07
+global.get + drop              1.37       0.68
+global.set                    16.45       8.22
+memory.copy 8B                35.84       8.96
+memory.copy 64B               96.52      24.13
+memory.copy 1024B           1045.30     261.33
+memory.fill 1024B            609.65     152.41
+block, empty                   0.45       0.45
+block x8 nested                0.45       0.06
+i64.lt_s, small                1.09       0.12
+i64.lt_u, small                7.66       0.85
+i64.lt_s, high bit             0.72       0.08
+i64.lt_u, high bit            12.56       1.40
+i64.ge_s, high bit             0.93       0.10
+i64.ge_u, high bit            12.64       1.40
+i64.shr_s, small              25.35       2.30
+i64.shr_u, small              55.61       5.06
+i64.shr_s, high bit           24.92       2.27
+i64.shr_u, high bit           74.43       6.77
+i64.shr_s, high >> 47          1.17       0.11
+i64.shr_u, high >> 47         37.84       3.44
+i64.shr_u, small >> 47        30.39       2.76
+br_table 4 of 8 nested         0.46       0.05
+## side=fix launch=3 load=1.42/1.49
+snippet                     ns/snip   ns/instr
+nop                            0.00       0.00   <- eliminated, or below the noise floor
+i32.const + drop               0.00       0.00   <- eliminated, or below the noise floor
+local.get + drop               0.01       0.01   <- eliminated, or below the noise floor
+local.get + local.set          0.00       0.00   <- eliminated, or below the noise floor
+i32.add                        0.46       0.11
+i32.eqz -> local               0.11       0.04
+i32.eqz in br_if               1.03       0.34
+i32.wrap_i64                   0.15       0.05
+i64.extend_i32_u               0.01       0.00   <- eliminated, or below the noise floor
+i32.ge_u + drop                0.22       0.06
+i64.add                        0.39       0.13
+f64.add                        6.07       2.02
+i32.load                       5.20       1.73
+call (empty func)              0.69       0.69
+i32.store                     11.45       3.82
+i32.load8_u                    5.30       1.77
+i32.store8                    11.61       3.87
+i64.load                       5.11       1.70
+i64.store                      6.17       2.06
+f64.load                      18.97       6.32
+f64.store                     10.08       3.36
+f64.convert_i32_u             11.64       2.33
+i32.trunc_f64_u                6.17       2.06
+f64.mul                       11.53       3.84
+i32.xor, the null arm          0.45       0.11
+i32.mul                        1.87       0.31
+i32.div_u                      6.92       1.73
+i32.shl                        1.39       0.23
+i64.shl                        0.82       0.12
+i64.mul, small                22.10       3.16
+i64.shl, small                22.05       3.15
+i64.mul, from memory           6.38       0.71
+i64.shl, from memory           6.07       0.67
+call_indirect                  2.09       1.04
+global.get + drop              1.37       0.69
+global.set                    16.54       8.27
+memory.copy 8B                36.20       9.05
+memory.copy 64B               98.31      24.58
+memory.copy 1024B           1070.81     267.70
+memory.fill 1024B            601.45     150.36
+block, empty                   0.45       0.45
+block x8 nested                0.45       0.06
+i64.lt_s, small                0.65       0.07
+i64.lt_u, small                7.69       0.85
+i64.lt_s, high bit             0.81       0.09
+i64.lt_u, high bit            12.88       1.43
+i64.ge_s, high bit             0.70       0.08
+i64.ge_u, high bit            12.93       1.44
+i64.shr_s, small              24.74       2.25
+i64.shr_u, small              55.03       5.00
+i64.shr_s, high bit           24.94       2.27
+i64.shr_u, high bit           74.73       6.79
+i64.shr_s, high >> 47          1.17       0.11
+i64.shr_u, high >> 47         37.35       3.40
+i64.shr_u, small >> 47        30.74       2.79
+br_table 4 of 8 nested         0.46       0.05

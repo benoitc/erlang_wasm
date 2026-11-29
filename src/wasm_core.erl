@@ -499,7 +499,7 @@ ceiling, which is the default and what every caller but `wasm_jit` passes.
              #{max_heap_words => pos_integer()}) ->
           {ok, binary()} | {error, term()}.
 module(Name, Unit, Sigs, TSigs, Mode, Stamp, Next, Head, Elsewhere, Opts) ->
-    case forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere) of
+    case forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Mode) of
         {ok, Core} -> run_compiler(Name, Core, copts(Mode), Opts);
         {error, _} = E -> E
     end.
@@ -638,6 +638,20 @@ splitting being worth it and not.
             undefined | module(), module(), #{non_neg_integer() => module()}) ->
           {ok, cerl:c_module()} | {error, term()}.
 forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere) ->
+    forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, full).
+
+-doc """
+As `forms/8`, for the quality the OTP compiler will be asked for.
+
+The Core differs only in how a memory access answers: at `baseline` always one
+tuple, because `no_ssa_opt` lets an unused value of a multi-value `let`
+overwrite a used one (see `answer/3`).
+""".
+-spec forms(module(), [term()], map(), map(), binary() | non_neg_integer(),
+            undefined | module(), module(), #{non_neg_integer() => module()},
+            baseline | full) ->
+          {ok, cerl:c_module()} | {error, term()}.
+forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality) ->
     try
         Shapes = classify(Unit),
         Cycles = cycles(Unit),
@@ -652,7 +666,7 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere) ->
         Disp = dispatchers(Unit, Known, Sigs, TSigs),
         Defs = [{cerl:c_fname(fun_name(Pos), arity(F, S)),
                  function(F, IR, S, {Known, Sigs, TSigs, Head, Elsewhere,
-                                     Stamp, Disp})}
+                                     Stamp, Disp, Quality})}
                 || {{Pos, _Idx, F, IR}, {Pos, S}} <- lists:zip(Unit, Shapes)],
         Dispatch = [dispatch_fn(Sh, Info, Head, Stamp)
                     || {Sh, Info} <- lists:sort(maps:to_list(Disp))],
@@ -973,7 +987,8 @@ list_pat([V | Vs]) -> cerl:c_cons(V, list_pat(Vs)).
 -record(g, {env = #{}, stack = [], frames = [], depth = 0, n = 0,
             nlocals = 0, nres = 0, inst, mut, d, cycle, unit = #{}, sigs = #{},
             u32 = #{}, i32l = #{}, rflags = [], disp = #{}, bounds = #{},
-            tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag}).
+            tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag,
+            quality = full}).
 
 %% Two shapes, not three. `pure' keeps what the spike measured -- locals as Core
 %% variables, nothing threaded, a loop that carries no state. Anything touching
@@ -982,7 +997,8 @@ list_pat([V | Vs]) -> cerl:c_cons(V, list_pat(Vs)).
 %% third calling convention.
 function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
              idx = Self} = F,
-         IR, Shape, {Unit, Sigs, TSigs, Mod, Elsewhere, Stamp, Disp}) ->
+         IR, Shape,
+         {Unit, Sigs, TSigs, Mod, Elsewhere, Stamp, Disp, Quality}) ->
     NLocals = NP + length(Defaults),
     {Extra, Inst, Mut, D, N0} =
         case Shape of
@@ -1028,7 +1044,7 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
             sigs = Sigs,
             tsigs = TSigs, mod = Mod, elsewhere = Elsewhere,
             gen = Stamp, tlb = Tlb, tag = Tag, i32l = I32L, rflags = RFlags,
-            disp = Disp},
+            disp = Disp, quality = Quality},
     %% An i32 parameter arrives `u32': every caller in the unit converts, and
     %% `invoke/6' converts what the interpreter hands in.
     G = lists:foldl(fun({P, true}, Acc) -> mark(P, Acc);
@@ -1309,13 +1325,15 @@ instr({Op, {_Align, Offset, 0}}, Rest, #g{tlb = {_, _, _, _, _, _}} = G0,
             {V, G5} = var(G4),
             {load, N, Kind} = load_spec(Op),
             {Form, Next} =
-                case cache_use(Rest, Exit, length(G0#g.frames)) of
-                    must -> {first, New};
+                case {G0#g.quality,
+                      cache_use(Rest, Exit, length(G0#g.frames))} of
+                    {baseline, _} -> {tuple, New};
+                    {full, must} -> {first, New};
                     %% Nothing after this access reads the cache it would
                     %% answer, so what it answers is never referenced and the
                     %% cache it was given goes on.
-                    none -> {last, Tlb};
-                    mixed -> {tuple, New}
+                    {full, none} -> {last, Tlb};
+                    {full, mixed} -> {tuple, New}
                 end,
             join(Form, cached(load, G0#g.mut, N, Kind,
                               address(Base, Offset, G0), undefined, Tlb,
@@ -1327,9 +1345,10 @@ instr({Op, {_Align, Offset, 0}}, Rest, #g{tlb = {_, _, _, _, _, _}} = G0,
             {Val, G4} = stored(Op, G3), {Base, G5} = pop_raw(G4),
             {Mut1, G6} = var(G5),
             {store, N, Kind} = wasm_exec:store_spec(Op),
-            join(last, cached(store, G0#g.mut, N, Kind,
-                              address(Base, Offset, G0), Val, Tlb, G0#g.tag,
-                              last),
+            SForm = case G0#g.quality of baseline -> tuple; full -> last end,
+            join(SForm, cached(store, G0#g.mut, N, Kind,
+                               address(Base, Offset, G0), Val, Tlb, G0#g.tag,
+                               SForm),
                  [Mut1 | tuple_to_list(New)],
                  seq(Rest, G6#g{mut = Mut1, tlb = New}, Exit))
     end;
@@ -2726,6 +2745,16 @@ miss_shapes(Unit) ->
 %%
 %% So every list is ordered so that a value is used whenever one before it is:
 %% then no unused value comes after a used one, and none can clobber one.
+%%
+%% That holds only as far as `cache_use/3' is right, and it is not always:
+%% falling off the end of a block or an `if' counts as a use, for the
+%% continuation that would take the cache, and when the `if' ends the function
+%% there is none. The load before it then answers `first' with every cache
+%% value unused after its result, which they overwrite: an unkernel function
+%% called through a cache word instead of the pointer it loaded. So at
+%% `baseline', the only quality the hazard exists at, every access answers the
+%% tuple, and the orders below are what `full' uses, where the SSA optimiser
+%% removes an unused value before registers are given out.
 %%
 %%   last   the cache, then the result: `<A2, B2, A1, B1, P2, P1, R>', the
 %%          second entry's array and base, the first's, then the pages. Within

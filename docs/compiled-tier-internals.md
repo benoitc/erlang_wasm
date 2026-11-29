@@ -263,12 +263,16 @@ that is used, because the compiler thinks it is live for zero instructions.
 Where the paths join, the unused copy can overwrite the used one. Real guests
 crashed on it: the instance state was replaced by a cache word.
 
-So `wasm_core`'s private `answer/3` orders every list so that no unused value
-comes after a used one. Where the paths of a load disagree about which values
-they use, it returns a tuple instead. The comment above it explains why each
-ordering is safe. The defect is present on OTP 29.0.3 through 29.1.1 and on
-OTP master as of October 2026, and it is reported upstream. Check it again
-when you move to a newer OTP, before you simplify the ordering.
+So at `baseline` every access answers the tuple, which costs 1 to 2 ns an
+access there. At `full` the SSA optimiser removes an unused value before
+registers are assigned, and `wasm_core`'s private `answer/3` keeps the value
+list, ordered so that no unused value comes after a used one. An ordering
+alone was not enough at `baseline`: deciding which values are used missed an
+`if` that ends the function, and a loaded pointer was replaced by a cache
+word (`test/audit/PERF.md`, "Memory accesses answer a tuple at baseline").
+The defect is present on OTP 29.0.3 through 29.1.3 and on OTP master as of
+October 2026, and it is reported upstream. Check it again when you move to a
+newer OTP, before you give `baseline` the value lists back.
 
 ## How a compiled function calls another
 

@@ -34,6 +34,7 @@
 %%     erl -noshell -pa _build/default/lib/wasm/ebin -pa bench/paths \\
 %%         -run perinstr main off      % the interpreter
 %%     erl ... -run perinstr main on   % generated code
+%%     erl ... -run perinstr main baseline   % generated, `compile_quality => baseline'
 %%
 %% The tier arm is the one that matters now. A warm QuickJS run makes *zero*
 %% `wasm_exec:run/3` calls (`bench/paths/tiered.erl`), so nothing it does is
@@ -50,7 +51,11 @@ main([Tier, Only, What]) ->
                %% Whole-module and synchronous, so the loop being timed is
                %% compiled before the first measured call rather than during it.
                "on" -> #{compile => true, compile_sync => true,
-                         compile_after => 1, compile_whole => true}
+                         compile_after => 1, compile_whole => true};
+               %% What a worker with `compiled => true' runs.
+               "baseline" -> #{compile => true, compile_sync => true,
+                               compile_after => 1, compile_whole => true,
+                               compile_quality => baseline}
            end,
     put(opts, Opts),
     Cases =

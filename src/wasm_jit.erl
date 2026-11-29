@@ -149,7 +149,11 @@ moved, because even with all three a refusal still interprets.
 %% word's array index and its number from the start of memory, and the
 %% functions an access applies on a miss take the block's shift as one more
 %% argument.
--define(ABI, 17).
+%%
+%% 18: at `baseline' every memory access answers one tuple; 17 could answer a
+%% value list whose unused values `no_ssa_opt' let overwrite a used one, so a
+%% unit cached at `baseline' by 17 may compute wrong values.
+-define(ABI, 18).
 
 -define(DEFAULT_AFTER, 32).
 

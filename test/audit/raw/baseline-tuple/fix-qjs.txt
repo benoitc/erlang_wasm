@@ -1,0 +1,7 @@
+#{tag => "fix",mode => "time",excl => [],load_end => 1.51,
+  beam_bytes => 12764144,
+  counts =>
+      #{failed => 0,crashed => 0,compiled => 223,refused => 0,cached => 0,
+        entered => 3,reentered => 0},
+  cold_us => 94902821,load_start => 1.49,
+  warm_us => [146459,147382,143673]}.

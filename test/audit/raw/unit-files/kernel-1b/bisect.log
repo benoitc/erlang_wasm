@@ -1,0 +1,23 @@
+TRAP   n=2604  first=[56, 62, 64] HOOK {ok,5} in 108792 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+OK     n=1302  first=[56, 62, 64] HOOK {ok,5} in 47143 ms; slot 5
+TRAP   n=1302  first=[4737, 4738, 4740] HOOK {ok,5} in 57261 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+OK     n=651   first=[4737, 4738, 4740] HOOK {ok,5} in 18245 ms; slot 5 | EXIT code 253
+TRAP   n=651   first=[10545, 10547, 10548] HOOK {ok,5} in 38665 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+PROMPT n=325   first=[10545, 10547, 10548] HOOK {ok,5} in 9248 ms; slot 5
+TRAP   n=326   first=[15199, 15200, 15212] HOOK {ok,5} in 28945 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+TRAP   n=163   first=[15199, 15200, 15212] HOOK {ok,5} in 3159 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+PROMPT n=81    first=[15199, 15200, 15212] HOOK {ok,5} in 1463 ms; slot 5
+TRAP   n=82    first=[16169, 16190, 16192] HOOK {ok,5} in 1804 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+PROMPT n=41    first=[16169, 16190, 16192] HOOK {ok,5} in 1156 ms; slot 5
+TRAP   n=41    first=[16493, 16507, 16525] HOOK {ok,5} in 706 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+PROMPT n=20    first=[16493, 16507, 16525] HOOK {ok,5} in 277 ms; slot 5
+TRAP   n=21    first=[16697, 16698, 16707] HOOK {ok,5} in 491 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+TRAP   n=10    first=[16697, 16698, 16707] HOOK {ok,5} in 257 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+PROMPT n=5     first=[16697, 16698, 16707] HOOK {ok,5} in 184 ms; slot 5
+TRAP   n=5     first=[16714, 16716, 16718] HOOK {ok,5} in 115 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+PROMPT n=2     first=[16714, 16716] HOOK {ok,5} in 86 ms; slot 5
+TRAP   n=3     first=[16718, 16719, 16720] HOOK {ok,5} in 82 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+PROMPT n=1     first=[16718] HOOK {ok,5} in 51 ms; slot 5
+TRAP   n=2     first=[16719, 16720] HOOK {ok,5} in 78 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+TRAP   n=1     first=[16719] HOOK {ok,5} in 54 ms; slot 5 | EXIT code 254 |                                kind => indirect_call_type_mismatch, |                                ctx =>
+RESULT [16719]

@@ -1,0 +1,12 @@
+G2.1 lua_reactor  PASS RESULT phase=build to_residency_ms=14311 requests=2205 functions=224 compiled=224 left_out=0 quality=full precompile_ms=30287 bytes=4463785 | RESULT phase=boot preload=ok preload_us=88690 request1_entered=1 request1_reentered=5 compiled_here=0
+G2.1 qjs_reactor  PASS RESULT phase=build to_residency_ms=46546 requests=4486 functions=264 compiled=264 left_out=0 quality=full precompile_ms=85902 bytes=12847065 | RESULT phase=boot preload=ok preload_us=308351 request1_entered=1 request1_reentered=0 compiled_here=0
+G2.1 py_reactor   PASS RESULT phase=build to_residency_ms=64052 requests=3259 functions=897 compiled=897 left_out=0 quality=full precompile_ms=146409 bytes=19343725 | RESULT phase=boot preload=ok preload_us=599806 request1_entered=1 request1_reentered=0 compiled_here=0
+G2.2 preload/load qjs_reactor      ab 1.007 ba 1.008
+G2.2 preload/load py_reactor       ab 1.002 ba 1.007
+pathbench inst_small null          ab 1.026 ba 0.997
+pathbench inst_small               ab 1.004 ba 1.011
+pathbench call-fac-10 null         ab 1.000 ba 0.997
+pathbench call-fac-10              ab 0.992 ba 1.003
+realbench qjs off null             ab 1.001 ba 0.999
+realbench qjs off                  ab 1.005 ba 1.003
+done

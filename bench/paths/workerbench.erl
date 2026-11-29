@@ -110,6 +110,8 @@ main(["coldnode", Adapter, Dir, State, Strategy]) ->
     coldnode(Adapter, Dir, State, Strategy);
 main(["coldnode", Adapter, Dir, State, Strategy, Which]) ->
     coldnode(Adapter, Dir, State, Strategy, Which);
+main(["aot", Adapter, Phase, Unit]) ->
+    aot(Adapter, Phase, filename:absname(Unit));
 main(["workloads", Adapter]) ->
     workloads(Adapter);
 main(["steady", Adapter, Arm, N, Floor]) ->
@@ -960,6 +962,73 @@ coldnode(Adapter, Dir, State, Strategy, Which) ->
     ok = wasm_script_worker:stop(Wk),
     say_box("at end"),
     init:stop().
+
+%% Compiled code built ahead of time, for a reactor worker. `build' drives a
+%% compiled worker until its module is resident, asks the tier what it
+%% compiled, and writes a unit of exactly that; `boot', in a fresh VM, loads
+%% the unit before the worker starts and serves one request, which must run
+%% compiled with nothing compiled on this node. One VM per phase:
+%%
+%%     erl ... -run workerbench main aot qjs_reactor build /tmp/qjs.unit
+%%     erl ... -run workerbench main aot qjs_reactor boot /tmp/qjs.unit
+aot(Adapter, Phase, Unit) ->
+    say_box("at start"),
+    {ok, _} = application:ensure_all_started(wasm),
+    Root = "/tmp/workerbench_root",
+    _ = os:cmd("rm -rf " ++ Root),
+    ok = filelib:ensure_path(Root),
+    application:unset_env(wasm, code_cache_dir),
+    application:set_env(wasm, snapshot_dir, image_dir(Adapter)),
+    {ok, _} = wasm_worker_reaper:start_link(#{scratch => Root}),
+    {Mod, Path, _} = arm(Adapter, "metered"),
+    Guest = guest(Adapter, Path),
+    {_, _, Compiled} = arm(Adapter, "compiled"),
+    Wl = workload(Adapter, w),
+    io:format("# ~s aot ~s unit=~ts~n", [Adapter, Phase, Unit]),
+    aot_phase(Phase, Unit, Mod, Guest, Compiled, Wl, Adapter),
+    say_box("at end"),
+    init:stop().
+
+aot_phase("build", Unit, Mod, Guest, Compiled, Wl, Adapter) ->
+    Wk = start_floor(Mod, Guest, Compiled, floor_for(Adapter)),
+    ok = wasm_jit:reset_counts(),
+    T0 = erlang:monotonic_time(millisecond),
+    {Reqs, Ms} = to_residency(Wk, Wl, "serve", T0),
+    ok = wasm_script_worker:stop(Wk),
+    [{_, {{sha256, Hash}, _}, _} | _] = wasm_code_slots:resident(),
+    {ok, Fs} = wasm_jit:compiled_functions({wasm_module, Hash}),
+    Q = maps:get(compile_quality, Compiled, full),
+    T1 = erlang:monotonic_time(millisecond),
+    {ok, Bin, Info} = wasm:precompile({wasm_module, Hash},
+                                      #{functions => Fs, quality => Q}),
+    Build = erlang:monotonic_time(millisecond) - T1,
+    ok = file:write_file(Unit, Bin),
+    io:format("RESULT phase=build to_residency_ms=~b requests=~b functions=~b "
+              "compiled=~b left_out=~b quality=~s precompile_ms=~b bytes=~b~n",
+              [Ms, Reqs, length(Fs), maps:get(compiled, Info),
+               maps:get(left_out, Info), Q, Build, byte_size(Bin)]);
+%% The load alone, of the same unit, for what `wasm:preload/1' adds to it.
+aot_phase("loadonly", Unit, _Mod, _Guest, _Compiled, _Wl, _Adapter) ->
+    {ok, Bin} = file:read_file(Unit),
+    T0 = erlang:monotonic_time(microsecond),
+    {ok, #{slot := Slot, beam := Beam}} = wasm_unit_file:decode(Bin),
+    Name = wasm_code_slots:slot_module(Slot + 1),
+    {module, Name} = code:load_binary(Name, "wasm_generated", Beam),
+    Us = erlang:monotonic_time(microsecond) - T0,
+    io:format("RESULT phase=loadonly load_us=~b~n", [Us]);
+aot_phase("boot", Unit, Mod, Guest, Compiled, Wl, Adapter) ->
+    {ok, _} = file:read_file(Unit),
+    T0 = erlang:monotonic_time(microsecond),
+    Loaded = wasm:preload(Unit),
+    LoadUs = erlang:monotonic_time(microsecond) - T0,
+    Wk = start_floor(Mod, Guest, Compiled, floor_for(Adapter)),
+    ok = wasm_jit:reset_counts(),
+    ok = strict(Wl, wasm_script_worker:run(Wk, maps:with([source, context], Wl))),
+    #{entered := E, reentered := R, compiled := C} = wasm_jit:counts(),
+    ok = wasm_script_worker:stop(Wk),
+    io:format("RESULT phase=boot preload=~p preload_us=~b request1_entered=~b "
+              "request1_reentered=~b compiled_here=~b~n",
+              [Loaded, LoadUs, E, R, C]).
 
 %% Drive until the module is resident, one of two ways.
 to_residency(Wk, Wl, Strategy, T0) ->

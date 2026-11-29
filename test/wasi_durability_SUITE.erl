@@ -27,7 +27,8 @@ all() ->
      sync_open_flags_are_refused,
      sync_descriptor_flags_are_refused,
      a_long_stream_write_reaches_the_file_whole,
-     fd_allocate_reserves_the_space].
+     fd_allocate_reserves_the_space,
+     fd_advise_checks_the_descriptor].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -162,6 +163,18 @@ fd_allocate_reserves_the_space(Config) ->
           ?assertEqual(?EFBIG, call(I, ~"allocate", [Fd, -1, 1])),
           ok = wasm:destroy(I)
       end).
+
+%% `fd_advise' is advice and changes nothing, but a descriptor that is not
+%% open is `EBADF', as for every other call. It answered `ESUCCESS' for any
+%% number at all.
+fd_advise_checks_the_descriptor(Config) ->
+    I = p1(Config, write),
+    Fd = open(I, ~"db", ?OFLAGS_CREAT, -1, 0),
+    ?assertEqual(?ESUCCESS, call(I, ~"advise", [Fd, 0, 100, 0])),
+    ?assertEqual(?EBADF, call(I, ~"advise", [Fd + 100, 0, 100, 0])),
+    ?assertEqual(?ESUCCESS, call(I, ~"close", [Fd])),
+    ?assertEqual(?EBADF, call(I, ~"advise", [Fd, 0, 100, 0])),
+    ok = wasm:destroy(I).
 
 %% The bytes of disk a file holds, which a sparse file does not.
 allocated(Path) ->
@@ -410,6 +423,8 @@ p1_module() -> ~"""
     (func $fd_close (param i32) (result i32)))
   (import "wasi_snapshot_preview1" "fd_allocate"
     (func $fd_allocate (param i32 i64 i64) (result i32)))
+  (import "wasi_snapshot_preview1" "fd_advise"
+    (func $fd_advise (param i32 i64 i64 i32) (result i32)))
   (import "wasi_snapshot_preview1" "fd_fdstat_get"
     (func $fd_fdstat_get (param i32 i32) (result i32)))
   (import "wasi_snapshot_preview1" "fd_fdstat_set_flags"
@@ -436,6 +451,10 @@ p1_module() -> ~"""
   (func (export "allocate") (param $fd i32) (param $off i64) (param $len i64)
         (result i32)
     (call $fd_allocate (local.get $fd) (local.get $off) (local.get $len)))
+  (func (export "advise") (param $fd i32) (param $off i64) (param $len i64)
+        (param $advice i32) (result i32)
+    (call $fd_advise (local.get $fd) (local.get $off) (local.get $len)
+                     (local.get $advice)))
   (func (export "fdstat") (param $fd i32) (result i32)
     (call $fd_fdstat_get (local.get $fd) (i32.const 64)))
   (func (export "set_flags") (param $fd i32) (param $flags i32) (result i32)

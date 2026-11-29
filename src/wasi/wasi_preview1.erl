@@ -386,9 +386,14 @@ handle(path_filestat_set_times, Ctx,
                  end
              end);
 
-%% Advisory only.
-handle(fd_advise, _Ctx, _Args, _Config, _St) ->
-    {errno, ?ESUCCESS};
+%% Advisory, and nothing here acts on the advice. The descriptor is still
+%% checked, as for every other call on one: this answered `ESUCCESS' for a
+%% descriptor that was closed or never opened.
+handle(fd_advise, _Ctx, [Fd, _Offset, _Len, _Advice], _Config, St) ->
+    with_fd(St, Fd, ?RIGHT_FD_ADVISE,
+            fun(#wasi_fd{type = file}) -> {errno, ?ESUCCESS};
+               (_) -> {errno, ?EBADF}
+            end);
 
 %% What the guest is promised by `fd_allocate' is that a later write inside
 %% the range will not fail for want of space. The space is reserved, and the

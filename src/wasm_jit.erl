@@ -304,9 +304,10 @@ entry_1(Inst, Limits, Entry) ->
 %% costs more than what it keys. `code_slot/1` is one `atomics:get`, so noticing
 %% that the slot changed is cheaper than rebuilding.
 %%
-%% `Entry` is in the key because there are two of them: `wasm_exec:call/5` lets
-%% an escaping exception through and `call_toplevel/5` converts it, and handing
-%% back the wrong one would change what a trap does.
+%% `Entry` is in the key because the closure interprets through it when a
+%% function is not compiled, so a caller that passed another must not be handed
+%% this one. `wasm` passes one, `wasm_exec:call/5`, and turns an exception that
+%% escapes it into an error itself, whichever tier ran.
 cached_entry(#inst{entry_key = K} = Inst, Slot, Entry) when K =/= undefined ->
     case get(K) of
         {Slot, Entry, Fun} -> Fun;

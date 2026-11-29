@@ -621,14 +621,16 @@ call_nested(Inst, Name, Args) ->
 %% and tables mutated on a path that then trapped are not committed, which is
 %% the behaviour an embedder can actually reason about.
 invoke(Inst, Idx, Args, Opts) ->
-    invoke_with(fun wasm_exec:call_toplevel/5, Inst, Idx, Args, Opts).
+    invoke_with(outermost, Inst, Idx, Args, Opts).
 
-%% The nested form differs only in which entry point it uses: `call/5' lets an
-%% escaping exception through as a throw, `call_toplevel/5' converts it.
+%% The nested form differs only in what an exception that nothing caught does:
+%% here it goes on as a throw, into the instance that called, where a
+%% `try_table' may catch it; from `invoke/4' it becomes the error the embedder
+%% receives (`invoke_at/6').
 invoke_nested(Inst, Idx, Args, Opts) ->
-    invoke_with(fun wasm_exec:call/5, Inst, Idx, Args, Opts).
+    invoke_with(nested, Inst, Idx, Args, Opts).
 
-invoke_with(Entry, Inst, Idx, Args, Opts) ->
+invoke_with(Mode, Inst, Idx, Args, Opts) ->
     %% Depth is counted per process, not per instance. A host import may call
     %% back into the instance that called it, or into another one, and either
     %% way the outer interpreter's locals, operand stack and frames hold
@@ -640,12 +642,12 @@ invoke_with(Entry, Inst, Idx, Args, Opts) ->
     %% comparison against `undefined` and no atomics at all.
     case Depth =:= 0 andalso Inst#inst.leases =/= undefined of
         false ->
-            invoke_at(Entry, Inst, Idx, Args, Opts, Depth);
+            invoke_at(Mode, Inst, Idx, Args, Opts, Depth);
         true ->
-            leased_invoke(Entry, Inst, Idx, Args, Opts, Depth)
+            leased_invoke(Mode, Inst, Idx, Args, Opts, Depth)
     end.
 
-leased_invoke(Entry, Inst, Idx, Args, Opts, Depth) ->
+leased_invoke(Mode, Inst, Idx, Args, Opts, Depth) ->
     case wasm_instance:enter_call(Inst) of
         {error, Why} ->
             %% The depth was already taken, and refusing here leaves without
@@ -655,13 +657,13 @@ leased_invoke(Entry, Inst, Idx, Args, Opts, Depth) ->
                         ~"the instance is being captured or destroyed",
                         #{state => Why})};
         ok ->
-            try invoke_at(Entry, Inst, Idx, Args, Opts, Depth)
+            try invoke_at(Mode, Inst, Idx, Args, Opts, Depth)
             after
                 ok = wasm_instance:leave_call(Inst)
             end
     end.
 
-invoke_at(Entry, Inst, Idx, Args, Opts, Depth) ->
+invoke_at(Mode, Inst, Idx, Args, Opts, Depth) ->
     Limits = maps:merge(Inst#inst.limits, Opts),
     %% Held for the whole outermost execution, so a collection running in
     %% another process cannot free what this one is holding in an operand stack
@@ -686,11 +688,14 @@ invoke_at(Entry, Inst, Idx, Args, Opts, Depth) ->
     %% 70% on QuickJS while the synthetic loop measured nothing, and a "is this
     %% callee compiled?" test inside `do_call/4' is exactly that kind of change.
     %% See `test/audit/PERF.md'.
-    Entry1 = case Depth of 0 -> wasm_jit:entry(Inst, Limits, Entry); _ -> Entry end,
+    Entry = case Depth of
+                0 -> wasm_jit:entry(Inst, Limits, fun wasm_exec:call/5);
+                _ -> fun wasm_exec:call/5
+            end,
     try
         settle(Inst, wasm_error:capture(
           fun() ->
-              {ok, Results, Mut0} = Entry1(Inst, Mut, Idx, Args, Limits),
+              {ok, Results, Mut0} = Entry(Inst, Mut, Idx, Args, Limits),
               %% At depth zero the call has returned and the operand stack is
               %% empty, so the roots are exactly the globals, the tables, the
               %% passive element segments, the results about to be handed back,
@@ -711,6 +716,14 @@ invoke_at(Entry, Inst, Idx, Args, Opts, Depth) ->
           end,
           #{func => Idx}))
     catch
+        %% No handler caught it, and this is the embedder's own call, so it
+        %% becomes the error the embedder receives. Here and not in either
+        %% tier, because both let it through and only this frame knows the
+        %% call came from the embedder rather than from another instance. The
+        %% state at the throw is in the checkpoint, and settling stores it, as
+        %% it stores what a trapped call wrote.
+        throw:{wasm_exception, Exn} when Mode =:= outermost ->
+            settle(Inst, uncaught(Inst, Idx, Exn));
         %% A wasm exception on its way to an enclosing `try_table' escapes
         %% rather than returning, and leaves the store just as a trap does.
         Class:Reason:Stack ->
@@ -732,6 +745,17 @@ invoke_at(Entry, Inst, Idx, Args, Opts, Depth) ->
             collect_now -> collect_committed(Heap)
         end
     end.
+
+%% An exception no handler caught, as the error value `call/3' answers. Its
+%% values are pinned: they leave the runtime's sight in the error, exactly as a
+%% call's results would, and nothing else would keep them alive.
+uncaught(#inst{heap = Heap}, Idx, #exn{values = Vs}) ->
+    wasm_error:capture(
+      fun() ->
+          [ok = wasm_heap:pin(Heap, V) || V <- Vs],
+          wasm_error:trap(uncaught_exception, #{values => Vs})
+      end,
+      #{func => Idx}).
 
 %% Collecting with the store to ourselves, from committed state. Every
 %% instance's `#mut{}` has been written back by now, so there is nothing in

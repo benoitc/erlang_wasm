@@ -1,0 +1,27 @@
+{
+ "base": {
+  "tree": "/Users/benoitc/bench-shared/exc/gates/ew-base",
+  "commit": "cafcc305d3d5b0f0f51f199da051e76731df13ee",
+  "src_sha256": "8190de0678a676ac31d1dcedb8f1d614085b458843fd2047e2c6836fce335aa7",
+  "abi": 20,
+  "bench": {
+   "benchlib": "80222c2505530f8634cbb01dcd578f68375eeab05664978e3519d05a6172c717",
+   "pathbench": "3313703b5e4a17bb5b9c3b17e21cde8c272cade2a1fb422194c8bfd8f451ba1d"
+  }
+ },
+ "change": {
+  "tree": "/Users/benoitc/bench-shared/exc/gates/ew-change",
+  "commit": "a7896c4627a5bafad88c60d030dd62dd27d22fb1",
+  "src_sha256": "516ea5f9ae236827b9510b9380be400a74f97fb796e0e413fa341a8ad6039b32",
+  "abi": 20,
+  "bench": {
+   "benchlib": "80222c2505530f8634cbb01dcd578f68375eeab05664978e3519d05a6172c717",
+   "pathbench": "3313703b5e4a17bb5b9c3b17e21cde8c272cade2a1fb422194c8bfd8f451ba1d"
+  }
+ },
+ "machine": "Darwin mini01 27.0.0 Darwin Kernel Version 27.0.0: Tue Aug 11 21:06:40 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T6050 arm64",
+ "otp": "29",
+ "diff": "src/wasm.erl      |  48 ++++++++++++++++------\n src/wasm_exec.erl | 121 ++++++++++++++++++++++++++++++++++++------------------\n src/wasm_jit.erl  |   7 ++--\n 3 files changed, 122 insertions(+), 54 deletions(-)",
+ "started": "2026-11-29 23:37:46",
+ "load5_at_start": 2.22
+}

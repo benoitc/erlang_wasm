@@ -11460,3 +11460,88 @@ In the suites, a function reading three blocks of a 2 MiB memory a hundred
 times called the miss function 300 times on 0.14.0 and once on the change,
 for a memory the module defines and for one it imports
 (`wasm_paged_memory_SUITE`).
+
+## Exceptions that cross compiled frames, on the call path (2026-11-29)
+
+An exception that left compiled frames was put back into the interpreter's
+unwinding with the state from before the call, so what the compiled frames
+and their callees had changed in the instance record was lost, and an
+exception that left a compiled outermost export raised in the caller. The
+fix keeps the state the exception carried and converts an uncaught one at the
+outermost call, whichever tier ran it. Everything it adds runs only once
+something has thrown: catch clauses in `wasm_exec:do_call/4`,
+`interpreted_call/4`, `call_host/3`, `foreign_call/5` and `indirect_out/9`, a
+checkpoint as an exception leaves an interpreted invocation, and a catch
+clause in `wasm:invoke_at/6`, which no longer runs the interpreter through
+`wasm_exec:call_toplevel/5`. `do_call/4` is on the dispatch path, so the
+question is whether the paths that run when nothing throws moved. It also
+closes one of the two gaps "`max_depth` did not survive a tier boundary"
+left open: a call into another instance through a table now stores the
+mutations the callee made before it threw.
+
+**Method.** Base `cafcc30` (`main` after #177), change `a7896c4`, the head
+of the branch with both fixes, each built by `git archive` into its own tree
+with the same `rebar.lock`. Both trees run the same harness (`benchlib`,
+`pathbench`), which the script checks by hash and records in
+`manifest.json` with a hash of each tree's sources. Every run is a fresh
+emulator on the Mac mini. Six pairs per ordering, base first and change
+first, interleaved; a null set (base against base) before each arm; a run
+counts only if the 5-minute load average was below 8 when it started and
+when it ended. A run's value is the lowest of its five rounds. The driver is
+`test/audit/raw/exceptions-tier/gates.py`; its `selftest` refuses a failed
+run and a run at high load, and accepts a healthy one.
+
+**The dispatch path, by its instructions.** `AGENTS.md` sends a change to
+`do_call/4` through `realbench` on QuickJS, because three such changes cost
+about 70% there while the synthetic loop saw nothing. Here the BEAM assembly
+answers that question directly. `asm.py` builds `wasm_exec` and `wasm` from
+both commits with `erlc -S` and compares them function by function, label
+numbers and source lines taken out (`asm.txt`): `run/3` and `branch/3` are
+the same, and `do_call/4` differs only in the call its exception handler
+makes. A call that does not throw runs the instructions it ran before, so
+`realbench` would time the same code twice, and it was dropped, with the
+maintainer's agreement, before anything was measured. What does change on a
+path that does not throw is a `try` in `indirect_out/9` and one stack slot
+and one jump in `wasm:invoke_at/6`; `interpreted_call/4`, `call_host/3` and
+`foreign_call/5` change only inside their handlers. The gates time those
+calls.
+
+**Gates, written before measuring.** Median of the paired ratios, change
+over base, in each ordering; both must pass. Null: 0.95 to 1.05 and neither
+side bimodal, rerun at most three times, then inconclusive.
+
+| gate | arm | limit |
+| --- | --- | --- |
+| G3 | `pathbench call` (`call-fac-10`), the outermost call | at or below 1.03 |
+| G4 | `pathbench call_host`, a call through a host import | at or below 1.03 |
+| G5 | `pathbench call_foreign` and `call_foreign_compiled` | at or below 1.03 |
+
+| arm | null (base / base) | change / base | base | change |
+| --- | --- | --- | ---: | ---: |
+| `pathbench call` | 0.994 / 1.007 | **0.999 / 0.993** | 809.8 ns | 808.3 ns |
+| `pathbench call_host`, six pairs | 0.972 / 0.950 failed, then 1.017 / 0.955 | 1.053 / 1.022, failed | 283.2 ns | 294.7 ns |
+| `pathbench call_host`, twelve pairs | 1.021 / 0.996 | **0.991 / 1.018** | 277.8 ns | 276.0 ns |
+| `pathbench call_foreign` | 0.976 / 0.990 | **1.027 / 1.028** | 375.4 ns | 388.4 ns |
+| `pathbench call_foreign_compiled` | 0.985 / 1.014 | **1.010 / 0.986** | 523.1 ns | 518.0 ns |
+
+**What it says.** G3 and both G5 arms pass. G4 failed its first run in one
+ordering, 1.053, while its own first null failed at 0.950 and single pairs
+inside its nulls ranged from 0.888 to 1.138: at 280 ns a call, six pairs do
+not resolve 3% on this arm, and the instructions on its path did not change.
+A confirmation run was declared before it was made, with the maintainer's
+agreement, and taken as final whichever way it went: the same trees, a null
+first, twelve pairs per ordering, the same limit (`confirm_g4.py`). It
+passes, 0.991 / 1.018. `call_foreign` at 1.027 / 1.028 is the closest to its
+limit; the change there is the store of the callee's state, which runs in
+the handler, and a `try` that `indirect_out/9` gained, which that arm does
+not take.
+
+The branch was rebased onto #178 after these runs. That merge changes only
+`src/wasi/` and `include/wasi.hrl`, so `wasm_exec`, `wasm` and `wasm_jit`, the
+modules timed here, are the same bytes in the measured commit and in the
+pull request; `asm.txt` is taken from the pull request's own commits.
+
+**Raw.** `test/audit/raw/exceptions-tier/`: `gates.py`, `confirm_g4.py`,
+`asm.py` with `asm.txt`, `manifest.json`, `results.json` and
+`confirm-g4.json` with every pair, its loads and attempts, and
+`summary.txt`, what the first run printed.

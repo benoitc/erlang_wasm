@@ -266,6 +266,33 @@ stores, globals, direct and indirect calls, bulk memory (`memory.copy`, `fill`, 
 `data.drop`), all float instructions and all SIMD instructions. It does not
 handle exceptions, the garbage-collected types, or 64-bit memories.
 
+**A module that uses exceptions is compiled in part.** A C or C++ guest built
+with WebAssembly exceptions (for `setjmp`/`longjmp` or C++ `throw`) is an
+example. The functions that hold `try_table`, `throw` or `throw_ref` stay
+interpreted and the others can be compiled, so an exception often passes
+through compiled functions between the `throw` and the `try_table` that
+catches it. You can rely on it behaving as it does interpreted:
+
+- The handler sees the instance as it was at the `throw`: its globals, the
+  size of a memory that grew, and which data and element segments were
+  dropped. Linear memory and tables are written in place, so their changes
+  are kept too.
+- An instance that the exception left, through an import or through a
+  table, keeps what it changed before the `throw`.
+- An exception that nothing catches is the same error value in both tiers,
+  and the instance keeps what was done before it, as it does after a trap:
+
+  ```erlang
+  {error, #{class := trap, kind := uncaught_exception,
+            ctx := #{values := Values}}} = wasm:call(I, ~"run", []).
+  ```
+
+- An exception still travels out of a function another module imports, or
+  out of a host function, to a handler in the caller.
+
+`wasm_exception_SUITE`'s `compiled_frames` group runs each of these in both
+tiers and checks that the compiled run entered compiled code.
+
 **A mutable global that is imported or exported costs more to use.** Another
 module can see it, so it is stored as a shared cell instead of a plain value,
 and compiled code reads and writes it through a table lookup: a read costs

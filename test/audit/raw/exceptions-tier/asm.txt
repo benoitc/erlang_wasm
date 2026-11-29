@@ -1,0 +1,247 @@
+base   src eeeea5be53 include ef8740ed7c
+change src 4602d7abb6 include ef8740ed7c
+wasm_exec  run/3                same
+wasm_exec  branch/3             same
+wasm_exec  do_call/4            2 lines differ
+    -    {call_last,3,{f,_},12}. % throw_exn/3
+    +    {call_last,3,{f,_},12}. % left_compiled/3
+wasm_exec  interpreted_call/4   18 lines differ
+    +    {move,{x,1},{y,5}}.
+    -    {test_heap,11,2}.
+    +    {test_heap,11,0}.
+    -                   {x,2},
+    +                   {x,0},
+    -    {get_tuple_element,{x,1},1,{x,0}}.
+    -    {move,{y,3},{x,1}}.
+    -    {call_last,3,{f,_},6}. % throw_exn/3
+    +    {move,{y,3},{y,4}}.
+    +    {trim,4,2}.
+    +    
+    +    {call,1,{f,_}}. % resumed/1
+    +    {'%',{var_info,{x,0},[{type,{t_tuple,10,true,#{1 => {t_atom,[st]}}}}]}}.
+    +    {get_tuple_element,{y,1},1,{x,1}}.
+    +    {move,{x,0},{x,2}}.
+    +    {move,{x,1},{x,0}}.
+    +    {move,{y,0},{x,1}}.
+    +    {call_last,3,{f,_},2}. % throw_exn/3
+wasm_exec  call_host/3          20 lines differ
+    -    {move,{x,1},{x,0}}.
+    +    {init_yregs,{list,[{y,0},{y,3},{y,5},{y,7}]}}.
+    +    {move,{y,4},{x,0}}.
+    +    
+    +    {call_ext,1,{extfunc,wasm_instance,published,1}}.
+    +    {get_tuple_element,{y,6},4,{x,1}}.
+    +    {test,is_tagged_tuple,{f,_},[{x,1},24,{atom,inst}]}.
+    +    {get_tuple_element,{x,1},2,{x,1}}.
+    +    {swap,{x,0},{x,1}}.
+    +    {init_yregs,{list,[{y,6}]}}.
+    +    
+    +    {call_ext,2,{extfunc,erlang,put,2}}.
+    +    {move,{y,8},{x,0}}.
+    +    {jump,{f,_}}.
+    +  {label,_}.
+    +    {move,{x,0},{x,1}}.
+    +    {move,{y,6},{x,0}}.
+    +    {init_yregs,{list,[{y,6},{y,8}]}}.
+    +    
+    +    {call,2,{f,_}}. % '-inlined-checkpoint/2-'/2
+wasm_exec  foreign_call/5       24 lines differ
+    +    {move,{x,1},{y,6}}.
+    -    {test_heap,11,2}.
+    +    {move,{y,0},{x,1}}.
+    +    {move,{y,5},{x,0}}.
+    +    {move,{y,1},{y,5}}.
+    +    {move,{y,2},{y,4}}.
+    +    {trim,3,4}.
+    +    
+    +    {call,2,{f,_}}. % left_callee/2
+    +    {test,is_eq_exact,{f,_},[{x,0},{atom,ok}]}.
+    +    {test_heap,11,0}.
+    -                   {tr,{y,2},{t_tuple,10,true,#{1 => {t_atom,[st]}}}},
+    +                   {tr,{y,1},{t_tuple,10,true,#{1 => {t_atom,[st]}}}},
+    -                   {list,[2,{y,1}]}}.
+    -    {get_tuple_element,{x,1},1,{x,0}}.
+    -    {move,{y,3},{x,1}}.
+    -    {call_last,3,{f,_},7}. % throw_exn/3
+    +                   {list,[2,{y,2}]}}.
+    +    {get_tuple_element,{y,3},1,{x,0}}.
+    +    {move,{y,0},{x,1}}.
+    +    {call_last,3,{f,_},4}. % throw_exn/3
+    +    
+    +    {badmatch,{x,0}}.
+    +  {label,_}.
+wasm_exec  indirect_out/9       95 lines differ
+    -    {move,{x,5},{y,4}}.
+    -    {move,{x,1},{y,5}}.
+    -    {move,{x,0},{y,6}}.
+    +    {move,{x,1},{y,4}}.
+    +    {move,{x,0},{y,5}}.
+    +    {move,{x,5},{y,6}}.
+    -    {get_tuple_element,{x,0},2,{y,6}}.
+    +    {get_tuple_element,{x,0},2,{y,2}}.
+    -    {get_tuple_element,{x,0},1,{y,2}}.
+    -    {trim,2,5}.
+    -    {move,{y,0},{x,0}}.
+    -    .
+    +    {get_tuple_element,{x,0},1,{y,1}}.
+    +    {move,{y,1},{x,0}}.
+    +    
+    -    {make_fun3,{f,_},0,0,{x,1},{list,[{y,2},{y,4},{y,0},{x,0}]}}.
+    -    {move,{x,0},{y,4}}.
+    +    {make_fun3,{f,_},0,0,{x,1},{list,[{y,6},{y,2},{y,1},{x,0}]}}.
+    +    {move,{x,0},{y,2}}.
+    +    {'try',{y,6},{f,_}}.
+    +    {move,{y,3},{x,0}}.
+    +    {init_yregs,{list,[{y,3}]}}.
+    +    
+    +    {call,2,{f,_}}. % with_depth/2
+    +    {try_end,{y,6}}.
+    +    {test,is_tagged_tuple,{f,_},[{x,0},3,{atom,ok}]}.
+    +    {get_tuple_element,{x,0},1,{y,6}}.
+    +    {get_tuple_element,{x,0},2,{x,2}}.
+    +    {move,{y,2},{x,1}}.
+    -    {init_yregs,{list,[{y,1},{y,2}]}}.
+    -    .
+    -    {call,2,{f,_}}. % with_depth/2
+    -    {test,is_tagged_tuple,{f,_},[{x,0},3,{atom,ok}]}.
+    -    {get_tuple_element,{x,0},1,{y,2}}.
+    -    {get_tuple_element,{x,0},2,{x,2}}.
+    -    {move,{y,4},{x,1}}.
+    -    {move,{y,0},{x,0}}.
+    -    {move,{y,2},{y,4}}.
+    -    {trim,3,2}.
+    -    .
+    +    {move,{y,4},{y,5}}.
+    +    {trim,5,2}.
+    +    
+    +  {label,_}.
+    +    {try_case,{y,6}}.
+    +    {move,{x,1},{y,6}}.
+    +    {test,is_eq_exact,
+    +          {f,_},
+    +          [{tr,{x,0},{t_atom,[error,exit,throw]}},{atom,throw}]}.
+    +    {test,is_tagged_tuple,{f,_},[{x,1},2,{atom,wasm_exception}]}.
+    +    {move,{y,2},{x,1}}.
+    +    {move,{y,1},{x,0}}.
+    +    {init_yregs,{list,[{y,1},{y,2}]}}.
+    +    
+    +    {call,2,{f,_}}. % left_callee/2
+    +    {test,is_eq_exact,{f,_},[{x,0},{atom,ok}]}.
+    +    {test,is_tagged_tuple,{f,_},[{y,5},24,{atom,inst}]}.
+    +    {get_tuple_element,{y,5},2,{x,0}}.
+    +    {move,{y,4},{x,1}}.
+    +    {trim,6,1}.
+    +    
+    +    {call_ext,2,{extfunc,erlang,put,2}}.
+    +    {move,{y,0},{x,0}}.
+    +    
+    +    {call_ext_last,1,{extfunc,erlang,throw,1},1}.
+    +  {label,_}.
+    +    {bif,raise,{f,_},[{x,2},{x,1}],{x,0}}.
+    -    {move,{y,4},{x,3}}.
+    -    {move,{y,5},{x,1}}.
+    +    {move,{y,4},{x,1}}.
+    +    {move,{y,6},{x,3}}.
+    -    {move,{y,6},{x,0}}.
+    -    .
+    +    {move,{y,5},{x,0}}.
+    +    
+    -    {move,{y,4},{x,3}}.
+    -    {move,{y,5},{x,1}}.
+    -    {move,{y,6},{x,0}}.
+    +    {move,{y,4},{x,1}}.
+    +    {move,{y,6},{x,3}}.
+    +    {move,{y,5},{x,0}}.
+    -    .
+    +    
+    -    .
+    +    
+    +    {try_case_end,{x,0}}.
+    +  {label,_}.
+    +    
+    +    {badrecord,{y,5}}.
+    +  {label,_}.
+    +    
+    -    .
+    +    
+    -    .
+    +    
+wasm       invoke_at/6          78 lines differ
+    -    {'%',{var_info,{x,0},[{type,{t_fun,5,any,any}}]}}.
+    +    {'%',{var_info,{x,0},[{type,{t_atom,[nested,outermost]}}]}}.
+    -    {allocate,11,6}.
+    -    {init_yregs,{list,[{y,0},{y,1},{y,2},{y,3},{y,4},{y,5}]}}.
+    +    {allocate,12,6}.
+    +    {init_yregs,{list,[{y,0},{y,1},{y,2},{y,3},{y,4},{y,5},{y,11}]}}.
+    -    {move,{x,3},{y,7}}.
+    +    {move,{x,2},{y,7}}.
+    -    {move,{x,2},{y,9}}.
+    -    {move,{x,0},{y,10}}.
+    +    {move,{x,0},{y,9}}.
+    +    {move,{x,3},{y,10}}.
+    -    {move,{y,10},{x,2}}.
+    -    {init_yregs,{list,[{y,10}]}}.
+    +    {move,{literal,fun wasm_exec:call/5},{x,2}}.
+    -    {move,{y,10},{x,0}}.
+    +    {move,{literal,fun wasm_exec:call/5},{x,0}}.
+    -    {'try',{y,10},{f,_}}.
+    +    {'try',{y,11},{f,_}}.
+    -               {list,[{y,8},{y,9},{y,7},{y,6},{x,0},{y,4},{y,0},{y,1}]}}.
+    +               {list,[{y,8},{y,7},{y,10},{y,6},{x,0},{y,4},{y,0},{y,1}]}}.
+    -    {put_map_assoc,{f,_},{literal,#{}},{x,1},1,{list,[{atom,func},{y,9}]}}.
+    -    {'try',{y,9},{f,_}}.
+    -    {init_yregs,{list,[{y,0},{y,1},{y,7}]}}.
+    +    {put_map_assoc,{f,_},{literal,#{}},{x,1},1,{list,[{atom,func},{y,7}]}}.
+    +    {'try',{y,10},{f,_}}.
+    +    {init_yregs,{list,[{y,0},{y,1}]}}.
+    -    {move,{x,0},{y,7}}.
+    -    {try_end,{y,9}}.
+    +    {move,{x,0},{y,10}}.
+    +    {jump,{f,_}}.
+    +  {label,_}.
+    +    {try_case,{y,10}}.
+    +    {move,{x,0},{y,0}}.
+    +    {move,{x,1},{y,1}}.
+    +    {move,{x,2},{y,10}}.
+    +    {test,is_eq_exact,
+    +          {f,_},
+    +          [{tr,{x,0},{t_atom,[error,exit,throw]}},{atom,throw}]}.
+    +    {test,is_tagged_tuple,{f,_},[{x,1},2,{atom,wasm_exception}]}.
+    +    {test,is_eq_exact,
+    +          {f,_},
+    +          [{tr,{y,9},{t_atom,[nested,outermost]}},{atom,outermost}]}.
+    +    {get_tuple_element,{x,1},1,{x,2}}.
+    +    {move,{y,7},{x,1}}.
+    +    {init_yregs,{list,[{y,0},{y,1},{y,7},{y,9},{y,10}]}}.
+    +    {move,{y,8},{x,0}}.
+    +    
+    +    {call,3,{f,_}}. % uncaught/3
+    +    {move,{x,0},{x,1}}.
+    +    {move,{y,8},{x,0}}.
+    +    {call,2,{f,_}}. % settle/2
+    +    {move,{x,0},{y,10}}.
+    +  {label,_}.
+    +    {try_end,{y,11}}.
+    -    {move,{y,7},{y,10}}.
+    -    {trim,10,1}.
+    +    {move,{y,10},{y,11}}.
+    +    {trim,11,1}.
+    -    {try_case,{y,9}}.
+    -    {move,{x,0},{y,1}}.
+    -    {move,{x,1},{y,7}}.
+    -    {move,{x,2},{y,9}}.
+    +    {init_yregs,{list,[{y,7},{y,9}]}}.
+    -    {move,{y,7},{x,1}}.
+    -    {move,{y,9},{x,2}}.
+    -    {move,{y,1},{x,0}}.
+    +    {move,{y,1},{x,1}}.
+    +    {move,{y,10},{x,2}}.
+    +    {move,{y,0},{x,0}}.
+    -    {try_case,{y,10}}.
+    -    {move,{x,1},{y,9}}.
+    -    {move,{x,2},{y,10}}.
+    +    {try_case,{y,11}}.
+    +    {move,{x,1},{y,10}}.
+    +    {move,{x,2},{y,11}}.
+    -    {trim,9,2}.
+    +    {trim,10,2}.

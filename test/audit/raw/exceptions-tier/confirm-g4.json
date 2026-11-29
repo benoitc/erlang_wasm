@@ -1,0 +1,881 @@
+{
+ "manifest": {
+  "base": {
+   "tree": "/Users/benoitc/bench-shared/exc/gates/ew-base",
+   "commit": "cafcc305d3d5b0f0f51f199da051e76731df13ee",
+   "src_sha256": "8190de0678a676ac31d1dcedb8f1d614085b458843fd2047e2c6836fce335aa7",
+   "abi": 20,
+   "bench": {
+    "benchlib": "80222c2505530f8634cbb01dcd578f68375eeab05664978e3519d05a6172c717",
+    "pathbench": "3313703b5e4a17bb5b9c3b17e21cde8c272cade2a1fb422194c8bfd8f451ba1d"
+   }
+  },
+  "change": {
+   "tree": "/Users/benoitc/bench-shared/exc/gates/ew-change",
+   "commit": "a7896c4627a5bafad88c60d030dd62dd27d22fb1",
+   "src_sha256": "516ea5f9ae236827b9510b9380be400a74f97fb796e0e413fa341a8ad6039b32",
+   "abi": 20,
+   "bench": {
+    "benchlib": "80222c2505530f8634cbb01dcd578f68375eeab05664978e3519d05a6172c717",
+    "pathbench": "3313703b5e4a17bb5b9c3b17e21cde8c272cade2a1fb422194c8bfd8f451ba1d"
+   }
+  },
+  "machine": "Darwin mini01 27.0.0 Darwin Kernel Version 27.0.0: Tue Aug 11 21:06:40 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T6050 arm64",
+  "otp": "29",
+  "diff": "src/wasm.erl      |  48 ++++++++++++++++------\n src/wasm_exec.erl | 121 ++++++++++++++++++++++++++++++++++++------------------\n src/wasm_jit.erl  |   7 ++--\n 3 files changed, 122 insertions(+), 54 deletions(-)",
+  "started": "2026-11-29 23:37:46",
+  "load5_at_start": 2.22
+ },
+ "pairs": 12,
+ "started": "2026-11-29 23:43:17",
+ "G4 pathbench call_host x12": {
+  "nulls": [
+   {
+    "ab": [
+     {
+      "base": {
+       "v": 271.3,
+       "l0": 2.53,
+       "l1": 2.53,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 285.1,
+       "l0": 2.53,
+       "l1": 2.53,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.0508661997788427
+     },
+     {
+      "base": {
+       "v": 281.5,
+       "l0": 2.53,
+       "l1": 2.53,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 280.5,
+       "l0": 2.53,
+       "l1": 2.53,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.9964476021314387
+     },
+     {
+      "base": {
+       "v": 282.6,
+       "l0": 2.53,
+       "l1": 2.53,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 262.4,
+       "l0": 2.53,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.9285208775654634
+     },
+     {
+      "base": {
+       "v": 265.6,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 279.5,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.0523343373493974
+     },
+     {
+      "base": {
+       "v": 285.4,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 276.0,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.9670637701471619
+     },
+     {
+      "base": {
+       "v": 280.2,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 287.3,
+       "l0": 2.55,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.0253390435403285
+     },
+     {
+      "base": {
+       "v": 262.4,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 309.4,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.1791158536585367
+     },
+     {
+      "base": {
+       "v": 283.2,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 284.5,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.004590395480226
+     },
+     {
+      "base": {
+       "v": 294.4,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 310.1,
+       "l0": 2.56,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.0533288043478262
+     },
+     {
+      "base": {
+       "v": 279.5,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 284.1,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.0164579606440072
+     },
+     {
+      "base": {
+       "v": 283.5,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 268.6,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.9474426807760142
+     },
+     {
+      "base": {
+       "v": 264.2,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 276.1,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.0450416351249054
+     }
+    ],
+    "ba": [
+     {
+      "base": {
+       "v": 292.7,
+       "l0": 2.53,
+       "l1": 2.53,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 275.0,
+       "l0": 2.53,
+       "l1": 2.53,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.9395285275025624
+     },
+     {
+      "base": {
+       "v": 277.7,
+       "l0": 2.53,
+       "l1": 2.53,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 265.7,
+       "l0": 2.53,
+       "l1": 2.53,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.9567879006121714
+     },
+     {
+      "base": {
+       "v": 265.9,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 278.0,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.0455058292591202
+     },
+     {
+      "base": {
+       "v": 265.0,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 264.8,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.999245283018868
+     },
+     {
+      "base": {
+       "v": 268.9,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 274.1,
+       "l0": 2.55,
+       "l1": 2.55,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.0193380438824844
+     },
+     {
+      "base": {
+       "v": 303.3,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 277.5,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.9149357072205736
+     },
+     {
+      "base": {
+       "v": 263.7,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 286.0,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.0845657944634055
+     },
+     {
+      "base": {
+       "v": 287.4,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 270.8,
+       "l0": 2.56,
+       "l1": 2.56,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.9422407794015311
+     },
+     {
+      "base": {
+       "v": 278.6,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 278.2,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.9985642498205312
+     },
+     {
+      "base": {
+       "v": 267.6,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 285.5,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 1.0668908819133034
+     },
+     {
+      "base": {
+       "v": 275.8,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 274.2,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.9941986947063088
+     },
+     {
+      "base": {
+       "v": 332.0,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "change": {
+       "v": 271.2,
+       "l0": 2.57,
+       "l1": 2.57,
+       "attempts": 1,
+       "counts": null
+      },
+      "ratio": 0.8168674698795181
+     }
+    ],
+    "median": {
+     "ab": 1.0208985020921677,
+     "ba": 0.99638147226342
+    },
+    "bimodal": {
+     "base": false,
+     "change": false
+    }
+   }
+  ],
+  "change": {
+   "ab": [
+    {
+     "base": {
+      "v": 267.3,
+      "l0": 2.57,
+      "l1": 2.57,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 264.3,
+      "l0": 2.57,
+      "l1": 2.57,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9887766554433222
+    },
+    {
+     "base": {
+      "v": 281.1,
+      "l0": 2.57,
+      "l1": 2.57,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 273.9,
+      "l0": 2.57,
+      "l1": 2.57,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.974386339381003
+    },
+    {
+     "base": {
+      "v": 276.8,
+      "l0": 2.57,
+      "l1": 2.57,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 266.4,
+      "l0": 2.57,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9624277456647398
+    },
+    {
+     "base": {
+      "v": 273.2,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 275.8,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.0095168374816985
+    },
+    {
+     "base": {
+      "v": 263.0,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 274.7,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.0444866920152092
+    },
+    {
+     "base": {
+      "v": 287.4,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 293.3,
+      "l0": 2.58,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.0205288796102994
+    },
+    {
+     "base": {
+      "v": 279.2,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 267.5,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9580945558739256
+    },
+    {
+     "base": {
+      "v": 276.8,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 275.0,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9934971098265896
+    },
+    {
+     "base": {
+      "v": 278.8,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 279.4,
+      "l0": 2.65,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.0021520803443327
+    },
+    {
+     "base": {
+      "v": 282.8,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 270.4,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9561527581329561
+    },
+    {
+     "base": {
+      "v": 266.9,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 276.1,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.0344698388909705
+    },
+    {
+     "base": {
+      "v": 294.0,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 283.0,
+      "l0": 2.66,
+      "l1": 2.68,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9625850340136054
+    }
+   ],
+   "ba": [
+    {
+     "base": {
+      "v": 283.8,
+      "l0": 2.57,
+      "l1": 2.57,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 270.2,
+      "l0": 2.57,
+      "l1": 2.57,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9520789288231148
+    },
+    {
+     "base": {
+      "v": 270.6,
+      "l0": 2.57,
+      "l1": 2.57,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 278.0,
+      "l0": 2.57,
+      "l1": 2.57,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.0273466371027347
+    },
+    {
+     "base": {
+      "v": 288.6,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 275.0,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9528759528759528
+    },
+    {
+     "base": {
+      "v": 269.6,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 297.3,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.1027448071216617
+    },
+    {
+     "base": {
+      "v": 301.8,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 304.3,
+      "l0": 2.58,
+      "l1": 2.58,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.0082836315440689
+    },
+    {
+     "base": {
+      "v": 270.7,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 295.8,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.0927225711119322
+    },
+    {
+     "base": {
+      "v": 268.3,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 267.3,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9962728289228475
+    },
+    {
+     "base": {
+      "v": 276.7,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 284.4,
+      "l0": 2.65,
+      "l1": 2.65,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.0278279725334296
+    },
+    {
+     "base": {
+      "v": 281.3,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 310.3,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.1030927835051547
+    },
+    {
+     "base": {
+      "v": 273.2,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 263.7,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9652269399707174
+    },
+    {
+     "base": {
+      "v": 283.4,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 296.3,
+      "l0": 2.66,
+      "l1": 2.66,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 1.0455187014820044
+    },
+    {
+     "base": {
+      "v": 283.1,
+      "l0": 2.68,
+      "l1": 2.68,
+      "attempts": 1,
+      "counts": null
+     },
+     "change": {
+      "v": 281.1,
+      "l0": 2.68,
+      "l1": 2.68,
+      "attempts": 1,
+      "counts": null
+     },
+     "ratio": 0.9929353585305546
+    }
+   ],
+   "median": {
+    "ab": 0.9911368826349558,
+    "ba": 1.0178151343234019
+   },
+   "bimodal": {
+    "base": false,
+    "change": false
+   }
+  },
+  "verdict": "pass"
+ },
+ "finished": "2026-11-29 23:43:57"
+}

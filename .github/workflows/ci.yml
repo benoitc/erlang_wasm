@@ -213,6 +213,38 @@ jobs:
     steps:
       - run: test "${{ needs.platforms.result }}" = success
 
+  # Windows has no POSIX shell for the NIF's build script, so the hook in
+  # `rebar.config' does not run there and the runtime uses the pure Erlang
+  # resolver. This job proves that build compiles and runs.
+  windows:
+    name: Windows
+    needs: compile
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          otp-version: ${{ env.OTP }}
+          rebar3-version: ${{ env.REBAR3 }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/rebar3
+            _build
+          key: ${{ runner.os }}-${{ runner.arch }}-rebar3-${{ env.OTP }}-${{ hashFiles('rebar.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-rebar3-${{ env.OTP }}-
+      - run: rebar3 compile
+      - name: Built without the NIF
+        run: test ! -e priv/wasi_file_nif.so
+      - name: Fetch the specification and WASI test suites
+        run: scripts/fetch-suites.sh
+      - name: Run the suites
+        run: rebar3 ct
+
   # wasmtime's own WASI 0.2 and 0.3 test programs, run as wasmtime's tests run
   # them. They are not vendored: `scripts/build-wasmtime-p2.sh' builds them
   # from wasmtime at a pinned tag, which takes a Rust toolchain and the better

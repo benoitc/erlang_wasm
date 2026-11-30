@@ -342,6 +342,12 @@ A trap stops the computation; it does not undo it.
   does not lose them when it unwinds the stack. `wasm_trap_effects_SUITE`
   checks each of these cases, and runs the ones about globals in both
   tiers.
+- One case still loses part of them, which is a known defect: a function of
+  another instance, reached through a table, that traps. That instance keeps
+  what it wrote to memory, to a table, to a cell and to a slot, but a global
+  of another type, the size its private memory grew to and a segment it
+  dropped are as they were before the call. Its state is stored when an
+  exception leaves such a function, not yet when a trap does.
 
 ## Roots that were not roots
 

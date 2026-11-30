@@ -75,6 +75,7 @@ specification. What they cover, and what they do not, is in
 
 | Area | Why |
 | --- | --- |
+| Keeping all that a function of another instance, reached through a table, changed before it trapped | not yet: a global that is not a 32- or 64-bit integer, the size its private memory grew to and a segment it dropped are lost, which the specification does not allow. That instance's state is stored when an exception leaves such a function, but not when a trap does. Its integer globals, memories and tables keep their writes ([What a trap does not undo](gc.md#what-a-trap-does-not-undo)) |
 | Shared-everything threads: `thread.spawn-ref`, `thread.spawn-indirect`, `thread.available-parallelism` | no engine runs them yet, and the specification and wasm-tools write them differently ([why](#shared-everything-threads)); a component that uses one is refused when it is linked, with `unsupported_canon_builtin` and the built-in's name |
 
 ## Caching compiled code

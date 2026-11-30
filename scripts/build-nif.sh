@@ -6,6 +6,9 @@
 # Erlang resolver. A missing C compiler must never fail the build, so this
 # script reports and exits 0.
 #
+# Set WASM_NIF=off to build without it, whatever this machine has: the library
+# and its stamp are removed, so the runtime uses the fallback.
+#
 # Set WASM_NIF_SANITIZE to build it under a sanitizer:
 #
 #   WASM_NIF_SANITIZE=address rebar3 compile
@@ -32,6 +35,12 @@ OS="$(uname -s)"
 SAN=""
 if [ -n "${WASM_NIF_SANITIZE:-}" ]; then
     SAN="-fsanitize=${WASM_NIF_SANITIZE} -fno-omit-frame-pointer -g -O1"
+fi
+
+if [ "${WASM_NIF:-}" = "off" ]; then
+    rm -f "$OUT" "$STAMP"
+    echo "wasm: WASM_NIF=off; pure Erlang fallback in use"
+    exit 0
 fi
 
 # A path with every symbolic link on it followed, without `readlink -f',

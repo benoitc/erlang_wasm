@@ -28,6 +28,21 @@ rebar3 compile
 scratch directory: an unchanged build starts nothing, and a changed flag,
 `erl`, source or library builds again. The NIF job in CI runs it.
 
+## Build without it
+
+The runtime works without the NIF, so there is always a build with no native
+code. Ask for it whatever the machine has:
+
+```sh
+WASM_NIF=off rebar3 compile
+```
+
+The script removes the library and its stamp, and `wasi_fs:backend()` then
+answers `fallback`. A build without a C compiler gets the same, with a line
+that says so. The hook in `rebar.config` runs the script only on the systems
+that have a POSIX shell (Linux, macOS, Solaris and the BSDs), so a build on
+Windows never starts it and always uses the fallback.
+
 ## Run the NIF under a sanitizer
 
 ```sh

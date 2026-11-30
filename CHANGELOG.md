@@ -4,6 +4,10 @@
 
 ### Changes
 
+- **New: `WASM_NIF=off` builds without the optional file NIF**, whatever
+  the machine has, and the runtime then uses its pure Erlang file resolver.
+  The step that builds the NIF, a POSIX shell script, now runs only on
+  Linux, macOS, Solaris and the BSDs.
 - **Fixed: a component whose guest sets itself up in `_initialize` ran
   without that set-up.** A toolchain that makes a component from a reactor
   module calls the module's `_initialize` from a small core of its own when

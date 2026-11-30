@@ -159,7 +159,10 @@ followed link is walked under the same rules as a literal path, at most eight
 links deep, so a cycle is an error and not a hang. A link that leaves the
 preopen is refused, like a `..` that climbs above the root.
 
-To build the NIF, or to change it, read [The file NIF](contributing/nif.md).
+The NIF is built by `rebar3 compile` on Linux, macOS and the BSDs when a C
+compiler is there. On Windows it is never built, and `WASM_NIF=off rebar3
+compile` builds without it anywhere. To build the NIF, or to change it, read
+[The file NIF](contributing/nif.md).
 
 ## Make writes durable
 

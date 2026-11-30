@@ -37,6 +37,7 @@ Instantiation is only the first part. The banners are the map:
 | the start function | not here: `wasm` runs it, after `new/3` returns |
 | finding an export by name | `export_kind/2`, in `%%% exports` |
 | a body lowered on first call, kept per process, shared | `body_of/2`, in `%%% lowering` |
+| letting a body go once its function runs compiled | `drop_compiled/2`, in `%%% lowering` |
 | turning one body into IR | `ir/2`, in `%%% IR` |
 | the compiler's IR, and the compiled-code slot | `compiler_ir/2`, `code_slot/1`, in `%%% compiled code` |
 | a module seen as a compile sees it, with no instance | `compile_view/1`, in `%%% funcs` |
@@ -58,7 +59,7 @@ restore twice. The bounds are still checked, because they trap.
 -export([tag/2, default_value/1]).
 -export([mut/1, set_mut/2, memory/2, heap/1]).
 -export([root_view/1, mut_of/1, elems_of/1, release/1]).
--export([remember/1, id/1, lookup/1, body_of/2]).
+-export([remember/1, id/1, lookup/1, body_of/2, drop_compiled/2]).
 -export([identity/1, module_handle/1, code_slot/1, set_code_slot/2,
          compiler_ir/2]).
 -export([ask_compile/1, release_ask/1, executed/1]).
@@ -773,8 +774,12 @@ body_of(#fn{body = {lazy, Raw}, idx = Idx}, #inst{id = Id} = Inst) ->
             put(Key, IR),
             %% Remembering which indices were lowered, so releasing an instance
             %% erases exactly those. Scanning the whole dictionary instead cost
-            %% more than instantiation did.
-            put({wasm_ir_keys, Id}, [Idx | ir_keys(Id)]),
+            %% more than instantiation did. A body `drop_compiled/2' let go of
+            %% is recorded already.
+            case get({wasm_ir_dropped, Id}) of
+                #{Idx := _} -> ok;
+                _ -> put({wasm_ir_keys, Id}, [Idx | ir_keys(Id)])
+            end,
             %% And noting the instance, so that a process which calls without
             %% instantiating still gets swept. A module's worth of lowered
             %% bodies is megabytes to leak otherwise.
@@ -873,9 +878,13 @@ seed(#inst{id = Id} = Inst, Except) ->
                       put({wasm_ir, Id, I}, Lit),
                       P;
                   error ->
-                      IR = get({wasm_ir, Id, I}),
-                      P#pend{bodies = [{I, IR} | Bs],
-                             bytes = B + erlang:external_size(IR)}
+                      case get({wasm_ir, Id, I}) of
+                          undefined ->
+                              P;
+                          IR ->
+                              P#pend{bodies = [{I, IR} | Bs],
+                                     bytes = B + erlang:external_size(IR)}
+                      end
               end
       end, #pend{}, [I || I <- ir_keys(Id), I =/= Except]).
 
@@ -937,6 +946,45 @@ adopt(#inst{id = Id, shared_ir = ?SHARED_IR_KEY(Hash, Fuse)}, N, Bs, P) ->
             G = persistent_term:get(Key),
             _ = [put({wasm_ir, Id, I}, maps:get(I, G)) || {I, _} <- Bs],
             P
+    end.
+
+-doc """
+Let go of the bodies this process lowered for functions that now run compiled
+in this instance.
+
+`wasm_jit` calls it the first time this process caches its entry into the
+instance's compiled code, once per process and slot. From then on those
+functions run as generated code and their lowered bodies are only weight: on a
+long-lived guest that is the only user of its instance, they stay on its heap
+and every collection copies them. A function that runs interpreted again, as
+when a compiled entry answers `{error, _}` and the call falls back, misses here
+and is lowered again, so this costs speed in that rare case and never
+correctness. The record of what ran, `executed/1`, is kept, and so is what this
+process has not published yet, less the bodies it let go of.
+""".
+-spec drop_compiled(#inst{}, [non_neg_integer()]) -> ok.
+drop_compiled(#inst{id = Id}, Idxs) ->
+    case [I || I <- Idxs, erase({wasm_ir, Id, I}) =/= undefined] of
+        [] ->
+            ok;
+        Gone ->
+            Was = case get({wasm_ir_dropped, Id}) of
+                      undefined -> #{};
+                      D -> D
+                  end,
+            put({wasm_ir_dropped, Id}, maps:merge(Was, maps:from_keys(Gone, []))),
+            case get({wasm_ir_pend, Id}) of
+                #pend{bodies = [_ | _] = Bs} = P ->
+                    Set = maps:from_keys(Gone, []),
+                    Keep = [B || {I, _} = B <- Bs, not is_map_key(I, Set)],
+                    _ = put({wasm_ir_pend, Id},
+                            P#pend{bodies = Keep,
+                                   bytes = lists:sum([erlang:external_size(IR)
+                                                      || {_, IR} <- Keep])}),
+                    ok;
+                _ ->
+                    ok
+            end
     end.
 
 %% Lowering reads the fusion decision from the process dictionary, and nested
@@ -2126,8 +2174,12 @@ unshared_ir(#inst{shared_ir = Key, id = Id, version = V}) ->
         Idxs ->
             case persistent_term:get(Key, undefined) of
                 undefined ->
-                    {Key, maps:from_list([{I, get({wasm_ir, Id, I})}
-                                          || I <- Idxs])};
+                    case [{I, IR} || I <- Idxs,
+                                     IR <- [get({wasm_ir, Id, I})],
+                                     IR =/= undefined] of
+                        [] -> none;
+                        Held -> {Key, maps:from_list(Held)}
+                    end;
                 _Published ->
                     none
             end
@@ -2137,6 +2189,7 @@ forget_ir(Id) ->
     _ = [erase({wasm_ir, Id, Idx}) || Idx <- ir_keys(Id)],
     erase({wasm_ir_keys, Id}),
     erase({wasm_ir_pend, Id}),
+    erase({wasm_ir_dropped, Id}),
     ok.
 
 -doc """

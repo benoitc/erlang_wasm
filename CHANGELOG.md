@@ -4,6 +4,11 @@
 
 ### Changes
 
+- **Faster: a long-lived guest that is the only user of its instance.** Such
+  a guest, a database for example, kept every function body it prepared on
+  its own heap for its whole life, and each garbage collection copied them:
+  one SQLite query in 37 took 1.8 ms instead of 0.1 ms. A guest now lets go
+  of the bodies of functions that run compiled.
 - **New: `WASM_NIF=off` builds without the optional file NIF**, whatever
   the machine has, and the runtime then uses its pure Erlang file resolver.
   The step that builds the NIF, a POSIX shell script, now runs only on

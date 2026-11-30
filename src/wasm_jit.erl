@@ -335,7 +335,21 @@ fresh(#inst{id = Id} = Inst, Slot, Entry, Key, Seen) ->
     Fun = compiled(Inst, Slot, Entry),
     Seen =:= note andalso wasm_instance:note_entry(Id, Key),
     put(Key, {Slot, Entry, Fun}),
+    ok = drop_lowered(Inst),
     Fun.
+
+%% The first time this process caches its entry into the instance's compiled
+%% code, it lets go of what it lowered for every function that code holds:
+%% those run compiled from now on. Both units of a split module count.
+drop_lowered(Inst) ->
+    Key = key(Inst),
+    Fs = [F || {N, K, _} <- wasm_code_slots:resident(), unit_of(K, Key),
+               {ok, Fs0} <- [wasm_code_slots:functions(N)], F <- Fs0],
+    wasm_instance:drop_compiled(Inst, Fs).
+
+unit_of(Key, Key) -> true;
+unit_of({Id, Abi, _Part}, {Id, Abi}) -> true;
+unit_of(_K, _Key) -> false.
 
 %% Adopting happens here and asking happens at the end of the call, and the
 %% split is the point.

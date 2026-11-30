@@ -33,6 +33,7 @@ all() ->
      a_module_without_bytes_still_has_an_identity,
      a_second_request_lowers_nothing,
      the_tier_still_learns_what_ran,
+     a_lone_process_lets_compiled_bodies_go,
      eviction_takes_the_shared_bodies_with_it,
      eviction_takes_every_generation_with_it,
      a_restart_leaves_no_generation_published,
@@ -513,6 +514,42 @@ the_tier_still_learns_what_ran(_Config) ->
     ?assertEqual(11, length(Ran)),
     ?assert(maps:get(compiled, C1) > maps:get(compiled, C0)),
     ?assert(maps:get(entered, C2) > maps:get(entered, C1)),
+    ok = wasm:unload(H).
+
+%% A guest that is the only user of its instance lets go of what it lowered
+%% for the functions that run compiled, at its first call into the compiled
+%% code, and a call that interprets them again lowers them again and answers
+%% the same. Fails on a runtime that keeps every body it lowered for the life
+%% of the instance, where a long-lived guest's collections copy them all.
+a_lone_process_lets_compiled_bodies_go(_Config) ->
+    {ok, H} = wasm:load(lazy_bin(7)),
+    Self = self(),
+    P = spawn_link(
+          fun() ->
+                  {ok, I} = wasm:instantiate(H, #{}, #{compile => true,
+                                                      compile_after => 1}),
+                  {ok, [W]} = wasm:call(I, ~"go", [1]),
+                  ok = wasm_jit:await(I, 60000),
+                  {ok, [W]} = wasm:call(I, ~"go", [1]),
+                  Id = wasm_instance:id(I),
+                  Held = [Idx || {{wasm_ir, Id0, Idx}, _} <- get(), Id0 =:= Id],
+                  Again = wasm:call(I, ~"go", [1], #{fuel => 1000000}),
+                  Self ! {self(), W, Held, Again,
+                          lists:usort(wasm_instance:executed(I))},
+                  receive stop -> ok = wasm:destroy(I) end
+          end),
+    {W, Held, Again, Ran} =
+        receive {P, W0, H0, A0, R0} -> {W0, H0, A0, R0}
+        after 60000 -> ct:fail(slow)
+        end,
+    {ok, Compiled} = wasm_jit:compiled_functions(H),
+    ?assertEqual(126, W),
+    ?assertNotEqual([], Compiled),
+    ?assertEqual([], [Idx || Idx <- Held, lists:member(Idx, Compiled)]),
+    ?assertEqual({ok, [W]}, Again),
+    %% The record of what ran is whole: dropping a body does not unlearn it.
+    ?assertEqual(11, length(Ran)),
+    P ! stop,
     ok = wasm:unload(H).
 
 %% The bodies are the module's and go with it, under both fuse settings, and a

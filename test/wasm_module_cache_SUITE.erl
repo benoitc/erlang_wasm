@@ -39,7 +39,8 @@ all() ->
      a_restart_leaves_no_generation_published,
      a_third_process_takes_a_large_body_without_lowering_it,
      the_first_caller_gives_its_copy_up_once_shared,
-     one_process_publishes_no_generation,
+     one_process_publishes_past_the_floor_only,
+     a_lone_process_publishes_without_a_destroy,
      inline_and_snapshotable_instances_publish_no_generation,
      racing_publishers_leave_contiguous_generations,
      the_generation_cap_holds,
@@ -698,18 +699,17 @@ a_publish_racing_an_eviction_leaves_nothing(_Config) ->
 
 %%% ------------------------------------------- sharing between processes ---
 
-%% One instance, three processes one after the other. The first lowers alone;
-%% the second is the second taker, so it lowers too and publishes, the body
-%% being past the floor; the third takes both bodies and lowers nothing, and
-%% the tier still sees what it ran. Fails on a runtime where each process
-%% lowers what it reaches.
+%% One instance, three processes one after the other. The first lowers both
+%% bodies and publishes them, the large one being past the floor; the second
+%% and the third take them and lower nothing, and the tier still sees what
+%% they ran. Fails on a runtime where each process lowers what it reaches.
 a_third_process_takes_a_large_body_without_lowering_it(_Config) ->
     {Bin, Hash, Big, Want} = shared_module(),
     {ok, H} = wasm:load(Bin),
     {ok, I} = wasm:instantiate(H, #{}),
     Go = fun() -> {wasm:call(I, ~"go", [1]), wasm_instance:executed(I)} end,
     {{{ok, [Want]}, _}, 2} = lowerings(Go),
-    {{{ok, [Want]}, _}, 2} = lowerings(Go),
+    {{{ok, [Want]}, _}, 0} = lowerings(Go),
     #{Big := IR} = generation(Hash, 1),
     ?assert(erlang:external_size(IR) >= ?SHARED_IR_FLOOR_BYTES),
     {{{ok, [Want]}, Ran}, 0} = lowerings(Go),
@@ -717,8 +717,9 @@ a_third_process_takes_a_large_body_without_lowering_it(_Config) ->
     ok = wasm:destroy(I),
     ok = wasm:unload(H).
 
-%% A process that lowered before anybody shared keeps its copy only until its
-%% next miss: it then takes what was published and lets its own go.
+%% A process that published what it lowered keeps no copy of it: its own
+%% dictionary points at the literals, which a collection does not copy, so
+%% its heap holds less than half of the large body it lowered.
 the_first_caller_gives_its_copy_up_once_shared(_Config) ->
     {Bin, Hash, Big, Want} = shared_module(),
     {ok, H} = wasm:load(Bin),
@@ -727,36 +728,68 @@ the_first_caller_gives_its_copy_up_once_shared(_Config) ->
     A = spawn_link(fun() ->
                            {ok, [Want]} = wasm:call(I, ~"go", [1]),
                            Self ! {heap, self(), heap_words()},
-                           receive again -> ok end,
-                           {ok, [_]} = wasm:call(I, ~"small", [1]),
-                           Self ! {heap, self(), heap_words()},
                            receive stop -> ok end
                    end),
-    Before = receive {heap, A, W0} -> W0 after 60000 -> ct:fail(slow) end,
-    {{{ok, [Want]}, _}, 2} =
-        lowerings(fun() -> {wasm:call(I, ~"go", [1]), x} end),
+    Heap = receive {heap, A, W} -> W after 60000 -> ct:fail(slow) end,
     #{Big := IR} = generation(Hash, 1),
-    A ! again,
-    After = receive {heap, A, W1} -> W1 after 60000 -> ct:fail(slow) end,
-    ?assert(Before - After >= erts_debug:flat_size(IR) div 2),
+    ?assert(Heap < erts_debug:flat_size(IR) div 2),
     A ! stop,
     ok = wasm:destroy(I),
     ok = wasm:unload(H).
 
-%% One process calling an instance publishes no generation, and its destroy
-%% still publishes what one request lowered, as it did.
-one_process_publishes_no_generation(_Config) ->
-    {Bin, Hash, _Big, Want} = shared_module(),
+%% One process calling an instance publishes a generation only once it has
+%% lowered past the floor. Under it, as a request of small bodies is, its
+%% destroy publishes what it lowered, as it always did; past it, the
+%% generation holds everything and the destroy has nothing left to add.
+one_process_publishes_past_the_floor_only(_Config) ->
+    Request = fun(H) ->
+                      fun() ->
+                              {ok, I} = wasm:instantiate(H, #{}),
+                              R = wasm:call(I, ~"go", [1]),
+                              ok = wasm:destroy(I),
+                              R
+                      end
+              end,
+    Small = lazy_bin(3),
+    {ok, HS} = wasm:load(Small),
+    {{ok, [86]}, 11} = lowerings(Request(HS)),
+    SHash = crypto:hash(sha256, Small),
+    ?assertEqual([], generations(SHash)),
+    ?assertMatch(#{}, shared(SHash, true)),
+    ok = wasm:unload(HS),
+    {Bin, Hash, Big, Want} = shared_module(),
     {ok, H} = wasm:load(Bin),
-    {{ok, [Want]}, _} =
+    {{ok, [Want]}, 2} = lowerings(Request(H)),
+    ?assertMatch(#{Big := _}, generation(Hash, 1)),
+    ?assertEqual(undefined, shared(Hash, true)),
+    ok = wasm:unload(H).
+
+%% A guest that is the only user of its instance, and lives for the node's
+%% life as a database does, publishes what it lowered past the floor without
+%% waiting for a destroy, and another instance of the module, in another
+%% process, takes those bodies while the first still runs. Fails on a runtime
+%% where only a destroy or a second process sharing one instance publishes.
+a_lone_process_publishes_without_a_destroy(_Config) ->
+    {Bin, Hash, Big, Want} = shared_module(),
+    {ok, H} = wasm:load(Bin),
+    Self = self(),
+    A = spawn_link(fun() ->
+                           {ok, I} = wasm:instantiate(H, #{}),
+                           {ok, [Want]} = wasm:call(I, ~"go", [1]),
+                           Self ! {ran, self()},
+                           receive stop -> ok = wasm:destroy(I) end
+                   end),
+    receive {ran, A} -> ok after 60000 -> ct:fail(slow) end,
+    ?assertMatch(#{Big := _}, generation(Hash, 1)),
+    ?assertEqual(undefined, shared(Hash, true)),
+    {{ok, [Want]}, 0} =
         lowerings(fun() ->
-                          {ok, I} = wasm:instantiate(H, #{}),
-                          R = wasm:call(I, ~"go", [1]),
-                          ok = wasm:destroy(I),
+                          {ok, J} = wasm:instantiate(H, #{}),
+                          R = wasm:call(J, ~"go", [1]),
+                          ok = wasm:destroy(J),
                           R
                   end),
-    ?assertEqual([], generations(Hash)),
-    ?assertMatch(#{}, shared(Hash, true)),
+    A ! stop,
     ok = wasm:unload(H).
 
 %% Only an instance of the module the cache holds, not built to be
@@ -833,9 +866,9 @@ a_publish_after_eviction_erases_itself(_Config) ->
     ?assertEqual([], generations(Hash)),
     ok = wasm:destroy(I).
 
-%% The destroy-time set is what one request reaches. A shared instance's
-%% bodies are in its generations, so its destroy leaves that set alone, and a
-%% later request in a single process still publishes it.
+%% A shared instance's bodies are in its generations, so its destroy leaves the
+%% destroy-time set alone, and so does a later request that finds every body
+%% it needs in them: it lowers nothing and has nothing to add.
 a_shared_instance_leaves_the_destroy_map_alone(_Config) ->
     {Bin, Hash, _Big, Want} = shared_module(),
     {ok, H} = wasm:load(Bin),
@@ -848,18 +881,18 @@ a_shared_instance_leaves_the_destroy_map_alone(_Config) ->
                            Self ! {destroyed, wasm:destroy(I)}
                    end),
     I = receive {inst, X} -> X after 60000 -> ct:fail(slow) end,
-    {{ok, [Want]}, 2} = lowerings(fun() -> wasm:call(I, ~"go", [1]) end),
+    {{ok, [Want]}, 0} = lowerings(fun() -> wasm:call(I, ~"go", [1]) end),
     A ! destroy,
     ok = receive {destroyed, D} -> D after 60000 -> ct:fail(slow) end,
     ?assertEqual(undefined, shared(Hash, true)),
-    {{ok, [Want]}, _} =
+    {{ok, [Want]}, 0} =
         lowerings(fun() ->
                           {ok, J} = wasm:instantiate(H, #{}),
                           R = wasm:call(J, ~"go", [1]),
                           ok = wasm:destroy(J),
                           R
                   end),
-    ?assertMatch(#{}, shared(Hash, true)),
+    ?assertEqual(undefined, shared(Hash, true)),
     ok = wasm:unload(H).
 
 %% Published bodies are memory the cache's byte budget does not count, so

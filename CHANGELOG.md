@@ -23,6 +23,11 @@
   index, size, locals and whether they compile, which is how you find the
   one function that stays interpreted. The command in the guide is fixed:
   it now puts the runtime's dependencies on the path.
+- **The compiled tier's guide tells C and C++ authors how to keep a guest
+  that uses `setjmp` or `try` compiled.** The function that catches stays
+  interpreted, so keep it small and call the hot loop from it. Link with
+  `--no-wasm-opt`: when Binaryen's `wasm-opt` is installed, clang runs it,
+  and it can inline the loop back into that function without a message.
 
 ## 0.16.0
 

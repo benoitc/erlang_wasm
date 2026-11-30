@@ -53,6 +53,7 @@ all() ->
      a_restore_hook_that_fails_leaves_no_instance,
      a_grown_unexported_memory_restores,
      an_exported_global_is_not_shared_between_restores,
+     a_private_global_is_not_shared_between_restores,
      a_repeated_restore_is_the_image,
      a_repeated_restore_is_the_image_in_generated_code,
      a_destroyed_restore_leaves_nothing_for_the_next,
@@ -658,6 +659,31 @@ an_exported_global_is_not_shared_between_restores(_Config) ->
     ?assertEqual({ok, [7]}, handled(Image)),
     ?assertEqual({ok, [7]}, handled(Image)),
     ?assertEqual({ok, [7]}, handled(Image)).
+
+%% A mutable integer global the module keeps to itself is a slot of the
+%% instance's counter array, written in place. The image holds its value, and
+%% each restore must get a slot of its own: `handle` answers the value it
+%% found and bumps it, so a shared slot counts up across restores and a
+%% restore's own slot counts up across its calls.
+a_private_global_is_not_shared_between_restores(_Config) ->
+    {ok, Handle} = wasm:load({wat, ~"(module
+        (global $g (mut i32) (i32.const 0))
+        (func (export \"init\") (global.set $g (i32.const 7)))
+        (func (export \"handle\") (result i32)
+          (global.get $g)
+          (global.set $g (i32.add (global.get $g) (i32.const 1)))))"}),
+    {ok, Inst} = wasm:instantiate(Handle, #{},
+                                  #{snapshotable => true,
+                                    snapshot_hooks => #{}}),
+    {ok, []} = wasm:call(Inst, ~"init", []),
+    Image = image_of(Inst),
+    ?assertEqual({ok, [7]}, handled(Image)),
+    ?assertEqual({ok, [7]}, handled(Image)),
+    {ok, Fresh} = wasm:restore(Image, #{}, #{}),
+    ?assertEqual({ok, [7]}, wasm:call(Fresh, ~"handle", [])),
+    ?assertEqual({ok, [8]}, wasm:call(Fresh, ~"handle", [])),
+    ?assertEqual({ok, [7]}, handled(Image)),
+    ok = wasm:destroy(Fresh).
 
 %% Memories grew to fit on restore and tables did not, so a guest that called
 %% `table.grow` during `init()` captured fine and could never be restored.

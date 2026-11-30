@@ -1,0 +1,13 @@
+load5 at start 1.92
+global_set             null   v ab 1.004 ba 0.997 fail
+global_set             null   v ab 1.007 ba 1.000 pass
+global_set             change v ab 0.753 ba 0.747 {'v': 'pass'}
+sp_frame               null   v ab 1.009 ba 0.999 pass
+sp_frame               change v ab 0.863 ba 0.859 {'v': 'pass'}
+realbench_qjs          null   v ab 1.002 ba 1.000 pass
+realbench_qjs          change v ab 0.999 ba 1.012 {'v': 'pass'}
+realbench_plugin       null   v ab 0.980 ba 0.980 pass
+realbench_plugin       change v ab 0.974 ba 1.023 {'v': 'pass'}
+perinstr_off           change get ab 1.488 ba 1.477  set ab 0.519 ba 0.533  cell_get ab 1.003 ba 0.997  cell_set ab 0.985 ba 0.997 {'get': 'recorded', 'set': 'recorded', 'cell_get': 'recorded', 'cell_set': 'recorded'}
+done
+all done

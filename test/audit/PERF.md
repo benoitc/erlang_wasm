@@ -11942,7 +11942,7 @@ copy of the database. `selftest` checks its acceptance rules on made-up
 records and passes; `check` runs every arm once per side and checks that it
 parses, timing nothing. `setup` and `check` were run on the loaded
 development machine to prove the plumbing, and every arm parses on both
-sides; no value from them is kept. `run` has not been run.
+sides; no value from them is kept. The runs below are the Mac mini's.
 
 ```sh
 python3 -I test/audit/raw/global-set/gates.py selftest
@@ -11952,18 +11952,54 @@ python3 -I test/audit/raw/global-set/gates.py check ROOT
 python3 -I test/audit/raw/global-set/gates.py run ROOT
 ```
 
-**Results.** Not measured yet: to be filled in from `results.json` on the
-Mac mini, with every pair, its loads and attempts.
+**Results.** Base `721cb31` (0.15.0), change `14d80bc` for run 1 and
+`02c6210` for run 2, on the Mac mini, every launch a fresh emulator. Run 1
+measured every arm and failed G9 on `realbench plugin`, an interpreted Rust
+module, at 1.054 / 1.025: the interpreter reached a slot through the handle
+in `#mut.globals`, a remote call to `wasm_global:get/1` and a match before
+the `atomics:get`, and an interpreted Rust guest reads its stack pointer in
+most functions. The next commit gives the interpreter the word's index, as
+generated code has it. Run 2 rebuilt the change side at that commit and ran
+again the arms the interpreter decides, G9 and R1's interpreted rows; the
+commit leaves generated code as it was, so the compiled arms stand from run
+1. Change over base, ab / ba; times are each arm's medians.
 
-| gate | null (ab / ba) | change / base (ab / ba) | base | change | verdict |
-| --- | --- | --- | ---: | ---: | --- |
-| G1 | TODO | TODO | TODO | TODO | TODO |
-| G2 | TODO | TODO | TODO | TODO | TODO |
-| G3 | TODO | TODO | TODO | TODO | TODO |
-| G4 | TODO | TODO | TODO | TODO | TODO |
-| G5 | TODO | TODO | TODO | TODO | TODO |
-| G6 | TODO | TODO | TODO | TODO | TODO |
-| G7 | TODO | TODO | TODO | TODO | TODO |
-| G8 | TODO | TODO | TODO | TODO | TODO |
-| G9 | TODO | TODO | TODO | TODO | TODO |
-| R1 | | TODO | TODO | TODO | recorded |
+| gate | arm | null | change / base | base | change | verdict |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| G1 | redb random get | 0.998 / 0.998 | **0.979 / 0.973** | 59.6 us | 58.2 us | a win |
+| G2 | redb durable commit | 1.006 / 1.000 | **0.975 / 0.965** | 2,471 us | 2,395 us | a win |
+| G3 | QuickJS warm `_start` | 1.003 / 1.001 | **0.991 / 0.989** | 80.0 ms | 79.4 ms | pass |
+| G4 | QuickJS precompile of the same 223 functions | | | 85.6 s | 93.1 s | recorded, one build each |
+| G5 | QuickJS unit's module | 1.000 / 1.000 | **1.000 / 1.000** | 12,765,492 B | 12,766,448 B | pass |
+| G6 | `pathbench call` | 1.009 / 1.000 | **1.001 / 0.992** | 798 ns | 799 ns | pass |
+| G7 | `pathbench inst_plugin` | 0.998 / 1.001 | **1.003 / 0.999** | 75.6 us | 75.5 us | pass |
+| G8 | `global_set_compiled`, 1,000 sets | 1.013 / 1.038 | **0.300 / 0.286** | 18.4 us | 5.3 us | a win |
+| G8 | `sp_frame_compiled`, 1,000 calls | 1.002 / 1.000 | **0.573 / 0.582** | 48.8 us | 28.3 us | a win |
+| G9 | `global_set`, interpreted, run 2 | 1.007 / 1.000 | **0.753 / 0.747** | 49.3 us | 36.7 us | pass |
+| G9 | `sp_frame`, interpreted, run 2 | 1.009 / 0.999 | **0.863 / 0.859** | 154.4 us | 133.1 us | pass |
+| G9 | `realbench qjs`, interpreted, run 2 | 1.002 / 1.000 | **0.999 / 1.012** | 9.61 s | 9.73 s | pass |
+| G9 | `realbench plugin`, interpreted, run 2 | 0.980 / 0.980 | **0.974 / 1.023** | 174.5 ms | 173.5 ms | pass |
+| G9 | `realbench plugin`, run 1, before the interpreter's word | 1.006 / 0.988 | 1.054 / 1.025 | 172.0 ms | 173.5 ms | failed |
+
+R1, `perinstr`, one instruction: compiled `global.get` of such a global 1.41
+to 3.35 ns, `global.set` 14.75 to 3.82 ns; interpreted, in run 2,
+`global.get` 5.44 to 8.02 ns, `global.set` 23.0 to 12.0 ns. A read is an
+`atomics:get` now where it was a tuple element, and a write no longer
+rebuilds `#mut{}` and writes the checkpoint.
+
+**What it says.** Every bound passes, and G1, G2 and G8 are wins: a redb get
+2% and a durable commit 3% faster in both orderings, a compiled `global.set`
+3.4 times as fast. A read of such a global costs more than it did, 2 ns
+compiled and 2.6 ns interpreted, and a guest that reads one far more often
+than it writes it would see that; the stack pointers of the guests here are
+written as often as they are read. G4 is one build a side, so its 9% says
+nothing on its own; it is recorded, as the gates said it would be.
+
+The branch was rebased onto `main` after these runs, past #185 to #189
+(0.15.1): `wasm_memory`'s bulk paths, the component linker and
+documentation, nothing on the path of a global.
+
+**Raw.** `test/audit/raw/global-set/`: `gates.py`, `qjsunit.erl`,
+`manifest.json` (with the QuickJS builds), `results-run1.json` and
+`results-run2.json` with every pair, its loads and attempts, and
+`summary-run1.txt` and `summary-run2.txt`, what each run printed.

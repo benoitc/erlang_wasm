@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **New: how to give a guest the memory compiled code reaches fastest.** A
+  memory that cannot grow, of a power of two from 2 MiB to 4 GiB, is kept in
+  one piece, but toolchains give a memory that grows. The guide to producing
+  guests now gives the link flags for C, C++ and Rust, how to check a module,
+  and what it costs; an emulator linked this way ran in 0.86 to 0.89 of the
+  time. Its C examples now use `--target=wasm32-wasip1`, which wasi-sdk 34
+  requires.
+
 ## 0.16.0
 
 Two speed-ups and a fix, with nothing to change in your code. At the default

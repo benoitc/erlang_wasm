@@ -62,6 +62,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [A compiled worker's first request, with the code cache warm](#a-compiled-workers-first-request-with-the-code-cache-warm)
 - [What a code load holds up, and `preload => async`](#what-a-code-load-holds-up-and-preload--async)
 - [The preload loads on the last scheduler](#the-preload-loads-on-the-last-scheduler)
+- [What pdp11_beam measured (2026-11-30)](#what-pdp11_beam-measured-2026-11-30)
 
 **Compiler bounds and memory**
 
@@ -12082,3 +12083,30 @@ twice, for the first round's refills, where the base called it 200 times.
 **Raw.** `test/audit/raw/second-entry/`: `gates.py`, `manifest.json` with
 the builds, `results.json` with every pair, and `summary.txt`, what the run
 printed.
+
+## What pdp11_beam measured (2026-11-30)
+
+[pdp11_beam](https://github.com/benoitc/pdp11_beam) runs SIMH's PDP-11
+emulator, compiled to one WebAssembly module with wasi-sdk, and boots 2.11BSD
+on it. The emulator is deterministic: a native build of the same sources
+gives the console bytes and the cycle count that every run must reproduce, so
+each run below was checked exact as well as timed. Its own record is that
+repository's `test/audit/PERF.md`, with raw files under
+`test/audit/raw/2026-11-30/`; this section copies what the guides cite. A Mac
+mini, Apple M5 Pro, OTP 29.
+
+**A memory that cannot grow.** The module linked with wasi-sdk's default, 10
+pages that grow, against the same module linked with
+`-Wl,--initial-memory=16777216 -Wl,--max-memory=16777216`, on erlang_wasm
+0.15.1. The boot workload `w1` (boot, `ls /`, `halt`: 24,975,028 PDP-11
+instructions), on its unit of all functions, with a 262,144-word heap floor;
+five rounds, a fresh emulator per run, the order reversed every other round
+(`fixed-w1`):
+
+| memory | median | range |
+| --- | ---: | --- |
+| 10 pages that grow | 13.54 s | 13.36 to 13.63 s |
+| 16 MiB that cannot grow | 11.88 s | 11.72 to 11.96 s |
+
+The fixed memory took 0.86 to 0.89 of the time in every round. Cited by
+`docs/guests.md` and `docs/tuning.md`.

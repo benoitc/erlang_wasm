@@ -182,6 +182,13 @@ them full sweeps. A larger `min_bin_vheap_size` changed nothing, so what the
 guest leaves behind is ordinary terms, not binaries. Sweep the floor as for
 the runner: include none, go past the knee, take the knee.
 
+Some processes that call a guest are started by the runtime, not by you,
+and you cannot give them a floor yet: the process of a
+`wasm_instance_worker`, the process of a `wasm_actor`, and the process
+`wasi_http_listener` starts for each request. Only the script workers take
+one, `runner_min_heap_words`. Whether these three collect as the caller
+above did has not been measured.
+
 ## Leave the emulator's heap flags alone
 
 | setting | default | what it is |

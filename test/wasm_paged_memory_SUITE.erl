@@ -49,6 +49,7 @@ all() ->
      every_copy_alignment_agrees_with_a_binary,
      every_bulk_alignment_agrees_with_a_binary,
      a_read_appends_its_words_in_place,
+     a_bulk_operation_touches_each_word_once,
      a_memory_that_cannot_grow_is_one_chunk,
      one_entry_covers_a_memory_that_is_one_chunk,
      one_entry_covers_an_imported_memory_that_is_one_chunk,
@@ -1628,6 +1629,48 @@ a_read_appends_its_words_in_place(_Config) ->
                                        {image_page, I, 4096, 4096}]],
     ok = wasm_memory:free(I),
     ok = wasm_memory:free(M).
+
+%% A bulk operation reads each word it needs once and writes each word it
+%% changes once. A word the destination covers only in part is read and
+%% written once, not once for each of its bytes, and a copy between ranges
+%% aligned differently reads each source word once whatever its length. On
+%% a private memory, whose size is in its handle, so every `atomics' call
+%% counted is one on a word.
+a_bulk_operation_touches_each_word_once(_Config) ->
+    {ok, M} = wasm_memory:create(#limits{min = 2}, #{}),
+    ok = wasm_memory:store_bytes(M, 0, noise(2 * ?PAGE)),
+    Bin = binary:part(noise(64), 3, 22),
+    Cases = [{read, fun() -> wasm_memory:load_bytes(M, 5, 20) end,
+              {words(5, 20), 0}},
+             {write, fun() -> wasm_memory:store_bytes(M, 1, Bin) end,
+              {ends(1, 22), words(1, 22)}},
+             {fill, fun() -> wasm_memory:fill(M, 3, 16#5A, 30) end,
+              {ends(3, 30), words(3, 30)}},
+             {copy_aligned_alike,
+              fun() -> wasm_memory:copy(M, 403, 603, 26) end,
+              {words(603, 26) + ends(403, 26), words(403, 26)}},
+             {copy_misaligned,
+              fun() -> wasm_memory:copy(M, 69, 130, 40) end,
+              {words(130, 40) + ends(69, 40), words(69, 40)}},
+             {copy_misaligned_short,
+              fun() -> wasm_memory:copy(M, 201, 306, 13) end,
+              {words(306, 13) + ends(201, 13), words(201, 13)}},
+             {copy_misaligned_overlapping,
+              fun() -> wasm_memory:copy(M, 1003, 1000, 21) end,
+              {words(1000, 21) + ends(1003, 21), words(1003, 21)}}],
+    _ = [begin
+             {_, #{gets := G, puts := P}} =
+                 traced([{atomics, get, 2}, {atomics, put, 3}], F),
+             ?assert(G =< MaxGets andalso P =< MaxPuts,
+                     {What, {gets, G, MaxGets}, {puts, P, MaxPuts}})
+         end || {What, F, {MaxGets, MaxPuts}} <- Cases],
+    ok = wasm_memory:free(M).
+
+%% The words a range touches, and how many of them it covers only in part.
+words(A, L) -> ((A + L + 7) bsr 3) - (A bsr 3).
+
+ends(A, L) when (A bsr 3) =:= ((A + L - 1) bsr 3) -> 1;
+ends(A, L) -> min(1, A band 7) + min(1, (A + L) band 7).
 
 %% `F' run in a fresh process with its calls traced: its answer, the calls it
 %% made to each of `MFAs', and the heap words the functions of `wasm_memory'

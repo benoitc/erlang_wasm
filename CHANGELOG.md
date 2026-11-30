@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **Faster: copies between the host and a guest's memory, and copies and
+  fills inside it.** `wasm:read_memory/3` left the garbage collector work in
+  proportion to what it read. A copy, a fill or a `wasm:write_memory/3` that
+  started or ended part way into an 8-byte unit of memory handled those
+  bytes one at a time, and so did a short `memory.copy` between two
+  addresses whose distance is not a multiple of 8, which is how a database
+  guest such as redb copies a value out of a page. Each 8 bytes are now read
+  and written once. Reading a 4 KiB page is about TBD% faster, a 1000-byte
+  copy between such addresses about TBD% faster, and a redb get TBD. A guest
+  sees the same memory as before.
+
 ## 0.15.0
 
 You can read a component's exports and imports, with their types, without

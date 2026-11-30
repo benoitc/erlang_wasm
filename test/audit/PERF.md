@@ -101,6 +101,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [Where A4's time goes: the 0.8-to-A4 attribution](#where-a4s-time-goes-the-08-to-a4-attribution)
 - [What makes A4's generated code large: two diagnostics](#what-makes-a4s-generated-code-large-two-diagnostics)
 - [The miss path out of line](#the-miss-path-out-of-line)
+- [Bulk copies between the host and linear memory (2026-11-30)](#bulk-copies-between-the-host-and-linear-memory-2026-11-30)
 
 **Snapshots and restore**
 
@@ -11617,3 +11618,141 @@ neither `wasm_component` nor `wasm_canon`.
 **Raw.** `test/audit/raw/component-check/`: `gates.py`, `run.sh`,
 `checkparts.erl`, and `run1/` and `run2/`, each with `manifest.txt`,
 `gates.json` holding every pair, and `gates.txt`.
+
+## Bulk copies between the host and linear memory (2026-11-30)
+
+**The question.** wasm_storage measured `wasm:write_memory/3` of 4 KiB at
+3.3 us and `wasm:read_memory/3` of 4 KiB at 6.1 us, about 1.5 ns a byte, and
+about 1,040 steps of the bulk loops per redb get and 15,000 per durable
+commit (`wasm_storage/benchmarks/results/20261129-trace.md`, 0.14.0, the Mac
+mini). Every page redb reads or writes crosses one of the two calls. Which
+of that can go faster with `atomics` memory and no native code?
+
+**What the guest asks for.** `census.erl` records every bulk operation the
+redb guest makes, by length and alignment, on a database of 3,000 keys with
+a 512 KiB cache, so that gets miss it (0.74 page reads a get here, 0.86 in
+wasm_storage's benchmark). Counts per operation, from `census.txt`:
+
+| per get | calls | bytes | share |
+| --- | ---: | ---: | ---: |
+| `wasm:write_memory/3` of a 4 KiB page read from the file | 0.74 | 3,021 | 37% |
+| `memory.fill` of a 4 KiB page with zeros, before that read | 0.74 | 3,021 | 37% |
+| `memory.copy` of the 1000-byte value to an odd address | 1.00 | 1,000 | 12% |
+| `wasm:read_memory/3` of the 1001-byte reply | 1.00 | 1,001 | 12% |
+
+| per durable commit | calls | bytes | share |
+| --- | ---: | ---: | ---: |
+| `memory.copy`, source and destination aligned alike | 270 | 41,596 | 37% |
+| `memory.fill` of 4 KiB pages, and of shorter ranges | 6.9 + 10 | 34,150 | 31% |
+| `wasm:read_memory/3` of 4 KiB pages written to the file | 5.9 | 24,269 | 22% |
+| `memory.copy`, aligned differently, mostly under 32 bytes | 87 | 9,645 | 8% |
+
+Aligned alike means the two addresses differ by a multiple of 8, so a word of
+one lines up with a word of the other. Of the bytes `memory.copy` moves, 98%
+are aligned differently in a get and 19% in a commit, and many of the copies
+aligned alike end part way into a word.
+
+**Where the work is, counted.** `shape.erl` counts, for one operation, its
+`atomics` calls and the heap words it allocates, on words that are small
+integers and on words that are mostly bignums (2^59 and above). Counts, not
+times: they say what each path does, not what it costs (`shape-base.txt`).
+
+- A 4 KiB read makes one `atomics:get` a word, and every append of four words
+  to its result built a new binary term: 659 heap words with small words,
+  1,639 with bignums.
+- A 4 KiB write, a 4 KiB fill and an aligned 4 KiB copy make one or two
+  `atomics` calls a word and allocate nothing beyond the bignums themselves.
+  They are at the floor this representation sets.
+- A range that starts or ends part way into a word was read or written a
+  byte at a time at that end: a read and a write of the whole word for each
+  byte.
+- A copy aligned differently read its source into a binary and wrote it back
+  out, 800 heap words for 4 KiB of small words, and below 32 bytes went a
+  byte at a time: three `atomics` calls a byte.
+
+**What changed.**
+
+1. A read appends its words in place. The compiler does that for a binary
+   that starts empty in the caller and goes through nothing but appends
+   (`private_append`); a zero run written as one integer segment of variable
+   width had stopped it. A 4 KiB read now allocates 24 heap words with small
+   words and 1,004 with bignums, the bignums `atomics:get` returns.
+2. A word that a range covers only in part is read once and written once,
+   with integer arithmetic that allocates nothing on small words. A read
+   takes the words that cover the range and cuts the range out.
+3. A copy aligned differently goes through blocks of whole words whatever its
+   length, and every block but the last ends on a word of the destination.
+
+The same counts on the change are in `shape-change.txt`.
+
+**What was left, and why.**
+
+- The loops of the aligned paths, one `atomics` call a word with a function
+  call around it. Unrolling such a loop was measured in `ATTEMPTS.md`,
+  "Eight words a clause, and an arena sized by the last restore": about 15%
+  off the copy itself and not enough at the call. Not repeated.
+- Merging the source words of a copy aligned differently with shifts, two
+  `atomics` calls a word as for an aligned copy. Not built: a word at or
+  above 2^59 is a bignum, and every shift and `bor` on one allocates. For
+  text or hashes most words are. The binary path does the same merging in the
+  bit syntax. Worth measuring only against the result below.
+- Native code: `ATTEMPTS.md`, "Restored memory in an mmap region: B,
+  deferred".
+
+**Method.** Base `ed37535` (`main` after #181), change the `bulk-copy`
+branch, each built from `git archive` by `setup.sh`, which asserts on the
+BEAM each side runs. Every run a fresh emulator, six pairs per ordering, a
+null set (base against base) first, a run counted only if the 5-minute load
+average is below 8 at both ends; the driver is `gates.py`, whose acceptance
+check (`gates.py --selftest`) accepts a healthy record and refuses a failed
+run and a run at high load. The arms are `bulkbench.erl` (host copies and
+compiled `memory.copy` and `memory.fill`, on bytes that do not repeat, so
+most words are bignums), wasm_storage's `wasm_redb_trace.erl` in `engine`
+mode, and `raw/i64-small-values/qjsbench.erl` for QuickJS.
+
+**Gates, written before measuring.** Median of the paired ratios, change
+over base, in each ordering; both must pass. Null: 0.95 to 1.05, neither
+side bimodal.
+
+| gate | arm | limit |
+| --- | --- | --- |
+| M1 | `wasm:read_memory/3`, 4 KiB | at or below 0.90 |
+| M2 | `wasm:read_memory/3`, 64 B | at or below 1.03 |
+| M3 | `wasm:read_memory/3`, 1001 B, the redb reply | at or below 0.90 |
+| M4 | `wasm:write_memory/3`, 4 KiB | at or below 1.03 |
+| M5 | `wasm:write_memory/3`, 64 B | at or below 1.03 |
+| M6 | `memory.copy`, 4 KiB, aligned | at or below 1.03 |
+| M7 | `memory.copy`, 4 KiB, aligned differently | at or below 0.90 |
+| M8 | `memory.copy`, 1000 B to an odd address, the redb value | at or below 0.90 |
+| M9 | `memory.copy`, 22 B, aligned differently | at or below 0.80 |
+| M10 | `memory.fill`, 4 KiB | at or below 1.03 |
+| M11 | `memory.fill`, 127 B at an odd address | at or below 0.90 |
+| R1 | redb random get, one read transaction | at or below 1.03 |
+| R2 | redb durable commit of one put | at or below 1.03 |
+| Q1 | QuickJS compiled, warm `_start` | at or below 1.03 |
+
+M4, M5, M6 and M10 make the same `atomics` calls on both sides. R1, R2 and
+Q1 are whole workloads, where these paths are a small part: about 8 KB of
+bulk traffic in a redb get of about 46 us, and 0.05% of a QuickJS run
+(`What a bulk NIF would be worth, before building one`). Those gates are for
+regressions.
+
+**Results.** Not measured yet.
+
+| gate | null | change / base | base | change |
+| --- | --- | --- | ---: | ---: |
+| M1 to M11, R1, R2, Q1 | pending | pending | pending | pending |
+
+**In the suites.** In `wasm_paged_memory_SUITE`,
+`a_read_appends_its_words_in_place` bounds a read's heap words (653 for a
+4 KiB read on the base), and `a_bulk_operation_touches_each_word_once`
+bounds the `atomics` calls of a bulk operation: on the
+base a 22-byte write at offset 1 made 14 gets and 15 puts against at most 2
+and 3, and a 13-byte copy aligned differently 26 and 13 against at most 4
+and 2. `wasm_prop_SUITE:bulk_ops_match_model` and
+`wasm_paged_memory_SUITE:every_bulk_alignment_agrees_with_a_binary` compare
+every bulk path with a binary model.
+
+**Raw.** `test/audit/raw/bulk-copy/`: `setup.sh`, `gates.py`,
+`bulkbench.erl`, `census.erl` and `census.txt`, `shape.erl`,
+`shape-base.txt` and `shape-change.txt`.

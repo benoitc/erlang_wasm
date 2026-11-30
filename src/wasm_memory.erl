@@ -871,34 +871,46 @@ store_bytes(M, Addr, Bin) ->
     ok = prepare(M, Addr, byte_size(Bin)),
     scatter(M, Addr, Bin).
 
-scatter(_M, _Addr, <<>>) -> ok;
+%% Whole words a run at a time, and a word the range covers only in part
+%% spliced: read once, changed and written once, rather than read and written
+%% for each of its bytes.
+scatter(_M, _Addr, <<>>) ->
+    ok;
+scatter(M, Addr, Bin) when Addr band 7 =/= 0 ->
+    K = min(8 - (Addr band 7), byte_size(Bin)),
+    <<V:K/little-unit:8, Rest/binary>> = Bin,
+    ok = splice(M, Addr, K, V),
+    scatter(M, Addr + K, Rest);
+scatter(M, Addr, Bin) when byte_size(Bin) < 8 ->
+    splice(M, Addr, byte_size(Bin), binary:decode_unsigned(Bin, little));
 %% A run of whole words inside one chunk, with the chunk and the index resolved
 %% once for the run rather than once per word. `put_word/3` also masks with
 %% `16#FFFFFFFFFFFFFFFF` on the way in, which is a bignum literal doing nothing:
 %% the word came out of a 64-bit binary field and is already in range.
-scatter(M, Addr, Bin) when byte_size(Bin) >= 8, Addr band 7 =:= 0 ->
-    case run_words(M, byte_size(Bin), [Addr]) of
-        0 ->
-            scatter_byte(M, Addr, Bin);
-        N ->
-            {C, I} = wword_at(M, Addr),
-            %% Split once for the run, and let `scatter_run/3` consume its
-            %% binary to exhaustion without ever *returning* a tail. Returning
-            %% one costs a sub-binary per word: the first version of this did,
-            %% and it made a 64 KB write 133 microseconds against 87.
-            {Head, Tail} = split_binary(Bin, N * 8),
-            ok = scatter_run(C, I, Head),
-            scatter(M, Addr + N * 8, Tail)
-    end;
 scatter(M, Addr, Bin) ->
-    scatter_byte(M, Addr, Bin).
+    N = run_words(M, byte_size(Bin), [Addr]),
+    {C, I} = wword_at(M, Addr),
+    %% Split once for the run, and let `scatter_run/3` consume its binary to
+    %% exhaustion without ever *returning* a tail. Returning one costs a
+    %% sub-binary per word: the first version of this did, and it made a 64 KB
+    %% write 133 microseconds against 87.
+    {Head, Tail} = split_binary(Bin, N * 8),
+    ok = scatter_run(C, I, Head),
+    scatter(M, Addr + N * 8, Tail).
 
-scatter_byte(M, Addr, <<W:64/little, Rest/binary>>) when Addr band 7 =:= 0 ->
-    put_word(M, Addr, W),
-    scatter(M, Addr + 8, Rest);
-scatter_byte(M, Addr, <<B:8, Rest/binary>>) ->
-    write(M, Addr, 1, B),
-    scatter(M, Addr + 1, Rest).
+%% `N' bytes at `Addr', all inside one word, given as the little-endian
+%% integer `V': written with one read and one write of that word, its other
+%% bytes put back as they were. Integer arithmetic rather than binaries, so a
+%% word that is a small integer allocates nothing. Like any narrow store this
+%% is not atomic against another agent writing the same word (`write/4' is
+%% the same read, change and write).
+splice(M, Addr, N, V) ->
+    Lo = (Addr band 7) * 8,
+    Hi = Lo + N * 8,
+    {C, I} = wword_at(M, Addr band (bnot 7)),
+    Old = atomics:get(C, I),
+    atomics:put(C, I, (Old band ((1 bsl Lo) - 1)) bor (V bsl Lo)
+                      bor ((Old bsr Hi) bsl Hi)).
 
 scatter_run(_C, _I, <<>>) -> ok;
 scatter_run(C, I, <<W:64/little, Rest/binary>>) ->
@@ -928,23 +940,27 @@ fill(M, Addr, Byte, Len) ->
 
 fill_at(_M, _Addr, _Byte, 0) -> ok;
 fill_at(M, Addr, Byte, Len) ->
-    W = word_of_byte(Byte),
-    fill_loop(M, Addr, W, Byte, Len).
+    B = Byte band 16#FF,
+    fill_loop(M, Addr, B * 16#0101010101010101, B, Len).
 
-fill_loop(_M, _Addr, _W, _B, 0) -> ok;
-fill_loop(M, Addr, W, B, Len) when Len >= 8, Addr band 7 =:= 0 ->
+%% As `scatter/3': whole words a run at a time, a word covered in part spliced.
+fill_loop(_M, _Addr, _W, _B, 0) ->
+    ok;
+fill_loop(M, Addr, W, B, Len) when Addr band 7 =/= 0 ->
+    K = min(8 - (Addr band 7), Len),
+    ok = splice(M, Addr, K, repeat(B, K)),
+    fill_loop(M, Addr + K, W, B, Len - K);
+fill_loop(M, Addr, _W, B, Len) when Len < 8 ->
+    splice(M, Addr, Len, repeat(B, Len));
+fill_loop(M, Addr, W, B, Len) ->
     %% As `copy_run/5': one chunk resolution per run rather than per word.
     N = run_words(M, Len, [Addr]),
     {C, I} = wword_at(M, Addr),
     ok = fill_run(C, I, W, N),
-    fill_loop(M, Addr + N * 8, W, B, Len - N * 8);
-fill_loop(M, Addr, W, B, Len) ->
-    write(M, Addr, 1, B),
-    fill_loop(M, Addr + 1, W, B, Len - 1).
+    fill_loop(M, Addr + N * 8, W, B, Len - N * 8).
 
-word_of_byte(B) ->
-    X = B band 16#FF,
-    X * 16#0101010101010101.
+%% `K' bytes of `B', fewer than eight, as one integer, which is then small.
+repeat(B, K) -> B * (((1 bsl (K * 8)) - 1) div 255).
 
 %% Overlapping ranges copy backwards, matching memmove semantics, which the
 %% specification requires.
@@ -959,29 +975,27 @@ copy(M, Dst, Src, Len) ->
     end.
 
 copy_at(_M, _Dst, _Src, 0) -> ok;
+%% Aligned differently, nothing ever lines a word of one up with a word of
+%% the other, and the byte path was all that was left: a 64 KiB copy cost 37
+%% times the reductions of an aligned one, and a short one three `atomics'
+%% calls a byte. Such a copy goes through blocks instead, each read whole
+%% before it is written, whatever its length.
+copy_at(M, Dst, Src, Len) when (Dst - Src) band 7 =/= 0 ->
+    case Dst =< Src orelse Dst >= Src + Len of
+        true -> copy_blocks_up(M, Dst, Src, Len);
+        false -> copy_blocks_down(M, Dst, Src, Len)
+    end;
 %% Backward copy is only needed when the ranges actually overlap with the
 %% destination above the source. Testing `Dst =< Src' alone sent every
 %% high-to-low copy down the byte-at-a-time path even when the ranges were
 %% disjoint, which measured 0.01 GB/s against 0.4 GB/s for the word path: a
 %% 40x penalty on the common case of copying between two separate buffers.
-%% Aligned differently, nothing ever lines a word of one up with a word of
-%% the other, and the byte path was all that was left: a 64 KiB copy cost 37
-%% times the reductions of an aligned one. Such a copy goes through blocks
-%% instead, each read whole before it is written. Under 32 bytes the bytes
-%% cost no more.
-copy_at(M, Dst, Src, Len) when (Dst - Src) band 7 =/= 0, Len >= 32 ->
-    case Dst =< Src orelse Dst >= Src + Len of
-        true -> copy_blocks_up(M, Dst, Src, Len);
-        false -> copy_blocks_down(M, Dst, Src, Len)
-    end;
 copy_at(M, Dst, Src, Len) when Dst =< Src; Dst >= Src + Len ->
     copy_fwd(M, Dst, Src, Len);
-%% Overlapping with the destination above: from the top down. When the two
-%% are aligned alike, the middle goes a word at a time.
-copy_at(M, Dst, Src, Len) when (Dst - Src) band 7 =:= 0 ->
-    copy_down(M, Dst + Len, Src + Len, Len);
+%% Overlapping with the destination above: from the top down, the middle a
+%% word at a time.
 copy_at(M, Dst, Src, Len) ->
-    copy_bwd(M, Dst + Len - 1, Src + Len - 1, Len).
+    copy_down(M, Dst + Len, Src + Len, Len).
 
 -doc """
 Copy between two distinct memories.
@@ -1008,15 +1022,22 @@ copy_across(_DstMem, _Dst, _SrcMem, _Src, 0) -> ok;
 copy_across(DstMem, Dst, SrcMem, Src, Len) ->
     store_bytes(DstMem, Dst, load_bytes(SrcMem, Src, Len)).
 
-copy_fwd(_M, _D, _S, 0) -> ok;
-copy_fwd(M, D, S, Len) when Len >= 8, D band 7 =:= 0, S band 7 =:= 0 ->
+%% Source and destination aligned alike: the bytes before the first word
+%% boundary, whole words a run at a time, then the bytes after the last. A
+%% word covered in part is spliced (`splice/4').
+copy_fwd(_M, _D, _S, 0) ->
+    ok;
+copy_fwd(M, D, S, Len) when D band 7 =/= 0 ->
+    K = min(8 - (D band 7), Len),
+    ok = splice(M, D, K, read(M, S, K)),
+    copy_fwd(M, D + K, S + K, Len - K);
+copy_fwd(M, D, S, Len) when Len < 8 ->
+    splice(M, D, Len, read(M, S, Len));
+copy_fwd(M, D, S, Len) ->
     N = run_words(M, Len, [D, S]),
     {DC, DI} = wword_at(M, D),
     ok = copy_src(DC, DI, src_at(M, S), N),
-    copy_fwd(M, D + N * 8, S + N * 8, Len - N * 8);
-copy_fwd(M, D, S, Len) ->
-    write(M, D, 1, read(M, S, 1)),
-    copy_fwd(M, D + 1, S + 1, Len - 1).
+    copy_fwd(M, D + N * 8, S + N * 8, Len - N * 8).
 
 %% Aligned words moved without resolving the address again.
 %%
@@ -1089,39 +1110,47 @@ run_words(#mem{shift = Shift, img_bytes = IB}, Len, Addrs) ->
                           PerChunk - ((A band ((1 bsl Shift) - 1)) bsr 3)
                   end || A <- Addrs]]).
 
-%% Blocks of at most 4 KiB, each read whole (`bytes/3') and then written
-%% (`scatter/3'), both of which move whole words wherever their own address
-%% is aligned. Going up is safe when the destination is below the source or
-%% clear of it, and going down when it is above and overlapping: either way a
-%% block's write can only land on source bytes already read.
+%% Blocks of about 4 KiB, each read whole (`bytes/3') and then written
+%% (`scatter/3'), both of which move whole words and touch a word at each end
+%% that the block covers in part. Going up is safe when the destination is
+%% below the source or clear of it, and going down when it is above and
+%% overlapping: either way a block's write can only land on source bytes
+%% already read. Every block but the last ends its destination on a word
+%% boundary, so no word is spliced by two blocks.
 -define(COPY_BLOCK, 4096).
 
 copy_blocks_up(_M, _D, _S, 0) -> ok;
 copy_blocks_up(M, D, S, Len) ->
-    B = min(?COPY_BLOCK, Len),
+    B = min(?COPY_BLOCK - (D band 7), Len),
     ok = scatter(M, D, bytes(M, S, B)),
     copy_blocks_up(M, D + B, S + B, Len - B).
 
 copy_blocks_down(_M, _D, _S, 0) -> ok;
 copy_blocks_down(M, D, S, Len) ->
-    B = min(?COPY_BLOCK, Len),
+    B = min(?COPY_BLOCK - ((8 - ((D + Len) band 7)) band 7), Len),
     ok = scatter(M, D + Len - B, bytes(M, S + Len - B, B)),
     copy_blocks_down(M, D, S, Len - B).
 
 %% A copy from the top down whose source and destination are aligned alike,
 %% given the end of each, one past its last byte: the bytes above the last
-%% word boundary one at a time, then whole words, descending, then the bytes
-%% below the first. Descending is what makes it safe when the destination
-%% overlaps the source from above, as ascending is for `copy_fwd/4'.
-copy_down(_M, _Dt, _St, 0) -> ok;
-copy_down(M, Dt, St, Len) when Len >= 8, Dt band 7 =:= 0 ->
+%% word boundary, then whole words, descending, then the bytes below the
+%% first. Descending is what makes it safe when the destination overlaps the
+%% source from above, as ascending is for `copy_fwd/4'. The two are at least
+%% a word apart, so a word spliced at either end is never one the copy has
+%% yet to read.
+copy_down(_M, _Dt, _St, 0) ->
+    ok;
+copy_down(M, Dt, St, Len) when Dt band 7 =/= 0 ->
+    K = min(Dt band 7, Len),
+    ok = splice(M, Dt - K, K, read(M, St - K, K)),
+    copy_down(M, Dt - K, St - K, Len - K);
+copy_down(M, Dt, St, Len) when Len < 8 ->
+    splice(M, Dt - Len, Len, read(M, St - Len, Len));
+copy_down(M, Dt, St, Len) ->
     N = run_words_down(M, Len, [Dt, St]),
     {DC, DI} = wword_at(M, Dt - 8),
     ok = copy_src_down(DC, DI, src_at(M, St - 8), N),
-    copy_down(M, Dt - N * 8, St - N * 8, Len - N * 8);
-copy_down(M, Dt, St, Len) ->
-    write(M, Dt - 1, 1, read(M, St - 1, 1)),
-    copy_down(M, Dt - 1, St - 1, Len - 1).
+    copy_down(M, Dt - N * 8, St - N * 8, Len - N * 8).
 
 %% How many aligned words, ending at each of `Tops' (exclusive), can be moved
 %% before any of them leaves its chunk or, in the image region, its page,
@@ -1146,11 +1175,6 @@ copy_run_down(_DC, _DI, _SC, _SI, 0) -> ok;
 copy_run_down(DC, DI, SC, SI, N) ->
     atomics:put(DC, DI, atomics:get(SC, SI)),
     copy_run_down(DC, DI - 1, SC, SI - 1, N - 1).
-
-copy_bwd(_M, _D, _S, 0) -> ok;
-copy_bwd(M, D, S, Len) ->
-    write(M, D, 1, read(M, S, 1)),
-    copy_bwd(M, D - 1, S - 1, Len - 1).
 
 -doc "`memory.init`: copy from a passive data segment.".
 -spec init(mem(), non_neg_integer(), binary(), non_neg_integer(),

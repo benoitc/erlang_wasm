@@ -31,7 +31,8 @@ all() -> [h1_binding_round_trips, h2_binding_round_trips,
           only_http_gives_no_socket_and_no_lookup,
           a_grant_that_cannot_be_read_is_refused,
           a_server_that_closes_does_not_kill_the_caller,
-          the_connection_goes_down_with_its_caller].
+          the_connection_goes_down_with_its_caller,
+          an_h2_request_leaves_the_mailbox_clean].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -341,3 +342,37 @@ the_connection_goes_down_with_its_caller(_) ->
     end,
     unlink(Server),
     gen_tcp:close(Listen).
+
+%%% ----------------------------------------- what an h2 request leaves ---
+
+%% The h2 client tells the process that opens a connection when it is up and
+%% when it closes, as `{h2, Conn, connected}' and `{h2, Conn, {closed, _}}'.
+%% The transport runs in the guest's process, so whatever it does not take out
+%% stays in the guest's mailbox for as long as the guest runs, one pair per
+%% request. Fail-first: on the parent, both messages were left.
+an_h2_request_leaves_the_mailbox_clean(_) ->
+    {ok, Server} = wasi_http_server:start(h2),
+    try
+        {Host, Port} = split(wasi_http_server:address(Server)),
+        Self = self(),
+        Caller = spawn(fun() ->
+            Req = #{host => Host, port => Port, method => <<"GET">>,
+                    path => <<"/">>, headers => [], body => <<>>},
+            Result = wasi_http_h2:request(Req, 5000),
+            %% Long enough for a close event sent after the call to arrive.
+            timer:sleep(200),
+            {messages, Left} = process_info(self(), messages),
+            {links, Links} = process_info(self(), links),
+            Self ! {self(), Result, Left, Links}
+        end),
+        receive
+            {Caller, Result, Left, Links} ->
+                ?assertMatch({ok, 200, _, _}, Result),
+                ?assertEqual([], Left),
+                ?assertEqual([], Links)
+        after 10000 ->
+            ct:fail(no_answer)
+        end
+    after
+        wasi_http_server:stop(Server)
+    end.

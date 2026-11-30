@@ -6,6 +6,12 @@ Same shape as `wasi_http_h1`: `h2` mirrors `h1`'s client API and event protocol,
 so the request and response handling is identical bar the wire version. Selecting
 it with `wasi_http:http(#{transport => wasi_http_h2})` makes the host speak HTTP/2
 to the peer; the guest cannot tell the difference.
+
+The connection runs in its own process and tells the one that opened it, the
+guest's, when it is up and when it closes, as `{h2, Conn, connected}` and
+`{h2, Conn, {closed, Reason}}`. When the response is in, `request/2` closes the
+connection, waits for it to exit and takes every message it sent out of the
+mailbox, so a guest that makes many requests does not collect them.
 """.
 
 -behaviour(wasi_http_transport).
@@ -21,15 +27,36 @@ request(#{host := Host, port := Port, method := Method, path := Path,
     case h2:connect(maps:get(address, Req, Host), Port,
                     h2_connect_opts(Req, Deadline)) of
         {ok, Conn} ->
+            Mon = monitor(process, Conn),
             Result =
                 case h2:request(Conn, Method, Path, Headers, Body) of
                     {ok, Sid}  -> collect(Conn, Sid, Req, Deadline);
                     {error, _} -> {error, {<<"HTTP-protocol-error">>, none}}
                 end,
-            _ = h2:close(Conn),
+            ok = close(Conn, Mon),
             Result;
         {error, Reason} ->
             {error, connect_error(Reason)}
+    end.
+
+%% Close the connection, whether or not the server has, and wait for it to
+%% exit: everything it sent is then in the mailbox, ahead of the `DOWN', and
+%% is taken out.
+close(Conn, Mon) ->
+    _ = h2:close(Conn),
+    receive
+        {'DOWN', Mon, process, Conn, _} -> ok
+    after 5000 ->
+        exit(Conn, kill),
+        receive {'DOWN', Mon, process, Conn, _} -> ok end
+    end,
+    flush(Conn).
+
+flush(Conn) ->
+    receive
+        {h2, Conn, _} -> flush(Conn)
+    after 0 ->
+        ok
     end.
 
 connect_error(timeout) -> {<<"connection-timeout">>, none};

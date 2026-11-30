@@ -307,4 +307,7 @@ with that module's memory and globals.
 ## Read this next
 
 [Host functions](host-functions.md), to give a module Erlang code to call,
-then [Configuration](configuration.md) for every setting named here.
+then [Configuration](configuration.md) for every setting named here. When a
+process of yours calls a busy compiled guest, read [Give a floor to any
+process that calls a busy
+guest](tuning.md#give-a-floor-to-any-process-that-calls-a-busy-guest).

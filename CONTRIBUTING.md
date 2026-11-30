@@ -178,6 +178,14 @@ Facts the jobs depend on:
   [Where things are](docs/map.md) and a group in the `ex_doc` section of
   `rebar.config`; all three are checked.
 - Do not use the em-dash character in code, docs or messages.
+- Never hash a module, an instance, or a closure over one. Hashing walks the
+  whole term: a map of more than 32 keys hashes every key on each insert and
+  lookup, in one step the scheduler cannot interrupt, and `erlang:phash2/1`
+  walks the term too. Compare with `=:=`, or search a list, as
+  `wasm_validate:cached_context/1`, `wasm_instance`'s `cached_own/5` and the
+  record of lowered imports in `wasm_component_link:link/4` do. That record
+  was a map, and linking a component that embeds an interpreter took
+  minutes or never ended.
 
 ## Write documentation the same way
 

@@ -1,16 +1,18 @@
-# Tuning a worker host
+# Tuning
 
-This guide is for a worker host whose requests take much longer than the
-guest's own work, or whose pool answers fewer requests than its size
-predicts. It says what you can tune, when each setting helps, which way to
-move it, and how to measure the result on your own host. Most of the time
-the cause is garbage collection in the process the kernel starts for each
-request, and one worker option fixes it.
+This guide is for when a call into a guest takes much longer than the
+guest's own work: a worker host whose requests are slow, a pool that answers
+fewer requests than its size predicts, or a process of yours that calls a
+busy compiled guest. It says what you can tune, when each setting helps,
+which way to move it, and how to measure the result on your own host. Most
+of the time the cause is garbage collection in the process that runs the
+guest, and a heap floor fixes it: a worker option for the process the
+kernel starts for each request, a spawn option for a process of yours.
 
-**Do you need this?** Yes, when a request costs much more than the same work
-measured alone. No, until something is measurably slow. The heap floor
-matters to any process of yours that calls a busy compiled guest, not only
-to a worker: see [Give a floor to any process that calls a busy
+**Do you need this?** Yes, when a call costs much more than the same work
+measured alone. No, until something is measurably slow. If you call a guest
+from your own process rather than through a worker, start with [Give a floor
+to any process that calls a busy
 guest](#give-a-floor-to-any-process-that-calls-a-busy-guest).
 
 The numbers behind this page are in `test/audit/PERF.md`, section "The
@@ -143,17 +145,31 @@ A heap floor is not only for script workers. Any process of yours that calls
 a compiled guest doing real work, a storage engine for example, has the same
 problem as the runner: it keeps little on its own heap, so the collector
 gives it 233 words and then collects over and over while the guest runs.
-Start that process with a floor:
+Start that process with a floor, and make the instance inside it:
 
 ```erlang
-Pid = spawn_opt(fun() -> serve(Instance) end, [{min_heap_size, 262_144}]).
+Pid = spawn_opt(fun() ->
+                        Mod = persistent_term:get({my_app, store}),
+                        {ok, Inst} = wasm:instantiate(Mod, #{}),
+                        serve(Inst)
+                end,
+                [{min_heap_size, 262_144}]).
 ```
+
+Do not make the instance first and capture it in the fun. An instance
+carries its module's function bodies, so the capture copies all of them into
+the new process, and the instance still belongs to the process that made
+it: when that one exits, its pages are freed ([Know who owns the
+instance](embedding.md#know-who-owns-the-instance)). The module is kept in
+`persistent_term`, as [Load modules once, at
+startup](embedding.md#load-modules-once-at-startup) shows.
 
 For a process that is already running, `process_flag(min_heap_size, Words)`
 sets the floor from its next collection on.
 
-On the redb database guest, measured by wasm_storage on its own caller
-process:
+On a redb database guest, run by a storage engine and measured in the
+process that calls it (`test/audit/PERF.md`, "Give a floor to any process
+that calls a busy guest", has the source):
 
 | floor of the caller, words | random get | durable commit |
 | ---: | ---: | ---: |
@@ -165,6 +181,13 @@ Without a floor, one durable commit ran 86 to 105 collections, a third of
 them full sweeps. A larger `min_bin_vheap_size` changed nothing, so what the
 guest leaves behind is ordinary terms, not binaries. Sweep the floor as for
 the runner: include none, go past the knee, take the knee.
+
+Some processes that call a guest are started by the runtime, not by you,
+and you cannot give them a floor yet: the process of a
+`wasm_instance_worker`, the process of a `wasm_actor`, and the process
+`wasi_http_listener` starts for each request. Only the script workers take
+one, `runner_min_heap_words`. Whether these three collect as the caller
+above did has not been measured.
 
 ## Leave the emulator's heap flags alone
 

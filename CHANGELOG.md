@@ -2,26 +2,37 @@
 
 ## Unreleased
 
+A fix and a speed-up, with nothing to change in your code. A component that
+embeds an interpreter, such as one built with componentize-py or
+componentize-js, now links in seconds: the Python one never finished
+linking, and the JavaScript one took about 20 s for every instance. Copies
+between your code and a guest's memory, and a guest's own copies and fills,
+are faster, which makes a database guest 2 to 4% faster. The tuning guide
+now shows how to give a heap floor to a process of yours that calls a busy
+guest.
+
 ### Changes
 
-- **Fixed: linking a component with a large guest could take minutes, or
-  never end.** A component built from an interpreter, such as a Python
-  component from componentize-py or a JavaScript one from componentize-js,
-  spent its time linking its imports rather than running: the Python one
-  never finished, and the JavaScript one took about 19 s for every
-  instance. A deadline could not stop it, because the time went into one
-  step the runtime cannot interrupt. Both now link in milliseconds once the
-  component is prepared.
-- **Faster: copies between the host and a guest's memory, and copies and
-  fills inside it.** `wasm:read_memory/3` left the garbage collector work in
-  proportion to what it read. A copy, a fill or a `wasm:write_memory/3` that
-  started or ended part way into an 8-byte unit of memory handled those
-  bytes one at a time, and so did a short `memory.copy` between two
-  addresses whose distance is not a multiple of 8, which is how a database
-  guest such as redb copies a value out of a page. Each 8 bytes are now read
-  and written once. Reading a 4 KiB page is about 17% faster, a 1000-byte
-  copy between such addresses about 23% faster, a 22-byte one about four
-  times as fast, and a redb get and a durable commit 2 to 4% faster. A guest
+- **New in the guides: a heap floor for any process that calls a busy
+  guest.** [Tuning](docs/tuning.md) spoke only of script workers. A process
+  of yours that calls a compiled guest doing real work, a storage engine for
+  example, collects its heap over and over while the guest runs. On a redb
+  database guest, a floor of 262,144 words made a random get about 21%
+  faster and a durable commit 21 to 26% faster. The guide shows how to set
+  one, and which processes the runtime starts cannot take one yet.
+- **Fixed: linking a component that embeds an interpreter could take
+  minutes, or never end.** A Python component from componentize-py or a
+  JavaScript one from componentize-js spent its time linking its imports
+  rather than running: the Python one never finished, and the JavaScript
+  one took 19 to 21 s for every instance. A deadline could not stop it,
+  because the time went into one step the runtime cannot interrupt. The
+  Python one now instantiates in about 2.6 s, and the JavaScript one in
+  about 3 s the first time and 13 to 14 ms each time after.
+- **Faster: copies between your code and a guest's memory, and inside
+  it.** `wasm:read_memory/3` of a 4 KiB page is about 17% faster. In a
+  guest, a 1000-byte copy to an odd address is about 23% faster, a 22-byte
+  one about 4.5 times as fast, and a 127-byte fill at an odd address about
+  twice as fast. A redb get and a durable commit are 2 to 4% faster. A guest
   sees the same memory as before.
 
 ## 0.15.0

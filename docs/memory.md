@@ -46,6 +46,20 @@ copy are not aligned alike, which means their addresses differ by a number of
 bytes that is not a multiple of 8, the copy reads up to 4 KiB of the source
 into a binary, then writes it out word by word.
 
+Four cases check the bulk operations. Run them before you change one:
+
+- `wasm_prop_SUITE:bulk_ops_match_model` and
+  `wasm_paged_memory_SUITE:every_bulk_alignment_agrees_with_a_binary`
+  compare every path, at every alignment, with a plain binary.
+- `wasm_paged_memory_SUITE:a_bulk_operation_touches_each_word_once` counts
+  the `atomics` calls, and fails when an operation reads a word it needs, or
+  writes a word it changes, more than once.
+- `wasm_paged_memory_SUITE:a_read_appends_its_words_in_place` fails when a
+  4 KiB read allocates 64 heap words or more, which is what happens when
+  every append builds a new binary. The compiler appends to the result in
+  place only while nothing but appends reach it, and one segment of variable
+  width is enough to stop that, with no other sign.
+
 A NIF would be faster and was declined. It puts the sandbox boundary in C,
 where a bug is a node crash rather than a trap, and the pure Erlang version is
 what makes the safety claims checkable.

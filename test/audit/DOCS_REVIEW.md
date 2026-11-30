@@ -1716,3 +1716,194 @@ moved from Fixed to Changed in the changelog, since it changes what a caller
 gets back, and its entry gives the cost in plain words. And P29 added one
 line to `wasi_durability_SUITE`: a case that ran the fallback alone says so
 in its comment, so a run on a build without the NIF shows it in the log.
+
+## Before 0.15.1
+
+Reviewed on `main` at `92ab802`, with #187's branch `link-key` at
+`0d9d116`, 2026-11-30. Since 0.15.0 (`721cb31`) two pull requests merged and
+one is open. #185 makes a bulk memory operation touch each word once. #186
+adds a section to `tuning.md`: any process that calls a busy compiled guest
+needs a heap floor. #187 keeps the linker's record of lowered imports in a
+list, where a map keyed by closures over the guest instance hashed the whole
+instance. Still 103 modules, 65,609 lines on `main` (65,560 at 0.15.0) and
+65,621 with #187; 116 suites, none new. CI on `92ab802` is green; #187's was
+still running.
+
+| module | at `721cb31` (0.15.0) | now | longest function now |
+| --- | --- | --- | --- |
+| `wasm_memory` | 1,446 lines, 35 exports, 110 functions | 1,495, 35, 110 | `create/4`, 54, unchanged; in the bulk path `scatter/3`, 24 |
+| `wasm_component_link` | 1,951, 16, 133 | 1,963, 16, 134 on `link-key` | `step/2`, 152, unchanged |
+
+Four private functions of the bulk path went (`collect/4`, `scatter_byte/3`,
+`copy_bwd/4`, `word_of_byte/1`) and four came (`bytes/3`, `words/4`,
+`splice/4`, `repeat/2`); nothing in `src/`, `docs/` or `test/` names the
+ones that went. Neither module took on a new kind of work.
+
+**What is already right.** `PERF.md`, "Bulk copies between the host and
+linear memory", has what the guest asks for (a census of redb's bulk
+operations), the gates written before measuring, a null run, three runs, the
+three gates that failed in some runs kept with the maintainer's acceptance,
+and why Q1 was left out, decided before anything was measured. Every number
+in #185's changelog entry is in its table. Its two counting cases recorded
+what the base does (14 gets and 15 puts for a 22-byte write at offset 1,
+against at most 2 and 3), so they fail without the change. `memory.md` says
+what a bulk operation costs, the comment above `words/4` names the case that
+fails if the in-place append is lost, and `wasm_memory`'s map needs nothing:
+no export changed. #186's table is in `PERF.md` under the tuning guide's
+measurements, with whose numbers they are, the version and the machine, and
+"Do you need this?" links the new section. #187's case fails on the old
+linker: run here on `0d9d116` with `wasm_component_link.erl` from `main`,
+linking with the 128 MiB term took 3,747 and 3,780 ms against 7 to 8 ms with
+the small one, past the case's margin of 1,000 ms; with the fix, 0 ms, in
+both runs. The comment on the `lowered` field says why it is a list, the
+fixture's line in `build-component-fixture.sh` says why 40, and the entry
+sits under Fixed, before Faster, in Q41's order. Nothing breaks, so
+Upgrading needs no section: no export, option or error changed, and the ABI
+is still 20, so unit files written by 0.15.0 still load. No em-dash, no
+unlabelled code block and no new module. P23 to P32 are on `main`.
+
+**Found, small.**
+
+- **P33. The changelog's Unreleased section has no intro, and one entry is
+  about the code.** "Cut a release" asks for an intro that covers the
+  release, and every patch release so far has one. "A fix and a speed-up,
+  with nothing to change in your code" says it, with one sentence each for
+  the linker, the copies and the guide.
+  - The Faster entry describes the mechanism: "an 8-byte unit of memory",
+    "handled those bytes one at a time", "addresses whose distance is not a
+    multiple of 8", "each 8 bytes are now read and written once", "left the
+    garbage collector work". What you get is the numbers and the last
+    sentence: a 4 KiB read about 17% faster, a guest's 1000-byte copy to an
+    odd address about 23%, a short copy of that kind about four and a half
+    times as fast (M9: 0.222 to 0.230, where the entry says four), a fill at
+    an odd address about twice as fast (M11, not in the entry), a redb get
+    and a durable commit 2 to 4%, and the same memory as before.
+  - The Fixed entry says "a component built from an interpreter"; the case's
+    comment says it better: a component that embeds an interpreter. "Once
+    the component is prepared" can link "Instantiate one component many
+    times" in `components.md`.
+  - #186 has no entry. 0.11.1 listed a new guide page as New; "New in the
+    guide: give a heap floor to any process that calls a busy compiled
+    guest", with the redb numbers in a few words, tells a storage user what
+    the release gives them.
+
+  Primary problem: documentation.
+- **P34. The linker fix's numbers are in the pull request only.** The entry
+  says the componentize-js component took about 19 s an instance, the
+  componentize-py one never finished, and both now link in milliseconds.
+  #187's description has the 19 s, "over 30 minutes" and about 14 ms for the
+  JavaScript instance after the first; it gives no time for the Python one,
+  and `PERF.md` has none of it. CONTRIBUTING, "Measure before you claim",
+  asks for the record in the same commit. A short section under
+  "Components": the two components and their toolchain versions, the
+  machine, before and after, and the suite case as the guard with the
+  numbers above. Then the entry says only what was measured. Primary
+  problem: documentation.
+- **P35. The new tuning section's example copies an instance into the
+  process it starts.** `tuning.md:149`,
+  `spawn_opt(fun() -> serve(Instance) end, [{min_heap_size, 262_144}])`,
+  captures an instance another process made. The closure is copied into the
+  new process, and an instance carries every function's body, decoded or
+  lowered (`#fn.body` in `include/wasm_exec.hrl`), so all of it is copied,
+  without the sharing it had. And the instance still belongs to the process
+  that made it: when that one exits, its pages are freed under `serve/1`
+  ("Know who owns the instance", `embedding.md:133`). Instantiate inside the
+  fun, taking the module from `persistent_term` as `embedding.md`'s
+  supervisor example does. Two smaller points on the same section. The page
+  is still titled "Tuning a worker host" and its first paragraph is about
+  workers, and the pages you read when you call a guest from your own
+  process, `embedding.md` and `compiled-tier.md`, do not link the section;
+  a line in each "Read this next" closes it. And line 155 says the numbers
+  were "measured by wasm_storage", a project no page links or explains; "on
+  a redb database compiled to WebAssembly, measured in the process that
+  calls it" says what you need, and `PERF.md` already names the source.
+  Primary problem: documentation.
+- **P36. What guards the bulk path is in the code, not in `memory.md`.**
+  - The page names `memory_matches_model` as the model check (line 52). The
+    four cases #185 added belong beside it:
+    `wasm_prop_SUITE:bulk_ops_match_model` and
+    `wasm_paged_memory_SUITE:every_bulk_alignment_agrees_with_a_binary`
+    compare every path with a binary, and
+    `a_bulk_operation_touches_each_word_once` and
+    `a_read_appends_its_words_in_place` fail when a change gives back what
+    #185 won. The last matters most: the comment above `words/4` says one
+    segment of variable width loses the in-place append without a sound.
+    `map.md`'s memory row (line 204) names `wasm_paged_memory_SUITE` and not
+    `wasm_prop_SUITE`, which holds both model checks.
+  - `load_bytes/3`'s doc, which #185 rewrote, still says it "would most
+    benefit from the optional native backend, where it becomes a single
+    memcpy" (`wasm_memory.erl:822`). There is no such backend: `memory.md`
+    says the NIF was declined, and `PERF.md`, "What a bulk NIF would be
+    worth, before building one", found 0.05% of a QuickJS run. Drop the
+    sentence.
+  - One prose line of the new `PERF.md` section is 111 columns (line
+    11766).
+
+  Primary problem: documentation.
+- **P37. The rule #187 follows is in three comments and on no page.** A
+  module, an instance, or a closure over one, is a large term, and hashing
+  it walks all of it: a map of more than 32 keys hashes every key on each
+  insert and lookup, in a BIF that does not yield, and `phash2` walks the
+  whole term too. `wasm_validate:cached_context/1` (line 76) and
+  `wasm_instance`'s cache of its own functions (line 315) compare with `=:=`
+  for that reason, and `wasm_component_link:link/4` now searches a list.
+  Someone adding a field to the linker's state reads `component-internals.md`,
+  "Linking several cores", whose `canon lower` bullet (line 241) says the
+  function runs with the guest instance as its context, not that it must
+  never be a key. One bullet in CONTRIBUTING's "Write code that reads like
+  the code around it", naming the three places, is where the next
+  contributor looks. Two lines with it: the suite's row in
+  `component-internals.md`'s table (line 665) can add "linking time with
+  host functions that hold a large term", and `wasm_component_link`'s map
+  has no row for the record of imports from outside the component
+  (`external_side/3`, `externals/3`, `lowered_origin/2`). Primary problem:
+  documentation.
+
+**Found, in the code.**
+
+- **N7. Three processes the runtime starts call a guest, and none can take a
+  floor.** The new section says any process that calls a busy compiled
+  guest needs one. `wasm_instance_worker` and `wasm_actor` call the guest in
+  their own `gen_server`, started with no spawn options
+  (`wasm_instance_worker.erl:94`, `wasm_actor.erl:140`) and no option for a
+  floor; `wasi_http_listener` runs each request's guest in a process it
+  spawns (line 191). Only `wasm_script_worker` has `runner_min_heap_words`.
+  Whether any of the three collects as the redb caller did is not
+  measured. Until Q43 decides, `tuning.md` should say that these three
+  cannot be given a floor today. Primary problem: documentation now; an
+  option, if one comes, is new API.
+
+**Questions for the maintainer.**
+
+- **Q42. Which version.** One fix (#187), one speed-up (#185) and a guide
+  section (#186): no new function or option, nothing a caller matches
+  changes, and the ABI stays 20. By the practice so far (0.13.1 was a
+  speed-up alone) a patch release, 0.15.1. Confirm.
+- **Q43. N7: a sentence now, an option later?** A floor for the instance
+  worker, the actor and the listener's request processes would say what the
+  embedder knows, as `runner_min_heap_words` does, so it fits the rule on
+  options; it is new API, so a minor release, after a measurement shows one
+  of them collecting. The suggestion is the sentence in `tuning.md` for
+  0.15.1, with P35.
+
+**Still open.** Q31, N1, N2, N5, N6, O1 and O2, and Q2, Q4, Q5, Q7, Q9 and
+Q11 to Q15, unchanged: nothing they name changed since 0.15.0. N3: on
+`92ab802` the three shards took 59 s, 13 min 5 s and 8 min 3 s.
+
+**Suggested order.** Merge #187 when its CI is green, since one pull request
+is open at a time. Then P33 to P37 in one pull request, documentation and
+comments only, with P34's `PERF.md` section and N7's sentence as Q43
+decides. Then the version bump and the release section of the changelog.
+
+**Decided, 2026-11-30.** #187 merged first. P33 to P37 are fixed before the
+release, in the pull request that carries this section. Q42: the release is
+0.15.1. Q43: `tuning.md` now names the three processes that cannot take a
+floor yet, and a floor option comes later, in a minor release, once a
+measurement shows one of them collecting. N7 stays open for that option.
+
+Fixing them added two things the findings did not say. P34's section in
+`PERF.md` also carries the toolchain versions and the sha256 of both
+components, and says the numbers are single runs on the development machine,
+not a gate; the changelog's Fixed entry now claims only those numbers. And
+the tuning page lost "a worker host" from its title, so `features.md` and
+`worker-contract.md`, which linked it by that title, say "Tuning" too.

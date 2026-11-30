@@ -240,7 +240,10 @@ tables, globals, component instances and component funcs.
   becomes the call target of the export.
 - `canon lower`: make a host function (from the imports map) into a core
   function. It uses the realloc and string encoding of that `canon lower`, and
-  runs with the guest instance as its context.
+  runs with the guest instance as its context. The function closes over that
+  instance, so it is never a map key: the linker keeps its record of where
+  each lowered import came from in a list, and
+  [CONTRIBUTING.md](../CONTRIBUTING.md) says why.
 - `canon lift`: add a component func. The encoding is checked here.
 - `canon resource.new | rep | drop` and the async built-ins: see below.
 
@@ -662,7 +665,7 @@ freed once. `wasi_nn:close_resource/1` and the clause that calls it in
 | `wasm_component_string_SUITE` | the utf16 and latin1+utf16 encodings |
 | `wasm_component_import_SUITE` | host imports by `{Interface, Field}`, `import_fun/2`, a missing import |
 | `wasm_component_version_SUITE` | a versioned import resolves to a bare host key, a 0.3 import to its own, an async import off the linker |
-| `wasm_component_link_SUITE` | core-to-core linking, teardown, named link errors |
+| `wasm_component_link_SUITE` | core-to-core linking, teardown, named link errors, linking time with host functions that hold a large term |
 | `wasm_component_compose_SUITE` | nested components, bridges, `wac` output with a string and a resource |
 | `wasm_component_resource_SUITE` | handle checks, destructors, `drop_resource/3`, destroy |
 | `wasm_resources_SUITE` | the handle table directly |

@@ -622,6 +622,9 @@ the cache.
 
 ## Read this next
 
-[Tuning](tuning.md). Before you change the tier itself, read
+[Tuning](tuning.md): a process that calls a busy compiled guest needs a
+heap floor, as [Give a floor to any process that calls a busy
+guest](tuning.md#give-a-floor-to-any-process-that-calls-a-busy-guest)
+shows. Before you change the tier itself, read
 [Compiled tier internals](compiled-tier-internals.md), and
 [Design notes](design-notes.md) for why it is built this way.

@@ -150,6 +150,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [Multi-core linking: the realloc override is off the guarded path (2026-09-23)](#multi-core-linking-the-realloc-override-is-off-the-guarded-path-2026-09-23)
 - [Checking every lift, at no cost to preparation (2026-11-18)](#checking-every-lift-at-no-cost-to-preparation-2026-11-18)
 - [Preparing a component with one graph parse (2026-11-18)](#preparing-a-component-with-one-graph-parse-2026-11-18)
+- [Linking a component that embeds an interpreter (2026-11-30)](#linking-a-component-that-embeds-an-interpreter-2026-11-30)
 
 **The design**
 
@@ -11763,12 +11764,13 @@ time each path the change touches; R1 and R2 are the whole workloads.
 
 **Results.** Run 1 is the branch as first built (`db62971`, before it was
 rebased onto 0.15.0). It failed M2, M5 and M7, so the next commit (`Take
-whole words first in a host read or write`) puts the aligned whole-word case first in a read and a write, where
-two range tests had gone ahead of it; run 2 had it with one more local call,
-run 3 without it. Only the change side was rebuilt for runs 2 and 3, and
-only the micro arms were run again: R1 and R2 had passed with room, and the
-commit only shortens the paths they take. Change over base, ab / ba; times
-are run 3's medians for the micro arms and run 1's for redb.
+whole words first in a host read or write`) puts the aligned whole-word case
+first in a read and a write, where two range tests had gone ahead of it; run
+2 had it with one more local call, run 3 without it. Only the change side
+was rebuilt for runs 2 and 3, and only the micro arms were run again: R1 and
+R2 had passed with room, and the commit only shortens the paths they take.
+Change over base, ab / ba; times are run 3's medians for the micro arms and
+run 1's for redb.
 
 | gate | null | run 1 | run 2 | run 3 | base | change |
 | --- | --- | --- | --- | --- | ---: | ---: |
@@ -11817,3 +11819,51 @@ every bulk path with a binary model.
 `shape-base.txt` and `shape-change.txt`, `manifest.txt`, and
 `gates-run1.json` to `gates-run3.json` with every pair and
 `gates-run1.txt` to `gates-run3.txt`, what each run printed.
+
+## Linking a component that embeds an interpreter (2026-11-30)
+
+**The question.** The linker recorded where each lowered import came from in
+a map keyed by the lowered function, a closure over the host function and
+the guest instance. A map of more than 32 keys hashes its keys, and the hash
+walks everything the closure holds, on every insert and every lookup, in one
+BIF that does not yield. #187 made the record a list searched with
+`lists:keyfind/3`. How large was the defect on a real component, and what
+does linking cost now?
+
+**Not a gate.** These numbers give the size of a defect. Each was taken once,
+on the development machine at a load average of 10 to 14, not on the Mac
+mini, and nothing is paired. Read them as orders of magnitude.
+
+**The components.** One world, a calculator exporting
+`add: func(a: s32, b: s32) -> s32`, built twice. Neither is in the
+repository.
+
+| component | built with | size | sha256 |
+| --- | --- | ---: | --- |
+| JavaScript | jco 1.42.0 with componentize-js 0.24.0 | 11,986,043 bytes | `2fc6a1e63a289f5b72abf7e2e9e31228a1d4b9a99b8dbab16e1ef7dcbd625c2f` |
+| Python | componentize-py 0.25.1 | 18,320,057 bytes | `6e267eff9e82a17e5c95346a02d14a88ca4b88db6c00c75068f896b583c97f7e` |
+
+**Results.** Each instance made with `wasm_component:instantiate/3`, then
+`add(20, 22)`, which answered 42 every time.
+
+| component | 0.15.0 | with #187 |
+| --- | --- | --- |
+| JavaScript, three instances in a row | 21,103, 19,350 and 18,768 ms | 2,966, 13 and 14 ms |
+| Python, one instance | no answer after more than 30 minutes | 2,635 ms, then `add` in 17 ms |
+
+The Python row on 0.15.0 is from the report behind #187: a native stack
+sample of the stuck scheduler showed `make_internal_hash`, called from
+`erts_maps_put`, for the whole 3 s sample, and killing the process took
+effect only when the BIF returned. The same report measured an 18 MB Rust
+component, a debug build, at about 4.4 s on both versions: a component whose
+instance is small did not pay. On both versions the first JavaScript
+instance took 2 to 3 s longer than the ones after it.
+
+**In the suites.**
+`wasm_component_link_SUITE:a_host_function_holding_a_large_term_links_as_fast`
+links the `manylower` fixture, 40 lowered host functions, once with host
+functions that hold a small term and once with host functions that hold a
+128 MiB binary, and fails when the second takes 1,000 ms longer than the
+first. On the same machine, at a load average of 4.6 to 6.9, with the linker
+of 0.15.0 put back on `0d9d116`, it failed twice: 3,747 and 3,780 ms against
+7 and 8 ms. With the fix, 0 ms, twice.

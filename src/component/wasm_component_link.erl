@@ -33,6 +33,7 @@ sync and async (`wasm_async`). A single-core program stays on
 | aliases into the index spaces | `alias_into/5`, `export_val/3`, `synthetic/2` |
 | decoding `canon` functions and their options | `canon/1`, `canonopts/1` |
 | a lowered host function, and the realloc it allocates through | `lowered/4`, `bind_realloc/3` |
+| which component import a lowered function stands for, and a core's imports from outside the component | `external_side/3`, `lowered_origin/2`, `externals/3` |
 | `resource.drop` and destructors | `resource_drop/5`, `resource_dtor/2` |
 | what the component exports, and how | `export_map/1`, `export_encodings/1`, `export_bindings/1` |
 | the exports with their function types, in binary order, for `wasm_component:describe/1` | `describe_exports/2`, over `export_func_list/1` |

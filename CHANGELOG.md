@@ -2,48 +2,96 @@
 
 ## Unreleased
 
-A guest's request to make its writes durable now does what it says. A
-database built for WASI could lose transactions it had committed if the
-power failed, because preview 1's sync did nothing and no version could sync
-a directory.
+You can read a component's exports and imports, with their types, without
+running it, and a call now refuses an argument that does not fit its type
+instead of changing it. HTTP can be granted by host name alone. A guest's
+sync now makes its writes durable, so a database built for WASI keeps the
+transactions it committed through a power loss. A guest that uses
+exceptions gives the same answers once compiled, compiled code on a memory
+of fixed size runs faster, and an error says when the memory limit caused
+it. The runtime now requires erlang_h1 0.14 and h2 0.19.1, and compiled code
+cached by an earlier version is compiled again.
 
 ### Changes
 
-- **Fixed: an HTTP/2 request left messages in the guest's mailbox.** With
-  `http_transport => wasi_http_h2`, every outbound request left two messages
-  from its connection in the mailbox of the process running the guest, one
-  when the connection opened and one when it closed, so a guest that made
-  many requests collected them for as long as it ran. They are taken out
-  now, as the HTTP/1.1 transport already did.
-- **Fixed: `fd_sync` and `fd_datasync` did nothing.** They answered success
-  without syncing, so a database in a preview 1 guest believed its commits
-  were on disk when they were not. They now sync the file, and answer
-  `EBADF` for a descriptor that is not open and `ENOTCAPABLE` for one without
-  the right. A read-only preopen does not give that right.
+- **New: describe a component.** `wasm_component:describe/1` lists every
+  export and import of a component with the types of its functions,
+  parameter names included, read from the bytes without running the
+  component. You no longer have to write each signature you pass to
+  `call/4` by hand: take it from the description.
+- **New: read a component's custom sections.**
+  `wasm_component:custom_sections/1` lists the custom sections at the top of
+  a component, such as `producers`, `component-name` and `package-docs`,
+  with their bytes as they are. They were skipped and out of reach.
+- **New: grant HTTP by host name.** `wasi_preview2:command/1` and the 0.3
+  host take an `http` grant, used by `wasi:http` alone: the host resolves the
+  names a component's requests ask for, and the component gets no sockets and
+  no name lookups from it. Before, reaching a host by name took
+  `resolve => allow` in the `network` grant, which also let the component
+  resolve any name through `wasi:sockets`. An `http_authorize` hook decides
+  each request by host name before any lookup, and by address after, so you
+  can allow `api.example.com` and refuse private addresses. Without `http`,
+  nothing changes.
 - **New: a guest can sync a directory**, in preview 1, 0.2 and 0.3. A
   database needs it to make a file it created, renamed or removed survive a
   power loss. Without the NIF the guest is told this is not supported.
+- **New: an error says when it follows the memory limit.** When
+  `max_memory_pages` refuses a guest's `memory.grow`, a Rust or C guest
+  usually aborts, and the call failed with the same `unreachable` trap as any
+  crash. The error of that call now carries `memory_limit` in its `ctx`,
+  with the limit and the size the guest asked for, so you can tell a guest
+  that ran out of memory from one that crashed. The class and kind of the
+  error do not change.
+- **Changed: arguments that do not fit their type are refused.** `call/4`,
+  `call_async/4` and `start_async/4` changed a value that did not fit
+  without saying so: 256 passed as a `u8` reached the guest as 0, a negative
+  `u32` wrapped around, and a char or a string that was not valid Unicode
+  went in as it was. A call now checks every argument first, and one that
+  does not fit is an error that says which argument, and where inside it, was
+  wrong; the guest does not run. A value a host function returns is checked
+  the same way. `wasm_component:check/2` runs the check alone. The check
+  costs a few tens of nanoseconds at most on small arguments, and a 15 KiB
+  string argument makes the call about 18% slower, because the string is
+  read once more. This changes what you get back: see
+  [Upgrading](docs/upgrading.md).
+- **Changed: the sync open flags are refused.** `DSYNC`, `RSYNC` and `SYNC`
+  in preview 1, and `file-integrity-sync`, `data-integrity-sync` and
+  `requested-write-sync` in 0.2 and 0.3, were accepted and reported back
+  while every write went on as before. The guest now gets `ENOTSUP` or
+  `unsupported`, as on wasmtime, and should sync instead. See
+  [Upgrading](docs/upgrading.md).
 - **Changed: on macOS a guest's sync also flushes the drive's cache.** With
   the NIF, `fd_sync`, `fd_datasync`, `sync` and `sync-data` now wait until
   the drive has written its cache, as on wasmtime, so the data survives a
   power loss. Without the NIF a sync keeps writes in order but does not flush
   that cache.
+- **Changed: erlang_h1 0.14 and h2 0.19.1.** The runtime now requires
+  `erlang_h1` 0.14 and `h2` 0.19.1, where it required 0.11 and 0.18. A
+  project that pins either library itself must move to these versions.
+- **Fixed: `fd_sync` and `fd_datasync` did nothing.** They answered success
+  without syncing, so a database in a preview 1 guest believed its commits
+  were on disk when they were not. They now sync the file, and answer
+  `EBADF` for a descriptor that is not open and `ENOTCAPABLE` for one without
+  the right. A read-only preopen does not give that right.
 - **Fixed: a sync the filesystem cannot make was reported as done.** On a
   regular file or a directory the guest now gets the error. A pipe or a
   device still syncs without complaint, since it has nothing to sync.
-- **Changed: the sync open flags are refused.** `DSYNC`, `RSYNC` and `SYNC`
-  in preview 1, and `file-integrity-sync`, `data-integrity-sync` and
-  `requested-write-sync` in 0.2 and 0.3, were accepted and reported back
-  while every write went on as before. The guest now gets `ENOTSUP` or
-  `unsupported`, as on wasmtime, and should sync instead.
 - **Fixed: a long write to a 0.2 file stream lost data.** A
   `blocking-write-and-flush` of more than 1 MiB wrote the first MiB and
   reported success. Every byte is written now, or the write fails.
 - **Fixed: `fd_allocate` did not reserve space.** It only grew the file, so
   a later write into the range could still fail for want of space. The space
   is reserved now, and a filesystem that cannot reserve it says so.
-- **Fixed: `fd_advise` accepted any number.** It answers `EBADF` for a
-  descriptor that is not open.
+- **Fixed: `fd_advise` accepted any descriptor.** It answered success for a
+  descriptor that was closed or never opened. It now answers `EBADF` for a
+  descriptor that is not an open file, and `ENOTCAPABLE` for one without the
+  right. The host still takes no action on the advice itself.
+- **Fixed: two values that could not be passed to a component.** An
+  `option`, `result` or variant argument whose type holds a float in one
+  case, passed in a case without it, such as `none` for an `option<f64>`,
+  was refused or crashed the call; and `flags` with more than 32 names were
+  passed in the wrong form. Both now reach the guest as the Component Model
+  lays them out.
 - **Fixed: a guest that uses exceptions could answer differently once
   compiled.** A module that uses WebAssembly exceptions, such as a C or C++
   guest built with them for `setjmp`/`longjmp` or C++ `throw`, runs partly
@@ -54,65 +102,9 @@ a directory.
   it and the export was compiled, `wasm:call/3` raised instead of returning
   the `uncaught_exception` error. Both now behave as they do interpreted, so
   the guest gives the same answers once the tier compiles it, minutes into a
-  run, as on its first call. An instance an exception left through a table
-  also keeps what it changed before the throw.
-- **Faster: compiled code on a memory that cannot grow.** A memory whose
-  maximum is its size, when that size is a power of two above 1 MiB, is now
-  held in one piece, and compiled code reaches any part of it without leaving
-  its fast path. Before, compiled code that worked across more than two
-  64 KiB regions of memory at a time, like the emulator in a Linux kernel
-  compiled to WebAssembly, took a slower path on about half of its memory
-  accesses. That kernel now runs its programs about 14% faster and reaches its
-  shell prompt in 2.8 s instead of 3.3 s. Compiled code cached by an earlier
-  version is compiled again, and unit files built by an earlier version must
-  be built again.
-- **New: describe a component.** `wasm_component:describe/1` lists every
-  export and import of a component with the types of its functions,
-  parameter names included, read from the bytes without running the
-  component. You no longer have to write each signature you pass to
-  `call/4` by hand: take it from the description.
-- **Fixed: arguments that do not fit their type are refused.** `call/4`,
-  `call_async/4` and `start_async/4` changed a value that did not fit
-  without saying so: 256 passed as a `u8` reached the guest as 0, a negative
-  `u32` wrapped around, and a char or a string that was not valid Unicode
-  went in as it was. A call now checks every argument first, and one that
-  does not fit is an error that says which argument, and where inside it, was
-  wrong; the guest does not run. A value a host function returns is checked
-  the same way. `wasm_component:check/2` runs the check alone. This changes
-  what you get back: see [Upgrading](docs/upgrading.md).
-- **Fixed: two values that could not be passed to a component.** An
-  `option`, `result` or variant argument whose case leaves a floating-point
-  slot unused, such as `none` for an `option<f64>`, was refused or crashed
-  the call; and `flags` with more than 32 names were passed in the wrong
-  form. Both now reach the guest as the Component Model lays them out.
-- **New: grant HTTP by host name.** `wasi_preview2:command/1` and the 0.3
-  host take an `http` grant, used by `wasi:http` alone: the host resolves the
-  names a component's requests ask for, and the component gets no sockets and
-  no name lookups from it. Before, reaching a host by name took
-  `resolve => allow` in the `network` grant, which also let the component
-  resolve any name through `wasi:sockets`. An `http_authorize` hook decides
-  each request by host name before any lookup, and by address after, so you
-  can allow `api.example.com` and refuse private addresses. Without `http`,
-  nothing changes.
-- **New: read a component's custom sections.**
-  `wasm_component:custom_sections/1` lists the custom sections at the top of
-  a component, such as `producers`, `component-name` and `package-docs`,
-  with their bytes as they are. They were skipped and out of reach.
-- **New: a trap says when it follows the memory limit.** When
-  `max_memory_pages` refuses a guest's `memory.grow`, a Rust or C guest
-  usually aborts, and the call failed with the same `unreachable` trap as any
-  crash. The error of that call now carries `memory_limit` in its `ctx`,
-  with the limit and the size the guest asked for, so you can tell a guest
-  that ran out of memory from one that crashed. The class and kind of the
-  error do not change.
-- **Changed: erlang_h1 0.13.1.** The runtime now requires `erlang_h1`
-  0.13.1 or a later 0.13 release, where it required 0.11. A project that
-  also uses a library built on `erlang_h1` 0.13, such as barrel_mcp, could
-  not be resolved by Mix, and rebar3 picked one of the two versions without
-  saying so.
-- **Changed: erlang_h1 0.14 and h2 0.19.** The runtime now requires
-  `erlang_h1` 0.14 and `h2` 0.19.1, where it required 0.11 and 0.18. A
-  project that pins either library itself must move to these versions.
+  run, as on its first call. When the exception left another instance,
+  called through a table, that instance also keeps what it changed before
+  the throw.
 - **Fixed: a server closing its connection killed the guest's process.** An
   outbound HTTP/1.1 request whose server closed the connection after its
   response, as any server answering `connection: close` does, sent the
@@ -121,6 +113,22 @@ a directory.
   connection's messages left in its mailbox. With `erlang_h1` 0.14 the
   process survives, the runtime now leaves its mailbox clean, and the
   connection still closes when the process dies.
+- **Fixed: an HTTP/2 request left messages in the guest's mailbox.** With
+  `http_transport => wasi_http_h2`, every outbound request left two messages
+  from its connection in the mailbox of the process running the guest, one
+  when the connection opened and one when it closed, so a guest that made
+  many requests collected them for as long as it ran. They are taken out
+  now, as the HTTP/1.1 transport already did.
+- **Faster: compiled code on a memory that cannot grow.** A memory whose
+  maximum is its size, when that size is a power of two above 1 MiB, is now
+  held in one piece, and compiled code reaches any part of it without leaving
+  its fast path. Before, compiled code that worked across many parts of a
+  memory at once, like the emulator in a Linux kernel compiled to
+  WebAssembly, took a slower path on about half of its memory accesses. That
+  kernel now runs its programs about 14% faster and reaches its shell prompt
+  in 2.8 s instead of 3.3 s. Compiled code cached by an earlier version is
+  compiled again, and unit files built by an earlier version must be built
+  again.
 
 ## 0.14.0
 

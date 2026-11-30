@@ -1,0 +1,9 @@
+// The world of the Go fixture. Go's runtime reaches WASI through preview 1,
+// which the reactor adapter turns into WASI 0.2 imports, so the world names
+// only the exports.
+package test:calculator;
+
+world calculator {
+    export add: func(a: s32, b: s32) -> s32;
+    export multiply: func(a: s32, b: s32) -> s32;
+}

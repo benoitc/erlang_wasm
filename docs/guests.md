@@ -142,7 +142,30 @@ refuses to build it with "attempted to start a goroutine without a
 scheduler", so you cannot get this wrong silently. A guest that needs
 goroutines keeps the default and should run compiled.
 
-## Give the guest a memory that cannot grow
+## Build with Go
+
+Go 1.24 and later build a reactor for `wasip1` with exports written as
+`//go:wasmexport`. A WIT world and wasmtime's preview 1 reactor adapter make
+it a component:
+
+```sh
+GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o core.wasm .
+wasm-tools component embed wit --world calculator core.wasm -o embedded.wasm
+wasm-tools component new embedded.wasm \
+    --adapt wasi_snapshot_preview1=wasi_snapshot_preview1.reactor.wasm \
+    -o calculator.wasm
+```
+
+`test/fixtures/go/` is a complete example, with exports written by hand, and
+`scripts/build-go-fixture.sh` builds it with Go 1.27.3 and the adapter of
+wasmtime 48.0.1, committed in `test/fixtures/component/`. Go sets up its
+runtime in `_initialize`, which the component runs when it is instantiated.
+The component holds Go's whole runtime, about 1.9 MB for two functions.
+
+`wit-bindgen go` generates the exports for richer types than integers, but
+its output imports a Go module from the network, and this project does not
+check it.
+
 
 Compiled code reaches a guest's memory faster when that memory can never
 grow. Compiled code remembers the last two blocks of 64 KiB it used, and an

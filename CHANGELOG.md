@@ -22,6 +22,11 @@
   of waiting for an instance to be destroyed. A destroy after the first one
   also publishes what the published bodies lack, so a guest that started
   after a short-lived one no longer prepares the rest on its own heap.
+- **New: how to build a component with Go's own toolchain.** The guide to
+  producing guests shows the build: a `wasip1` reactor with
+  `//go:wasmexport` exports, made a component with wasmtime's preview 1
+  reactor adapter. Such a component runs, and a suite now checks it against
+  wasmtime's answers.
 - **New: how to build a guest with TinyGo, and what its scheduler costs.**
   TinyGo's default goroutine scheduler runs on every call to an export: a
   call takes about 4 ms interpreted and 0.8 ms compiled, against under a

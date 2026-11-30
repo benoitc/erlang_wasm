@@ -351,6 +351,14 @@ every export traps until that has run. `scripts/build-tinygo-fixture.sh`
 rebuilds the 28,012-byte artefact; it is committed so the suite runs without
 TinyGo.
 
+A component built with Go's own toolchain runs too: Go 1.27.3 builds the same
+calculator for `wasip1` as a reactor with `//go:wasmexport` exports, and
+wasmtime 48.0.1's preview 1 reactor adapter makes it a component
+(`scripts/build-go-fixture.sh`). `wasm_go_SUITE` expects the same three
+answers as wasmtime, in three fresh instances of one prepared component and
+under `wasm_limits:untrusted()`. The artefact is 1.9 MB of Go runtime, so the
+Integration job in CI builds it rather than the repository keeping it.
+
 ## Real usage
 
 Two complete examples, both in `examples/` and both tested by

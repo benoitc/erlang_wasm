@@ -52,6 +52,7 @@ These are the suites behind the claims in
 | `wasm_native_SUITE` | a `clang -O2` module: recursion, memory, indirect calls |
 | `wasm_rust_SUITE` | a real Rust `std` binary through `_start`, sandbox included |
 | `wasm_tinygo_SUITE` | a real TinyGo component, whose runtime starts in `_initialize` |
+| `wasm_go_SUITE` | a component built with Go's own toolchain and the preview 1 reactor adapter |
 | `wasm_lang_SUITE` | a real 1.8 MB QuickJS build, evaluating JavaScript |
 | `wasm_scale_SUITE` | what only breaks at size: big tables, deferred lowering |
 | `wasm_examples_SUITE` | both worked examples, run as their documentation says |

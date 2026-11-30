@@ -595,8 +595,12 @@ the cache.
   of line", has the numbers.
 - **Generated code carries a format version, the ABI.** A release that
   changes the shape of generated code changes the ABI, and the changelog
-  says so. Units saved by an earlier release are then ignored and compiled
-  again once. Nothing to set.
+  says so. What the tier cached on disk under an earlier release is then
+  ignored and compiled again once, with nothing to set. A unit file you
+  built with `wasm:precompile/2` is `{miss, abi}` at every boot until you
+  build it again, and until then the module is interpreted and compiles in
+  the background, so build your unit files again for such a release. The
+  build hook that writes unit files at compile time rebuilds its own.
 - **A call between compiled functions is a plain local call.** Only a call
   that can recurse checks the call depth, with one comparison. A function
   that only calls other arithmetic functions needs nothing of the instance,

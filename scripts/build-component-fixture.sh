@@ -85,8 +85,10 @@ done
 # instantiate the nested component and dispatch the outer export to it.
 # `tworesources` exports two resource types, `a` and `b`, in the toolchain's
 # shape, so a handle of one passed where the other is expected must trap.
+# `manylower` lowers 40 host functions into one core module, more than a map
+# holds before it hashes its keys, for the linker's record of lowered imports.
 for name in twocore twocore_trap statecore renamedexport composed composedcall \
-            strutf16 strlatin1 tworesources; do
+            strutf16 strlatin1 tworesources manylower; do
   wat="$here/test/fixtures/component/$name/$name.wat"
   out="$here/test/fixtures/component/$name.component.wasm"
   wasm-tools parse "$wat" -o "$out"

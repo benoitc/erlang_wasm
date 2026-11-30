@@ -823,9 +823,15 @@ link(Graph, EntryModIdx, HostResolve, Opts) ->
            entry_by_mod => undefined, run_inst => undefined,
            core_func_target => #{}, lift_async => #{},
            %% Where each lowered host function came from, by the value the
-           %% core index space holds: `{Interface, Func}' of the component
-           %% import. A value absent from it is internal to the component.
-           lowered => #{},
+           %% core index space holds: `[{Value, {Interface, Func}}]' of the
+           %% component import. A value absent from it is internal to the
+           %% component. A list, not a map: the value is a closure over the
+           %% host function and the guest instance, and a map of more than
+           %% 32 keys hashes its keys, which walks all of that on every insert
+           %% and lookup, in a BIF that does not yield. For an interpreter's
+           %% guest that took minutes. `lists:keyfind/3' finds a closure by
+           %% identity first, and two different ones differ early.
+           lowered => [],
            %% Per built core, newest first: its function imports that come
            %% from outside the component, `[{CoreKey, {Interface, Func}}]'.
            externals => [],
@@ -1249,7 +1255,7 @@ external_side(S, Fun, Origin) ->
     N = maps:get(n_cf, S),
     S1 = host_side(S, Fun),
     Val = maps:get(N, maps:get(core_funcs, S1)),
-    S1#{lowered => (maps:get(lowered, S1))#{Val => Origin}}.
+    S1#{lowered => [{Val, Origin} | maps:get(lowered, S1)]}.
 
 %% The component import a lowered function stands for: an interface's
 %% function, or a bare function import, keyed as the host map keys it.
@@ -1388,9 +1394,15 @@ externals(ImportMap, ArgsMap, S) ->
        || {{NS, _} = Key, Val} <- maps:to_list(ImportMap),
           Origin <- [case maps:is_key(NS, ArgsMap) of
                          false -> Key;
-                         true -> maps:get(Val, Lowered, internal)
+                         true -> lowered_origin(Val, Lowered)
                      end],
           Origin =/= internal]).
+
+lowered_origin(Val, Lowered) ->
+    case lists:keyfind(Val, 1, Lowered) of
+        {_, Origin} -> Origin;
+        false -> internal
+    end.
 
 %% One import at a time: from the source core instance the args name for its
 %% namespace, or, for a namespace with no arg, straight from the host set.

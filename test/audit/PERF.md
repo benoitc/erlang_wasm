@@ -12053,11 +12053,30 @@ pass; a null set first in 0.95 to 1.05.
 | S1 | generated module size, the QuickJS unit's and the redb unit's | at or below 1.10 |
 | C1 | precompile time of QuickJS's set and redb's 815 functions | recorded, one build a tree |
 
-**Results.** Not measured yet.
+**Results.** Base `5026947` (the head of #190, merged as is), change
+`a76c636`, on the Mac mini, every run a fresh emulator; both sides compile
+the same 223 QuickJS functions and redb's 815.
+
+| gate | null | change / base | base | change | verdict |
+| --- | --- | --- | ---: | ---: | --- |
+| R1 redb random get | 1.000 / 1.006 | **0.850 / 0.861** | 51.0 us | 43.3 us | a win |
+| R2 redb durable commit | 1.000 / 1.012 | **0.962 / 0.978** | 2,447 us | 2,379 us | a win |
+| Q1 QuickJS warm `_start` | 0.997 / 1.011 | **0.744 / 0.745** | 82.3 ms | 61.2 ms | a win |
+| S1 QuickJS unit's module | | **1.076** | 12,766,448 B | 13,739,952 B | pass |
+| S1 redb unit | | **1.088** | 36,643,577 B | 39,855,397 B | pass |
+| C1 QuickJS precompile, 223 functions | | 1.23 | 89.8 s | 110.6 s | recorded |
+| C1 redb precompile, 815 functions | | 1.15 | 543 s | 625 s | recorded |
+
+**What it says.** Every gate passes and R1, R2 and Q1 are wins in both
+orderings: a redb get about 14% faster, a durable commit 2 to 4%, a warm
+QuickJS run about 26%. The price is generated code about 8% larger and a
+compile 15 to 23% longer, paid by the background tier and by a unit file's
+build. The final code measured what the prototype did.
 
 **In the suites.** `wasm_paged_memory_SUITE:two_regions_stay_at_the_access`
 reads two words five blocks apart in a loop: the miss function is called
 twice, for the first round's refills, where the base called it 200 times.
 
-**Raw.** `test/audit/raw/second-entry/`: `gates.py`, and once run,
-`manifest.json` and `results.json`.
+**Raw.** `test/audit/raw/second-entry/`: `gates.py`, `manifest.json` with
+the builds, `results.json` with every pair, and `summary.txt`, what the run
+printed.

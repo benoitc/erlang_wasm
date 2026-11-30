@@ -219,26 +219,39 @@ a memory access.
   (`test/audit/PERF.md`, "A memory that cannot grow is one array").
 - A hit is one compare per entry, with no bounds test: a block that was in
   bounds stays in bounds, because a memory is a whole number of 64 KiB pages
-  and never shrinks. A hit on the second entry swaps the two, so the
-  pair stays in least-recently-used order. Two entries, not one, because guests
-  alternate between two pages often enough that one entry missed on nearly
-  half their array accesses.
+  and never shrinks. Two entries, not one, because guests alternate between
+  two pages often enough that one entry missed on nearly half their array
+  accesses.
 - A miss is the ordinary access, which puts its translation first when it ends
   on an array.
 - Nothing invalidates an entry. A page table entry goes from 0 to a slot once
   and growth only appends chunks, so a cached translation is right whatever
   another holder does.
 
-Only the hit on the first entry is generated at the access itself. Each access
-site has three parts: the test for an access that crosses a page boundary,
-with its call to the helper; one compare against the first cached page, with
-the load or store under it; and an `apply` for every other case. The `apply`
-calls a function of the generated module. There is one such function for each
-access shape the module uses, built by `wasm_core`'s private `miss_fn/1`:
+Only the hits are generated at the access itself. Each access site has three
+parts: the test for an access that crosses a page boundary, with its call to
+the helper; the hits; and an `apply` for every other case.
 
-- It holds the second entry's hit with its swap, the bounds test, the page
-  table, the growth chunks, the read of an untouched image page and the call
-  to the helper.
+- At `full` quality the site compares the page against both entries, picks
+  the matching entry's array and difference, and makes one load or store
+  under them. A hit there leaves the entries in place. A guest that works
+  across two regions at once sent a third of its accesses or more out of
+  line for the second entry alone; testing both at the site made a redb get
+  about 14% faster and QuickJS about a quarter, for about 8% more code and
+  15 to 23% more compile time (`test/audit/PERF.md`, "The second cache entry
+  at the access").
+- At `baseline` the site compares against the first entry only, because
+  picking an entry binds two values at once and `baseline` has the compiler
+  defect described in the next section.
+
+The `apply` calls a function of the generated module. There is one such
+function for each access shape the module uses, built by `wasm_core`'s
+private `miss_fn/1`:
+
+- It holds the second entry's hit, which swaps the two entries, the bounds
+  test, the page table, the growth chunks, the read of an untouched image
+  page and the call to the helper. At `full` an access reaches it only when
+  neither entry holds its page, so its second-entry hit serves `baseline`.
 - It takes the state, the address, the value for a store, the six cache
   values and the block's shift, and returns
   `{Result, P1, A1, B1, P2, A2, B2}` on every path.
@@ -276,8 +289,8 @@ helper.
 An access returns its result and the cache after it. As a Core value list
 that is seven values. As a tuple it is an allocation on every access, about
 5 ns for each store. The out-of-line function always returns the tuple, and
-the access site takes it apart into the list. The hit on the first entry,
-generated at the site, builds the list directly. The value list is used only
+the access site takes it apart into the list. A hit generated at the site
+builds the list directly. The value list is used only
 where it is safe, because of a defect in the OTP compiler. Under `no_ssa_opt`
 (the `baseline` quality, which a worker's `compiled => true` asks for), a value
 of a multi-value `let` that nothing uses can share a register with a value

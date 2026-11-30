@@ -54,7 +54,9 @@ all() ->
      one_entry_covers_a_memory_that_is_one_chunk,
      one_entry_covers_an_imported_memory_that_is_one_chunk,
      an_imported_memory_grown_in_chunks_takes_a_block,
-     the_end_of_a_memory_of_one_chunk_traps].
+     the_end_of_a_memory_of_one_chunk_traps,
+     two_regions_stay_at_the_access,
+     two_regions_at_baseline_are_correct].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -1443,6 +1445,53 @@ the_end_of_a_memory_of_one_chunk_traps(_Config) ->
 
 %% Instantiate with the tier forced, make the warm-up calls, and wait for the
 %% compile, so the next calls are served by generated code.
+%% A loop that reads two words five blocks apart on a memory that can grow:
+%% each read in a different 64 KiB block, so the two cache entries hold one
+%% block each.
+two_wat() ->
+    ~"(module (memory 32)
+      (func (export \"put\") (param i32 i32) local.get 0 local.get 1 i32.store)
+      (func (export \"two\") (param i32) (result i32) (local i32)
+        (loop $l
+          (local.set 1 (i32.add (local.get 1)
+            (i32.add (i32.load (i32.const 0)) (i32.load (i32.const 327680)))))
+          (local.set 0 (i32.sub (local.get 0) (i32.const 1)))
+          (br_if $l (local.get 0)))
+        (local.get 1)))".
+
+two_warm() ->
+    [{~"put", [0, 3]}, {~"put", [327680, 5]}, {~"two", [1]}].
+
+%% Both entries are tested at the access. After the two reads of the first
+%% round fill the cache, every read is a hit at the site, on whichever entry
+%% holds its block, and the miss function is not called again. Fail-first:
+%% when the site tested only the first entry, each read after the first round
+%% met the other entry and called the miss function, which swapped the two,
+%% 200 calls for 100 rounds.
+two_regions_stay_at_the_access(_Config) ->
+    ct:timetrap({minutes, 3}),
+    {I, Opts} = forced(two_wat(), two_warm()),
+    {Got, Misses} = misses(I, wasm_m_load_4_u32,
+                           fun() -> wasm:call(I, ~"two", [100], Opts) end),
+    ?assertEqual({ok, [800]}, Got),
+    ?assertEqual(2, Misses),
+    ok = wasm:destroy(I).
+
+%% At `baseline' the site tests the first entry only, and the answer is the
+%% same.
+two_regions_at_baseline_are_correct(_Config) ->
+    ct:timetrap({minutes, 3}),
+    {ok, M} = wasm:compile({wat, two_wat()}),
+    Opts = #{fuel => infinity, compile => true, compile_after => 1,
+             compile_force => true, compile_quality => baseline},
+    {ok, I} = wasm:instantiate(M, #{}, Opts),
+    _ = [{ok, _} = wasm:call(I, F, A, Opts) || {F, A} <- two_warm()],
+    ok = wasm_jit:await(I, 120_000),
+    ?assertEqual({ok, [800]}, entered(true, I, fun() ->
+                                                       wasm:call(I, ~"two", [100], Opts)
+                                               end)),
+    ok = wasm:destroy(I).
+
 forced(Wat, Warm) ->
     forced_with(Wat, #{}, Warm).
 

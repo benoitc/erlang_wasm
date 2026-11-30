@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
 
 Two speed-ups and a fix, with nothing to change in your code. At the default
 compile quality, compiled code that works across two regions of a guest's

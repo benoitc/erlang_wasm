@@ -318,6 +318,21 @@ taken once: a function that first runs after the compile stays interpreted.
 The tier suits long-lived instances of modules you run again and again, and
 helps less when the busy functions change over time.
 
+**Set-up calls count.** `compile_after` counts every call into the module that
+has the tier on, and the hot set is what the process making the call that
+reaches the count has run until then. A module that defines 256 functions or
+fewer is the exception: all of it compiles. For a reactor you drive yourself,
+`_initialize`, an `init` export and each configuration call are calls like any
+other, so the set is chosen from whatever the first few dozen calls ran,
+set-up included. pdp11_beam makes 11 set-up calls and then runs its machine in
+slices: the tier compiled 231 functions, the process went on to run 269, and
+the other 38 stay interpreted for the life of the instance, two of them
+because they cannot compile. Its compiled code arrived after about 25 seconds,
+and later work ran about 15% slower than on a unit of all its functions
+(`test/audit/PERF.md`, "What pdp11_beam measured"). For a guest like that,
+[build a unit file](#build-compiled-code-ahead-of-time): it runs compiled from
+the first call.
+
 **A large hot set is split into two units.** One unit holds at most 4,096
 functions, because each function needs a name and names come from a fixed
 pool made at startup (nothing a guest supplies may become an atom). A hot set

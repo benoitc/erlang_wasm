@@ -11,6 +11,12 @@
   and what it costs; an emulator linked this way ran in 0.86 to 0.89 of the
   time. Its C examples now use `--target=wasm32-wasip1`, which wasi-sdk 34
   requires.
+- **The compiled tier's guide says what set-up calls do.** The calls that set
+  up a reactor, such as `_initialize` and `init`, count toward
+  `compile_after`, and the tier chooses what to compile once, from what has
+  run by then. A guest that runs other functions later keeps them
+  interpreted for the life of the instance; the guide says to build a unit
+  file for such a guest.
 
 ## 0.16.0
 

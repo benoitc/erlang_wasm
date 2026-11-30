@@ -12110,3 +12110,25 @@ five rounds, a fresh emulator per run, the order reversed every other round
 
 The fixed memory took 0.86 to 0.89 of the time in every round. Cited by
 `docs/guests.md` and `docs/tuning.md`.
+
+**The background tier against a unit, window by window.** One run per mode
+and version, a longer workload of 131.6 million PDP-11 instructions, the time
+of each window of 5 million (`tier-windows.txt`). The machine is set up with
+11 calls and then run in slices.
+
+| | first window | second | every later window |
+| --- | ---: | ---: | --- |
+| unit of all functions, 0.15.1 | 2.40 s | 2.38 s | 2.12 to 2.57 s, mostly 2.33 |
+| background tier, 0.15.1 | 18.94 s | 4.48 s | 2.16 to 3.24 s, mostly 2.94 |
+| unit of all functions, 0.16.0 | 2.26 s | 2.27 s | 2.06 to 2.43 s, mostly 2.21 |
+| background tier, 0.16.0 | 18.99 s | 6.70 s | 2.06 to 2.83 s, mostly 2.55 |
+
+The tier's code is there after about 25 s and 10 million instructions, and
+from then on the tier is about 26% slower than the unit on 0.15.1 and about
+15% on 0.16.0. On 0.16.0 it compiled 231 functions and the process ran 269;
+two of the module's 1,046 functions cannot compile (`try_table` and
+`throw`). That the 38 left interpreted explain the gap is a reading of two
+counters, not a measured cause. The workload is a ready gate for a tier that
+grows its set: a fixed amount of work, runs within 1% of each other on a
+quiet machine, and an exact answer to compare. Cited by
+`docs/compiled-tier.md`.

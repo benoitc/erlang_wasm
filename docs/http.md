@@ -49,7 +49,61 @@ the `connect` rules:
   refusal, the guest gets `HTTP-request-denied`.
 
 As for sockets, grants name addresses, never host names. So grant the
-addresses that you expect your host names to resolve to.
+addresses that you expect your host names to resolve to, or grant `http` and
+decide by name in `http_authorize`, as the next section shows.
+
+### Grant HTTP by host name
+
+`resolve => allow` in the `network` grant is what lets `wasi:http` reach a
+host by name, and it also lets the guest resolve any name it likes through
+`wasi:sockets/ip-name-lookup`, which a guest can use to send data out in its
+lookups. Grant `http` instead when the component should make HTTP requests
+and nothing else: it is a grant for `wasi:http` alone, and an
+`http_authorize` hook decides by name.
+
+```erlang
+{ok, Bin} = file:read_file("client.component.wasm"),
+Allowed = [~"api.example.com"],
+Authorize = fun(#{address := Address}) ->
+                    case Address of
+                        {127, _, _, _} -> deny;
+                        _ -> allow
+                    end;
+               (#{host := Host}) ->
+                    case lists:member(Host, Allowed) of
+                        true -> allow;
+                        false -> deny
+                    end
+            end,
+Opts = #{http => #{connect => [{tcp, ~"0.0.0.0/0", 443}]},
+         http_authorize => Authorize},
+{ok, #{exit_code := Code}} = wasi_preview2:run_command(Bin, <<>>, Opts).
+```
+
+- `http` takes the `connect` rules of a `network` grant, and nothing else:
+  `#{connect => Rules}`. Any other key raises `{bad_net_grant, {http, Key}}`
+  when the imports are built.
+- Under `http`, the host resolves a host name a request names, once, and
+  checks each address it gets against the rules, as above. No `resolve` flag
+  is needed.
+- `http` gives the guest no `wasi:sockets` and no name lookup. Those come
+  only with `network`, which keeps its meaning for `wasi:sockets`. When you
+  give both, `wasi:http` uses `http` and `wasi:sockets` uses `network`.
+- `http_authorize` is called with `#{scheme, host, port}` before the name is
+  resolved, so a name it refuses is never looked up. It is called again with
+  `address` added, once an address has passed the rules, so you can refuse
+  private, loopback or metadata addresses that a public name resolves to.
+  `scheme` and `host` are binaries, `port` an integer and `address` an
+  `inet:ip_address()`.
+- Only `allow` lets a request through. Any other answer, and a hook that
+  raises, refuses it, and the guest gets `HTTP-request-denied`, as for a
+  refused grant.
+- The hook works with `network` too.
+- At 0.2 the hook runs in the instance's process; at 0.3 a request is sent
+  from a process of its own, and the hook runs there.
+- The host does not follow redirects. A `3xx` response reaches the guest as
+  it is, and a request the guest makes to the new location is checked like
+  any other.
 
 ### What the guest gets back
 

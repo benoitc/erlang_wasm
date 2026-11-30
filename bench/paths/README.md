@@ -18,6 +18,7 @@ of this page that covers it.
 | `benchlib` | shared helpers every arm needs, such as running work in a fresh process | "Comparing memory representations" |
 | `callcost` | what a call costs the interpreter, and what it would cost a compiled function | "What a call costs, and what it would cost a compiled function" |
 | `capturebench` | what capturing an image costs: `wasm:snapshot/2` alone and a whole worker start | none |
+| `checkbench` | one component call, for a record, one string, many strings and a host import: what checking arguments and host results adds | none |
 | `copybench` | one `memory.copy` by direction and alignment, its time and reductions, checked against a binary | "What one memory.copy costs" |
 | `compileheap` | where a compile's memory is spent, and what a ceiling on it would cost | "Where a compile's memory is spent, and what a ceiling would cost" |
 | `compilephases` | what `wasm:compile/1` costs on a real guest, in total, per phase from inside the same call, and at its peak heap | "What decoding and validating cost" |

@@ -12,6 +12,10 @@ imported interface, its functions' signatures.
 It decodes the primitives, the aggregates (list, record, tuple, variant, enum,
 flags, option, result), resource handles and the async `future`, `stream` and
 `error-context`; any other byte is read as an index into the type space.
+
+`wasm_component:describe/1` reads the same types with their names kept:
+`func_type/2` for a function type, with its parameter names, and `imports/2`
+for the imported interfaces in the order the binary lists them.
 """.
 
 -include("wasm_component.hrl").
@@ -19,8 +23,9 @@ flags, option, result), resource handles and the async `future`, `stream` and
 -export([plain_name/1, label/1, forwarded_funcs/1]).
 -export([import_interfaces/1, type_space/1, func_sig/2,
          value_desc/2, resource_dtors/1]).
+-export([func_type/2, imports/2, strict_type_space/1]).
 
--export_type([sig/0]).
+-export_type([sig/0, func_type/0]).
 
 %% The component instances the type space has walked, and each imported one's
 %% instance type, kept beside the type indices.
@@ -29,11 +34,22 @@ flags, option, result), resource handles and the async `future`, `stream` and
 
 -type valdesc() :: wasm_canon:desc().
 -type sig() :: {[valdesc()], valdesc() | none}.
+%% A function type as `describe/1' gives it: the parameters with their
+%% names, the result, and whether the type is `async'. Several named
+%% results, which only an older encoding has, are `{named, [{Name, Desc}]}'.
+-type func_type() :: #{params := [{binary(), valdesc()}],
+                       result := valdesc() | none
+                               | {named, [{binary(), valdesc()}]},
+                       async := boolean()}.
 
 %% A decoded type: a function, an instance (its exports), or a bare value type. Only what
-%% composition consults is modelled; other type forms are kept opaque.
--type typedef() :: {func, [valdesc()], valdesc() | none}
-                 | {instance, [{binary(), {func, non_neg_integer()}}]}
+%% composition consults is modelled; other type forms are kept opaque. A
+%% function keeps its parameter names and whether it is `async' for
+%% `describe/1'; a signature (`sig()') drops both.
+-type typedef() :: {func, [{binary(), valdesc()}],
+                    valdesc() | none | {named, [{binary(), valdesc()}]},
+                    boolean()}
+                 | {instance, [{binary() | {type, binary()}, typedef()}]}
                  | {value, valdesc()}
                  | {resource, non_neg_integer() | none}
                  | other.
@@ -64,16 +80,17 @@ import_interfaces(Sec) ->
 -doc """
 For a component of only types, imports and exports, as wit-component writes to
 export an interface: each exported function that is a function it imports,
-`#{ExportName => ImportName}`. A component with anything else gives `#{}`.
+`[{ExportName, ImportName}]` in the order it exports them. A component with
+anything else gives `[]`.
 """.
--spec forwarded_funcs(binary()) -> #{binary() => binary()}.
+-spec forwarded_funcs(binary()) -> [{binary(), binary()}].
 forwarded_funcs(Sec) ->
-    try forwarded(Sec, 0, #{}, #{})
-    catch _:_ -> #{}
+    try forwarded(Sec, 0, #{}, [])
+    catch _:_ -> []
     end.
 
 forwarded(<<>>, _N, _Imported, Acc) ->
-    Acc;
+    lists:reverse(Acc);
 forwarded(<<SecId, Rest0/binary>>, N, Imported, Acc) ->
     {Size, Rest1} = wasm_leb128:u32(Rest0),
     <<Content:Size/binary, Rest2/binary>> = Rest1,
@@ -89,7 +106,7 @@ forwarded(<<SecId, Rest0/binary>>, N, Imported, Acc) ->
             {N1, Acc1} = export_funcs(Count, R, N, Imported, Acc),
             forwarded(Rest2, N1, Imported, Acc1);
         _ ->
-            #{}
+            []
     end.
 
 import_funcs(0, _Bin, N, Imported) ->
@@ -112,7 +129,7 @@ export_funcs(K, Bin, N, Imported, Acc) ->
     case {Sort, R0} of
         {other, <<16#01, _/binary>>} ->
             Acc1 = case maps:find(Idx, Imported) of
-                       {ok, Imp} -> Acc#{Name => Imp};
+                       {ok, Imp} -> [{Name, Imp} | Acc];
                        error -> Acc
                    end,
             export_funcs(K - 1, R3, N + 1, Imported, Acc1);
@@ -143,8 +160,9 @@ export of a type introduces a new index for it). The signature of a lifted
 function, and the resource type an `own`/`borrow` in it names, are indices into
 this space, so a caller that checks resource handles against an export's real
 signature needs all of it. An entry that is not a definition (an import, alias
-or export) is `other`. Tolerant: a section this decoder cannot read yields
-`#{}`, never a partial space whose indices would be wrong.
+or export) is `other`, but for a type imported or exported as equal to a value
+type, which is that value type. Tolerant: a section this decoder cannot read
+yields `#{}`, never a partial space whose indices would be wrong.
 """.
 -spec type_space(binary()) -> #{non_neg_integer() => typedef()}.
 type_space(Sec) ->
@@ -152,6 +170,21 @@ type_space(Sec) ->
         type_sections(Sec, 0, #{})
     catch
         _:_ -> #{}
+    end.
+
+-doc """
+As `type_space/1`, for a reader that must not guess: a section this decoder
+cannot read throws a `malformed` error with kind `unsupported_type`, which
+`wasm_error:capture/1` turns into a value.
+""".
+-spec strict_type_space(binary()) -> #{non_neg_integer() => typedef()}.
+strict_type_space(Sec) ->
+    try
+        type_sections(Sec, 0, #{})
+    catch
+        _:_ ->
+            wasm_error:malformed(unsupported_type,
+                                 <<"a type this runtime cannot read">>, #{})
     end.
 
 type_sections(<<>>, _Idx, Acc) ->
@@ -186,6 +219,11 @@ type_section(?SEC_ALIAS, Content, Idx, Acc) ->
 type_section(?SEC_COMP_INSTANCE, Content, Idx, Acc) ->
     {Count, _} = wasm_leb128:u32(Content),
     {Idx, Acc#{?INST_COUNT => instances(Acc) + Count}};
+%% A type imported or exported as equal to a value type the component has
+%% (`(import "point" (type (eq 0)))', what a world's own record gets from
+%% `wasm-tools component new') is that value type at its new index, so a
+%% function that names it lays it out. A resource stays `other': its handles
+%% are checked by the index the component defines it at.
 type_section(?SEC_COMP_IMPORT, Content, Idx, Acc) ->
     {Count, Rest} = wasm_leb128:u32(Content),
     each(Count, Rest, {Idx, Acc},
@@ -196,6 +234,8 @@ type_section(?SEC_COMP_IMPORT, Content, Idx, Acc) ->
                  {instance, TypeIdx} ->
                      N = instances(A),
                      {R1, {I, A#{?INST_COUNT => N + 1, ?INST(N) => TypeIdx}}};
+                 {type, {eq, Eq}} ->
+                     {R1, {I + 1, A#{I => same_value(Eq, A)}}};
                  _ ->
                      {R1, other_if_type(extern_sort(Extern), IA)}
              end
@@ -203,11 +243,15 @@ type_section(?SEC_COMP_IMPORT, Content, Idx, Acc) ->
 type_section(?SEC_EXPORT, Content, Idx, Acc) ->
     {Count, Rest} = wasm_leb128:u32(Content),
     each(Count, Rest, {Idx, Acc},
-         fun(Bin, IA) ->
+         fun(Bin, {I, A} = IA) ->
              {_Name, R0} = label(Bin),
              {Sort, R1} = sort(R0),
-             {_SortIdx, R2} = wasm_leb128:u32(R1),
-             {skip_ascription(R2), other_if_type(Sort, IA)}
+             {SortIdx, R2} = wasm_leb128:u32(R1),
+             case Sort of
+                 type -> {skip_ascription(R2),
+                          {I + 1, A#{I => same_value(SortIdx, A)}}};
+                 _ -> {skip_ascription(R2), IA}
+             end
          end);
 type_section(_Other, _Content, Idx, Acc) ->
     {Idx, Acc}.
@@ -220,9 +264,34 @@ type reference in it resolved, or `error` when `Idx` is not a function type.
           {ok, sig()} | error.
 func_sig(Idx, Types) ->
     case maps:get(Idx, Types, undefined) of
-        {func, _Params, _Result} = F -> {ok, global_sig(F, Types)};
-        _                            -> error
+        {func, _Params, _Result, _Async} = F -> {ok, global_sig(F, Types)};
+        _                                    -> error
     end.
+
+-doc """
+As `func_sig/2`, with the parameter names, the whole result and whether the
+type is `async`, for `wasm_component:describe/1`.
+""".
+-spec func_type(non_neg_integer(), #{non_neg_integer() => typedef()}) ->
+          {ok, func_type()} | error.
+func_type(Idx, Types) ->
+    case maps:get(Idx, Types, undefined) of
+        {func, _, _, _} = F -> {ok, func_type_of(resolve_def(F, Types))};
+        _                   -> error
+    end.
+
+func_type_of({func, Params, Result, Async}) ->
+    #{params => Params, result => Result, async => Async}.
+
+%% Every type reference in a function type replaced by what it names.
+resolve_def({func, Params, Result, Async}, Types) ->
+    {func, [{N, resolve(D, Types)} || {N, D} <- Params],
+     resolve_result(Result, Types), Async}.
+
+resolve_result({named, Named}, Types) ->
+    {named, [{N, resolve(D, Types)} || {N, D} <- Named]};
+resolve_result(Result, Types) ->
+    resolve(Result, Types).
 
 -doc """
 The value descriptor at type index `Idx` of a `type_space/1` table, with every
@@ -269,6 +338,13 @@ instance_type_export(Inst, Name, A) ->
 other_if_type(type, {I, A}) -> {I + 1, A#{I => other}};
 other_if_type(_Sort, IA)    -> IA.
 
+%% The value type at `Idx', for a type that is declared equal to it.
+same_value(Idx, A) ->
+    case maps:get(Idx, A, other) of
+        {value, _} = V -> V;
+        _ -> other
+    end.
+
 extern_sort({type, _})   -> type;
 extern_sort(_Other)      -> other.
 
@@ -311,11 +387,12 @@ deftype(Bin) ->
 %% `Outer' is the enclosing component's type space so far, which an instance
 %% type's `alias outer' declarations name.
 %% An async function type (`0x43') has the same parameters and result: whether
-%% a call suspends is the lowering's to say, not the signature's.
+%% a call suspends is the lowering's to say, not the signature's. The flag is
+%% kept for `describe/1', which has no lowering to ask for an import.
 deftype(<<Tag, Rest0/binary>>, _Outer) when Tag =:= 16#40; Tag =:= 16#43 ->
     {Params, Rest1} = func_params(Rest0),
     {Result, Rest2} = func_result(Rest1),
-    {{func, Params, Result}, Rest2};
+    {{func, Params, Result, Tag =:= 16#43}, Rest2};
 deftype(<<16#42, Rest0/binary>>, Outer) ->
     {Decls, Rest1} = instance_decls(Rest0, Outer),
     {{instance, Decls}, Rest1};
@@ -360,41 +437,28 @@ resource_dtors(Types) when is_map(Types) ->
                       (_Idx, _Def) -> false
                    end, Types).
 
-%% Function parameters: a vector of `(name, valtype)`.
+%% Function parameters: a vector of `(name, valtype)`, the names kept.
 func_params(Bin) ->
-    {Count, Rest} = wasm_leb128:u32(Bin),
-    func_params(Count, Rest, []).
+    named_types(Bin).
 
-func_params(0, Rest, Acc) ->
-    {lists:reverse(Acc), Rest};
-func_params(N, Bin, Acc) ->
-    {_Name, Rest0} = plain_name(Bin),
-    {Desc, Rest1} = valtype(Rest0),
-    func_params(N - 1, Rest1, [Desc | Acc]).
-
-%% The result: `0x00 valtype` (one unnamed result) or `0x01 vec<(name, valtype)>` (named
-%% results; composition uses the single-result case, so a named vector keeps its first).
+%% The result: `0x00 valtype` (one unnamed result) or `0x01 vec<(name,
+%% valtype)>`. The current encoding writes the vector only empty, for no
+%% result; an older one allowed names. One named result is that result's
+%% type, and several are `{named, Results}', which a signature reads as its
+%% first (`plain/1').
 func_result(<<16#00, Rest0/binary>>) ->
     valtype(Rest0);
 func_result(<<16#01, Rest0/binary>>) ->
-    {Count, Rest1} = wasm_leb128:u32(Rest0),
-    named_result(Count, Rest1).
+    case named_types(Rest0) of
+        {[], Rest1} -> {none, Rest1};
+        {[{_Name, Desc}], Rest1} -> {Desc, Rest1};
+        {Named, Rest1} -> {{named, Named}, Rest1}
+    end.
 
-%% Named results: composition uses the single-result shape, so keep the first result's
-%% descriptor and step over any others; no results is `none`.
-named_result(0, Rest) ->
-    {none, Rest};
-named_result(N, Bin) ->
-    {_Name, Rest0} = plain_name(Bin),
-    {Desc, Rest1} = valtype(Rest0),
-    {Desc, skip_results(N - 1, Rest1)}.
-
-skip_results(0, Rest) ->
-    Rest;
-skip_results(N, Bin) ->
-    {_Name, Rest0} = plain_name(Bin),
-    {_Desc, Rest1} = valtype(Rest0),
-    skip_results(N - 1, Rest1).
+%% The single result a signature carries: what composition, the lift check
+%% and the handle checks have always used, the first of several named ones.
+plain({named, [{_Name, Desc} | _]}) -> Desc;
+plain(Result) -> Result.
 
 %% Instance declarations: a vector of `type` (0x01, a nested deftype), `export`
 %% (0x04, a name and an externdesc), or a form consumed and ignored. A local type index
@@ -473,13 +537,11 @@ instance_decls(_N, <<Tag, _/binary>>, _Idx, _Local, _Exports, _Outer) ->
     %% misread what follows (every caller is tolerant).
     error({unsupported_instance_decl, Tag}).
 
-%% Resolve a local func type to a concrete signature `{func, Params, Result}`.
+%% Resolve a local func type to a concrete one, `{func, Params, Result, Async}'.
 resolve_func(TypeIdx, Local) ->
     case maps:get(TypeIdx, Local, undefined) of
-        {func, Params, Result} ->
-            {func, [resolve(P, Local) || P <- Params], resolve(Result, Local)};
-        _ ->
-            {func, [], none}
+        {func, _, _, _} = F -> resolve_def(F, Local);
+        _                   -> {func, [], none, false}
     end.
 
 %% An externdesc: the sort byte then a type index. `0x01` func, `0x05` instance are the
@@ -659,6 +721,58 @@ plain_name(Bin) ->
 
 %%% -------------------------------------------------------------- imports ---
 
+-doc """
+The component's imports in the order its import sections list them, each
+with its functions, for `wasm_component:describe/1`. An interface lists its
+functions in the order its type declares them, each under the name a host
+map keys it by (`[method]descriptor.read`); a function imported on its own
+is listed alone, under its import name. `Types` is the component's type
+space. A type import names no function and is left out.
+""".
+-spec imports(binary(), #{non_neg_integer() => typedef()}) ->
+          [#{name := binary(), kind := interface | func,
+             funcs := [#{func := binary(),
+                         params := [{binary(), valdesc()}],
+                         result := valdesc() | none
+                                 | {named, [{binary(), valdesc()}]},
+                         async := boolean()}]}].
+imports(Sec, Types) ->
+    lists:append([import_entries(C, Types)
+                  || C <- sections(?SEC_COMP_IMPORT, Sec)]).
+
+import_entries(Content, Types) ->
+    {Count, Rest} = wasm_leb128:u32(Content),
+    {_, Entries} =
+        each(Count, Rest, {ok, []},
+             fun(Bin, {ok, Acc}) ->
+                 {Name, R0} = label(Bin),
+                 {Extern, R1} = externdesc(R0),
+                 {R1, {ok, import_entry(Name, Extern, Types) ++ Acc}}
+             end),
+    lists:reverse(Entries).
+
+import_entry(Name, {instance, TypeIdx}, Types) ->
+    Funcs = case maps:get(TypeIdx, Types, other) of
+                {instance, Exports} ->
+                    [import_func(F, Def) || {F, Def} <- Exports, is_binary(F)];
+                _ ->
+                    []
+            end,
+    [#{name => Name, kind => interface, funcs => Funcs}];
+import_entry(Name, {func, TypeIdx}, Types) ->
+    case maps:get(TypeIdx, Types, other) of
+        {func, _, _, _} = F ->
+            [#{name => Name, kind => func,
+               funcs => [import_func(Name, resolve_def(F, Types))]}];
+        _ ->
+            []
+    end;
+import_entry(_Name, _Extern, _Types) ->
+    [].
+
+import_func(Name, Def) ->
+    (func_type_of(Def))#{func => Name}.
+
 %% Each import is a name and an externdesc; an instance extern is an interface, whose
 %% type lists the functions. A func extern is a single function under its own name.
 resolve_imports(Content, Types) ->
@@ -687,13 +801,15 @@ interface_sigs({instance, Exports}, _Types) ->
 interface_sigs(_Other, _Types) ->
     #{}.
 
-sig_of({func, Params, Result}) -> {Params, Result};
-sig_of(_Other)                 -> {[], none}.
+sig_of({func, Params, Result, _Async}) ->
+    {[D || {_, D} <- Params], plain(Result)};
+sig_of(_Other) ->
+    {[], none}.
 
 %% A bare (non-interface) func import references a type in the component's global type
 %% space; resolve it there.
-global_sig({func, Params, Result}, Types) ->
-    {[resolve(P, Types) || P <- Params], resolve(Result, Types)};
+global_sig({func, _, _, _} = F, Types) ->
+    sig_of(resolve_def(F, Types));
 global_sig(_Other, _Types) ->
     {[], none}.
 
@@ -704,7 +820,6 @@ global_sig(_Other, _Types) ->
 resolve({typeref, Idx}, Types) ->
     case maps:get(Idx, Types, undefined) of
         {value, Desc} -> resolve(Desc, Types);
-        {func, _, _}  -> {typeref, Idx};
         _             -> {typeref, Idx}
     end;
 resolve({list, D}, Types)      -> {list, resolve(D, Types)};

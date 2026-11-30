@@ -4,7 +4,7 @@
 resources, `client.send`, and the incoming requests a `wasi:http/handler`
 export serves.
 
-Requests go out through the same transport and grant as 0.2
+Requests go out through the same transport, grant and hook as 0.2
 (`wasi_http:perform/4`). What changes is the shape: a request or response carries its
 body as a stream and its trailers as a future, and `send` is an async call. A
 collector process takes the body as the guest writes it, so the exchange runs
@@ -36,12 +36,14 @@ outside the guest's process while the guest keeps writing.
 -type host() :: #{{binary(), binary()} => term()}.
 
 -doc """
-`wasi:http` at 0.3. `Opts` is as for `wasi_http:http/1`: the `network` grant,
-the `http_transport` and `http_tls`, and `http_max_body_bytes`.
+`wasi:http` at 0.3. `Opts` is as for `wasi_preview2:command/1`: the `network`
+grant, or the `http` grant and the `http_authorize` hook, the
+`http_transport` and `http_tls`, and `http_max_body_bytes`. A request is
+checked as at 0.2, by `wasi_http:policy/1`.
 """.
 -spec http(map()) -> host().
 http(Opts) ->
-    Grant = wasi_net:grant(maps:get(network, Opts, none)),
+    Policy = wasi_http:policy(wasi_http:command_options(Opts)),
     Transport = maps:get(http_transport, Opts, wasi_http_h1),
     Tls = maps:get(http_tls, Opts, []),
     MaxBody = maps:get(http_max_body_bytes, Opts, 8388608),
@@ -142,7 +144,7 @@ http(Opts) ->
           {{?CLIENT, ~"send"},
            {async_import, {[handle], {result, handle, ?ERROR}},
             fun([R]) -> start_send(R, MaxBody) end,
-            {producer, fun(Ctx) -> send(Ctx, Grant, Transport, Tls) end}}}]).
+            {producer, fun(Ctx) -> send(Ctx, Policy, Transport, Tls) end}}}]).
 
 %%% -------------------------------------------------------------- fields ---
 
@@ -436,12 +438,14 @@ body_size(N) -> {~"HTTP-request-body-size", {some, N}}.
 %% The exchange, in the subtask's producer: wait for the whole body, send the
 %% request, and hand the owner a fun that makes the response resources.
 send(#{owner := O, task_ref := Ref, handle := H,
-       value := #{target := Target, collector := C, sent := Sent}}, Grant, Transport, Tls) ->
+       value := #{target := Target, collector := C, sent := Sent}},
+     Policy, Transport, Tls) ->
     %% A connection the transport links to this process ends as a message.
     process_flag(trap_exit, true),
     C ! {get, self()},
     Result = receive
-                 {body, B} -> wasi_http:perform(Target#{body => B}, Grant, Transport, Tls);
+                 {body, B} -> wasi_http:perform(Target#{body => B}, Policy,
+                                                Transport, Tls);
                  {error, E} -> {error, E}
              end,
     Make = fun() -> response(Result, Sent) end,

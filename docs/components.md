@@ -55,9 +55,104 @@ ok = wasm_component:destroy(Inst).
 The third argument is the export's signature as `{Params, Result}`: `Params` is
 a list of one descriptor per parameter, and `Result` is one descriptor or
 `none`. The signature is the WIT function type, written with the descriptors
-below. You write it by hand because the runtime reads types out of the binary
-only where it must, to connect composed components and to check resource
-handles; a direct call takes its value types from you.
+below. You can write it by hand, or read it from the binary with
+`describe/1`, as the next section shows; `call/4` lowers and lifts by the
+signature you pass.
+
+## Describe a component
+
+`describe/1` lists every export and import of a component, with the type of
+each function, read from the bytes. It does not instantiate the component and
+runs no guest code, so you can call it on a component before you decide what
+to grant it. Use it to list what a component offers, or to build the
+signature you pass to `call/4`:
+
+<!-- check: run -->
+```erlang
+{ok, DBytes} = file:read_file("test/fixtures/component/vectors.component.wasm"),
+{ok, #{exports := DExports}} = wasm_component:describe(DBytes),
+[EchoPoint] = [E || #{name := ~"echo-point"} = E <- DExports],
+maps:get(params, EchoPoint).
+%% => [{~"v", {record, [{~"x", s32}, {~"y", s32}]}}]
+```
+
+`echo-point` takes one parameter, `v`, a `point` record, and returns a
+`point`, as its WIT says in [From WIT to a call](#from-wit-to-a-call).
+
+Take the descriptors out of `params` and call:
+
+<!-- check: run -->
+```erlang
+#{params := DParams, result := DResult} = EchoPoint,
+{ok, DInst} = wasm_component:instantiate(DBytes),
+DAnswer = wasm_component:call(DInst, ~"echo-point",
+                              {[D || {_Name, D} <- DParams], DResult},
+                              [#{~"x" => 3, ~"y" => -4}]),
+ok = wasm_component:destroy(DInst),
+DAnswer.
+%% => {ok, #{~"x" := 3, ~"y" := -4}}
+```
+
+Each export is a map:
+
+| key | what it holds |
+| --- | --- |
+| `name` | the name `call/4` and `call_async/4` take, such as `~"example:counter/counters#[method]counter.increment"` |
+| `interface` | the exported interface, with its version, or `none` for a function of the world |
+| `func` | the function's WIT name: `~"increment"` for that method, and the resource's name for a constructor |
+| `kind` | `func`, `constructor`, `method` or `static` |
+| `resource` | the resource's name, for a constructor, a method or a static function only |
+| `params` | `[{Name, Descriptor}]`, one per parameter, with its WIT name |
+| `result` | the result's descriptor, or `none` |
+| `async` | `true` when the export is lifted async: call it with `call_async/4` |
+
+Each import is `#{name, kind, funcs}`. `name` is the interface or function as
+the component imports it, with its version; `kind` is `interface` or `func`;
+`funcs` lists `#{func, params, result, async}`, where `func` is the name your
+imports map keys the function by, such as `~"[method]descriptor.read"`. Build
+a host function from it with `import_fun/2`.
+
+Notes:
+
+- Every descriptor is one `call/4` takes. A record, variant, enum or flags
+  type that the world names is written out in full wherever a function uses
+  it.
+- A resource handle is `{own, T}` or `{borrow, T}`, with `T` the resource
+  type's index in the component, as in [Resources](#resources).
+- Both lists keep the order of the binary.
+- A composed component (see [Compose components](#compose-components))
+  describes the exports of the nested components it re-exports, under the
+  names you call them by.
+- A function with several named results has `result => {named, [{Name,
+  Descriptor}]}`. Only an older encoding of the Component Model can declare
+  one, and no descriptor stands for it, so `call/4` cannot call it.
+- Bytes that are not a component, or a type the runtime cannot read, give
+  `{error, #{class := malformed}}`.
+- `describe/1` takes the bytes or a component from `prepare/1`.
+
+### Read the custom sections
+
+A component can carry data no instantiation reads: who built it, the names
+of its items, the doc comments of its WIT. They are custom sections.
+`custom_sections/1` lists the ones at the top of the component, in order,
+each as `{Name, Payload}` with the payload as the bytes hold it:
+
+<!-- check: run -->
+```erlang
+{ok, CSections} = wasm_component:custom_sections(DBytes),
+[Name || {Name, _Payload} <- CSections].
+%% => [~"component-name", ~"producers"]
+```
+
+- `producers` names the tools that built the component, and
+  `component-name` the names of its items. `wasm-tools component new`
+  writes both.
+- `package-docs` holds the WIT doc comments. Checked with wasm-tools
+  1.256.0, `wasm-tools component new` does not write it into a component; an
+  encoded WIT package (`wasm-tools component wit wit/ --wasm`) has it. The
+  runtime does not read it: its format is `wit-component`'s.
+- A doc comment is the guest author's text. Show it to a person or a
+  language model as text you do not trust.
 
 ## Name an export
 
@@ -108,6 +203,49 @@ list and in the result of `call/4`:
 | `{option, D}` | `option<D>` | `{some, V}` or `none` |
 | `{result, OkD \| none, ErrD \| none}` | `result<Ok, Err>` | `{ok, V}` / `{error, E}` |
 | `{flags, [Name]}` | `flags` | a list of the set `Name`s |
+
+## When an argument does not fit
+
+`call/4` checks every argument against its descriptor before it writes
+anything into the guest's memory. An argument that does not fit is an error,
+and the guest does not run. It checks:
+
+- an integer's range for its width: 0 to 255 for a `u8`, -128 to 127 for an
+  `s8`, and so on;
+- a `char`: a Unicode scalar value, so no surrogate (`16#D800` to `16#DFFF`)
+  and nothing above `16#10FFFF`;
+- a `string`: a binary of valid UTF-8;
+- every aggregate's shape: a record map with exactly its fields, a tuple of
+  its size, a case name the type declares, `none` or `{some, V}`, `{ok, V}`
+  or `{error, E}`, flags the type declares, and a handle as an integer.
+
+The values the table above shows are the ones that fit, and they are the
+values `call/4` gives back when it lifts a result. A case or a result arm with
+no type takes `undefined`, or `none`. A float is an Erlang float, or
+`infinity`, `neg_infinity` or `{nan, Sign, Payload}`.
+
+`check/2` runs the same check alone, with no component, so you can refuse a
+request before you start a call:
+
+<!-- check: run -->
+```erlang
+wasm_component:check({[u8, string], none}, [256, ~"ok"]).
+%% => {error, #{kind := bad_argument, ctx := #{path := [0], got := 256}}}
+```
+
+The error's `ctx` says what did not fit:
+
+| key | what it holds |
+| --- | --- |
+| `path` | where the value is: the parameter's position (from 0), then a record field's name, a list or tuple index (from 0), `{'case', Name}` for a variant's payload, `some`, `ok` or `error` |
+| `expected` | the descriptor the value should fit |
+| `got` | the value when it is an integer, a float or an atom, else its type (`binary`, `list`, `map`, `tuple`), so a large argument is never copied into the error; `missing` for a record field that is not there |
+| `name`, `field` | a case, enum or flag name the type does not declare, or a record field it does not declare |
+
+A list of arguments of the wrong length gives `path => []`, with the two
+lengths in `expected` and `got`. A value that a host function returns to the
+guest is checked the same way: one that does not fit traps the call with
+kind `host_error`, and the same `path`, `expected` and `got`.
 
 ## From WIT to a call
 
@@ -340,7 +478,8 @@ instantiates the prepared component.
   that process, and call `destroy/1` there.
 - Malformed input is a value, never a crash: a truncated or ill-typed component
   returns `{error, _}` from `instantiate`, and a bad argument or guest trap
-  returns `{error, _}` from `call/4`.
+  returns `{error, _}` from `call/4`. A bad argument is `bad_argument`, see
+  [When an argument does not fit](#when-an-argument-does-not-fit).
 - Strings are passed as UTF-8 by default. They are passed as UTF-16 or as
   Latin-1+UTF-16 when the component declares that encoding. You do not choose
   it.

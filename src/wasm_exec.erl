@@ -61,7 +61,7 @@ to, so the interpreted and compiled paths cannot disagree; `%%% exceptions`,
 
 ## Most exports are the ABI of generated code
 
-Of the 34 exports, 25 are there for the code `wasm_core` generates, which
+Of the 35 exports, 25 are there for the code `wasm_core` generates, which
 calls them; no other module in `src/` does. 2 more are read by `wasm_core`
 while it generates:
 
@@ -77,9 +77,9 @@ while it generates:
 Their names and arities are what generated code calls, so changing one changes
 generated code's shape: bump `ABI` in `wasm_jit`, as "Bump the ABI when
 generated code changes shape" in `docs/compiled-tier-internals.md` says. Of
-the rest, `call/5`, `open_budget/1`, `close_budget/1` and `fresh_mems/1` are
-called from `wasm`; `init_state/4`, `check_depth/2` and `table_func/3` have no
-caller outside this module.
+the rest, `call/5`, `open_budget/1`, `close_budget/1`, `memory_limit/0` and
+`fresh_mems/1` are called from `wasm`; `init_state/4`, `check_depth/2` and
+`table_func/3` have no caller outside this module.
 
 ## Why it stays one module
 
@@ -97,7 +97,7 @@ compiled paths cannot disagree.
 -include("wasm_exec.hrl").
 
 -export([call/5, init_state/4]).
--export([open_budget/1, close_budget/1]).
+-export([open_budget/1, close_budget/1, memory_limit/0]).
 -export([op1/2, op2/3, load_at/5, store_at/6, global_at/2, set_global_at/4,
          global_ref_at/2, set_global_ref_at/3]).
 %% Read by `wasm_core` at generation time, so the width and signedness of an
@@ -126,6 +126,10 @@ compiled paths cannot disagree.
 %% asked for on the call it actually made, so `max_depth' bounded nothing at
 %% all once a host function was in the way.
 -define(BUDGET, wasm_budget).
+%% A `memory.grow' that `max_memory_pages' refused during the budget's
+%% invocation, kept beside the budget and gone with it: `wasm' adds it to the
+%% context of a trap or error that ends the invocation.
+-define(MEMORY_LIMIT, wasm_budget_memory_limit).
 
 -define(FUEL_PER_CALL, 10).
 -define(FUEL_PER_BACKEDGE, 1).
@@ -184,8 +188,18 @@ open_budget(Opts) ->
 
 -doc "Take away a budget, restoring whatever an enclosing invocation had.".
 -spec close_budget(term()) -> ok.
-close_budget(undefined) -> erase(?BUDGET), ok;
+close_budget(undefined) -> erase(?BUDGET), _ = erase(?MEMORY_LIMIT), ok;
 close_budget(Prev) -> put(?BUDGET, Prev), ok.
+
+-doc """
+The `memory.grow` that `max_memory_pages` refused during the running
+invocation, as `#{max_pages := N, requested := P}`, or `undefined`. `P` is
+the size in pages the grow asked its memory to reach; `N` is the instance's
+`max_memory_pages`.
+""".
+-spec memory_limit() -> #{max_pages := non_neg_integer() | undefined,
+                          requested := non_neg_integer()} | undefined.
+memory_limit() -> get(?MEMORY_LIMIT).
 
 %% What is left when an invocation ends, so an enclosing one resumes from it
 %% rather than from what it had before the host call.
@@ -1357,15 +1371,34 @@ memory_size_at(Mu, M) ->
 -doc "Grow a memory, answering the old size and the new state.".
 -spec memory_grow_at(#inst{}, #mut{}, non_neg_integer(), term(), 32 | 64) ->
           {integer(), #mut{}}.
-memory_grow_at(#inst{ckpt = Key}, Mu, M, Delta, W) ->
-    case wasm_memory:grow(element(M + 1, Mu#mut.mems), unsigned(Delta, W)) of
+memory_grow_at(#inst{ckpt = Key} = Inst, Mu, M, Delta, W) ->
+    Mem = element(M + 1, Mu#mut.mems),
+    case wasm_memory:grow(Mem, unsigned(Delta, W)) of
         {ok, Old, Mem1} ->
             Mu1 = Mu#mut{mems = setelement(M + 1, Mu#mut.mems, Mem1)},
             put(Key, Mu1),
             {Old, Mu1};
+        {error, instance_limit} ->
+            %% A guest whose allocator gives up then traps like any panic;
+            %% the invocation's error says this came first.
+            ok = note_memory_limit(Inst, Mem, unsigned(Delta, W)),
+            {-1, Mu};
         {error, _} ->
             %% Refusal is a value, not a trap: the specification requires -1.
             {-1, Mu}
+    end.
+
+%% Recorded for the invocation the budget belongs to, and only while there
+%% is one, so it never outlives the call it describes.
+note_memory_limit(#inst{limits = Limits}, Mem, Delta) ->
+    case get(?BUDGET) of
+        undefined ->
+            ok;
+        _ ->
+            put(?MEMORY_LIMIT,
+                #{max_pages => maps:get(max_memory_pages, Limits, undefined),
+                  requested => wasm_memory:size_pages(Mem) + Delta}),
+            ok
     end.
 
 -doc "Fill a range of a memory with one byte.".

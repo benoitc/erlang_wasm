@@ -208,12 +208,13 @@ sent them down the name-based path.
 Where the rule is applied: each reader of the graph folds it on its own
 (`alias_step/2`, `cfe_step/2`, `lb_step/2`, `lift_types/1`, `index_step/2`,
 `step/2` and `export_funcs_step/2` in `wasm_component_link`,
-`compose_step/2` in `wasm_component`). A change to what takes an index
-changes all of them. The component instance space is counted three ways:
-`export_funcs_step/2` counts every instance, an exported one included;
-`compose_step/2` counts imported, aliased and instantiated ones but not an
-inline instance or an exported one; and the linker's `step/2` counts only
-imported instances, which are the only ones it looks up. One pass that
+`compose_step/2` and `shape_step/2` in `wasm_component`). A change to what
+takes an index changes all of them. The component instance space is counted
+three ways: `export_funcs_step/2` counts every instance, an exported one
+included; `compose_step/2`, and `shape_step/2` with it, count imported,
+aliased and instantiated ones but not an inline instance or an exported one;
+and the linker's `step/2` counts only imported instances, which are the only
+ones it looks up. One pass that
 builds every index space once is open work, recorded in
 `test/audit/DOCS_REVIEW.md`.
 
@@ -270,11 +271,44 @@ come from the nested component's own type section, through
 sub-instance. If an export only comes from an imported interface, the call
 returns `{error, {unresolved_export, Name}}`.
 
+### Describing a component
+
+`wasm_component:describe/1` reads the graph and the type space that
+`prepare/1` reads, and builds nothing:
+
+- **Exports.** `wasm_component_link:describe_exports/2` takes each exported
+  function in the order of the export sections (`export_func_list/1`, the
+  ordered form of `export_funcs/1`), with the function type its `canon lift`
+  declares. `async` comes from the lift's options, because that is what
+  decides between `call/4` and `call_async/4`.
+- **Imports.** `wasm_component_types:imports/2` reads the import sections in
+  order, and each interface's functions in the order its instance type
+  declares them.
+- **Composed.** `composed_exports/1` folds the graph with `shape_step/2`,
+  which numbers instances and functions as `compose_step/2` does, so each
+  export names the nested component `call/4` dispatches it to. That nested
+  component is described in turn.
+- **Types.** The type decoder keeps parameter names and named results, and
+  the async flag of a `0x43` function type; a signature (`func_sig/2`) drops
+  them, so the lift check, the bridges and the handle checks see what they
+  always saw. A type imported or exported as equal to a value type, as
+  `(import "point" (type (eq 0)))`, is that value type at its new index. A
+  resource stays opaque there: its handles are checked by the index the
+  component defines it at. `describe/1` reads the type space with
+  `strict_type_space/1`, which throws on a section it cannot read instead of
+  answering an empty space, and refuses an answer that still holds a
+  `{typeref, N}`.
+
+`custom_sections/1` walks the top-level sections with
+`wasm_component_link:fold_sections/3`, the same walk `decode/1` makes, and
+keeps section 0, whose content is a name and then the payload.
+
 ## A call
 
 `wasm_component:call/4`, after dispatch, inside `wasm_error:capture/1`:
 
 ```text
+  wasm_canon:check/2                      arguments against their descriptors
   with_string_encoding(export's encoding)
     with_instance(res_id)                 resource table current
       target_for(Export)                  {CoreInstance, CoreName}
@@ -292,6 +326,12 @@ returns `{error, {unresolved_export, Name}}`.
 - **Target.** The linker's `export_targets` is used first, because two cores
   can export the same name. Next, the export map gives the core function's
   name. Last, the runtime uses the export's own name on the core that has it.
+- **Checking.** `wasm_canon:check/2` walks the arguments against their
+  descriptors before anything else, and the call answers `bad_argument`
+  when one does not fit. The walk builds nothing; only a value that fails is
+  walked again, by `locate/3`, for the path. `import_fun/2` and the async
+  lowers in `wasm_async` check a host function's result the same way, with
+  `check_host_result/2`, before it is lowered.
 - **Lowering.** Up to 16 flat values (`MAX_FLAT_PARAMS`) are passed directly.
   With more, the parameters are stored in guest memory as one tuple, and one
   pointer is passed. Strings and lists are written into memory allocated by
@@ -598,7 +638,9 @@ freed once. `wasi_nn:close_resource/1` and the clause that calls it in
 **A canonical type.** Every layer has to agree on it:
 
 1. `wasm_canon`: add it to `desc()`, then to `flat_types/1`, `size_align/1`
-   and the private lower, lift, store and load clauses.
+   and the private lower, lift, store and load clauses, and to `valid/2` and
+   `locate/3`, the argument check, which refuses a descriptor it does not
+   know.
 2. `wasm_component_types`: decode its type byte in `valtype`, so lift
    validation, bridges and handle checks see it.
 3. `wasm_component`: if it can contain a handle, add a `walk` clause.
@@ -611,8 +653,12 @@ freed once. `wasi_nn:close_resource/1` and the clause that calls it in
 | Suite | Covers |
 | --- | --- |
 | `wasm_component_SUITE` | decode, instantiate, call, the ok and error arms of a `result` |
+| `wasm_component_describe_SUITE` | `describe/1` on each kind of component, and a call with each described signature |
+| `wasm_component_custom_sections_SUITE` | `custom_sections/1`: the toolchain's sections, one added anywhere, malformed ones |
 | `wasm_component_vectors_SUITE` | lift and lower of every WIT type at edge values, spill, bad discriminants |
 | `wasm_canon_prop_SUITE` | generated values round-trip through the Canonical ABI |
+| `wasm_canon_check_prop_SUITE` | generated types: every value passes the argument check and round-trips through memory |
+| `wasm_component_check_SUITE` | the argument check: every bound, chars, UTF-8, shapes, the path, host results |
 | `wasm_component_string_SUITE` | the utf16 and latin1+utf16 encodings |
 | `wasm_component_import_SUITE` | host imports by `{Interface, Field}`, `import_fun/2`, a missing import |
 | `wasm_component_version_SUITE` | a versioned import resolves to a bare host key, a 0.3 import to its own, an async import off the linker |
@@ -638,8 +684,12 @@ Run the component suites:
 
 ```sh
 for s in wasm_component_SUITE \
+         wasm_component_describe_SUITE \
+         wasm_component_custom_sections_SUITE \
          wasm_component_vectors_SUITE \
          wasm_canon_prop_SUITE \
+         wasm_canon_check_prop_SUITE \
+         wasm_component_check_SUITE \
          wasm_component_string_SUITE \
          wasm_component_import_SUITE \
          wasm_component_version_SUITE \

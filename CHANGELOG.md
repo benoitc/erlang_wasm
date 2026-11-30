@@ -60,6 +60,61 @@ a directory.
   shell prompt in 2.8 s instead of 3.3 s. Compiled code cached by an earlier
   version is compiled again, and unit files built by an earlier version must
   be built again.
+- **New: describe a component.** `wasm_component:describe/1` lists every
+  export and import of a component with the types of its functions,
+  parameter names included, read from the bytes without running the
+  component. You no longer have to write each signature you pass to
+  `call/4` by hand: take it from the description.
+- **Fixed: arguments that do not fit their type are refused.** `call/4`,
+  `call_async/4` and `start_async/4` changed a value that did not fit
+  without saying so: 256 passed as a `u8` reached the guest as 0, a negative
+  `u32` wrapped around, and a char or a string that was not valid Unicode
+  went in as it was. A call now checks every argument first, and one that
+  does not fit is an error that says which argument, and where inside it, was
+  wrong; the guest does not run. A value a host function returns is checked
+  the same way. `wasm_component:check/2` runs the check alone. This changes
+  what you get back: see [Upgrading](docs/upgrading.md).
+- **Fixed: two values that could not be passed to a component.** An
+  `option`, `result` or variant argument whose case leaves a floating-point
+  slot unused, such as `none` for an `option<f64>`, was refused or crashed
+  the call; and `flags` with more than 32 names were passed in the wrong
+  form. Both now reach the guest as the Component Model lays them out.
+- **New: grant HTTP by host name.** `wasi_preview2:command/1` and the 0.3
+  host take an `http` grant, used by `wasi:http` alone: the host resolves the
+  names a component's requests ask for, and the component gets no sockets and
+  no name lookups from it. Before, reaching a host by name took
+  `resolve => allow` in the `network` grant, which also let the component
+  resolve any name through `wasi:sockets`. An `http_authorize` hook decides
+  each request by host name before any lookup, and by address after, so you
+  can allow `api.example.com` and refuse private addresses. Without `http`,
+  nothing changes.
+- **New: read a component's custom sections.**
+  `wasm_component:custom_sections/1` lists the custom sections at the top of
+  a component, such as `producers`, `component-name` and `package-docs`,
+  with their bytes as they are. They were skipped and out of reach.
+- **New: a trap says when it follows the memory limit.** When
+  `max_memory_pages` refuses a guest's `memory.grow`, a Rust or C guest
+  usually aborts, and the call failed with the same `unreachable` trap as any
+  crash. The error of that call now carries `memory_limit` in its `ctx`,
+  with the limit and the size the guest asked for, so you can tell a guest
+  that ran out of memory from one that crashed. The class and kind of the
+  error do not change.
+- **Changed: erlang_h1 0.13.1.** The runtime now requires `erlang_h1`
+  0.13.1 or a later 0.13 release, where it required 0.11. A project that
+  also uses a library built on `erlang_h1` 0.13, such as barrel_mcp, could
+  not be resolved by Mix, and rebar3 picked one of the two versions without
+  saying so.
+- **Changed: erlang_h1 0.14 and h2 0.19.** The runtime now requires
+  `erlang_h1` 0.14 and `h2` 0.19.1, where it required 0.11 and 0.18. A
+  project that pins either library itself must move to these versions.
+- **Fixed: a server closing its connection killed the guest's process.** An
+  outbound HTTP/1.1 request whose server closed the connection after its
+  response, as any server answering `connection: close` does, sent the
+  process running the guest an exit signal: a process that does not trap
+  exits died, during the call or just after it, and one that does found the
+  connection's messages left in its mailbox. With `erlang_h1` 0.14 the
+  process survives, the runtime now leaves its mailbox clean, and the
+  connection still closes when the process dies.
 
 ## 0.14.0
 

@@ -6,6 +6,23 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
+## Unreleased
+
+**Components.**
+
+| what changed | what to change |
+| --- | --- |
+| `wasm_component:call/4`, `call_async/4` and `start_async/4` check each argument against its descriptor first, and refuse one that does not fit with `{error, #{class := invalid, kind := bad_argument}}`. An integer out of the range of its width used to be cut to that width (256 as a `u8` reached the guest as 0), and a char or a string went in unchecked | pass values in their type's range, chars that are Unicode scalar values and strings of valid UTF-8; to find which argument was wrong, read `path` in the error's `ctx` |
+| a variant, enum or flag name the type does not declare is `bad_argument`. It used to be a trap with kind `unknown_case` | match `bad_argument` instead of `unknown_case` |
+| an argument of the wrong Erlang type, such as an atom for a `u32`, is `bad_argument`. It used to be `malformed` / `internal` | match `bad_argument` |
+| a value a host function returns to the guest is checked the same way, and one that does not fit traps the call with kind `host_error`. It used to be cut to its width, or lowered as it was | return values that fit the result type of your host function: a `u32` from 0 to `16#FFFFFFFF`, a valid UTF-8 binary for a `string` |
+
+**Dependencies.**
+
+| what changed | what to change |
+| --- | --- |
+| the runtime requires `erlang_h1` 0.14 and `h2` 0.19.1, where it required 0.11 and 0.18 | if your project pins either itself, move it to `~> 0.14.0` and `~> 0.19.1` |
+
 ## 0.10.0
 
 **Network and HTTP.**

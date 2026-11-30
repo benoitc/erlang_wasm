@@ -51,7 +51,8 @@ an atom.
 -export([fold_sections/3, skip_export_desc/1, load_core/2]).
 -export([parse/1, link/4, core_imports/1, export_map/1, export_encodings/1,
          export_bindings/1, exports_resolve_on_entry/3, validate_lifts/2,
-         validate_lifts/3, resource_info/2, resource_info/3, parsed/1]).
+         validate_lifts/3, resource_info/2, resource_info/3, parsed/1,
+         describe_exports/2]).
 
 -export_type([async_target/0, graph/0, item/0, parsed/0]).
 
@@ -602,10 +603,49 @@ resource_info(Parsed, EntryModIdx, Types) ->
         _:_ -> Empty
     end.
 
+-doc """
+Each function the component lifts and exports, in the order the binary
+exports it, for `wasm_component:describe/1`: `[{Name, FuncType}]`, `Name` as
+`wasm_component:call/4` takes it and `FuncType` as
+`wasm_component_types:func_type/2` gives it, with `async` taken from the
+lift, which is what decides between `call/4` and `call_async/4`. A function
+the component exports without lifting it, one it imports and exports again,
+is left out. A lift whose type is not a function type throws a `malformed`
+error with kind `unsupported_type`.
+""".
+-spec describe_exports(graph(), map()) ->
+          [{binary(), wasm_component_types:func_type()}].
+describe_exports(Graph, Types) ->
+    Lifts = maps:from_list(lift_types(Graph)),
+    [{Name, export_type(Name, Ft, Async, Types)}
+     || {Name, Idx} <- last_of_each(export_func_list(Graph)),
+        {Ft, Async} <- [maps:get(Idx, Lifts, none)]].
+
+export_type(Name, Ft, Async, Types) ->
+    case wasm_component_types:func_type(Ft, Types) of
+        {ok, FT} ->
+            FT#{async => Async};
+        error ->
+            wasm_error:malformed(unsupported_type,
+                                 <<"an export whose type is not a function">>,
+                                 #{export => Name})
+    end.
+
+%% A name exported twice keeps its later meaning, as `export_funcs/1' does.
+last_of_each(Pairs) ->
+    {_, Rev} = lists:foldl(fun({Name, _} = P, {Seen, Acc}) ->
+                               case maps:is_key(Name, Seen) of
+                                   true -> {Seen, Acc};
+                                   false -> {Seen#{Name => true}, [P | Acc]}
+                               end
+                           end, {#{}, []}, lists:reverse(Pairs)),
+    Rev.
+
 %% Each lift's resolved signature under its export name and its core name.
 lift_sigs(Graph, Types) ->
     {CompFuncs, CoreNames} = index_spaces(Graph),
-    Fts = maps:from_list(lift_types(Graph)),
+    Fts = maps:from_list([{PF, Ft}
+                          || {PF, {Ft, _Async}} <- lift_types(Graph)]),
     ByCore = [{CoreName, Sig}
               || {PF, {lift, CFI}} <- maps:to_list(CompFuncs),
                  CoreName <- [maps:get(CFI, CoreNames, undefined)],
@@ -619,13 +659,14 @@ lift_sigs(Graph, Types) ->
                                    maps:get(Idx, Fts), Types)]],
     maps:from_list(ByCore ++ ByExport).
 
-%% Component-func index -> the function type its lift declares.
+%% Component-func index -> the function type its lift declares, and whether
+%% the lift is async.
 lift_types(Graph) ->
     {_PF, Acc} = lists:foldl(
                    fun({comp_import_func, _}, {PF, A})   -> {PF + 1, A};
                       ({comp_func_alias, _, _}, {PF, A}) -> {PF + 1, A};
-                      ({canon_lift, _, _, _, _, _, Ft}, {PF, A}) ->
-                           {PF + 1, A#{PF => Ft}};
+                      ({canon_lift, _, _, Async, _, _, Ft}, {PF, A}) ->
+                           {PF + 1, A#{PF => {Ft, Async =/= sync}}};
                       ({comp_export, _, ?SORT_FUNC, Idx}, {PF, A}) ->
                            {PF + 1, exported(Idx, PF, A)};
                       (_Other, Acc0) -> Acc0
@@ -886,8 +927,15 @@ async_targets(Graph, S) ->
 %% nested component instantiated with the lifted functions as arguments, which
 %% it exports again under the interface's names.
 export_funcs(Graph) ->
-    {_, _, _, Funcs} = lists:foldl(fun export_funcs_step/2, {[], 0, #{}, #{}}, Graph),
-    Funcs.
+    maps:from_list(export_func_list(Graph)).
+
+%% The same, as `[{Name, CompFuncIdx}]' in the order the binary exports them:
+%% `describe/2' lists exports in that order. A name exported twice is in the
+%% list twice, and the map keeps the later one.
+export_func_list(Graph) ->
+    {_, _, _, Rev} = lists:foldl(fun export_funcs_step/2, {[], 0, #{}, []},
+                                 Graph),
+    lists:reverse(Rev).
 
 export_funcs_step({component_def, Bytes}, {Comps, N, Insts, Funcs}) ->
     {Comps ++ [Bytes], N, Insts, Funcs};
@@ -904,12 +952,12 @@ export_funcs_step({comp_import_instance, _}, {Comps, N, Insts, Funcs}) ->
 export_funcs_step({comp_instance_alias, _, _}, {Comps, N, Insts, Funcs}) ->
     {Comps, N + 1, Insts, Funcs};
 export_funcs_step({comp_export, Name, 1, Idx}, {Comps, N, Insts, Funcs}) ->
-    {Comps, N, Insts, Funcs#{Name => Idx}};
+    {Comps, N, Insts, [{Name, Idx} | Funcs]};
 %% An export introduces a new index in its sort's space.
 export_funcs_step({comp_export, Name, 5, Idx}, {Comps, N, Insts, Funcs}) ->
-    Fs = maps:from_list([{<<Name/binary, "#", F/binary>>, FIdx}
-                         || {F, FIdx} <- maps:get(Idx, Insts, [])]),
-    {Comps, N + 1, Insts, maps:merge(Funcs, Fs)};
+    Fs = [{<<Name/binary, "#", F/binary>>, FIdx}
+          || {F, FIdx} <- maps:get(Idx, Insts, [])],
+    {Comps, N + 1, Insts, lists:reverse(Fs, Funcs)};
 export_funcs_step(_Other, Acc) ->
     Acc.
 
@@ -917,7 +965,7 @@ export_funcs_step(_Other, Acc) ->
 %% `[{ExportName, OuterFuncIdx}]'. Anything it cannot read gives nothing.
 passed_funcs(<<_:8/binary, Sec/binary>>, Args) ->
     [{F, OuterIdx}
-     || {F, ImpName} <- maps:to_list(wasm_component_types:forwarded_funcs(Sec)),
+     || {F, ImpName} <- wasm_component_types:forwarded_funcs(Sec),
         {ArgName, 1, OuterIdx} <- Args, ArgName =:= ImpName];
 passed_funcs(_, _Args) ->
     [].

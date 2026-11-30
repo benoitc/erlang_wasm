@@ -11,8 +11,12 @@ performs the request with the `h1` client and hands back a
 from which the guest reads the status, headers and body.
 
 The wire transport is the host's choice and invisible to the guest; this binding
-uses HTTP/1.1 (`h1`). Requests are gated by the same `wasi_net` grant the sockets
-slice uses, so a component reaches only a granted authority.
+uses HTTP/1.1 (`h1`). Requests are gated by a `wasi_net` grant, so a component
+reaches only a granted authority: the `network` grant the sockets slice uses, or
+an `http` grant of its own, which lets the host resolve the names a guest asks
+for without giving the guest sockets or name lookups. An `http_authorize` hook
+can refuse a request by its host name before any lookup, and by its address
+once the grant has admitted one. `perform/4` decides, for 0.2 and 0.3 alike.
 """.
 
 -export([http/1, append_body/2, incoming_request/1, read_outparam/1]).
@@ -20,6 +24,17 @@ slice uses, so a component reaches only a granted authority.
 %% For `wasi_p3_http', which serves the same requests through the 0.3
 %% interface.
 -export([perform/4, field_error/2, request_error/1, error_code/0]).
+%% The grant and hook a request is checked against, and how the options of
+%% `wasi_preview2:command/1' name them.
+-export([policy/1, command_options/1]).
+
+-export_type([policy/0]).
+
+%% What decides where a request may go: the grant whose `connect' rules the
+%% address must pass, whether a host name may be resolved on the host, and
+%% the embedder's hook, if any.
+-type policy() :: #{grant := wasi_net:grant(), names := boolean(),
+                    authorize := fun((map()) -> allow | deny) | undefined}.
 
 %%% ---------------------------------------------------------------- types ---
 
@@ -103,15 +118,19 @@ slice uses, so a component reaches only a granted authority.
 %%% ------------------------------------------------------------------ api ---
 
 -doc """
-The `wasi:http/types` + `outgoing-handler` import map. `Opts` carries the
-`grant` (a `wasi_net` grant) the outbound request is checked against.
+The `wasi:http/types` + `outgoing-handler` import map. `Opts` carries what an
+outbound request is checked against, as `policy/1` reads it: the `grant` (a
+`wasi_net` grant, the `network` one), or an `http` grant of its own, and an
+`authorize` hook.
 """.
--spec http(#{grant => term(), transport => module(),
+-spec http(#{grant => term(), http => term(),
+             authorize => fun((map()) -> allow | deny),
+             transport => module(),
              tls => [ssl:tls_client_option()],
              max_body_bytes => pos_integer()}) ->
           #{{binary(), binary()} => fun()}.
 http(Opts) ->
-    Grant = wasi_net:grant(maps:get(grant, Opts, none)),
+    Policy = policy(Opts),
     Transport = maps:get(transport, Opts, wasi_http_h1),
     %% Client TLS options for `https` requests; `[]` means the transport's secure
     %% defaults (verify the peer against the system CA store, hostname/SNI from the
@@ -325,7 +344,7 @@ http(Opts) ->
             {[handle, {option, handle}],
              {result, handle, ?ERROR_CODE}},
             fun([Req, ReqOpts]) ->
-                    handle(Req, ReqOpts, Grant, Transport, Tls, MaxBody)
+                    handle(Req, ReqOpts, Policy, Transport, Tls, MaxBody)
             end)}.
 
 %% Store a request-option (a timeout, in nanoseconds) on the options resource.
@@ -731,14 +750,15 @@ append_body(B, Bytes) ->
 %% be sent, so `handle` refuses it at once rather than handing back a future that
 %% would only fail on `get`; a well-formed request is deferred, and any connection
 %% failure surfaces when the guest polls the future.
-handle(Req, Opts, Grant, Transport, Tls, MaxBody) ->
+handle(Req, Opts, Policy, Transport, Tls, MaxBody) ->
     case wasm_component:host_get(Req) of
         {ok, {http_out_req, Map0}} ->
             Map = Map0#{timeouts => req_timeouts(Opts),
                         max_body_bytes => MaxBody},
             case request_error(Map) of
-                none  -> {ok, wasm_component:host_new(http_future,
-                                                      {pending, Map, Grant, Transport, Tls})};
+                none  -> {ok, wasm_component:host_new(
+                                http_future,
+                                {pending, Map, Policy, Transport, Tls})};
                 Error -> {error, Error}
             end;
         _ ->
@@ -754,15 +774,82 @@ request_error(#{scheme := Scheme})
 request_error(_) ->
     none.
 
-%% Resolve the authority and grant, then hand the abstract request to the pluggable
-%% transport (h1 by default). The wire protocol is the transport's concern.
-perform(#{authority := Authority} = R, Grant, Transport, Tls) ->
+-doc """
+What an outbound request is checked against, from the options of `http/1`.
+
+- `http`: a grant for `wasi:http` alone, `#{connect => Rules}` with the rules
+  of a `wasi_net` grant. Under it the host resolves a host name the guest
+  asks for, and checks each address the name gives. When it is given,
+  `grant` is not used for `wasi:http`.
+- `grant`: the `network` grant, which `wasi:sockets` uses too. Under it a
+  name is resolved only with `resolve => allow`.
+- `authorize`: `fun(Request) -> allow | deny`, called with
+  `#{scheme, host, port}` before a name is resolved, so a name it denies is
+  never looked up, and again with `address` added once an address has passed
+  the grant. Anything but `allow`, and a raise, is a deny.
+
+A grant it cannot read raises `{bad_net_grant, Term}`, as `wasi_net:grant/1`
+does, and an `authorize` that is not a fun of one argument raises
+`{bad_http_authorize, Term}`, here, where the import map is built.
+""".
+-spec policy(map()) -> policy().
+policy(Opts) ->
+    Authorize = case maps:get(authorize, Opts, undefined) of
+                    F when is_function(F, 1) -> F;
+                    undefined -> undefined;
+                    Other -> erlang:error({bad_http_authorize, Other})
+                end,
+    case maps:find(http, Opts) of
+        {ok, Http} ->
+            #{grant => http_grant(Http), names => true,
+              authorize => Authorize};
+        error ->
+            Grant = wasi_net:grant(maps:get(grant, Opts, none)),
+            #{grant => Grant, names => wasi_net:resolves(Grant),
+              authorize => Authorize}
+    end.
+
+%% Only `connect' means anything to an HTTP request; another key would look
+%% like a permission and grant nothing, so it is refused.
+http_grant(none) ->
+    none;
+http_grant(Http) when is_map(Http) ->
+    case maps:keys(Http) -- [connect] of
+        [] -> wasi_net:grant(#{connect => maps:get(connect, Http, [])});
+        [Key | _] -> erlang:error({bad_net_grant, {http, Key}})
+    end;
+http_grant(Other) ->
+    erlang:error({bad_net_grant, {http, Other}}).
+
+-doc """
+The options of `http/1` that the options of `wasi_preview2:command/1` give:
+`network` as `grant`, `http`, `http_authorize` as `authorize`,
+`http_transport` as `transport`, `http_tls` as `tls` and
+`http_max_body_bytes` as `max_body_bytes`. The 0.2 and the 0.3 host read
+them through this one map.
+""".
+-spec command_options(map()) -> map().
+command_options(Opts) ->
+    maps:fold(fun(From, To, Acc) ->
+                      case maps:find(From, Opts) of
+                          {ok, V} -> Acc#{To => V};
+                          error -> Acc
+                      end
+              end, #{}, #{network => grant, http => http,
+                          http_authorize => authorize,
+                          http_transport => transport, http_tls => tls,
+                          http_max_body_bytes => max_body_bytes}).
+
+%% Resolve the authority and check it under the policy, then hand the abstract
+%% request to the pluggable transport (h1 by default). The wire protocol is
+%% the transport's concern.
+perform(#{authority := Authority} = R, Policy, Transport, Tls) ->
     Scheme = maps:get(scheme, R, <<"http">>),
     case authority_endpoint(Authority, Scheme) of
         {error, _} = E ->
             E;
         {ok, Host, Port} ->
-            case connect_address(Host, Port, Grant) of
+            case connect_address(Scheme, Host, Port, Policy) of
                 {error, _} = E ->
                     E;
                 {ok, Address} ->
@@ -797,8 +884,8 @@ future_get(F) ->
     case wasm_component:host_get(F) of
         {ok, {http_future, taken}} ->
             none;
-        {ok, {http_future, {pending, Map, Grant, Transport, Tls}}} ->
-            Result = perform(resolve_body(Map), Grant, Transport, Tls),
+        {ok, {http_future, {pending, Map, Policy, Transport, Tls}}} ->
+            Result = perform(resolve_body(Map), Policy, Transport, Tls),
             _ = wasm_component:host_update(F, taken),
             {some, {ok, future_result(Result)}};
         _ ->
@@ -1035,20 +1122,49 @@ authority_endpoint(Authority, Scheme) ->
 default_port(<<"https">>) -> 443;
 default_port(_)           -> 80.
 
-%% The address to connect to, chosen under the grant. A literal address is
-%% checked as itself. A name is resolved here, once, only when the grant allows
-%% resolving at all, and the first answer the `connect' rules admit is the one
-%% used: the grant names addresses, so it is checked against what the name
-%% resolves to, never against the name.
-connect_address(Host, Port, Grant) ->
+%% The address to connect to, chosen under the policy. The hook sees the
+%% request first, by name, so a name it denies is never resolved. A literal
+%% address is checked as itself. A name is resolved here, once, only when the
+%% policy allows resolving at all, and the first answer the `connect' rules
+%% admit is the one used: the grant names addresses, so it is checked against
+%% what the name resolves to, never against the name. The hook then sees that
+%% address.
+connect_address(Scheme, Host, Port, Policy) ->
+    Request = #{scheme => Scheme, host => Host, port => Port},
+    case authorized(Request, Policy) of
+        false ->
+            {error, {<<"HTTP-request-denied">>, none}};
+        true ->
+            case address(Host, Port, Policy) of
+                {ok, Address} ->
+                    case authorized(Request#{address => Address}, Policy) of
+                        true -> {ok, Address};
+                        false -> {error, {<<"HTTP-request-denied">>, none}}
+                    end;
+                {error, _} = E ->
+                    E
+            end
+    end.
+
+address(Host, Port, #{grant := Grant, names := Names}) ->
     case inet:parse_address(binary_to_list(Host)) of
         {ok, Ip} ->
             admitted([Ip], Port, Grant);
+        {error, _} when Names ->
+            resolved(resolve_name(Host), Port, Grant);
         {error, _} ->
-            case wasi_net:resolves(Grant) of
-                false -> {error, {<<"HTTP-request-denied">>, none}};
-                true  -> resolved(resolve_name(Host), Port, Grant)
-            end
+            {error, {<<"HTTP-request-denied">>, none}}
+    end.
+
+%% The embedder's hook: only `allow' allows, and a hook that raises denies.
+authorized(_Request, #{authorize := undefined}) ->
+    true;
+authorized(Request, #{authorize := Authorize}) ->
+    try Authorize(Request) of
+        allow -> true;
+        _ -> false
+    catch
+        _:_ -> false
     end.
 
 resolved([], _Port, _Grant) ->

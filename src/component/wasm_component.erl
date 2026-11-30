@@ -40,7 +40,10 @@ through `wasm_async`.
 | keep the core modules loaded while instances come and go | `hold/1` |
 | instantiate, with host imports and options | `instantiate/1`, `instantiate/2`, `instantiate/3` |
 | list the exports | `exports/1` |
+| describe every export and import with its types, without running it | `describe/1` |
+| read the custom sections, such as `producers` | `custom_sections/1` |
 | call an export, sync or async | `call/4`, `call_async/4`, `call_async/5` |
+| check arguments against a signature, as a call does first | `check/2` |
 | return when an async export resolves, and run what it left | `start_async/4`, `start_async/5`, `pump/2` |
 | drop a resource the host holds | `drop_resource/3` |
 | free the instance | `destroy/1`, `destroy/2` |
@@ -63,12 +66,13 @@ The banners divide the file in this order.
 | `%%% holding cores` | `hold/1` |
 | `%%% decode` | `decode/1`: the section walk, the core modules and the export names |
 | `%%% prepare` | `prepare/1`, `source/1`, and `derive/3`, what instantiation reads from the bytes alone |
+| `%%% describe` | `describe/1`, and `composed_exports/1` for a composed component; `custom_sections/1` |
 | `%%% instantiate` | `instantiate/3`; `instantiate_valid/4` picks the single-core path or `link_in/3`, which hands linked cores to `wasm_component_link` |
 | `%%% composition` | a component with no top-level core: `instantiate_composed/3` folds `compose_step/2` over its graph |
 | `%%% bridges between components` | one nested component calling another, sync (`bridge/3`) or async (`bridge_async/3`), and how a handle crosses (`to_provider/3`, `from_provider/4`) |
 | `%%% drops and the entry core` | `drop_fun/1`, which reads `resource_closer` and `resource_predrop`; `start/6`, which builds the single core |
 | `%%% snapshots` | `snapshot/2`, `acquire/1`, `release/1`, `restore/3` |
-| `%%% destroy and calls` | `destroy/1`, `destroy/2`, `exports/1`, `call/4` |
+| `%%% destroy and calls` | `destroy/1`, `destroy/2`, `exports/1`, `call/4`, `check/2` |
 | `%%% host boundary` | checking and translating handles on a call: `handle_sig/4`, `lower_handles/3`, `lift_handles/3`, `with_loans/2` |
 | `%%% async calls` | `call_async/5`, `start_async/5`, `pump/2`, and the callback loop, `drive/5` |
 | `%%% host imports and drops` | `import_fun/2`, `drop_resource/3` |
@@ -83,11 +87,32 @@ The banners divide the file in this order.
 -export([decode/1, prepare/1, instantiate/1, instantiate/2, instantiate/3, call/4,
          call_async/4, call_async/5, start_async/4, start_async/5, pump/2,
          destroy/1, destroy/2, drop_resource/3]).
--export([import_fun/2, exports/1, hold/1, source/1]).
+-export([import_fun/2, exports/1, hold/1, source/1, describe/1, check/2,
+         custom_sections/1]).
 -export([snapshot/2, restore/3, acquire/1, release/1]).
 -export([host_new/2, host_new/3, host_get/1, host_update/2, host_drop/1, host_live/0]).
 
 -export_type([component/0, prepared/0, instance/0, image/0]).
+-export_type([description/0, export_desc/0, import_desc/0]).
+
+%% What `describe/1' answers.
+-type description() :: #{exports := [export_desc()],
+                         imports := [import_desc()]}.
+-type export_desc() ::
+        #{name := binary(), interface := binary() | none, func := binary(),
+          kind := func | constructor | method | static,
+          resource => binary(),
+          params := [{binary(), wasm_canon:desc()}],
+          result := wasm_canon:desc() | none
+                  | {named, [{binary(), wasm_canon:desc()}]},
+          async := boolean()}.
+-type import_desc() ::
+        #{name := binary(), kind := interface | func,
+          funcs := [#{func := binary(),
+                      params := [{binary(), wasm_canon:desc()}],
+                      result := wasm_canon:desc() | none
+                              | {named, [{binary(), wasm_canon:desc()}]},
+                      async := boolean()}]}.
 
 %% What `snapshot/2' captures: an Erlang term, held through `acquire/1'.
 -type image() :: #{component_image := ?MODULE, owner := pid(), atom() => term()}.
@@ -106,7 +131,8 @@ The banners divide the file in this order.
                         export_map => #{binary() => binary()},
                         str_enc => #{binary() => utf16 | latin1_utf16},
                         res_id => wasm_resources:id(),
-                        res_sigs => #{binary() => wasm_component_types:sig()},
+                        res_sigs => #{binary() =>
+                                          wasm_component_types:sig() | no_handles},
                         res_defined => [non_neg_integer()],
                         res_dtors => #{binary() => non_neg_integer()}}
                      | #{composed := true, exports := [binary()],
@@ -367,6 +393,281 @@ pre(Key, #{pre := Pre}, Fun) ->
 pre(_Key, _Decoded, Fun) ->
     Fun().
 
+%%% -------------------------------------------------------------- describe ---
+
+-doc """
+What a component exports and imports, with the type of every function, read
+from the binary without instantiating it and without running guest code.
+
+```erlang
+{ok, #{exports := Exports, imports := Imports}} = wasm_component:describe(Bin).
+```
+
+Each export is a map:
+
+- `name`: what `call/4` and `call_async/4` take, such as
+  `example:calc/ops@1.0.0#add` or
+  `example:counter/counters#[method]counter.increment`;
+- `interface`: the exported interface, with its version, or `none` for a
+  function of the world;
+- `func`: the function's WIT name: `add`, `increment`, and for a constructor
+  the resource's name;
+- `kind`: `func`, `constructor`, `method` or `static`, and `resource`, the
+  resource's name, for the last three;
+- `params`: `[{Name, Desc}]`, each parameter's WIT name and descriptor;
+- `result`: the descriptor of the result, or `none`;
+- `async`: `true` when the export is lifted async, and called with
+  `call_async/4`.
+
+Each import is `#{name, kind, funcs}`: `name` is the interface or function
+as the component imports it, with its version; `kind` is `interface` or
+`func`; `funcs` lists `#{func, params, result, async}`, with `func` the name
+your imports map keys the function by. For an import, `async` says the type
+is `async`.
+
+Every descriptor is one `call/4` takes, with every type reference resolved:
+a record, variant, enum or flags type the world names is written out. A
+resource is `{own, T}` or `{borrow, T}`, `T` its index in the component's
+type space. Both lists keep the order of the binary. A composed component
+describes the exports of the nested components it re-exports.
+
+A function with several named results, which only an older encoding of the
+Component Model can declare, has `result => {named, [{Name, Desc}]}`. No
+descriptor stands for it, so `call/4` cannot call such a function.
+
+A binary that is not a component, or holds a type this runtime cannot read,
+is `{error, Error}` with class `malformed`.
+""".
+-spec describe(binary() | prepared()) ->
+          {ok, description()} | {error, wasm_error:error()}.
+describe(Comp) ->
+    wasm_error:capture(fun() -> {ok, describe_bytes(source(Comp))} end).
+
+describe_bytes(Bin) ->
+    case decode(Bin) of
+        {ok, #{sec := Sec} = Decoded} ->
+            Types = wasm_component_types:strict_type_space(Sec),
+            Graph = describe_graph(Sec),
+            Exports = case Decoded of
+                          #{composed := true} -> composed_exports(Graph);
+                          _ -> [export_entry(Name, FT)
+                                || {Name, FT} <- wasm_component_link:
+                                                     describe_exports(Graph,
+                                                                      Types)]
+                      end,
+            Imports = wasm_component_types:imports(Sec, Types),
+            ok = all_resolved(Exports, Imports),
+            #{exports => Exports, imports => Imports};
+        {error, Why} ->
+            wasm_error:malformed(Why, decode_msg(Why), #{})
+    end.
+
+describe_graph(Sec) ->
+    case wasm_component_link:parse(Sec) of
+        {ok, Graph} -> Graph;
+        {error, {truncated_section, Id}} ->
+            wasm_error:malformed(truncated_section,
+                                 decode_msg(truncated_section),
+                                 #{section => Id})
+    end.
+
+decode_msg(not_wasm) -> <<"not a WebAssembly binary">>;
+decode_msg(not_a_component) -> <<"a core module, not a component">>;
+decode_msg(_) -> <<"a section is truncated">>.
+
+-doc """
+The component's top-level custom sections, in the order of the binary, as
+`{Name, Payload}`, with each payload as the bytes hold it. Nothing is
+instantiated and no section is interpreted.
+
+```erlang
+{ok, Sections} = wasm_component:custom_sections(Bin),
+Producers = proplists:get_value(~"producers", Sections).
+```
+
+Which sections a component has depends on its toolchain. Checked with
+wasm-tools 1.256.0: `wasm-tools component new` writes `producers` (the
+tools that built it) and `component-name` (the names of its items), and no
+`package-docs`. `package-docs`, the WIT doc comments, is written into an
+encoded WIT package (`wasm-tools component wit wit/ --wasm`); its format is
+`wit-component`'s, so read it with that. Only the top level is listed: a
+custom section of a nested component or of a core module is part of that
+component's or module's bytes.
+
+Bytes that are not a component, a truncated section, or a section name that
+is not valid UTF-8 give `{error, #{class := malformed}}`.
+""".
+-spec custom_sections(binary() | prepared()) ->
+          {ok, [{binary(), binary()}]} | {error, wasm_error:error()}.
+custom_sections(Comp) ->
+    wasm_error:capture(
+      fun() -> {ok, custom_sections_of(source(Comp))} end).
+
+custom_sections_of(<<16#00, 16#61, 16#73, 16#6d, 16#0d, 16#00, 16#01, 16#00,
+                     Rest/binary>>) ->
+    case wasm_component_link:fold_sections(fun custom_section/3, [], Rest) of
+        {ok, Rev} ->
+            lists:reverse(Rev);
+        {truncated, Id} ->
+            wasm_error:malformed(truncated_section,
+                                 decode_msg(truncated_section),
+                                 #{section => Id})
+    end;
+custom_sections_of(<<16#00, 16#61, 16#73, 16#6d, _/binary>>) ->
+    wasm_error:malformed(not_a_component, decode_msg(not_a_component), #{});
+custom_sections_of(_) ->
+    wasm_error:malformed(not_wasm, decode_msg(not_wasm), #{}).
+
+%% A custom section is section 0: a name, then the payload up to its end.
+custom_section(0, Content, Acc) ->
+    [custom_name(Content) | Acc];
+custom_section(_Id, _Content, Acc) ->
+    Acc.
+
+custom_name(Content) ->
+    try wasm_component_types:plain_name(Content) of
+        {Name, Payload} ->
+            case unicode:characters_to_binary(Name, utf8, utf8) of
+                Name -> {Name, Payload};
+                _ -> bad_custom_section()
+            end
+    catch
+        error:_ -> bad_custom_section()
+    end.
+
+bad_custom_section() ->
+    wasm_error:malformed(malformed_custom_section,
+                         <<"a custom section's name is malformed">>, #{}).
+
+%% An export's name split into what it names. A resource's functions carry
+%% the prefix the Component Model gives them.
+export_entry(Name, #{params := Params, result := Result, async := Async}) ->
+    {Iface, Item} = case binary:split(Name, <<"#">>) of
+                        [I, F] -> {I, F};
+                        [F] -> {none, F}
+                    end,
+    maps:merge(#{name => Name, interface => Iface, params => Params,
+                 result => Result, async => Async},
+               item_kind(Item)).
+
+item_kind(<<"[constructor]", Res/binary>>) ->
+    #{func => Res, kind => constructor, resource => Res};
+item_kind(<<"[method]", Rest/binary>>) -> member(method, Rest);
+item_kind(<<"[static]", Rest/binary>>) -> member(static, Rest);
+item_kind(<<"[async method]", Rest/binary>>) -> member(method, Rest);
+item_kind(<<"[async static]", Rest/binary>>) -> member(static, Rest);
+item_kind(<<"[async]", Func/binary>>) -> #{func => Func, kind => func};
+item_kind(Item) -> #{func => Item, kind => func}.
+
+member(Kind, Rest) ->
+    case binary:split(Rest, <<".">>) of
+        [Res, Func] -> #{func => Func, kind => Kind, resource => Res};
+        [_] -> #{func => Rest, kind => func}
+    end.
+
+%% A composed component exports functions and interfaces of the components
+%% nested in it. The fold numbers instances and functions as
+%% `compose_step/2' does, so each export names the nested component that
+%% `call/4' dispatches it to, and that component describes it.
+composed_exports(Graph) ->
+    S0 = #{comps => #{}, n_comp => 0, insts => #{}, n_inst => 0,
+           funcs => #{}, n_func => 0, out => []},
+    #{out := Out} = S = lists:foldl(fun shape_step/2, S0, Graph),
+    {Exports, _} = lists:foldl(fun(E, {Acc, Memo}) ->
+                                       {Es, Memo1} = nested_exports(E, S, Memo),
+                                       {[Es | Acc], Memo1}
+                               end, {[], #{}}, lists:reverse(Out)),
+    lists:append(lists:reverse(Exports)).
+
+shape_step({component_def, Bytes}, #{comps := Comps, n_comp := N} = S) ->
+    S#{comps => Comps#{N => Bytes}, n_comp => N + 1};
+shape_step({comp_import_instance, _}, #{n_inst := N} = S) ->
+    S#{n_inst => N + 1};
+shape_step({comp_import_func, _}, #{n_func := N} = S) ->
+    S#{n_func => N + 1};
+shape_step({comp_instance_alias, Src, Name},
+           #{insts := Insts, n_inst := N} = S) ->
+    S#{insts => Insts#{N => {iface_ref, Src, Name}}, n_inst => N + 1};
+shape_step({comp_instantiate, CompIdx, _Args},
+           #{insts := Insts, n_inst := N} = S) ->
+    S#{insts => Insts#{N => {comp, CompIdx}}, n_inst => N + 1};
+shape_step({comp_func_alias, InstIdx, Name},
+           #{funcs := Funcs, n_func := N} = S) ->
+    S#{funcs => Funcs#{N => {InstIdx, Name}}, n_func => N + 1};
+shape_step({comp_export, Name, 1, Idx},
+           #{funcs := Funcs, n_func := N, out := Out} = S) ->
+    case maps:find(Idx, Funcs) of
+        {ok, Target} -> S#{out => [{func, Name, Target} | Out],
+                           funcs => Funcs#{N => Target}, n_func => N + 1};
+        error -> S#{n_func => N + 1}
+    end;
+shape_step({comp_export, Name, 5, Idx}, #{insts := Insts, out := Out} = S) ->
+    case maps:find(Idx, Insts) of
+        {ok, {iface_ref, Src, Prov}} ->
+            S#{out => [{iface, Name, Src, Prov} | Out]};
+        _ -> S
+    end;
+shape_step(_Other, S) ->
+    S.
+
+%% The described exports of the nested component `InstIdx' instantiates,
+%% each nested component described once.
+nested_exports({func, Name, {InstIdx, Func}}, S, Memo) ->
+    {Sub, Memo1} = nested(InstIdx, S, Memo),
+    {[export_entry(Name, E) || #{name := N} = E <- Sub, N =:= Func], Memo1};
+nested_exports({iface, Name, InstIdx, Prov}, S, Memo) ->
+    {Sub, Memo1} = nested(InstIdx, S, Memo),
+    {[export_entry(<<Name/binary, "#", Item/binary>>, E)
+      || #{interface := I, name := N} = E <- Sub, I =:= Prov,
+         [_, Item] <- [binary:split(N, <<"#">>)]], Memo1};
+nested_exports(_Other, _S, Memo) ->
+    {[], Memo}.
+
+nested(InstIdx, #{insts := Insts, comps := Comps}, Memo) ->
+    case maps:get(InstIdx, Insts, undefined) of
+        {comp, CompIdx} ->
+            case Memo of
+                #{CompIdx := Exports} ->
+                    {Exports, Memo};
+                _ ->
+                    #{exports := Exports} =
+                        describe_bytes(maps:get(CompIdx, Comps)),
+                    {Exports, Memo#{CompIdx => Exports}}
+            end;
+        _ ->
+            %% An export an imported interface backs: nothing here runs it.
+            {[], Memo}
+    end.
+
+%% Every descriptor `describe/1' answers is one `call/4' takes: a type
+%% reference left unresolved is a type this runtime did not read.
+all_resolved(Exports, Imports) ->
+    Named = [{export, N, P, R} || #{name := N, params := P, result := R}
+                                      <- Exports]
+        ++ [{import, N, P, R} || #{name := N, funcs := Fs} <- Imports,
+                                 #{params := P, result := R} <- Fs],
+    case [{Where, N} || {Where, N, P, R} <- Named,
+                        lists:any(fun has_typeref/1,
+                                  [R | [D || {_, D} <- P]])] of
+        [] -> ok;
+        [{Where, N} | _] ->
+            wasm_error:malformed(unsupported_type,
+                                 <<"a type this runtime cannot read">>,
+                                 #{Where => N})
+    end.
+
+has_typeref({typeref, _}) -> true;
+has_typeref({named, Named}) -> any_typeref(Named);
+has_typeref({record, Fs}) -> any_typeref(Fs);
+has_typeref({variant, Cs}) -> any_typeref(Cs);
+has_typeref({tuple, Ds}) -> lists:any(fun has_typeref/1, Ds);
+has_typeref({result, Ok, Err}) -> has_typeref(Ok) orelse has_typeref(Err);
+has_typeref({Wrap, D}) when Wrap =:= list; Wrap =:= option; Wrap =:= stream;
+                            Wrap =:= future -> has_typeref(D);
+has_typeref(_) -> false.
+
+any_typeref(Named) -> lists:any(fun({_, D}) -> has_typeref(D) end, Named).
+
 %%% ----------------------------------------------------------- instantiate ---
 
 -doc "Decode and instantiate a component, wiring any resource intrinsics.".
@@ -555,7 +856,8 @@ with_export_map({ok, Inst}, ExportMap, StrEnc, Bindings, ResId, Res, Async) ->
     #{sigs := Sigs, defined := Defined, dtors := Dtors} = Res,
     {ok, Inst#{export_map => ExportMap, str_enc => StrEnc, async_builtins => Async,
                export_bindings => Bindings, res_id => ResId,
-               res_sigs => Sigs, res_defined => Defined, res_dtors => Dtors}};
+               res_sigs => maps:map(fun(_Name, S) -> handles_only(S) end, Sigs),
+               res_defined => Defined, res_dtors => Dtors}};
 with_export_map(Other, _ExportMap, _StrEnc, _Bindings, ResId, _Res, _Async) ->
     wasm_resources:destroy_instance(ResId),
     Other.
@@ -1373,6 +1675,12 @@ Call a lifted export, lowering `Args` and lifting the result by `Sig`.
 `Sig` is `{Params, Result}` of Canonical ABI value descriptors (see `wasm_canon`).
 The post-return function the export's lift declares runs after the result is
 lifted.
+
+Each argument is checked against its descriptor first, as `check/2` does. One
+that does not fit, an integer out of its range for instance, is
+`{error, #{class := invalid, kind := bad_argument}}`, and the guest does not
+run. A value a host function returns to the guest is checked the same way,
+and one that does not fit traps the call with kind `host_error`.
 """.
 -spec call(instance(), binary(),
            {[wasm_canon:desc()], wasm_canon:desc() | none}, [term()]) ->
@@ -1385,12 +1693,43 @@ call(#{} = I, Export, {Params, Result}, Args) ->
     %% or a malformed argument would otherwise raise. `capture/1` turns any such throw
     %% or raw crash into an `{error, _}` value, so nothing raises to the caller (a guest
     %% exception in flight still passes through, to unwind to an outer handler).
+    %% The arguments are checked first, so lowering never masks, wraps or
+    %% half-writes a value that does not fit, and the guest does not run.
     Enc = maps:get(Export, maps:get(str_enc, I, #{}), utf8),
     wasm_error:capture(
       fun() ->
-          wasm_canon:with_string_encoding(
-            Enc, fun() -> do_call(I, Export, {Params, Result}, Args) end)
+          case wasm_canon:check(Params, Args) of
+              ok ->
+                  wasm_canon:with_string_encoding(
+                    Enc,
+                    fun() -> do_call(I, Export, {Params, Result}, Args) end);
+              {error, _} = Bad ->
+                  Bad
+          end
       end).
+
+-doc """
+Check `Args` against the parameters of `Sig` as `call/4` checks them before it
+lowers anything: `ok`, or the error `call/4` would answer, with class `invalid`
+and kind `bad_argument`. No component is needed, so you can check a request
+before you spawn or queue the call that will make it.
+
+```erlang
+ok = wasm_component:check({[u8, string], none}, [255, ~"ok"]),
+{error, #{kind := bad_argument, ctx := #{path := [0], got := 256}}} =
+    wasm_component:check({[u8, string], none}, [256, ~"ok"]).
+```
+
+`ctx` says where the value is and what was expected: `wasm_canon:check/2`
+has the keys. A `Sig` that is not `{Params, Result}` is an error too.
+""".
+-spec check({[wasm_canon:desc()], wasm_canon:desc() | none}, [term()]) ->
+          ok | {error, wasm_error:error()}.
+check(Sig, Args) ->
+    wasm_error:capture(fun() ->
+                               {Params, _Result} = Sig,
+                               wasm_canon:check(Params, Args)
+                       end).
 
 %% A composed component has no core of its own: an export is provided by one of
 %% the instantiated nested components, so the call goes to that sub-instance's
@@ -1507,14 +1846,42 @@ handle_sig_1(I, Export, CoreName, CallerSig) ->
     Sigs = maps:get(res_sigs, I, #{}),
     Defined = maps:get(res_defined, I, []),
     case maps:find(Export, Sigs) of
+        {ok, no_handles} -> none;
         {ok, Sig} -> {strict, Sig, Defined};
         error ->
             case maps:find(CoreName, Sigs) of
+                {ok, no_handles}          -> none;
                 {ok, Sig}                 -> {strict, Sig, Defined};
                 error when Defined =:= [] -> none;
                 error                     -> {loose, CallerSig, Defined}
             end
     end.
+
+%% A signature with no `own' or `borrow' in it has nothing for `walk/3' to
+%% act on, and walking it would only rebuild every record it holds, on the
+%% arguments and again on the result. Since the signatures read from the
+%% binary have their types resolved, a record is walked into rather than
+%% passed over as a type index, so such a signature is marked once, at
+%% instantiation, and a call to it skips the walk. It is still found, so a
+%% component that defines resources does not fall back to the loose walk.
+handles_only({Params, Result} = Sig) ->
+    case lists:any(fun holds_handles/1, [Result | Params]) of
+        true  -> Sig;
+        false -> no_handles
+    end.
+
+%% Whether a descriptor has a handle `walk/3' acts on, anywhere inside it.
+holds_handles({own, _}) -> true;
+holds_handles({borrow, _}) -> true;
+holds_handles({option, D}) -> holds_handles(D);
+holds_handles({list, D}) -> holds_handles(D);
+holds_handles({result, Ok, Err}) -> holds_handles(Ok) orelse holds_handles(Err);
+holds_handles({tuple, Ds}) -> lists:any(fun holds_handles/1, Ds);
+holds_handles({record, Fields}) ->
+    lists:any(fun({_Name, D}) -> holds_handles(D) end, Fields);
+holds_handles({variant, Cases}) ->
+    lists:any(fun({_Name, D}) -> holds_handles(D) end, Cases);
+holds_handles(_D) -> false.
 
 %% Arguments from the host: an own passes from the host to the guest, which gets
 %% the handle; a borrow is lent for the call, and the guest gets the
@@ -1707,7 +2074,34 @@ stream), `{timeout, Pending}`, or `{error, Reason}` when a task traps.
 pump(#{}, Timeout) ->
     wasm_error:capture(fun() -> wasm_async:pump(Timeout) end).
 
-do_call_async(I, Export, {Params, Result}, Args, Opts, Mode) ->
+do_call_async(I, Export, {Params, _Result} = Sig, Args, Opts, Mode) ->
+    case check_async_args(Params, Args) of
+        ok -> do_call_async_1(I, Export, Sig, Args, Opts, Mode);
+        {error, _} = Bad -> Bad
+    end.
+
+%% The arguments of an async call, checked as `call/4' checks them, but for
+%% a `future' or `stream' parameter, which takes the forms `call_async/5'
+%% documents (`prepare_async_param/2').
+check_async_args(Params, Args) when is_list(Params), is_list(Args),
+                                    length(Params) =:= length(Args) ->
+    check_each(Params, Args, 0);
+check_async_args(Params, Args) ->
+    wasm_canon:check(Params, Args).
+
+check_each([{K, _} | Ps], [_ | As], I) when K =:= stream; K =:= future ->
+    check_each(Ps, As, I + 1);
+check_each([P | Ps], [A | As], I) ->
+    case wasm_canon:check_value(P, A) of
+        ok ->
+            check_each(Ps, As, I + 1);
+        {error, #{ctx := #{path := Path} = Ctx} = E} ->
+            {error, E#{ctx := Ctx#{path := [I | Path]}}}
+    end;
+check_each([], [], _I) ->
+    ok.
+
+do_call_async_1(I, Export, {Params, Result}, Args, Opts, Mode) ->
     case async_entry(I, Export) of
         {ok, Inst, LiftName, Callback} ->
             Comp = maps:get(res_id, I, undefined),
@@ -1981,6 +2375,7 @@ import_fun({Params, Result}, Fun) ->
         Inst = maps:get(instance, Ctx),
         {Terms, Rest} = wasm_canon:lift_params(Inst, Params, Flats),
         Value = Fun(Terms),
+        ok = wasm_canon:check_host_result(Result, Value),
         lower_import_result(Inst, Result, Rest, Value)
     end.
 

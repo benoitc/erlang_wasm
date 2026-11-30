@@ -56,7 +56,9 @@ grant out, the component does not get that capability.
 | `preopen` | one host directory, at guest `/` | **no filesystem** |
 | `writable` | `true` makes `preopen` writable | read-only |
 | `preopens` | mounts, as `{Name, HostDir, Writable}` | `preopen`, if any |
-| `network` | `wasi:sockets` and outbound `wasi:http` | no network |
+| `network` | `wasi:sockets`, and outbound `wasi:http` unless `http` is given | no network |
+| `http` | outbound `wasi:http` alone, by host name; see [HTTP](http.md#grant-http-by-host-name) | `network`, for `wasi:http` |
+| `http_authorize` | a `fun(Request) -> allow \| deny` asked for each outbound request, by host name and then by address | every request the grant admits |
 | `http_transport` | the module that performs outbound HTTP | `wasi_http_h1` |
 | `http_tls` | `ssl` client options for `https` | verify against system CAs |
 | `http_max_body_bytes` | the largest HTTP body the host holds: a response an outbound request reads, and a body the guest writes | 8 MiB |
@@ -120,7 +122,10 @@ socket of that kind. Both default to `true`.
 
 Without `network`, the component gets no `wasi:sockets` imports. A component
 that does not import them still links. `ip-name-lookup` resolves names only
-when the grant says `resolve => allow`. Sockets go through `wasi_sock2`, which
+when the grant says `resolve => allow`. That flag also lets `wasi:http` reach
+a host by name, so to allow HTTP by name without giving the guest sockets or
+name lookups, grant `http` instead: see
+[HTTP](http.md#grant-http-by-host-name). Sockets go through `wasi_sock2`, which
 uses OTP's `socket` module. So a TCP socket can be bound before it connects or
 listens, and can report the port it was given.
 
@@ -144,7 +149,7 @@ names and shapes. `wasi_preview3:run_command/3` takes the same options as
 | fuel and limits | none on `wasi:run/2`: call `wasm:instantiate/3` with `wasi:imports/1` and a limits map | `fuel`, `max_depth`, `max_memory_pages`, `max_heap_words`, `max_host_calls` in the same map, and `resource_limit` |
 | how core modules are built | your choice before the call: `wasm:load_file/1` (the cache) or `wasm:compile/1` | `compile => true` builds them in the calling process; without it, the module cache |
 | directory listing | `readdir_batch_bytes`, `readdir_fallback` | none |
-| outgoing HTTP | none | `http_transport`, `http_tls`, `http_max_body_bytes` |
+| outgoing HTTP | none | `http`, `http_authorize`, `http_transport`, `http_tls`, `http_max_body_bytes` |
 
 `wasm_component:instantiate/3` names the same choice differently:
 `loader => compile` or `loader => load`, and without it, it picks `load`

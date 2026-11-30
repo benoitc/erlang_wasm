@@ -11,14 +11,14 @@ library.
 ## Grant capabilities explicitly, because nothing is ambient
 
 ```erlang
-Wasi = #{ stdout => group_leader(),
+Wasi = #{ stdout => standard_io,
           dirs   => [{<<"/data">>, "/srv/app/data", read}],
           env    => #{<<"MODE">> => <<"production">>},
           args   => [<<"prog">>, <<"--flag">>],
           clocks => [monotonic],
           random => strong,
           net    => #{connect => [{tcp, <<"10.0.0.0/8">>, 443}]} },
-{ok, Imports} = wasi_preview1:imports(Wasi).
+Imports = wasi_preview1:imports(Wasi).
 ```
 
 Leave a key out and the module does not have that capability: the syscall
@@ -763,9 +763,9 @@ handle(sched_yield, _Ctx, [], _Config, _St) ->
     {errno, ?ESUCCESS};
 
 %% Clock subscriptions are what `thread::sleep` and timeouts use. Socket
-%% readiness is real; file readiness still returns `ENOSYS`, because telling a
-%% module a file is ready when that cannot be known produces misbehaviour which
-%% is very hard to trace back here, and a truthful refusal is more useful.
+%% readiness is real. A regular file and a stdio stream are always ready, as
+%% POSIX has it for a file (`resolve_subs/3'); for stdin that means a guest
+%% cannot wait for input here, only in `fd_read'.
 handle(poll_oneoff, Ctx, [InPtr, OutPtr, NSubs, NEventsPtr], Config, St) ->
     case read_subscriptions(Ctx, InPtr, NSubs) of
         {error, E} ->
@@ -2039,12 +2039,10 @@ do_read(Ctx, #wasi_fd{type = file, handle = H, offset = Off}, Specs, NReadPtr,
             end;
         {error, E} -> {errno, E}
     end;
-%% stdin is a capability like any other. Absent, it reports end of file, which
-%% is honest and is what a module can cope with. Present, it may be a binary
-%% (consumed progressively across reads), or a fun returning `{ok, Data}` or
-%% `eof` so the embedder can stream.
-do_read(Ctx, #wasi_fd{type = stdio, device = none}, _Specs, NReadPtr, _St, _Fd) ->
-    write_u32(Ctx, NReadPtr, 0);
+%% stdin is a capability like any other. Absent, it carries no rights
+%% (`stdio_entry/2'), so `with_fd/4' refuses a read with `ENOTCAPABLE' before it
+%% gets here. Present, it may be a binary (consumed progressively across reads),
+%% or a fun returning `{ok, Data}` or `eof` so the embedder can stream.
 do_read(Ctx, #wasi_fd{type = stdio, device = Dev, offset = Off}, Specs,
         NReadPtr, St, Fd) ->
     Want = lists:sum([L || {_, L} <- Specs]),

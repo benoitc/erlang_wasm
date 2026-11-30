@@ -68,8 +68,8 @@ apart from "the operating system refused".
 | `dirs` | preopened directories | **no filesystem at all** |
 | `clocks` | `[monotonic]`, `[realtime]`, or both; `monotonic` counts nanoseconds since the node started | both; a clock missing from the list returns `ENOTCAPABLE` |
 | `random` | `strong`, `{seed, N}` for reproducibility, or `none` | `strong`; `none` refuses `random_get` |
-| `stdout`, `stderr` | a pid, fun, or io device | output discarded |
-| `stdin` | a binary or a fun | end of file |
+| `stdout`, `stderr` | a pid, fun, or io device | a write returns `ENOTCAPABLE` |
+| `stdin` | a binary or a fun | a read returns `ENOTCAPABLE` |
 | `net` | sockets, to the addresses named | **no network at all** |
 
 Moving a guest to WASI 0.2 or 0.3? The same capabilities have other option

@@ -107,6 +107,11 @@ you do not need to change anything on the Erlang side.
 - **Your stdin fun blocks the process that runs the call.** This is
   intended. It is also why the process that controls the guest must be a
   different process.
+- **A guest cannot poll stdin for input.** `poll_oneoff` reports stdin, like
+  any stdio stream or regular file, as always ready, so a guest that polls
+  before it reads goes straight to `fd_read`, and waits there for your fun to
+  return. A guest that must do other work while no input has arrived needs a
+  host function that tells it, not a poll.
 - **Give it an `after`.** A guest that waits on a read keeps the worker busy
   until something arrives. Without a timeout, if the caller goes away, the
   worker and its instance are never freed.

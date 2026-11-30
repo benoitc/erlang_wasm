@@ -1,0 +1,11 @@
+// The world of the TinyGo fixture. TinyGo's runtime writes to stdout and reads
+// random bytes, so the world includes the WASI imports; the build script puts
+// TinyGo's own copy of them under deps.
+package test:calculator;
+
+world calculator {
+    include wasi:cli/imports@0.2.0;
+
+    export add: func(a: s32, b: s32) -> s32;
+    export multiply: func(a: s32, b: s32) -> s32;
+}

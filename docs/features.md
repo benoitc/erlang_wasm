@@ -332,6 +332,19 @@ The committed 120 KB stripped build compiles in 4.1 ms and instantiates in
 `scripts/build-rust-fixture.sh` rebuilds it; the artefact is committed so the
 test runs without a Rust toolchain.
 
+A component built by TinyGo 0.44.0 (`tinygo build -target=wasip2`, with its
+default goroutine scheduler) runs as well. `wasm_tinygo_SUITE` calls the
+calculator world in `test/fixtures/tinygo/` and expects what `wasmtime run
+--invoke` answers: 42 for `add(20, 22)` and for `multiply(6, 7)`, and
+-2147483648 for `add(2147483647, 1)`, whose sum wraps as Go's `int32` does.
+It checks three fresh instances of one prepared component, and a call under
+`wasm_limits:untrusted()`. TinyGo starts its runtime (the heap, the random
+seed, the package initialisers, the scheduler) in `_initialize`, which the
+component calls from a small core of its own when it is instantiated, and
+every export traps until that has run. `scripts/build-tinygo-fixture.sh`
+rebuilds the 28,012-byte artefact; it is committed so the suite runs without
+TinyGo.
+
 ## Real usage
 
 Two complete examples, both in `examples/` and both tested by

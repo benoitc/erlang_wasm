@@ -40,6 +40,24 @@ integer in the range of its width, a char that is a Unicode scalar value and a
 string that is valid UTF-8. A case or a result arm with no type takes
 `undefined`, or `none`. The check walks a value without building anything; only
 a value that fails is walked again, by `locate/3`, to say where.
+
+## Where things are
+
+| you want | look at |
+| --- | --- |
+| a call's arguments as flat values, and the spill past `MAX_FLAT_PARAMS` | `lower_params/3`, `params_spill/1`, in `%%% params` |
+| whether a value fits its descriptor, and where it does not | `check/2`, `check_value/2`, `check_host_result/2`, in `%%% checks`: `valid/2` answers whether, `locate/3` where |
+| a call's result | `lift_result/3`, in `%%% results` |
+| a host import, the other way round: the guest's arguments in, the host's result out | `lift_params/3`, `lift_async_params/3`, `lower_value/3`, `store_value/4`, `load_value/3`, `result_via_memory/1`, in `%%% host imports (reverse)` |
+| the allocator and the string encoding a lowering uses | `with_realloc/2`, `with_string_encoding/2`, in the same banner |
+| a value read from memory | `load/3`, in `%%% memory` |
+| a value or a string written to memory | `store/4`, in `%%% memory io` |
+| a type's size and alignment, and its flat core types | `size_align/1` in `%%% layout`, `flat_types/1` in `%%% flat types` |
+| a call that must not leave its instance | `no_leave/1`, `may_leave/0`, in `%%% helpers` |
+
+To add a type, follow "A canonical type" under "Where to add things" in
+`docs/component-internals.md`: every layer has to agree on it, and the check
+here refuses a descriptor it does not know.
 """.
 
 -export([lower_params/3, lift_result/3, size_align/1, flat_types/1]).
@@ -210,7 +228,7 @@ with class `invalid` and kind `bad_argument`.
 `ctx` holds:
 
 - `path`: where the value is, the parameter's position first (from 0), then a
-  record field's name, a list or tuple index (from 0), `{case, Name}` for a
+  record field's name, a list or tuple index (from 0), `{'case', Name}` for a
   variant's payload, and `some`, `ok` or `error`;
 - `expected`: the descriptor the value should fit;
 - `got`: the value when it is an integer, a float or an atom, else its type

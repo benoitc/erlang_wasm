@@ -104,7 +104,8 @@ known exceptions:
 
 | what you do | what you get |
 | --- | --- |
-| a network grant the runtime cannot read (`net` in preview 1, `network` in 0.2 and 0.3), such as a rule that is not a `{Protocol, Address, Port}` tuple | the exception `{bad_net_grant, Term}`, raised in your process where the imports are built |
+| a network grant the runtime cannot read (`net` in preview 1, `network` or `http` in 0.2 and 0.3), such as a rule that is not a `{Protocol, Address, Port}` tuple, or a key other than `connect` in `http` | the exception `{bad_net_grant, Term}`, raised in your process where the imports are built |
+| an `http_authorize` that is not a fun of one argument | the exception `{bad_http_authorize, Term}`, raised in the same place |
 | an argument of the wrong Erlang type, such as an atom for the module bytes of `wasm:load/1` or `wasm:compile/1`, or call arguments that are not a list | the usual `badarg` or `function_clause`, as from any Erlang function |
 | `wasm_instance_worker:stop/1` or `info/1`, or `wasm_script_worker:stop/1`, on a worker that has already exited | the usual exit of `gen_server` (`noproc`) |
 

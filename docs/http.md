@@ -94,7 +94,8 @@ Opts = #{http => #{connect => [{tcp, ~"0.0.0.0/0", 443}]},
   `address` added, once an address has passed the rules, so you can refuse
   private, loopback or metadata addresses that a public name resolves to.
   `scheme` and `host` are binaries, `port` an integer and `address` an
-  `inet:ip_address()`.
+  `inet:ip_address()`. An `http_authorize` that is not a fun of one argument
+  raises `{bad_http_authorize, Term}` when the imports are built.
 - Only `allow` lets a request through. Any other answer, and a hook that
   raises, refuses it, and the guest gets `HTTP-request-denied`, as for a
   refused grant.

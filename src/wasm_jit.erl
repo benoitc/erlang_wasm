@@ -1683,9 +1683,6 @@ dump(Inst, Which) ->
 
 %%% --------------------------------------------------------------- helpers ---
 
-%% Every function of the instance, compiled or not, host or guest: a call has to
-%% know how many operands to take and how many to put back whichever side it
-%% lands on.
 %% What the unit can know ahead of time about memory 0's layout, for
 %% `wasm_core:forms/10': the host lays out a memory it hands in, and a memory
 %% the module defines is one chunk exactly when its declared type says so.
@@ -1697,6 +1694,9 @@ single_chunk(#inst{ctx = #ctx{mems = Mems}}) when tuple_size(Mems) > 0 ->
 single_chunk(#inst{}) ->
     undefined.
 
+%% Every function of the instance, compiled or not, host or guest: a call has to
+%% know how many operands to take and how many to put back whichever side it
+%% lands on.
 sigs(Inst) ->
     maps:from_list(
       [{Idx, sig(F)}

@@ -357,7 +357,7 @@ calls it.
 | --- | --- | --- | --- |
 | `wasm_worker_adapter` | a language for the worker kernel | `wasm_javascript`, `wasm_python`, `wasm_lua`, and the `fake_*_adapter` modules in `test/support/` | `wasm_adapter_conformance`, run from a suite of yours: [Add a language adapter](#add-a-language-adapter) |
 | `wasi_http_transport` | the outbound HTTP connection, one `request/2` callback | `wasi_http_h1`, `wasi_http_h2`, and `fake_http_transport` in `test/support/`, which connects to nothing | `wasm_wasi2_http_SUITE`, and `wasm_wasi2_https_SUITE`, which uses the fake: [Add an HTTP transport](#add-an-http-transport) |
-| the `wasi_fs` backend | not a behaviour: both backends are in `wasi_fs`, and `wasi_fs:backend/0` says which one runs | `native`, through `wasi_file_nif`, and `fallback`, pure Erlang through `wasi_path` | `wasi_SUITE` and `wasi_nif_SUITE`, on both backends |
+| the `wasi_fs` backend | not a behaviour: both backends are in `wasi_fs`, and `wasi_fs:backend/0` says which one runs | `native`, through `wasi_file_nif`, and `fallback`, pure Erlang through `wasi_path` | `wasi_SUITE` and `wasi_nif_SUITE`, on both backends, and `wasi_durability_SUITE`, which runs its sync cases once on each backend the build has |
 
 - If a new adapter needs a change in `wasm_script_worker`, that is a kernel
   change: see [Change the worker kernel](#change-the-worker-kernel).
@@ -670,13 +670,18 @@ to `test/audit/PERF.md` in the same commit. A dropped idea goes in
 
 ## Cut a release
 
-1. On a `release-X.Y.Z` branch, rename `## Unreleased` in `CHANGELOG.md`, add
-   a short intro, bump `vsn` in `src/wasm.app.src`, and add upgrade notes to
-   [Upgrading](../upgrading.md) if anything breaks.
-2. Open a pull request; merge when CI is green.
-3. Tag `main` with an annotated `X.Y.Z` tag, and create the GitHub release
+1. Review the documentation first. Add a section to
+   `test/audit/DOCS_REVIEW.md` for what merged since the last release, give
+   it to the maintainer, and wait until they say which findings are fixed
+   before the release. Nothing below starts before that.
+2. On a `release-X.Y.Z` branch, rename `## Unreleased` in `CHANGELOG.md`
+   and in [Upgrading](../upgrading.md), check that the changelog's intro
+   covers the whole release, bump `vsn` in `src/wasm.app.src`, and add
+   upgrade notes to Upgrading if anything breaks.
+3. Open a pull request; merge when CI is green.
+4. Tag `main` with an annotated `X.Y.Z` tag, and create the GitHub release
    with the changelog section as its notes.
-4. The maintainer publishes to hex with `make publish`.
+5. The maintainer publishes to hex with `make publish`.
 
 ## Read this next
 

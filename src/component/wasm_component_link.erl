@@ -35,6 +35,7 @@ sync and async (`wasm_async`). A single-core program stays on
 | a lowered host function, and the realloc it allocates through | `lowered/4`, `bind_realloc/3` |
 | `resource.drop` and destructors | `resource_drop/5`, `resource_dtor/2` |
 | what the component exports, and how | `export_map/1`, `export_encodings/1`, `export_bindings/1` |
+| the exports with their function types, in binary order, for `wasm_component:describe/1` | `describe_exports/2`, over `export_func_list/1` |
 | a core's own imports | `core_imports/1` |
 | freeing the cores a failed link built | `destroy_built/1` |
 

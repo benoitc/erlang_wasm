@@ -1720,8 +1720,9 @@ ok = wasm_component:check({[u8, string], none}, [255, ~"ok"]),
     wasm_component:check({[u8, string], none}, [256, ~"ok"]).
 ```
 
-`ctx` says where the value is and what was expected: `wasm_canon:check/2`
-has the keys. A `Sig` that is not `{Params, Result}` is an error too.
+`ctx` says where the value is and what was expected; "When an argument does
+not fit" in `docs/components.md` has the keys and what each holds. A `Sig`
+that is not `{Params, Result}` is an error too.
 """.
 -spec check({[wasm_canon:desc()], wasm_canon:desc() | none}, [term()]) ->
           ok | {error, wasm_error:error()}.

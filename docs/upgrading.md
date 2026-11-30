@@ -17,6 +17,19 @@ not on this page needs no change in your code.
 | an argument of the wrong Erlang type, such as an atom for a `u32`, is `bad_argument`. It used to be `malformed` / `internal` | match `bad_argument` |
 | a value a host function returns to the guest is checked the same way, and one that does not fit traps the call with kind `host_error`. It used to be cut to its width, or lowered as it was | return values that fit the result type of your host function: a `u32` from 0 to `16#FFFFFFFF`, a valid UTF-8 binary for a `string` |
 
+**WASI files.** Your Erlang code needs no change for these, but a guest
+you run sees different answers.
+[Make writes durable](wasi.md#make-writes-durable) has what each call does
+now.
+
+| what changed | what to change |
+| --- | --- |
+| the sync open flags are refused: `DSYNC`, `RSYNC` and `SYNC` in `path_open` and `fd_fdstat_set_flags` answer `ENOTSUP`, and `file-integrity-sync`, `data-integrity-sync` and `requested-write-sync` in `open-at` answer `unsupported` in 0.2 and 0.3. They used to be accepted while every write went on as before | build the guest to open its files without these flags, and to call `fd_sync`, `fd_datasync`, `sync` or `sync-data` after the writes that must survive a power loss |
+| `fd_sync` and `fd_datasync` answer `EBADF` for a descriptor that is not open and `ENOTCAPABLE` for one without the `FD_SYNC` or `FD_DATASYNC` right, and a `read` preopen gives neither right. They used to answer `ESUCCESS` and sync nothing | grant a directory with `write` when the guest syncs files in it |
+| a sync the filesystem cannot make answers its error. It used to answer `ESUCCESS` | nothing, unless the guest treats every failed sync as fatal: then run it on a filesystem that can sync |
+| without the NIF, a sync of a directory answers `ENOTSUP`, or `unsupported` in 0.2 and 0.3. It used to answer success and sync nothing | build the NIF if a guest syncs directories and must not fail; see [The file NIF](contributing/nif.md) |
+| `fd_advise` answers `EBADF` for a descriptor that is not an open file and `ENOTCAPABLE` for one without the `FD_ADVISE` right. It used to answer `ESUCCESS` for any descriptor | nothing, for a guest that gives advice only on files it opened |
+
 **Dependencies.**
 
 | what changed | what to change |

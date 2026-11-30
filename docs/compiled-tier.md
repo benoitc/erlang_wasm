@@ -55,6 +55,15 @@ wasm_jit:counts().
 %%   refused => R, failed => F, crashed => X}
 ```
 
+- `compiled`: functions compiled, and `cached`: compiles answered from the
+  code cache on disk.
+- `entered`: outermost calls that ran compiled code.
+- `reentered`: calls from an interpreted function into a compiled one. A
+  partly compiled module enters compiled code at each such call, not only at
+  the outermost one.
+- `refused`, `failed` and `crashed`: compiles the runtime declined, that the
+  OTP compiler rejected, and that died; `wasm_jit:diagnostics/0` says why.
+
 ## How the pieces fit
 
 ```text
@@ -575,8 +584,10 @@ the cache.
   whole lookup at every access instead made the code more than twice as big
   and the compile four times slower; `test/audit/PERF.md`, "The miss path out
   of line", has the numbers.
-- **Generated code uses format version (ABI) 16.** Units saved by an earlier
-  release are ignored and compiled again once. Nothing to set.
+- **Generated code carries a format version, the ABI.** A release that
+  changes the shape of generated code changes the ABI, and the changelog
+  says so. Units saved by an earlier release are then ignored and compiled
+  again once. Nothing to set.
 - **A call between compiled functions is a plain local call.** Only a call
   that can recurse checks the call depth, with one comparison. A function
   that only calls other arithmetic functions needs nothing of the instance,

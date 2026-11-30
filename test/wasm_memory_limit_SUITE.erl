@@ -7,8 +7,10 @@ Rust guest then aborts in its allocator: the caller saw
 `#{class := trap, kind := unreachable}`, exactly like any panic, and could
 not tell a memory limit from a bug. The trap's `ctx` now carries
 `memory_limit => #{max_pages, requested}`; its class and kind stay the
-guest's. The `limits` component (`grow: func(mib: u32) -> u32`, allocating
-and touching `mib` MiB) is the same as erlang_wasm_tools' fixture.
+guest's. The `limits` component's `grow: func(mib: u32) -> u32` allocates
+and touches `mib` MiB, then answers the memory's size in pages; its source is
+`test/fixtures/component/limits/`, built by
+`scripts/build-component-fixture.sh`.
 """.
 
 -compile([export_all, nowarn_export_all]).

@@ -38,11 +38,12 @@ metering*, not for scheduler safety: every dispatch step here is an Erlang
 function call and therefore consumes a reduction, so the BEAM preempts this loop
 whether or not you enabled fuel. A pure-Erlang interpreter cannot monopolise a
 scheduler, which is precisely what a NIF-based one can.
+
 ## Where things are
 
-2,400 lines. Three functions carry almost all of it, and `AGENTS.md` singles
-them out because three separate changes to them have each cost about 70% on
-QuickJS while the synthetic loop measured nothing:
+Three functions carry most of the work, and `AGENTS.md` singles them out
+because three separate changes to them have each cost about 70% on QuickJS
+while the synthetic loop measured nothing:
 
 | function | what it is |
 | --- | --- |
@@ -53,8 +54,11 @@ QuickJS while the synthetic loop measured nothing:
 Anything you add on those three goes through `bench/paths/realbench.erl` on
 QuickJS, five interleaved pairs, both orderings, before you believe it.
 
-The rest by banner: `%%% call entry` is where an invocation starts and where
-generated code is entered; `%%% bounded operand cache` is the operand stack;
+The rest by banner: `%%% api` and `%%% call entry` are where an invocation
+starts and a function's frame is made, and generated code is entered from
+`do_call/4`, in `%%% calls`, when the invocation carries a compiled unit (the
+outermost entry is `wasm_jit:entry/3`, called from `wasm`); `%%% bounded
+operand cache` is the operand stack;
 `%%% operations, for generated code` holds the helpers `wasm_core` emits calls
 to, so the interpreted and compiled paths cannot disagree; `%%% exceptions`,
 `%%% gc`, `%%% simd memory` and `%%% bulk memory` are the proposals.

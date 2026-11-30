@@ -397,9 +397,11 @@ collect(Acc) ->
 
 %% Run `Fun' once on each backend this build has: the native one when the NIF
 %% loaded, and the fallback always. The backend is chosen when a directory is
-%% preopened, so an instance made inside `Fun' gets the one in force.
+%% preopened, so an instance made inside `Fun' gets the one in force. Without
+%% the NIF only the fallback runs, and the case's comment in the log says so.
 on_each_backend(Fun) ->
     Available = wasi_file_nif:available(),
+    Available orelse ct:comment("fallback only: the file NIF is not loaded"),
     try
         _ = Available andalso Fun(),
         persistent_term:put({wasi_file_nif, available}, false),

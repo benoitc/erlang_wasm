@@ -1,0 +1,24 @@
+load  0:47  up 5 days,  8:50, 4 users, load averages: 1.27 1.13 0.96
+wasm /Users/benoitc/bench-shared/lone/ew-change/_build/default/lib/wasm/ebin/wasm.beam
+loading guest, bodies private, floor 262144 words:
+  heap after a collection 318187 words; 26 lowered bodies private to the guest, 38468 words, 0 of them (0 words) of functions now compiled
+  p50 100 us, p99 131 us, max 386 us; 0 of 5000 over 1 ms
+  137 collections, the longest 107 us, 1796 us in all
+new guest, bodies published, floor 262144 words:
+  heap after a collection 318187 words; 2 lowered bodies private to the guest, 91 words, 0 of them (0 words) of functions now compiled
+  p50 99 us, p99 132 us, max 384 us; 0 of 5000 over 1 ms
+  135 collections, the longest 33 us, 1685 us in all
+new guest, bodies published, floor 0 words:
+  heap after a collection 17731 words; 2 lowered bodies private to the guest, 91 words, 0 of them (0 words) of functions now compiled
+  p50 128 us, p99 154 us, max 1799 us; 1 of 5000 over 1 ms
+  9645 collections, the longest 38 us, 78435 us in all
+new guest, bodies published, floor 1048576 words:
+  heap after a collection 1199557 words; 2 lowered bodies private to the guest, 91 words, 0 of them (0 words) of functions now compiled
+  p50 99 us, p99 135 us, max 1059 us; 1 of 5000 over 1 ms
+  67 collections, the longest 943 us, 2741 us in all
+new guest, bodies published, floor 4194304 words:
+  heap after a collection 4298223 words; 2 lowered bodies private to the guest, 91 words, 0 of them (0 words) of functions now compiled
+  p50 99 us, p99 132 us, max 465 us; 0 of 5000 over 1 ms
+  54 collections, the longest 359 us, 2136 us in all
+jit #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 382,
+      entered => 250031,reentered => 217740}

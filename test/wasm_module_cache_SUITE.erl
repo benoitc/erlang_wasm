@@ -41,6 +41,7 @@ all() ->
      the_first_caller_gives_its_copy_up_once_shared,
      one_process_publishes_past_the_floor_only,
      a_lone_process_publishes_without_a_destroy,
+     a_later_destroy_adds_what_the_published_set_lacks,
      inline_and_snapshotable_instances_publish_no_generation,
      racing_publishers_leave_contiguous_generations,
      the_generation_cap_holds,
@@ -866,6 +867,31 @@ a_publish_after_eviction_erases_itself(_Config) ->
     ?assertEqual([], generations(Hash)),
     ok = wasm:destroy(I).
 
+%% A later destroy adds what the published sets lack. The first request runs
+%% only `small', so the first set holds that. The second process lowers the
+%% larger body and publishes it as it goes; the smaller one it lowers after is
+%% past the floor but under what it already published, so it waits, and the
+%% destroy publishes it as a generation. A third process then lowers nothing.
+%% Fails on a runtime whose destroy adds nothing once a first set exists.
+a_later_destroy_adds_what_the_published_set_lacks(_Config) ->
+    {Bin, Hash, {Large, Smaller}, {WantA, WantB}} = two_large_module(),
+    {ok, H} = wasm:load(Bin),
+    Call = fun(Names) ->
+                   fun() ->
+                           {ok, I} = wasm:instantiate(H, #{}),
+                           Rs = [wasm:call(I, N, [1]) || N <- Names],
+                           ok = wasm:destroy(I),
+                           Rs
+                   end
+           end,
+    {[{ok, [_]}], 2} = lowerings(Call([~"small"])),
+    ?assertMatch(#{}, shared(Hash, true)),
+    {[{ok, [WantA]}, {ok, [WantB]}], 4} = lowerings(Call([~"a", ~"b"])),
+    ?assertMatch(#{Large := _}, generation(Hash, 1)),
+    ?assertMatch(#{Smaller := _}, generation(Hash, 2)),
+    {[{ok, [WantA]}, {ok, [WantB]}], 0} = lowerings(Call([~"a", ~"b"])),
+    ok = wasm:unload(H).
+
 %% A shared instance's bodies are in its generations, so its destroy leaves the
 %% destroy-time set alone, and so does a later request that finds every body
 %% it needs in them: it lowers nothing and has nothing to add.
@@ -929,6 +955,34 @@ shared_module() ->
                 wasm_asm:code_section(Small ++ [Big, Go, Little])]),
              0, byte_size(Payload), Payload]),
     {Bin, crypto:hash(sha256, Bin), 300, 1 + Ops}.
+
+%% 300 small functions, then two whose bodies are both past the publishing
+%% floor, the first larger: `a' calls the larger, `b' the smaller and `small'
+%% a small one.
+two_large_module() ->
+    Large = 130000,
+    Smaller = 100000,
+    Small = [<<16#20, 0, 16#41, (wasm_asm:sleb(N))/binary, 16#6A, 16#0B>>
+             || N <- lists:seq(0, 299)],
+    Body = fun(Ops) ->
+                   iolist_to_binary([<<16#20, 0>>,
+                                     lists:duplicate(Ops, <<16#41, 1, 16#6A>>),
+                                     <<16#0B>>])
+           end,
+    Calls = fun(F) -> <<16#20, 0, 16#10, (wasm_asm:uleb(F))/binary, 16#0B>> end,
+    Name = integer_to_binary(erlang:unique_integer([positive])),
+    Payload = <<(byte_size(Name)), Name/binary>>,
+    Bin = iolist_to_binary(
+            [wasm_asm:module(
+               [wasm_asm:type_section([{[16#7F], [16#7F]}]),
+                wasm_asm:func_section(lists:duplicate(305, 0)),
+                wasm_asm:export_section([{~"a", 0, 302}, {~"b", 0, 303},
+                                         {~"small", 0, 304}]),
+                wasm_asm:code_section(Small ++ [Body(Large), Body(Smaller),
+                                                Calls(300), Calls(301),
+                                                Calls(1)])]),
+             0, byte_size(Payload), Payload]),
+    {Bin, crypto:hash(sha256, Bin), {300, 301}, {1 + Large, 1 + Smaller}}.
 
 generation(Hash, N) ->
     persistent_term:get(?SHARED_IR_GEN_KEY(Hash, true, N), undefined).

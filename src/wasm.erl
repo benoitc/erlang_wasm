@@ -1064,6 +1064,7 @@ do_destroy(Inst) ->
 share_ir(Inst) ->
     case wasm_instance:unshared_ir(Inst) of
         none -> ok;
+        {generation, IRs} -> wasm_instance:publish_generation(Inst, IRs);
         {Key, IRs} -> wasm_module_cache:publish_ir(Key, IRs)
     end.
 

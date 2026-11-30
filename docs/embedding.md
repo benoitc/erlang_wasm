@@ -118,7 +118,8 @@ of preparing them again: several processes calling one instance, as a
 kernel's tasks or a component's threads do, and also a single long-lived
 guest such as a database, whose copies would otherwise stay on its heap,
 copied by each garbage collection. A request that prepares less publishes
-what it prepared when its instance is destroyed. The shared bodies stay in `persistent_term` until the module leaves
+what it prepared when its instance is destroyed, and a later destroy adds
+what the published bodies still lack, once that is past the same 256 KiB. The shared bodies stay in `persistent_term` until the module leaves
 the cache, so `persistent_term:info/0` counts them, with everything else held
 there. A process lets go of its own copy of a body once that function runs
 compiled in the instance; if a call interprets it again, it is prepared

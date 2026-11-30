@@ -10,7 +10,9 @@
   one SQLite query in 37 took 1.8 ms instead of 0.1 ms. A guest now lets go
   of the bodies of functions that run compiled, and publishes the others for
   every instance of the module once it has prepared 256 KiB of them, instead
-  of waiting for an instance to be destroyed.
+  of waiting for an instance to be destroyed. A destroy after the first one
+  also publishes what the published bodies lack, so a guest that started
+  after a short-lived one no longer prepares the rest on its own heap.
 - **New: `WASM_NIF=off` builds without the optional file NIF**, whatever
   the machine has, and the runtime then uses its pure Erlang file resolver.
   The step that builds the NIF, a POSIX shell script, now runs only on

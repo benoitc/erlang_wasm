@@ -69,7 +69,8 @@ restore twice. The bounds are still checked, because they trap.
 -export([publish/2, unpublish/2, published/1]).
 -export([commit_inflight/0, refresh_inflight/0]).
 -export([get_extra/2, set_extra/3, on_destroy/2, run_cleanups/1]).
--export([note_entry/2, prep/1, shared_prep/1, unshared_ir/1]).
+-export([note_entry/2, prep/1, shared_prep/1, unshared_ir/1,
+         publish_generation/2]).
 -export([compile_view/1]).
 
 -define(DEFAULT_LIMITS, #{fuel => infinity, max_depth => 1024}).
@@ -2152,51 +2153,85 @@ forget(Id) ->
     forget_ir(Id).
 
 -doc """
-What this instance lowered, for `wasm:destroy/1` to publish before the release
-erases it: `{Key, #{Idx => IR}}`, or `none`.
+What this instance lowered and nobody published yet, for `wasm:destroy/1` to
+publish before the release erases it: `{Key, #{Idx => IR}}` for the first
+set, `{generation, #{Idx => IR}}` for a later one, or `none`.
 
-Once per module, fuse setting and node: a key already there means somebody
-published, and replacing it would start the global scan a new key does not.
-So what a later instance reaches beyond the first set is lowered per
-instance, as it always was. The first set is the one a request reaches, and
-it is stable from one request to the next.
+The first set is published once per module, fuse setting and node: a key
+already there means somebody published, and replacing it would start the
+global scan a new key does not. It is the one a request reaches, and it is
+stable from one request to the next. What a later instance reaches beyond it
+becomes a generation of its own, once it is past `?SHARED_IR_FLOOR_BYTES',
+which `publish_generation/2` publishes; under the floor it stays this
+process's, as it always did.
 
 Not from an instance built to be captured. That one ran initialisation, not a
 request, and publishing what it lowered would take the slot the request's set
 belongs in: a worker destroys its capture instance before its first request.
 
-Nor from an instance that more than one process took bodies from. What they
-lowered is in its generations already, and this set stays what one request
-reaches. And never a body a generation holds already, which this process may
-have published itself as it went.
+An instance that more than one process took bodies from adds no first set:
+what they lowered is in its generations, and that set stays what one request
+reaches. Never a body a set or a generation holds already, which this process
+may have published itself as it went, nor one it let go of.
 """.
 -spec unshared_ir(#inst{}) ->
-          none | {{wasm_ir_shared, binary(), term()}, map()}.
+          none | {{wasm_ir_shared, binary(), term()}, map()}
+          | {generation, map()}.
 unshared_ir(#inst{shared_ir = undefined}) ->
     none;
 unshared_ir(#inst{leases = L}) when L =/= undefined ->
     none;
 unshared_ir(#inst{shared_ir = Key, id = Id, version = V} = Inst) ->
-    %% A shared instance's bodies are in its generations already, and the
-    %% destroy-time set stays what one request reaches.
-    case atomics:get(V, ?IX_TAKERS) >= 2 orelse ir_keys(Id) of
-        true -> none;
-        [] -> none;
-        Idxs ->
+    %% What this process holds that no set or generation has yet: not a body
+    %% it let go of, nor one it took or published itself as it went.
+    Missing = [{I, IR} || I <- lists:usort(ir_keys(Id)),
+                          IR <- [get({wasm_ir, Id, I})],
+                          IR =/= undefined,
+                          published(Inst, I) =:= error],
+    Shared = atomics:get(V, ?IX_TAKERS) >= 2,
+    case Missing of
+        [] ->
+            none;
+        _ when not Shared ->
             case persistent_term:get(Key, undefined) of
+                undefined -> {Key, maps:from_list(Missing)};
+                _Published -> later(Missing)
+            end;
+        _ ->
+            later(Missing)
+    end.
+
+%% After the first set, what a destroy adds is a generation, and only past the
+%% floor, as a process publishing as it goes does: many short requests each
+%% reaching a few more bodies would otherwise use the module's generations up
+%% on crumbs.
+later(Missing) ->
+    case lists:sum([erlang:external_size(IR) || {_, IR} <- Missing])
+             >= ?SHARED_IR_FLOOR_BYTES of
+        true -> {generation, maps:from_list(Missing)};
+        false -> none
+    end.
+
+-doc """
+Publish what `unshared_ir/1` answered as a generation, from the destroying
+process: the next free one, under the cap, taken back if the module was
+evicted meanwhile, as a process publishing as it goes does.
+""".
+-spec publish_generation(#inst{}, map()) -> ok.
+publish_generation(#inst{shared_ir = ?SHARED_IR_KEY(Hash, Fuse)} = Inst, Batch) ->
+    try claim(Inst, 1, Batch) of
+        stop ->
+            ok;
+        N ->
+            case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
                 undefined ->
-                    %% Not what a generation holds already, which this
-                    %% process may have published itself as it went.
-                    case [{I, IR} || I <- Idxs,
-                                     IR <- [get({wasm_ir, Id, I})],
-                                     IR =/= undefined,
-                                     published(Inst, I) =:= error] of
-                        [] -> none;
-                        Held -> {Key, maps:from_list(Held)}
-                    end;
-                _Published ->
-                    none
+                    _ = persistent_term:erase(?SHARED_IR_GEN_KEY(Hash, Fuse, N)),
+                    ok;
+                _ ->
+                    ok
             end
+    catch
+        _:_ -> ok
     end.
 
 forget_ir(Id) ->

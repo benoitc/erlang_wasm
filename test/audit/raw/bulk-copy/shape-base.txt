@@ -1,0 +1,33 @@
+case                                 data       gets     puts     reds    words
+read_memory 4096 @0                  small       513        0      171      659
+read_memory 4096 @0                  big         513        0      163     1639
+read_memory 64 @0                    small         9        0       29       29
+read_memory 64 @0                    big           9        0       29       45
+read_memory 1001 @8                  small       127        0       67      184
+read_memory 1001 @8                  big         127        0       66      426
+read_memory 1000 @3                  small       133        0       94      214
+read_memory 1000 @3                  big         133        0      100      468
+write_memory 4096 @0                 small         1      512      545       30
+write_memory 4096 @0                 big           1      512      550     1010
+write_memory 64 @0                   small         1        8       42       45
+write_memory 64 @0                   big           1        8       42       61
+write_memory 1030 @0                 small         7      134      216       83
+write_memory 1030 @0                 big           7      134      229      377
+fill 4096 @0 zero                    small         1      512      545       15
+fill 4096 @0 zero                    big           1      512      545       15
+fill 252 @1 zero                     small        13       42      162       19
+fill 252 @1 zero                     big          13       42      184      109
+copy 4096 aligned                    small       513      512      550       23
+copy 4096 aligned                    big         513      512      552     1003
+copy 4096 misaligned                 small       521      519      784      800
+copy 4096 misaligned                 big         521      519      797     2868
+copy 1000 misaligned d1 s8           small       134      132      296      320
+copy 1000 misaligned d1 s8           big         134      132      308      886
+copy 128 aligned                     small        17       16       54       23
+copy 128 aligned                     big          17       16       54       55
+copy 124 misaligned d4 s0            small        24       19      138      157
+copy 124 misaligned d4 s0            big          24       19      147      265
+copy 4096 overlap down misaligned    small       521      519      784      786
+copy 4096 overlap down misaligned    big         521      519      796     2814
+copy 4096 overlap down aligned       small       513      512      550       23
+copy 4096 overlap down aligned       big         513      512      552     1003

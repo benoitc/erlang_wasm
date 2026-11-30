@@ -333,11 +333,15 @@ A trap stops the computation; it does not undo it.
   undo, and the specification describes no undo. `wasm_gc_collect_SUITE`
   checks this.
 - Memories and tables are shared structures, and they keep their writes too.
-- A global that is not a cell, the size a private memory grew to, and the sets
-  of dropped segments are kept in the interpreter's own state. Each change is
+- A global that another module can see is a cell, and a mutable i32 or i64
+  global that none can see is a slot of the instance. Both are written in
+  place, so they keep their writes too.
+- Any other global, the size a private memory grew to, and the sets of
+  dropped segments are kept in the interpreter's own state. Each change is
   recorded when it happens and saved by the `catch` of the call, so the trap
   does not lose them when it unwinds the stack. `wasm_trap_effects_SUITE`
-  checks all five cases.
+  checks each of these cases, and runs the ones about globals in both
+  tiers.
 
 ## Roots that were not roots
 

@@ -16,6 +16,7 @@ notes](design-notes.md#generated-code-checks-a-stamp-and-does-not-hold-a-lease).
 | **unit** | one generated BEAM module. It holds the compiled functions of one guest module, or of part of one. |
 | **shard** | the code's word for one unit of a guest module that was split into several units. |
 | **slot** | one of the 16 places a unit can be loaded into. Each slot has a fixed module name, `wasm_code_0` to `wasm_code_15`. |
+| **slot** (of a global) | one word of an instance's counter array, `#inst.version`, that holds a mutable i32 or i64 global no other module can see. Not a place for a unit; see [How compiled code holds a global](#how-compiled-code-holds-a-global). |
 | **key** | how the tier names a guest module: its content hash (or, for a module built from text, a reference) together with the ABI. |
 | **generation** | a counter of a slot, increased each time the slot is reserved. |
 | **stamp** | the value a unit is built for. A caller must give the same value to enter it. It is the module's content hash, or the slot generation for a module that has no hash. |
@@ -410,8 +411,14 @@ place:
 | any other | `#mut.globals`, as a value | `wasm_exec:global_at/2`, `set_global_at/4` |
 
 `#mut.globals` has an entry for every global: the value in the last row, a
-handle to the cell or the slot in the other two. The interpreter reaches both
-handles through `wasm_global:get/1` and `set/2`.
+handle to the cell or the slot in the other two. The interpreter reaches a
+cell through its handle, with `wasm_global:get/1` and `set/2`. A slot it
+reaches as generated code does: the instruction carries the word's index
+(`global_get_slot` and `global_set_slot`), and `run/3` reads and writes the
+word in `#inst.version`. Going through the handle cost an interpreted Rust
+guest, which reads its stack pointer in most functions, up to 5%
+(`test/audit/PERF.md`, "A global nothing else can see, written in place",
+run 1).
 
 What differs is the cost of a write. A trap does not undo the writes before
 it, but `#mut{}` is threaded through execution and goes with the stack the

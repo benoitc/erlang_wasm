@@ -26,9 +26,11 @@ is built, so an ordinary `global.get` still reads a tuple element.
 
 A mutable i32 or i64 global that is neither imported nor exported, such as a
 Rust or C guest's stack pointer, is held in a *slot*: one word of the
-instance's counter array, `#inst.version`, written in place. The interpreter
-reaches it through `get/1` and `set/2`, as it reaches a cell, and generated
-code reads and writes the word itself.
+instance's counter array, `#inst.version`, written in place. Both tiers read
+and write the word itself: the instruction carries its index
+(`global_get_slot` and `global_set_slot`). `get/1` and `set/2` reach it
+through the handle in `#mut.globals`, for a snapshot, a restore and a
+constant expression.
 
 It used to be a value in the instance's mutable state, `#mut{}`, which a call
 threads through execution and stores when it ends. A trap does not undo what

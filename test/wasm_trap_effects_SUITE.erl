@@ -26,7 +26,8 @@ compiled run must have entered generated code on the call that traps.
          a_dropped_segment_stays_dropped/1]).
 -export([globals_set_by_two_compiled_frames_survive_a_trap/1,
          globals_set_around_a_compiled_re_entry_survive_a_trap/1,
-         a_global_set_across_an_interpreted_frame_survives_a_trap/1]).
+         a_global_set_across_an_interpreted_frame_survives_a_trap/1,
+         a_callee_reached_through_a_table_keeps_its_global/1]).
 
 all() ->
     [a_global_written_before_a_trap_survives,
@@ -40,7 +41,8 @@ groups() ->
     [{both_tiers, [],
       [globals_set_by_two_compiled_frames_survive_a_trap,
        globals_set_around_a_compiled_re_entry_survive_a_trap,
-       a_global_set_across_an_interpreted_frame_survives_a_trap]}].
+       a_global_set_across_an_interpreted_frame_survives_a_trap,
+       a_callee_reached_through_a_table_keeps_its_global]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -229,6 +231,46 @@ a_global_set_across_an_interpreted_frame_survives_a_trap(_Config) ->
          (func (export \"get\") (result i32) (global.get $g)))",
       #{},
       [{~"through", [10]}, {~"get", []}]).
+
+%% A calls a function of B through a table B exports. That is not an import,
+%% so B's part of the call is not an invocation of its own and nothing settles
+%% it when the trap passes: what B wrote before trapping was lost, and B's next
+%% call found its global as it was before. A's own write is the control.
+a_callee_reached_through_a_table_keeps_its_global(_Config) ->
+    {ok, MB} = wasm:load({wat, ~"(module
+        (global $g (mut i32) (i32.const 0))
+        (table $t (export \"t\") 1 funcref)
+        (elem (i32.const 0) $f)
+        (func $f (global.set $g (i32.const 77)) (unreachable))
+        (func (export \"gb\") (result i32) (global.get $g)))"}),
+    {ok, MA} = wasm:load({wat, ~"(module
+        (import \"b\" \"t\" (table $t 1 funcref))
+        (type $v (func))
+        (global $ga (mut i32) (i32.const 0))
+        (func (export \"c\")
+          (global.set $ga (i32.const 5))
+          (call_indirect $t (type $v) (i32.const 0)))
+        (func (export \"ga\") (result i32) (global.get $ga)))"}),
+    Run = fun(Opts) ->
+                  {ok, B} = wasm:instantiate(MB, #{}),
+                  {ok, T} = wasm:extern(B, ~"t"),
+                  {ok, A} = wasm:instantiate(MA, #{{~"b", ~"t"} => T}, Opts),
+                  {C, Entered} = counted(fun() -> outcome(A, ~"c", []) end),
+                  Outcomes = [C, outcome(A, ~"ga", []), outcome(B, ~"gb", [])],
+                  ok = wasm:destroy(A), ok = wasm:destroy(B),
+                  {Outcomes, Entered}
+          end,
+    Expected = [{error, trap, unreachable}, {ok, [5]}, {ok, [77]}],
+    ?assertEqual(Expected, element(1, Run(#{}))),
+    {ok, B0} = wasm:instantiate(MB, #{}),
+    {ok, T0} = wasm:extern(B0, ~"t"),
+    {ok, W} = wasm:instantiate(MA, #{{~"b", ~"t"} => T0}, compile_opts()),
+    _ = outcome(W, ~"c", []),
+    ok = wasm_jit:await(W, 30000),
+    ok = wasm:destroy(W), ok = wasm:destroy(B0),
+    {Compiled, Entered} = Run(compile_opts()),
+    ?assertEqual(Expected, Compiled),
+    ?assert(Entered > 0, "the call that traps never entered compiled code").
 
 %%% ---------------------------------------------- running both tiers ---
 

@@ -375,11 +375,10 @@ captured(Inst, Handle, Opts, Gs, Tables, Captured, DE, DD, Bytes, Kept) ->
                    dropped_elems = DE, dropped_datas = DD, hooks = Kept,
                    bytes = Bytes, img_res = undefined, owner = undefined}}.
 
+%% A slot as well as a cell: the image holds the value, and the instance a
+%% restore builds has a slot of its own to put it in.
 deref(Globals) ->
-    list_to_tuple([case wasm_global:is_global(G) of
-                       true  -> wasm_global:get(G);
-                       false -> G
-                   end || G <- tuple_to_list(Globals)]).
+    list_to_tuple([wasm_global:value(G) || G <- tuple_to_list(Globals)]).
 
 %% Every table's elements, in order. `wasm_table:to_list/1` is the only thing
 %% that crosses from a handle to values.
@@ -627,11 +626,11 @@ do_lay_over(#snapshot{source = From} = S, #inst{id = To} = Inst) ->
     %% handles stay the ones instantiation made; only what they hold comes
     %% from the image.
     ok = restore_tables(tuple_to_list(Tables), S#snapshot.tables, From, To),
-    %% Into the fresh instance's **own** cells where it has them, exactly as
-    %% the tables go into its own tables. Writing the image's tuple over
-    %% `#mut.globals` would replace a cell this instance owns with a value,
-    %% and an exported global would stop being reachable through
-    %% `wasm:extern/2`.
+    %% Into the fresh instance's **own** cells and slots where it has them,
+    %% exactly as the tables go into its own tables. Writing the image's tuple
+    %% over `#mut.globals` would replace a cell this instance owns with a
+    %% value, and an exported global would stop being reachable through
+    %% `wasm:extern/2`; a slot replaced by a value would be read as a handle.
     Globals = restore_globals(element(#mut.globals, Current),
                               relocate(S#snapshot.globals, From, To)),
     ok = wasm_instance:set_mut(
@@ -643,7 +642,7 @@ do_lay_over(#snapshot{source = From} = S, #inst{id = To} = Inst) ->
 
 restore_globals(Fresh, Captured) ->
     list_to_tuple(
-      [case wasm_global:is_global(G) of
+      [case wasm_global:held(G) of
            true  -> ok = wasm_global:set(G, V), G;
            false -> V
        end || {G, V} <- lists:zip(tuple_to_list(Fresh), tuple_to_list(Captured))]).

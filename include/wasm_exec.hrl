@@ -20,6 +20,12 @@
 %% each counted on its first miss. Two or more and what they lower is
 %% published for the others, as `wasm_instance:body_of/2' explains.
 -define(IX_TAKERS, 4).
+%% From here on, one slot for each global in `#ctx.slot_globals', in that
+%% order: a mutable integer global no other module can observe, held here so
+%% that writing it is an `atomics:put' rather than a new `#mut{}'. The array
+%% is signed, as it always was, and a slot holds the value as the interpreter
+%% does, an i32 between -2^31 and 2^31 - 1.
+-define(IX_GLOBALS, 5).
 
 %% In the separate `#inst.leases' array, which only a snapshotable instance has.
 -define(IX_SNAP_STATE, 1).
@@ -197,7 +203,11 @@
     %%   3, `?IX_ASKED': when a compilation was last asked for.
     %%   4, `?IX_TAKERS': how many processes took a lazily lowered body, which
     %%      decides whether what they lower is published for each other.
-    version   :: term(),           % atomics ref, four counters
+    %%   5 on, `?IX_GLOBALS': the values of the mutable integer globals no
+    %%      other module can observe, here rather than in an array of their
+    %%      own for the reason above. Generated code reads this field by its
+    %%      position.
+    version   :: term(),           % atomics ref, four counters and the slots
     limits    :: map(),
     %% The validation context this module was built against, kept so a function
     %% body can be turned into IR when it is first called rather than at

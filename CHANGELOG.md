@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+A Rust or C guest's stack pointer no longer leaves garbage behind each time it
+moves, and an instance called through a table keeps the stack pointer it set
+before a trap.
+
+### Changes
+
+- **Fixed: an instance called through a table forgot a global it set before
+  a trap.** When one instance called a function of another through a table
+  and that function trapped, the other instance's next call found the global
+  as it was before. It now keeps the value when the global is an integer the
+  module keeps to itself, such as a stack pointer. A global of another type,
+  a memory it grew and a segment it dropped are still lost in that case.
+- **Faster: moving a guest's stack pointer.** A Rust or C guest keeps its
+  stack pointer in a global that no other module sees, and changes it on
+  entry to and exit from most functions: a lookup in the redb guest changes
+  it dozens of times, a durable commit well over a thousand. Each change made
+  garbage for the collector, in compiled and interpreted code alike. Such a
+  global, any mutable 32- or 64-bit integer one a module keeps to itself, now
+  changes in place, and a trap, a host function and the next call still see
+  its last value. TODO: the speed, once measured. Compiled code cached by an
+  earlier version is compiled again, and unit files built by an earlier
+  version must be built again.
+
 ## 0.15.1
 
 A fix and a speed-up, with nothing to change in your code. A component that

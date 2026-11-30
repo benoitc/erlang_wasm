@@ -222,9 +222,11 @@ call(M, Opts, Args) ->
 
 %% The answer and the state it left: what each global holds, read as the
 %% instance stores it, so a value written in the wrong form shows even when
-%% `f''s own result, or a getter's, would convert it back.
+%% `f''s own result, or a getter's, would convert it back. An integer global
+%% is a slot, and what it stores is the word the slot names.
 after_call(I, R) ->
-    Globals = (wasm_instance:mut(I))#mut.globals,
+    Globals = [wasm_global:value(G)
+               || G <- tuple_to_list((wasm_instance:mut(I))#mut.globals)],
     ok = wasm:destroy(I),
     {normalise(R), Globals}.
 

@@ -479,10 +479,11 @@ run([{global_get, I} | Rest], Ctrl, #st{stack = S, mut = M} = St) ->
 run([{global_set, I} | Rest], Ctrl, #st{stack = [V | S], mut = M} = St) ->
     Mu1 = M#mut{globals = setelement(I + 1, M#mut.globals, V)},
     run(Rest, Ctrl, St#st{stack = S, mut = checkpoint(St, Mu1)});
-%% A global another module can observe is a cell rather than a value, so the
-%% tuple slot holds the handle and the access goes through it. Which globals
-%% those are is decided when the IR is built, so the two clauses above stay a
-%% tuple read and a tuple write.
+%% A global another module can observe is a cell rather than a value, and a
+%% mutable integer one nothing else sees is a slot of the instance's counter
+%% array; either way the tuple entry holds the handle and the access goes
+%% through it. Which globals those are is decided when the IR is built, so the
+%% two clauses above stay a tuple read and a tuple write.
 run([{global_get_ref, I} | Rest], Ctrl, #st{stack = S, mut = M} = St) ->
     Cell = element(I + 1, M#mut.globals),
     run(Rest, Ctrl, St#st{stack = [wasm_global:get(Cell) | S]});
@@ -1329,7 +1330,8 @@ Write a global, and record the mutation so a trap does not lose it.
 The checkpoint is the reason this is a named helper rather than a `setelement/3`
 open-coded in Core: every store mutation has to be visible to the invocation's
 catch, or what a trapping call wrote is silently rolled back in compiled code
-and kept in interpreted code.
+and kept in interpreted code. A mutable i32 or i64 global nothing else sees
+does not come here: it is a slot, which generated code writes in place.
 """.
 -spec set_global_at(#inst{}, #mut{}, non_neg_integer(), term()) -> #mut{}.
 set_global_at(#inst{ckpt = Key}, Mu, I, V) ->
@@ -1787,10 +1789,10 @@ interpreted_call(F, Cont, Ctrl, St) ->
 %% so and `linking.wast` asserts it: a module that fills an imported memory,
 %% writes a reference into an imported table and then traps must leave both
 %% behind. Memories and tables are shared structures and keep their writes
-%% however the call ends, but a global that is not a cell, the grown size of a
-%% private memory, and the dropped-segment sets all live in the `#mut{}' that
-%% is threaded through the interpreter, and that goes with the stack the trap
-%% unwinds.
+%% however the call ends, and so do a cell and a slot, but a global that is
+%% neither, the grown size of a private memory, and the dropped-segment sets
+%% all live in the `#mut{}' that is threaded through the interpreter, and that
+%% goes with the stack the trap unwinds.
 %%
 %% One process dictionary write, measured at 5.7 ns against 1.2 ns for the
 %% `setelement' it accompanies. Cheap enough to do on every mutation, which is

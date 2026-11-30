@@ -269,14 +269,14 @@ build(#module{} = M, Imports, Opts, Heap, Build, Store) ->
                      true  -> atomics:new(3, []);
                      false -> undefined
                  end,
-        version = atomics:new(4, []),
+        version = atomics:new(?IX_GLOBALS - 1
+                              + map_size(Ctx#ctx.slot_globals), []),
         shared_ir = SharedIR
     },
-    Shared = Ctx#ctx.shared_globals,
     Holder = {Build, self()},
-    Globals = build_globals(M, Imports, Inst0, Shared, Holder),
+    Globals = build_globals(M, Imports, Inst0, Ctx, Holder),
     %% Constant expressions read globals as values. Dereferencing once here
-    %% keeps `eval_const' unaware that a global may be a shared cell.
+    %% keeps `eval_const' unaware that a global may be a cell or a slot.
     GlobalVals = deref(Globals),
     Mems = build_mems(M, Imports, Ctx, Holder, maps:get(memory_opts, Opts, #{})),
     Tables = build_tables(M, Imports, GlobalVals, Inst0, Holder),
@@ -1120,14 +1120,29 @@ ir_instr({memory_init, _, M} = I, Ctx) -> width_tagged(I, M, Ctx);
 %% Vector instructions are tagged by *shape* here so the interpreter dispatches
 %% on the shape rather than testing 240 atoms. The shape comes from the same
 %% type table the validator uses, so the two cannot drift apart.
-%% A global that another module can observe is a cell; every other global stays
-%% an inline value. Deciding it here is what keeps `global.get' a tuple read on
-%% the common path, which matters because compiler output reads the shadow stack
-%% pointer on nearly every function entry.
+%% A global that another module can observe is a cell. An immutable global, and
+%% a mutable one that is neither shared nor an integer, stays an inline value,
+%% a tuple read. Deciding it here keeps the cost of a cell off every other
+%% global.
 ir_instr({global_get, I}, #ctx{shared_globals = Sh}) when is_map_key(I, Sh) ->
     {global_get_ref, I};
 ir_instr({global_set, I}, #ctx{shared_globals = Sh}) when is_map_key(I, Sh) ->
     {global_set_ref, I};
+%% A mutable integer global nothing else can see is a slot of the counter
+%% array, so neither tier rebuilds `#mut{}' to write it. The interpreter
+%% reaches it as it reaches a cell, through the handle in `#mut.globals', and
+%% leaves `run/3' as it was; generated code is given the word, the compiler's
+%% IR only (`compiler_ir/2'), and reads and writes it without a call.
+ir_instr({global_get, I}, #ctx{slot_globals = Sl}) when is_map_key(I, Sl) ->
+    case get(wasm_typed_frames) of
+        true -> {global_get_slot, ?IX_GLOBALS + map_get(I, Sl)};
+        _ -> {global_get_ref, I}
+    end;
+ir_instr({global_set, I}, #ctx{slot_globals = Sl}) when is_map_key(I, Sl) ->
+    case get(wasm_typed_frames) of
+        true -> {global_set_slot, ?IX_GLOBALS + map_get(I, Sl)};
+        _ -> {global_set_ref, I}
+    end;
 %% The label list becomes a tuple. Selecting one was `length/1' and then
 %% `lists:nth/2', two walks of the list on every dispatch, where a tuple makes
 %% it `tuple_size/1' and `element/2' and neither depends on how many labels
@@ -1252,7 +1267,7 @@ import_tag(#import{module = Mod, name = Name, desc = {tag, TT}}, Provided, Ctx) 
     end.
 
 build_globals(#module{imports = Imports, globals = Globals}, Provided, Inst,
-              Shared, Holder) ->
+              #ctx{shared_globals = Shared, slot_globals = Slots}, Holder) ->
     Imported = [hold_global(import_global(I, Provided), Holder)
                 || #import{desc = {global, _}} = I <- Imports],
     NImported = length(Imported),
@@ -1265,12 +1280,19 @@ build_globals(#module{imports = Imports, globals = Globals}, Provided, Inst,
           Idx = NImported + Offset,
           %% A global this module exports has to be a cell from the start:
           %% `wasm:extern/2' cannot hand out a reference to a tuple slot.
-          case maps:is_key(Idx, Shared) of
-              true -> erlang:append_element(Acc,
-                                           wasm_global:new(V, #{holder => Holder}));
-              false -> erlang:append_element(Acc, V)
-          end
+          %% One nothing else can see, if it is an integer, is a slot of the
+          %% counter array, written in place from here on.
+          G = case {maps:is_key(Idx, Shared), maps:find(Idx, Slots)} of
+                  {true, _} -> wasm_global:new(V, #{holder => Holder});
+                  {false, {ok, N}} -> slot(Inst, N, V);
+                  {false, error} -> V
+              end,
+          erlang:append_element(Acc, G)
       end, list_to_tuple(Imported), lists:enumerate(0, Globals)).
+
+slot(#inst{version = Ref}, N, V) ->
+    ok = atomics:put(Ref, ?IX_GLOBALS + N, V),
+    wasm_global:slot(Ref, ?IX_GLOBALS + N).
 
 %% Only a mutable global crosses the boundary as a cell; an immutable one is a
 %% value with no lifetime of its own to hold.
@@ -1289,10 +1311,7 @@ hold_global(G, {Token, Owner}) ->
 
 %% Globals as plain values, for the constant-expression evaluator.
 deref(Globals) ->
-    list_to_tuple([case wasm_global:is_global(G) of
-                       true -> wasm_global:get(G);
-                       false -> G
-                   end || G <- tuple_to_list(Globals)]).
+    list_to_tuple([wasm_global:value(G) || G <- tuple_to_list(Globals)]).
 
 %% An imported global must match in both value type and mutability. Mutability
 %% matters in both directions: importing a mutable global as immutable would

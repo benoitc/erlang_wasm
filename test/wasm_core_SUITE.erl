@@ -345,7 +345,7 @@ a_generated_function_computes_what_the_interpreter_computes(_) ->
                 br 0
               end end
               global.get $g)",
-          [[0], [1], [10]], same},
+          [[0], [1], [10]], fresh},
          {"memory.fill, and the length that runs off the end",
           ~"(memory 1)
             (func (export \"f\") (param i32) (result i32)
@@ -482,7 +482,10 @@ check(Name, Src, ArgSets, How) ->
          %% state the interpreted one did.
          %%
          %% `fresh' gives each side its own instance, for the operations whose
-         %% effect is not confined to the `#mut{}'. `memory.grow' is the one:
+         %% effect is not confined to the `#mut{}'. A mutable i32 or i64
+         %% global no other module sees is one: it is a slot, written in
+         %% place, so a case whose answer depends on its earlier value runs
+         %% `fresh'. `memory.grow' is the other:
          %% the page count lives in `wasm_keeper', so growing twice from one
          %% starting state answers 1 and then 2, and the two sides would differ
          %% while both being right.
@@ -1548,7 +1551,7 @@ a_table_call_reaches_every_kind_of_target(_) ->
               i32.const 0 i32.lt_s)",
     Args = [[Slot, V] || Slot <- [0, 1, 2, 3, 4, 5, 6, -1],
                          V <- [0, 5, -1, -2147483648, 2147483647]],
-    check("call_indirect", Src, Args, same).
+    check("call_indirect", Src, Args, fresh).
 
 %% A table imported from another instance holds that instance's function, so
 %% the call is foreign and still goes through `indirect_out/9': the same
@@ -1778,4 +1781,4 @@ heads(Wat) ->
 check_module(Name, Wat, ArgSets) ->
     <<"(module", Rest/binary>> = Wat,
     Src = binary:part(Rest, 0, byte_size(Rest) - 1),
-    check(Name, Src, ArgSets, same).
+    check(Name, Src, ArgSets, fresh).

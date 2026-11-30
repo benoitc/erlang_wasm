@@ -384,6 +384,38 @@ Division, remainder, rotates and conversions go through `wasm_exec` in
 `canon`, as before. A memory address is taken in `u32` as it is, and an i32
 store writes either form, because every store masks to its width.
 
+## How compiled code holds a global
+
+Where a global's value lives is decided from the module alone, when the IR is
+built (`ir_instr/2` in `wasm_instance`), and both tiers read it from the same
+place:
+
+| global | its value lives in | generated code reads and writes it with |
+| --- | --- | --- |
+| mutable, imported or exported | a **cell**, an ETS row other instances share | `wasm_exec:global_ref_at/2`, `set_global_ref_at/3` |
+| mutable i32 or i64, neither imported nor exported | a **slot**, one word of `#inst.version` from `?IX_GLOBALS` on | `atomics:get/2`, `atomics:put/3`, inline |
+| any other | `#mut.globals`, as a value | `wasm_exec:global_at/2`, `set_global_at/4` |
+
+`#mut.globals` has an entry for every global: the value in the last row, a
+handle to the cell or the slot in the other two. The interpreter reaches both
+handles through `wasm_global:get/1` and `set/2`.
+
+What differs is the cost of a write. A trap does not undo the writes before
+it, but `#mut{}` is threaded through execution and goes with the stack the
+trap unwinds. So `set_global_at/4` builds a new `#mut{}` and also stores it in
+the process dictionary under `#inst.ckpt`, the *checkpoint*: `settle/2` in
+`wasm` reads it after a trap, the exception handling in `wasm_exec` after a
+throw. A cell and a slot are written in place, as memory is, and need no
+checkpoint: after a trap, inside a host function, in a nested call and at the
+end of the call there is only one place to read. A Rust or C guest sets its
+stack pointer on entry to and exit from most functions, which is why that
+global is a slot.
+
+Code that reads a value out of `#mut.globals` without running an instruction
+(a snapshot capture, the collector's roots, a constant expression) calls
+`wasm_global:value/1`, which sees through both handles. A restore writes the
+image's values into the new instance's own cells and slots.
+
 ## f64 arithmetic inline
 
 f64 `add`, `sub`, `mul`, `div` and the six comparisons are Erlang float

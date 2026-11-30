@@ -166,7 +166,13 @@ moved, because even with all three a refusal still interprets.
 %% (`wasm_memory:single_chunk_shift/2'), a function that accesses it may take
 %% the whole memory as the translation cache's block, which a 19 unit never
 %% does; the same module's unit at 19 is correct but takes the 64 KiB block.
--define(ABI, 20).
+%%
+%% 21: a mutable i32 or i64 global no other module can observe is a slot of
+%% `#inst.version', which generated code reads and writes with `atomics';
+%% `#mut.globals' holds a handle to it. A 20 unit would call
+%% `wasm_exec:global_at/2' and `set_global_at/4' and take the handle for the
+%% value.
+-define(ABI, 21).
 
 -define(DEFAULT_AFTER, 32).
 

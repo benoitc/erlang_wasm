@@ -54,6 +54,11 @@
     %% can observe a write. `wasm_instance' resolves this into the instruction
     %% when the IR is built, so an ordinary `global.get' stays a tuple read.
     shared_globals = #{} :: #{non_neg_integer() => true},
+    %% The mutable i32 and i64 globals no other module can observe, each
+    %% global's index mapped to its place among them. Each is held in a slot
+    %% of the instance's counter array rather than in `#mut{}', so a
+    %% `global.set' writes in place: see `wasm_global'.
+    slot_globals = #{} :: #{non_neg_integer() => non_neg_integer()},
     %% Memories another instance can observe growing: imported or exported.
     %% Only these pay for a published page count.
     shared_mems = #{} :: #{non_neg_integer() => true},

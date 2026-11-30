@@ -1700,3 +1700,19 @@ documentation and comments only, with the changelog rewritten as Q38 and
 Q41 decide. N5's case can go in either. N3 as its own small change, N6 when
 that code is next changed. Then the version bump and the release section of
 the changelog, after barrel_mcp as Q39 decides.
+
+**Decided, 2026-11-30.** N4 and P23 to P32 are fixed before the release:
+P23 to P32 in the pull request that carries this section, N4 in a pull
+request of its own, which adds its own changelog entry. Q37: the release is
+0.15.0. Q38: Upgrading lists what a guest now sees differently, in a table of
+its own. Q39: barrel_mcp moves on its own schedule, and this release does not
+wait for it. Q40: N4 before the release. Q41: the changelog section is
+ordered by kind, New, then Changed, then Fixed, then Faster, under one intro
+for the whole release. N3, N5 and N6 were not part of the decision and stay
+open, with Q31.
+
+Fixing them changed two things the findings did not say. The argument check
+moved from Fixed to Changed in the changelog, since it changes what a caller
+gets back, and its entry gives the cost in plain words. And P29 added one
+line to `wasi_durability_SUITE`: a case that ran the fallback alone says so
+in its comment, so a run on a build without the NIF shows it in the log.

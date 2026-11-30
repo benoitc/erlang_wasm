@@ -11867,3 +11867,139 @@ functions that hold a small term and once with host functions that hold a
 first. On the same machine, at a load average of 4.6 to 6.9, with the linker
 of 0.15.0 put back on `0d9d116`, it failed twice: 3,747 and 3,780 ms against
 7 and 8 ms. With the fix, 0 ms, twice.
+
+## A global nothing else can see, written in place (2026-11-30)
+
+**What changed.** A mutable i32 or i64 global that no import or export can
+reach, such as a Rust or C guest's stack pointer, was a value in `#mut{}`.
+Each `global.set` of it built a new `#mut{}` and wrote it to the process
+dictionary, the checkpoint a trap is settled from, in both tiers. It is now a
+slot: a word of `#inst.version` from `?IX_GLOBALS` on, written with
+`atomics:put/3`. Generated code reads it with `atomics:get/2` where it called
+`wasm_exec:global_at/2`, and the interpreter reaches it through
+`wasm_global:get/1` and `set/2`, the path a cell already took, so `run/3` is
+unchanged. `ABI` 21.
+
+**Why.** wasm_storage's trace of the redb guest on 0.14.0
+(`benchmarks/results/20261129-trace.md` there) counted
+`wasm_exec:set_global_at/4` 28 times per random get and 1,700 times per
+durable commit, while collection was 31% of a get's samples and 12% of a
+commit's.
+
+**Untimed counts, for understanding and not evidence.** Words allocated per
+snippet, `perinstr` in `alloc` mode on this machine (exact counts, not
+timings). The `global.set` snippet is `(global.set $g (local.get $i))`, two
+instructions; `$g` is a mutable i32 nothing else sees.
+
+| row | tier | base `3e8b4c7` | change |
+| --- | --- | ---: | ---: |
+| `global.set` | compiled, `full` | 15 | 0 |
+| `global.set` | compiled, `baseline` | 15 | 0 |
+| `global.set` | interpreted | 37 | 24 |
+| `global.get` + drop | compiled | 0 | 0 |
+| `global.get` + drop | interpreted | 24 | 24 |
+
+What these do not say is time. A compiled read is now an `atomics:get/2`, a
+BIF call, where it was a remote call that read a tuple element, so the read
+can cost more while the write costs less; the gates price that on real code.
+
+**Gates, written before measuring.** Median of the paired ratios, change over
+base, in each ordering; both must pass. Six pairs per ordering, a null set
+(base against base) first in 0.95..1.05 with neither side bimodal, rerun at
+most three times and then inconclusive; a run counts only if the 5-minute
+load average was below 8 when it started and when it ended.
+
+| gate | arm | limit |
+| --- | --- | --- |
+| G1 | redb random get, `wasm_redb_trace engine` with `TRACE_OPS=5000`, `get_random_one_txn` us/op | a win at or below 0.98; at or below 1.03 in any case |
+| G2 | redb durable commit, the same launch, `commit_1_put_immediate` us/op | a win at or below 0.98; at or below 1.03 in any case |
+| G3 | QuickJS compiled, warm `_start`, `qjsunit warm` on a preloaded unit | at or below 1.03; nothing compiled on the node, output `864318946` |
+| G4 | QuickJS cold compile, once a side in setup | recorded, not gated |
+| G5 | QuickJS generated module size, the unit's module | at or below 1.01; 223 functions in the unit |
+| G6 | `pathbench call` (`call-fac-10`) | at or below 1.03 |
+| G7 | `pathbench inst_plugin`, a Rust module whose stack pointer is now a slot | at or below 1.03 |
+| G8 | `pathbench global_set_compiled`; `pathbench sp_frame_compiled` | wins at or below 0.75 and 0.90; at or below 1.03 in any case |
+| G9 | `pathbench global_set` and `sp_frame`; `realbench qjs` and `realbench plugin`, interpreted | at or below 1.03 |
+| R1 | `perinstr` `global` rows, compiled and interpreted | recorded, not gated |
+
+G3 to G5 first read the QuickJS cold path in every launch (`qjsbench
+time`), about 80 minutes for the set; before anything was measured, the
+maintainer agreed to time warm runs on a unit each side builds in setup from
+one function set, and to run redb with 5,000 operations a launch instead of
+20,000, both per-operation figures either way.
+
+The change goes in only if every bound passes. A speed claim cites only a
+win that passed. G1 and G2 may not resolve: the writes removed are a percent
+or two of a get or a commit, and six pairs resolve about 3% on arms this
+size; that would be reported as it is, not met by moving the gate.
+
+**Method.** `test/audit/raw/global-set/gates.py`, which builds both trees
+from `git archive`, compiles the change's harness (`benchlib`, `pathbench`,
+`realbench`, `perinstr`, `qjsunit`) against each side so both run one
+harness, links wasm_storage's apps beside each side's `wasm` for the redb
+runs, and gives each side its own unit file and every redb launch the same
+copy of the database. `selftest` checks its acceptance rules on made-up
+records and passes; `check` runs every arm once per side and checks that it
+parses, timing nothing. `setup` and `check` were run on the loaded
+development machine to prove the plumbing, and every arm parses on both
+sides; no value from them is kept. The runs below are the Mac mini's.
+
+```sh
+python3 -I test/audit/raw/global-set/gates.py selftest
+python3 -I test/audit/raw/global-set/gates.py \
+    setup REPO BASE CHANGE ROOT WS QJS
+python3 -I test/audit/raw/global-set/gates.py check ROOT
+python3 -I test/audit/raw/global-set/gates.py run ROOT
+```
+
+**Results.** Base `721cb31` (0.15.0), change `14d80bc` for run 1 and
+`02c6210` for run 2, on the Mac mini, every launch a fresh emulator. Run 1
+measured every arm and failed G9 on `realbench plugin`, an interpreted Rust
+module, at 1.054 / 1.025: the interpreter reached a slot through the handle
+in `#mut.globals`, a remote call to `wasm_global:get/1` and a match before
+the `atomics:get`, and an interpreted Rust guest reads its stack pointer in
+most functions. The next commit gives the interpreter the word's index, as
+generated code has it. Run 2 rebuilt the change side at that commit and ran
+again the arms the interpreter decides, G9 and R1's interpreted rows; the
+commit leaves generated code as it was, so the compiled arms stand from run
+1. Change over base, ab / ba; times are each arm's medians.
+
+| gate | arm | null | change / base | base | change | verdict |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| G1 | redb random get | 0.998 / 0.998 | **0.979 / 0.973** | 59.6 us | 58.2 us | a win |
+| G2 | redb durable commit | 1.006 / 1.000 | **0.975 / 0.965** | 2,471 us | 2,395 us | a win |
+| G3 | QuickJS warm `_start` | 1.003 / 1.001 | **0.991 / 0.989** | 80.0 ms | 79.4 ms | pass |
+| G4 | QuickJS precompile of the same 223 functions | | | 85.6 s | 93.1 s | recorded, one build each |
+| G5 | QuickJS unit's module | 1.000 / 1.000 | **1.000 / 1.000** | 12,765,492 B | 12,766,448 B | pass |
+| G6 | `pathbench call` | 1.009 / 1.000 | **1.001 / 0.992** | 798 ns | 799 ns | pass |
+| G7 | `pathbench inst_plugin` | 0.998 / 1.001 | **1.003 / 0.999** | 75.6 us | 75.5 us | pass |
+| G8 | `global_set_compiled`, 1,000 sets | 1.013 / 1.038 | **0.300 / 0.286** | 18.4 us | 5.3 us | a win |
+| G8 | `sp_frame_compiled`, 1,000 calls | 1.002 / 1.000 | **0.573 / 0.582** | 48.8 us | 28.3 us | a win |
+| G9 | `global_set`, interpreted, run 2 | 1.007 / 1.000 | **0.753 / 0.747** | 49.3 us | 36.7 us | pass |
+| G9 | `sp_frame`, interpreted, run 2 | 1.009 / 0.999 | **0.863 / 0.859** | 154.4 us | 133.1 us | pass |
+| G9 | `realbench qjs`, interpreted, run 2 | 1.002 / 1.000 | **0.999 / 1.012** | 9.61 s | 9.73 s | pass |
+| G9 | `realbench plugin`, interpreted, run 2 | 0.980 / 0.980 | **0.974 / 1.023** | 174.5 ms | 173.5 ms | pass |
+| G9 | `realbench plugin`, run 1, before the interpreter's word | 1.006 / 0.988 | 1.054 / 1.025 | 172.0 ms | 173.5 ms | failed |
+
+R1, `perinstr`, one instruction: compiled `global.get` of such a global 1.41
+to 3.35 ns, `global.set` 14.75 to 3.82 ns; interpreted, in run 2,
+`global.get` 5.44 to 8.02 ns, `global.set` 23.0 to 12.0 ns. A read is an
+`atomics:get` now where it was a tuple element, and a write no longer
+rebuilds `#mut{}` and writes the checkpoint.
+
+**What it says.** Every bound passes, and G1, G2 and G8 are wins: a redb get
+2% and a durable commit 3% faster in both orderings, a compiled `global.set`
+3.4 times as fast. A read of such a global costs more than it did, 2 ns
+compiled and 2.6 ns interpreted, and a guest that reads one far more often
+than it writes it would see that; the stack pointers of the guests here are
+written as often as they are read. G4 is one build a side, so its 9% says
+nothing on its own; it is recorded, as the gates said it would be.
+
+The branch was rebased onto `main` after these runs, past #185 to #189
+(0.15.1): `wasm_memory`'s bulk paths, the component linker and
+documentation, nothing on the path of a global.
+
+**Raw.** `test/audit/raw/global-set/`: `gates.py`, `qjsunit.erl`,
+`manifest.json` (with the QuickJS builds), `results-run1.json` and
+`results-run2.json` with every pair, its loads and attempts, and
+`summary-run1.txt` and `summary-run2.txt`, what each run printed.

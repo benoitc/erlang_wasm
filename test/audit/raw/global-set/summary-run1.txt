@@ -1,0 +1,25 @@
+load5 at start 1.46
+redb                   null   get_us ab 0.998 ba 0.998  commit_us ab 1.006 ba 1.000 pass
+redb                   change get_us ab 0.979 ba 0.973  commit_us ab 0.975 ba 0.965 {'get_us': 'win', 'commit_us': 'win'}
+qjs                    null   warm_us ab 1.003 ba 1.001  beam_bytes ab 1.000 ba 1.000 pass
+qjs                    change warm_us ab 0.991 ba 0.989  beam_bytes ab 1.000 ba 1.000 {'warm_us': 'pass', 'beam_bytes': 'pass'}
+call                   null   v ab 1.009 ba 1.000 pass
+call                   change v ab 1.001 ba 0.992 {'v': 'pass'}
+inst_plugin            null   v ab 0.998 ba 1.001 pass
+inst_plugin            change v ab 1.003 ba 0.999 {'v': 'pass'}
+global_set_compiled    null   v ab 1.013 ba 1.038 pass
+global_set_compiled    change v ab 0.300 ba 0.286 {'v': 'win'}
+sp_frame_compiled      null   v ab 1.002 ba 1.000 pass
+sp_frame_compiled      change v ab 0.573 ba 0.582 {'v': 'win'}
+global_set             null   v ab 1.004 ba 0.981 pass
+global_set             change v ab 0.771 ba 0.781 {'v': 'pass'}
+sp_frame               null   v ab 1.005 ba 0.998 pass
+sp_frame               change v ab 0.883 ba 0.886 {'v': 'pass'}
+realbench_qjs          null   v ab 1.000 ba 0.997 pass
+realbench_qjs          change v ab 1.006 ba 1.003 {'v': 'pass'}
+realbench_plugin       null   v ab 1.006 ba 0.988 pass
+realbench_plugin       change v ab 1.054 ba 1.025 {'v': 'FAIL'}
+perinstr_on            change get ab 2.379 ba 2.372  set ab 0.255 ba 0.259  cell_get ab 1.005 ba 0.997  cell_set ab 1.000 ba 1.015 {'get': 'recorded', 'set': 'recorded', 'cell_get': 'recorded', 'cell_set': 'recorded'}
+perinstr_off           change get ab 1.735 ba 1.802  set ab 0.590 ba 0.606  cell_get ab 1.002 ba 0.993  cell_set ab 1.001 ba 1.000 {'get': 'recorded', 'set': 'recorded', 'cell_get': 'recorded', 'cell_set': 'recorded'}
+done
+all done

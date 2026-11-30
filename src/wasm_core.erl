@@ -261,6 +261,10 @@ supported({global_set, _}) -> true;
 %% and writes through `wasm_exec', as the interpreter does.
 supported({global_get_ref, _}) -> true;
 supported({global_set_ref, _}) -> true;
+%% A mutable integer global nothing else can see is a word of the instance's
+%% counter array, which generated code reads and writes itself.
+supported({global_get_slot, _}) -> true;
+supported({global_set_slot, _}) -> true;
 %% `select' carries its optional type annotation, which the interpreter ignores
 %% and so does this: the operands are already the right shape.
 supported({select, _}) -> true;
@@ -362,6 +366,9 @@ touches({global_set, _}) -> 2;
 touches({global_get, _}) -> 1;
 touches({global_set_ref, _}) -> 2;
 touches({global_get_ref, _}) -> 1;
+%% A slot is reached through the instance, which only a stateful function has.
+touches({global_set_slot, _}) -> 2;
+touches({global_get_slot, _}) -> 1;
 %% The pure vector operations touch nothing; the four that reach memory do.
 touches({simd_load, _, _, _, _, _}) -> 1;
 touches({simd_store, _, _, _}) -> 2;
@@ -991,6 +998,7 @@ list_pat([V | Vs]) -> cerl:c_cons(V, list_pat(Vs)).
 %%   n      the next Core variable number. Variables are integers, so no atom
 %%          is created for one; only *function* identifiers have to be atoms.
 %%   inst   the `#inst{}' Core variable, for the checkpoint a `global.set' takes
+%%          and for the counter array that holds the slots
 %%   mut    the current `#mut{}' Core expression, or `undefined' when the
 %%          function is pure. A `global.set' rebinds it, because Core is
 %%          single-assignment, and a continuation therefore has to carry it the
@@ -1557,6 +1565,20 @@ instr({global_get_ref, I}, Rest, G0, Exit) ->
 instr({global_set_ref, I}, Rest, G0, Exit) ->
     {Val, G1} = pop(G0),
     cerl:c_seq(call_op(set_global_ref_at, [G0#g.mut, cerl:abstract(I), Val]),
+               seq(Rest, G1, Exit));
+
+%% A slot is a word of the instance's counter array, written in place as
+%% memory is, so a write leaves `#mut{}' as it was and takes no checkpoint: a
+%% trap, a host call and the end of the call all read the word itself. The
+%% word holds the signed form, which is what `pop/1' gives.
+instr({global_get_slot, Ix}, Rest, G0, Exit) ->
+    {V, G} = var(G0),
+    cerl:c_let([V], atomic(get, [counters(G0), cerl:abstract(Ix)]),
+               seq(Rest, push(V, G), Exit));
+
+instr({global_set_slot, Ix}, Rest, G0, Exit) ->
+    {Val, G1} = pop(G0),
+    cerl:c_seq(atomic(put, [counters(G0), cerl:abstract(Ix), Val]),
                seq(Rest, G1, Exit));
 
 %%% ------------------------------------------------------------------ calls ---
@@ -2449,6 +2471,10 @@ target(_, _) -> return.
 
 call_op(F, Args) ->
     cerl:c_call(cerl:c_atom(wasm_exec), cerl:c_atom(F), Args).
+
+%% The instance's counter array, which holds the slots; see `wasm_global'.
+counters(#g{inst = Inst}) ->
+    bif(element, [cerl:abstract(#inst.version), Inst]).
 
 %% The effective address of an access, inline.
 %%

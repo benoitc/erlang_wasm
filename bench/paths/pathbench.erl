@@ -118,24 +118,30 @@ run(memory) ->
 
 %%% ------------------------------------------------ store mutation ---
 %%
-%% A trap has to leave behind everything the computation did to the store, so
-%% every mutation is checkpointed. `global.set` is the one that matters: real
-%% compiler output moves a shadow stack pointer through a mutable global on
-%% nearly every function entry and exit.
+%% A trap has to leave behind everything the computation did to the store.
+%% `global.set` is the mutation that matters: real compiler output moves a
+%% shadow stack pointer through a mutable global on nearly every function entry
+%% and exit. A mutable integer global no other module sees, as here, is written
+%% in place; any other is checkpointed on every write.
 run(global_set) ->
-    Wat = ~"(module (global $g (mut i32) (i32.const 0))
-              (func (export \"f\") (param i32) (result i32)
-                (local $i i32)
-                (block $done (loop $l
-                  (br_if $done (i32.ge_u (local.get $i) (local.get 0)))
-                  (global.set $g (local.get $i))
-                  (local.set $i (i32.add (local.get $i) (i32.const 1)))
-                  (br $l)))
-                (global.get $g)))",
-    {ok, P} = wasm_wat:module(Wat),
-    {ok, M} = wasm_validate:module(P),
-    {ok, I} = wasm:instantiate(M, #{}),
+    {ok, I} = wasm:instantiate(set_loop(), #{}),
     bench("global.set-x1000", 2000, fun() -> wasm:call(I, ~"f", [1000]) end);
+run(global_set_compiled) ->
+    I = compiled(set_loop()),
+    bench("global.set-compiled-x1000", 20000,
+          fun() -> wasm:call(I, ~"f", [1000]) end),
+    entered(I);
+%% A thousand calls to a function that does what a Rust or C function with a
+%% stack frame does: read the stack pointer, move it down, store into the
+%% frame, move it back.
+run(sp_frame) ->
+    {ok, I} = wasm:instantiate(sp_frames(), #{}),
+    bench("sp-frame-x1000", 1000, fun() -> wasm:call(I, ~"f", [1000]) end);
+run(sp_frame_compiled) ->
+    I = compiled(sp_frames()),
+    bench("sp-frame-compiled-x1000", 10000,
+          fun() -> wasm:call(I, ~"f", [1000]) end),
+    entered(I);
 
 %%% ---------------------------------------------------- object store ---
 %%
@@ -288,3 +294,51 @@ foreign_pair(UserOpts) ->
     {ok, T} = wasm:extern(O, ~"t"),
     {ok, U} = wasm:instantiate(User, #{{~"o", ~"t"} => T}, UserOpts),
     {O, U}.
+
+%% A loop of `global.set' on a mutable i32 global no other module sees.
+set_loop() ->
+    wat(~"(module (global $g (mut i32) (i32.const 0))
+        (func (export \"f\") (param i32) (result i32)
+          (local $i i32)
+          (block $done (loop $l
+            (br_if $done (i32.ge_u (local.get $i) (local.get 0)))
+            (global.set $g (local.get $i))
+            (local.set $i (i32.add (local.get $i) (i32.const 1)))
+            (br $l)))
+          (global.get $g)))").
+
+%% A loop of calls to a function with a 16-byte stack frame.
+sp_frames() ->
+    wat(~"(module (memory 1)
+        (global $sp (mut i32) (i32.const 65536))
+        (func $frame (param i32)
+          (local $fp i32)
+          (global.set $sp
+            (local.tee $fp (i32.sub (global.get $sp) (i32.const 16))))
+          (i32.store (local.get $fp) (local.get 0))
+          (global.set $sp (i32.add (local.get $fp) (i32.const 16))))
+        (func (export \"f\") (param i32) (result i32)
+          (local $i i32)
+          (block $done (loop $l
+            (br_if $done (i32.ge_u (local.get $i) (local.get 0)))
+            (call $frame (local.get $i))
+            (local.set $i (i32.add (local.get $i) (i32.const 1)))
+            (br $l)))
+          (global.get $sp)))").
+
+wat(Wat) ->
+    {ok, P} = wasm_wat:module(Wat), {ok, M} = wasm_validate:module(P), M.
+
+%% An instance whose every function is compiled before the arm times it.
+compiled(M) ->
+    {ok, I} = wasm:instantiate(M, #{}, #{compile => true, compile_whole => true,
+                                         compile_sync => true,
+                                         compile_after => 1}),
+    _ = wasm:call(I, ~"f", [1]),
+    put(entered, maps:get(entered, wasm_jit:counts())),
+    I.
+
+%% Otherwise the arm timed the interpreter and says nothing.
+entered(I) ->
+    true = maps:get(entered, wasm_jit:counts()) > get(entered),
+    ok = wasm:destroy(I).

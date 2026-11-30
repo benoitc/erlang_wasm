@@ -305,9 +305,12 @@ tiers and checks that the compiled run entered compiled code.
 **A mutable global that is imported or exported costs more to use.** Another
 module can see it, so it is stored as a shared cell instead of a plain value,
 and compiled code reads and writes it through a table lookup: a read costs
-about 25 ns where a plain global costs under 2. A guest that touches one on
-every call, such as a compiler's stack pointer, pays that each time. If you
-control the module, leave a global unexported unless another module needs it.
+about 25 ns where an immutable global, a plain value, costs under 2. A guest
+that touches one on every call, such as a compiler's stack pointer, pays that
+each time. If you control the module, leave a global unexported unless another
+module needs it. A mutable i32 or i64 global that no other module sees, which
+is where a Rust or C guest keeps its stack pointer, is written in place in the
+instance, so changing it copies nothing.
 
 **Only the hot set is compiled.** For QuickJS that is 223 of its 1,666
 functions, about 23 seconds of one core in the background. The hot set is

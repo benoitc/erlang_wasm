@@ -117,6 +117,7 @@ context(#module{types = Types, imports = Imports, funcs = Funcs, tables = Tables
         n_imported_mems = length(ImportedMems),
         refs    = declared_refs(M),
         shared_globals = shared_globals(M),
+        slot_globals = slot_globals(M),
         shared_mems = shared_mems(M),
         table_candidates = table_candidates(M)
     }.
@@ -230,6 +231,23 @@ shared_globals(#module{imports = Imports, globals = Globals,
     maps:from_keys(
       [I || {I, #globaltype{mut = var}} <- lists:enumerate(0, Types), I < NImported orelse maps:is_key(I, Exported)],
       true).
+
+%% The mutable integer globals no other module can observe, each numbered by
+%% its place among them: defined here, not exported, i32 or i64. A Rust or C
+%% guest's stack pointer is one. Each is held in a slot of the instance's
+%% counter array and written in place, so a `global.set' copies nothing and a
+%% trap has nothing to lose; `wasm_global' says why.
+slot_globals(#module{imports = Imports, globals = Globals,
+                     exports = Exports}) ->
+    NImported = length([1 || #import{desc = {global, _}} <- Imports]),
+    Exported = maps:from_keys([I || #export{desc = {global, I}} <- Exports],
+                              true),
+    Slots = [NImported + I
+             || {I, #global{type = #globaltype{mut = var, valtype = T}}}
+                    <- lists:enumerate(0, Globals),
+                T =:= i32 orelse T =:= i64,
+                not maps:is_key(NImported + I, Exported)],
+    maps:from_list(lists:zip(Slots, lists:seq(0, length(Slots) - 1))).
 
 %% Functions that `ref.func' may name.
 %%

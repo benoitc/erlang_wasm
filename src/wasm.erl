@@ -905,13 +905,11 @@ roots_of(View) ->
 roots_of(Elems, Mut) ->
     global_roots(Mut) ++ table_roots(Mut) ++ elem_roots(Elems, Mut).
 
-%% A mutable global holds its value in a shared cell, so the reference has to be
-%% read through it rather than taken from the tuple slot.
+%% A mutable global may hold its value in a shared cell, so the reference has
+%% to be read through it rather than taken from the tuple slot. A slot holds
+%% an integer, never a reference, and is read the same way.
 global_roots(#mut{globals = Globals}) ->
-    [case wasm_global:is_global(G) of
-         true -> wasm_global:get(G);
-         false -> G
-     end || G <- tuple_to_list(Globals)].
+    [wasm_global:value(G) || G <- tuple_to_list(Globals)].
 
 table_roots(#mut{tables = Tables}) ->
     lists:append([wasm_table:to_list(T) || T <- tuple_to_list(Tables)]).

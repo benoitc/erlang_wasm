@@ -78,7 +78,7 @@ into one application.
 | `wasm_exec` | the interpreter | internal |
 | `wasm_memory` | linear memory backed by chunked `atomics` arrays | internal; `new/1` supported |
 | `wasm_table` | tables, with reference semantics | internal |
-| `wasm_global` | mutable globals that two instances can share | internal |
+| `wasm_global` | mutable globals kept outside an instance's state: cells two instances share, and slots for integer globals nothing else sees | internal |
 | `wasm_heap` | the garbage-collected object store | internal |
 | `wasm_keeper` | the authority on who still holds a shared resource | internal |
 | `wasm_wait` | `memory.atomic.wait` and `memory.atomic.notify` | internal |

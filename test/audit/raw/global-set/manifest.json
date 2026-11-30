@@ -1,0 +1,53 @@
+{
+ "base": {
+  "tree": "/Users/benoitc/bench-shared/gs/ew-base",
+  "commit": "721cb31f0ce83ab2c4f49a6434c7c4e14c4d2bcf",
+  "src_sha256": "284c1191c2002f91dab1862966801472d061c34494926e6af14355588c34855d",
+  "abi": 20,
+  "harness": "/Users/benoitc/bench-shared/gs/harness-ew-base",
+  "harness_sha256": {
+   "benchlib.erl": "80222c2505530f8634cbb01dcd578f68375eeab05664978e3519d05a6172c717",
+   "pathbench.erl": "b3b309858decf32999d627f7ff08ea2ace0cb7539f3ddb42f3195c66a2732195",
+   "realbench.erl": "97c3302e1ff6164600090ce9bbcf1e9dd5d684fe8f3307ea2c044dc4bc632691",
+   "perinstr.erl": "f5f600f6d07b456d831d945f8834be9e805204ec5ffd5d537b028b36e0a6c919",
+   "allocwords.erl": "e085a9e6ed4ce4b76580757a98bfebd6b57f8f9a8eaaa2e1a6d555fb8d5fcfb9",
+   "qjsunit.erl": "434c5d778bf58d55ff09cf9a583233f660d17ed6f6e33f8828a97c20cba86385"
+  },
+  "lib": "/Users/benoitc/bench-shared/gs/lib-ew-base",
+  "data": "/Users/benoitc/bench-shared/gs/redb-ew-base",
+  "qjs_unit": "/Users/benoitc/bench-shared/gs/qjs-base.unit"
+ },
+ "change": {
+  "tree": "/Users/benoitc/bench-shared/gs/ew-change",
+  "commit": "02c6210d4fc750134f19e006d9aff58101661147",
+  "src_sha256": "1c55a3496bd266084f89578e89b155d07360d25ada76a5f28ceb08ebfc92956a",
+  "abi": 21,
+  "harness": "/Users/benoitc/bench-shared/gs/harness-ew-change",
+  "harness_sha256": {
+   "benchlib.erl": "80222c2505530f8634cbb01dcd578f68375eeab05664978e3519d05a6172c717",
+   "pathbench.erl": "b3b309858decf32999d627f7ff08ea2ace0cb7539f3ddb42f3195c66a2732195",
+   "realbench.erl": "97c3302e1ff6164600090ce9bbcf1e9dd5d684fe8f3307ea2c044dc4bc632691",
+   "perinstr.erl": "f5f600f6d07b456d831d945f8834be9e805204ec5ffd5d537b028b36e0a6c919",
+   "allocwords.erl": "e085a9e6ed4ce4b76580757a98bfebd6b57f8f9a8eaaa2e1a6d555fb8d5fcfb9",
+   "qjsunit.erl": "434c5d778bf58d55ff09cf9a583233f660d17ed6f6e33f8828a97c20cba86385"
+  },
+  "lib": "/Users/benoitc/bench-shared/gs/lib-ew-change",
+  "data": "/Users/benoitc/bench-shared/gs/redb-ew-change",
+  "qjs_unit": "/Users/benoitc/bench-shared/gs/qjs-change.unit"
+ },
+ "qjs_units": {
+  "base": "#{functions => 223, info => #{compiled => 223,left_out => 0}, mode => \"build\",beam_bytes => 12765492,cold_ms => 93839, precompile_ms => 85601}.",
+  "change": "#{functions => 223, info => #{compiled => 223,left_out => 0}, mode => \"unit\",beam_bytes => 12766448,precompile_ms => 93130}."
+ },
+ "machine": "Darwin mini01 27.0.0 Darwin Kernel Version 27.0.0: Tue Aug 11 21:06:40 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T6050 arm64",
+ "otp": "29",
+ "diff": "include/wasm_exec.hrl     | 12 ++++++++-\n include/wasm_validate.hrl |  5 ++++\n src/wasm.erl              | 10 +++----\n src/wasm_core.erl         | 26 ++++++++++++++++++\n src/wasm_exec.erl         | 20 +++++++-------\n src/wasm_global.erl       | 68 ++++++++++++++++++++++++++++++++++++++++++-----\n src/wasm_instance.erl     | 55 +++++++++++++++++++++++++-------------\n src/wasm_jit.erl          |  8 +++++-\n src/wasm_snapshot.erl     | 19 +++++++------\n src/wasm_validate.erl     | 18 +++++++++++++\n 10 files changed, 190 insertions(+), 51 deletions(-)",
+ "ws": "/Users/benoitc/wasm_storage",
+ "ws_commit": "not a git checkout",
+ "guest_sha256": "4cac62e661b5590b2586f0d9972f3855c9158ee5c9a25c21226325e98fa7b48b",
+ "qjs": "/Users/benoitc/bench-shared/percommit/qjs.wasm",
+ "qjs_sha256": "b8451261a244b7bc62ae95acb43882044aed2f3d5f08355889252b418ec89231",
+ "pristine": "/Users/benoitc/bench-shared/gs/trace.redb.pristine",
+ "set_up": "2026-11-30 09:31:06",
+ "rerun_of_interpreter_arms": "02c6210d4fc750134f19e006d9aff58101661147"
+}

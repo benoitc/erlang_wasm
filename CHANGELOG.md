@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
 
 You can read a component's exports and imports, with their types, without
 running it, and a call now refuses an argument that does not fit its type

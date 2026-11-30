@@ -114,6 +114,34 @@ clang --target=wasm32 -O2 -nostdlib -Wl,--no-entry -Wl,--export-dynamic \
 `scripts/build-native-fixture.sh` does this. It is enough for code that only
 computes over linear memory.
 
+## Build with TinyGo
+
+TinyGo builds a component for WASI 0.2 directly. Write each export with
+`//go:wasmexport`, describe them in a WIT world, and build against it:
+
+```sh
+tinygo build -target=wasip2 -scheduler=none \
+    --wit-package ./wit --wit-world calculator -o calculator.wasm .
+```
+
+`test/fixtures/tinygo/` is a complete example, and
+`scripts/build-tinygo-fixture.sh` builds it with TinyGo 0.44.0. TinyGo sets
+up its runtime in `_initialize`, which the component runs when it is
+instantiated.
+
+**Choose the scheduler.** By default TinyGo includes a goroutine scheduler,
+and each call to an export starts a goroutine and runs the scheduler until it
+is done: about 300,000 steps of the interpreter on every call, none of them
+in your code. In this runtime that costs a call about 4.1 ms interpreted and
+0.8 ms compiled,
+where the same export built with `-scheduler=none` takes under half a
+microsecond, and a new instance takes 8.5 ms instead of 0.2 ms
+(`test/audit/PERF.md`, "TinyGo's scheduler on every call"). Build with
+`-scheduler=none` unless your guest starts goroutines; if it does, TinyGo
+refuses to build it with "attempted to start a goroutine without a
+scheduler", so you cannot get this wrong silently. A guest that needs
+goroutines keeps the default and should run compiled.
+
 ## Give the guest a memory that cannot grow
 
 Compiled code reaches a guest's memory faster when that memory can never

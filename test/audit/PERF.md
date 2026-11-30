@@ -153,6 +153,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [Checking every lift, at no cost to preparation (2026-11-18)](#checking-every-lift-at-no-cost-to-preparation-2026-11-18)
 - [Preparing a component with one graph parse (2026-11-18)](#preparing-a-component-with-one-graph-parse-2026-11-18)
 - [Linking a component that embeds an interpreter (2026-11-30)](#linking-a-component-that-embeds-an-interpreter-2026-11-30)
+- [TinyGo's scheduler on every call (2026-11-30)](#tinygos-scheduler-on-every-call-2026-11-30)
 
 **The design**
 
@@ -12196,3 +12197,42 @@ rules, a null set and six pairs per ordering, gave null **1.000 / 1.011** and
 change **1.003 / 0.997** (49.00 against 48.99 us), and none of its 48 runs,
 base or change, fell under 46 us. The gate is not changed by it; both runs
 are recorded here.
+
+## TinyGo's scheduler on every call (2026-11-30)
+
+**The question.** A TinyGo component built with TinyGo's default goroutine
+scheduler answered a call in milliseconds, where the same export takes under
+a microsecond without it. Is the time the runtime's, or the guest's?
+
+**The guest's.** Every `//go:wasmexport` wrapper starts a goroutine for the
+call and runs TinyGo's scheduler until it is done
+(`$(tinygo env TINYGOROOT)/src/runtime/runtime_wasmentry.go`,
+`wasmExportRun`). Over 10 calls of `add` on one instance, interpreted, the
+interpreter's main step ran 3,077,470 times, about 300,000 a call, through
+76,582 guest function calls, and `wasm_memory:load/3` and `store/4` ran
+545,075 times; with every import of
+`wasi_preview2:command/1` wrapped and counted, no host import was called
+(`profile.txt`). The runtime spends the time running the scheduler's own
+code, and the compiled tier is the lever it has.
+
+**Measured.** A Mac mini, Apple M5 Pro, OTP 29.1.3, erlang_wasm `main`
+(`020b98a`), load at most 0.8. Two builds of `test/fixtures/tinygo/` with
+TinyGo 0.44.0: the committed one (default scheduler, 28,012 bytes) and the
+same with `-scheduler=none` (12,607 bytes). `tgbench` prepares the component
+once, gives the median of 20 instantiations and the median of 20 batches of
+50 calls to `add` on one instance; with `compile => true` it waits for the
+tier first. Five rounds, a fresh VM per run, the three modes in turn.
+
+| build and mode | instantiate | one call |
+| --- | ---: | ---: |
+| default scheduler, interpreted | 8.40 to 8.67 ms | 4.13 to 4.18 ms |
+| default scheduler, compiled (61 functions) | 8.49 to 8.76 ms | 0.80 to 0.81 ms |
+| `-scheduler=none`, interpreted | 0.18 to 0.20 ms | 0.42 to 0.46 us |
+
+Compiling makes a call 5.2 times faster and leaves instantiation as it was,
+since `_initialize` runs before any compile. Without the scheduler a call is
+about 9,000 times cheaper than with it interpreted. `docs/guests.md` says to
+build with `-scheduler=none` unless the guest starts goroutines; TinyGo
+refuses to build a `go` statement then, with "attempted to start a goroutine
+without a scheduler". Raw files: `test/audit/raw/tinygo-scheduler/`
+(`tgbench.erl`, `run.sh`, `results.txt`, `profile.txt`).

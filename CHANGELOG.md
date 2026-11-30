@@ -22,6 +22,11 @@
   of waiting for an instance to be destroyed. A destroy after the first one
   also publishes what the published bodies lack, so a guest that started
   after a short-lived one no longer prepares the rest on its own heap.
+- **New: how to build a guest with TinyGo, and what its scheduler costs.**
+  TinyGo's default goroutine scheduler runs on every call to an export: a
+  call takes about 4 ms interpreted and 0.8 ms compiled, against under a
+  microsecond when the guest is built with `-scheduler=none`. The guide to
+  producing guests shows the build and says when to drop the scheduler.
 - **New: `WASM_NIF=off` builds without the optional file NIF**, whatever
   the machine has, and the runtime then uses its pure Erlang file resolver.
   The step that builds the NIF, a POSIX shell script, now runs only on

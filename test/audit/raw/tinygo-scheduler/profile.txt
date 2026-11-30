@@ -1,0 +1,28 @@
+tprof call_time over 10 `add' calls on one instance of the default-scheduler
+build, interpreted, after one warm-up call (development machine, under load,
+so the times are not the point: the counts are). No host import was called
+during the 10 calls (every import of wasi_preview2:command/1 wrapped and
+counted).
+
+FUNCTION                                     CALLS  TIME (us)  PER CALL  [    %]
+wasm_exec:run1/4                           3077470     197817      0.06  [20.19]
+wasm_exec:run/3                            1980227      83575      0.04  [ 8.53]
+wasm_exec:run2/5                            985996      80926      0.08  [ 8.26]
+wasm_num:wrap_s32/1                        2047442      65398      0.03  [ 6.68]
+wasm_exec:i32_binop/3                      1624068      63618      0.04  [ 6.49]
+wasm_exec:mem_op/5                          344697      58129      0.17  [ 5.93]
+wasm_memory:load/3                          420773      57497      0.14  [ 5.87]
+wasm_exec:op_kind/1                        1331420      44831      0.03  [ 4.58]
+atomics:get/2                              1103868      40500      0.04  [ 4.13]
+erlang:setelement/3                         984423      39609      0.04  [ 4.04]
+wasm_num:to_u32/1                           883971      27605      0.03  [ 2.82]
+wasm_memory:store/4                         124302      27104      0.22  [ 2.77]
+wasm_exec:spill1/4                          618191      21272      0.03  [ 2.17]
+wasm_exec:branch/3                          152706      19281      0.13  [ 1.97]
+wasm_memory:chunk/2                         546044      17479      0.03  [ 1.78]
+wasm_exec:unsigned/2                        344817      11048      0.03  [ 1.13]
+wasm_exec:load_spec/1                       344697      10634      0.03  [ 1.09]
+atomics:put/3                               210029       7904      0.04  [ 0.81]
+wasm_exec:interpreted_call/4                 76582       7388      0.10  [ 0.75]
+wasm_exec:charge/2                          227716       7337      0.03  [ 0.75]
+wasm_exec:leave/2                            76592       7320      0.10  [ 0.75]

@@ -244,6 +244,12 @@ the helper; the hits; and an `apply` for every other case.
 - At `baseline` the site compares against the first entry only, because
   picking an entry binds two values at once and `baseline` has the compiler
   defect described in the next section.
+- At `full` too, one kind of load compares against the first entry only: a
+  load whose cache some paths after it use and others do not. It answers a
+  tuple, as every access does at `baseline`, and `cached/9` in `wasm_core`
+  takes the one-entry site with the tuple, not with the quality. Such loads
+  are few; how often they run, and whether they should test both entries,
+  has not been measured.
 
 The `apply` calls a function of the generated module. There is one such
 function for each access shape the module uses, built by `wasm_core`'s
@@ -251,8 +257,9 @@ private `miss_fn/1`:
 
 - It holds the second entry's hit, which swaps the two entries, the bounds
   test, the page table, the growth chunks, the read of an untouched image
-  page and the call to the helper. At `full` an access reaches it only when
-  neither entry holds its page, so its second-entry hit serves `baseline`.
+  page and the call to the helper. At `full` an access that tests both
+  entries reaches it only when neither holds its page, so its second-entry
+  hit serves `baseline` and the loads above that test one.
 - It takes the state, the address, the value for a store, the six cache
   values and the block's shift, and returns
   `{Result, P1, A1, B1, P2, A2, B2}` on every path.

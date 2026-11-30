@@ -41,6 +41,14 @@ wasm-tools component embed "$dir/actor/actor.wit" --world fixture \
   "$dir/actor/actor.wat" -o "$tmp/actor.core.wasm"
 wasm-tools component new "$tmp/actor.core.wasm" -o "$dir/actor.component.wasm"
 wasm-tools validate --features all "$dir/actor.component.wasm"
+
+# The reactorinit fixture, made the same way: the core exports `_initialize',
+# so `component new' adds the core whose start function calls it.
+wasm-tools component embed "$dir/reactorinit/reactorinit.wit" --world fixture \
+  "$dir/reactorinit/reactorinit.wat" -o "$tmp/reactorinit.core.wasm"
+wasm-tools component new "$tmp/reactorinit.core.wasm" \
+  -o "$dir/reactorinit.component.wasm"
+wasm-tools validate --features all "$dir/reactorinit.component.wasm"
 rm -rf "$tmp"
 
 tag="$(sed -n 's/^tag="\(.*\)"$/\1/p' "$here/scripts/build-wasmtime-p2.sh")"

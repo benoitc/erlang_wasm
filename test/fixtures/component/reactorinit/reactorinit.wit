@@ -1,0 +1,7 @@
+// The world of the reactorinit fixture, for wasm_component_link_SUITE: one
+// export that says how many times the guest's `_initialize` ran.
+package test:reactorinit;
+
+world fixture {
+    export initialized: func() -> u32;
+}

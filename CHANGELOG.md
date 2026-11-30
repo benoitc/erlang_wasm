@@ -4,6 +4,14 @@
 
 ### Changes
 
+- **Fixed: a component whose guest sets itself up in `_initialize` ran
+  without that set-up.** A toolchain that makes a component from a reactor
+  module calls the module's `_initialize` from a small core of its own when
+  the component is instantiated. The runtime did not build that core when
+  every export came from the main one, so the set-up never ran, and a
+  component built by TinyGo, whose runtime starts there, failed on every
+  call. The set-up now runs in every instance, and a TinyGo 0.44 component
+  answers as it does in wasmtime.
 - **New: how to give a guest the memory compiled code reaches fastest.** A
   memory that cannot grow, of a power of two from 2 MiB to 4 GiB, is kept in
   one piece, but toolchains give a memory that grows. The guide to producing

@@ -26,7 +26,8 @@ A component whose entry core imports only WASI (every program we build) stays on
 this single-core path. When the entry core imports from *another* core,
 `wasm_component_link` reads the core-instance graph and wires those imports from
 the other cores' exports; `instantiate/3` keeps every built core in `cores` so
-`destroy/1` frees them all.
+`destroy/1` frees them all. It builds every core too when another core has a
+start function, as the one that calls a reactor's `_initialize` does.
 
 A component with no top-level core, such as one `wac` composed from nested
 components, is instantiated component by component and its exports dispatched
@@ -365,15 +366,20 @@ derive(#{core := Core} = Decoded, Parsed, Types) ->
             Pre
     end.
 
-%% Whether every export resolves on the entry core, so it alone is built: read
-%% from the bytes, so a prepared component reads it once.
+%% Whether the entry core alone is built: every export resolves on it, and no
+%% other core runs a start function when it is built, as the one that calls a
+%% reactor's `_initialize' does. Read from the bytes, so a prepared component
+%% reads it once.
 on_entry(#{sec := Sec} = Decoded) ->
     on_entry(Decoded, wasm_component_link:parsed(Sec)).
 
 on_entry(#{core := Core} = Decoded, Parsed) ->
+    EntryIdx = maps:get(entry_idx, Decoded, 0),
     length(maps:get(cores, Decoded, [Core])) =:= 1
-        orelse wasm_component_link:exports_resolve_on_entry(
-                 Parsed, maps:get(entry_idx, Decoded, 0), Core).
+        orelse (wasm_component_link:exports_resolve_on_entry(Parsed, EntryIdx,
+                                                             Core)
+                andalso not wasm_component_link:starts_off_entry(Parsed,
+                                                                 EntryIdx)).
 
 %% Only the async built-ins read the type space (an element or result type by
 %% index), and walking it is not free: a component with none skips it.

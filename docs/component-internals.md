@@ -57,13 +57,21 @@ A component has one of three shapes, and each shape has its own path through
 
 | Shape | Recognised by | Path |
 | --- | --- | --- |
-| single core | one core, or every export lifts from the largest core and the host covers its imports | `start`: one `wasm:instantiate/3` |
-| linked cores | the entry core imports from another core, or an export lifts from a core other than the largest | `link_in`, then `wasm_component_link:link/4` |
+| single core | one core, or every export lifts from the largest core, the host covers its imports and no other core has a start function | `start`: one `wasm:instantiate/3` |
+| linked cores | the entry core imports from another core, an export lifts from a core other than the largest, or another core has a start function | `link_in`, then `wasm_component_link:link/4` |
 | composed | no top-level core (nested components, as `wac` emits) | `instantiate_composed` |
 
 The entry core is the largest core, because a resource or WASI component
 puts smaller shim and adapter cores next to the guest. If two cores have the
 same size, the first one wins, so the choice is always the same.
+
+A start function in another core is code that must run when the component is
+built. `wasm-tools component new` makes one for a reactor that exports
+`_initialize`: a small core whose start function calls it. TinyGo sets up its
+runtime in `_initialize`, and without that core every export of a TinyGo
+component traps; a wasi-sdk C or C++ reactor runs its static constructors
+there. So such a component takes the linked path, even when every export
+lifts from the entry core.
 
 The decision, with the private functions that make it:
 
@@ -82,7 +90,8 @@ The decision, with the private functions that make it:
      |
      |-- every import resolved, and on_entry? -- yes --> start
      |     on_entry: one core, or every export             one core,
-     |     resolves on the entry core                      wasm:instantiate/3
+     |     resolves on the entry core and no other         wasm:instantiate/3
+     |     core has a start function
      no
      |
   link_in --> wasm_component_link:link/4   every core, one shared store

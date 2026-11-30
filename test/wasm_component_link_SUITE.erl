@@ -10,6 +10,12 @@ to another core's export runs it. This suite pins that: the entry returns the
 value it got across the core boundary, every core is freed on destroy, a link that
 fails partway frees the cores it had already built, and destroy closes the host
 resources an instance still holds.
+
+`reactorinit` is a reactor made a component as a toolchain makes one: its
+`_initialize` is called by the start function of a second, small core. Its
+export lifts from the entry core and it imports nothing, so building the entry
+alone would answer every call; this suite pins that the other core is built
+too, so `_initialize` runs once in every instance.
 """.
 
 -compile([export_all, nowarn_export_all]).
@@ -30,7 +36,8 @@ all() ->
      an_instance_sort_alias_is_parsed,
      a_non_utf8_string_encoding_is_accepted,
      destroy_closes_host_resources_and_clears_the_tables,
-     a_host_function_holding_a_large_term_links_as_fast].
+     a_host_function_holding_a_large_term_links_as_fast,
+     a_start_function_in_another_core_runs].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -237,6 +244,23 @@ a_host_function_holding_a_large_term_links_as_fast(_Config) ->
     Big = link_ms(Bin, binary:copy(<<7>>, 128 * 1024 * 1024)),
     ct:pal("linking with a small term ~b ms, with 128 MiB ~b ms", [Small, Big]),
     ?assert(Big < Small + 1000).
+
+%% `wasm-tools component new' calls a reactor's `_initialize' from the start
+%% function of a core of its own, and TinyGo's runtime is set up there. The
+%% entry core imports nothing and its export lifts from it, so the single-core
+%% path built it alone and the start function never ran: TinyGo's exports all
+%% trapped. Fail-first: `initialized' answered 0. From the bytes and from a
+%% prepared component, which reads the path from what `prepare/1' derived.
+a_start_function_in_another_core_runs(_Config) ->
+    Bin = read(fixture("reactorinit.component.wasm")),
+    {ok, Prepared} = wasm_component:prepare(Bin),
+    lists:foreach(
+      fun(Comp) ->
+              {ok, Inst} = wasm_component:instantiate(Comp, #{}),
+              ?assertEqual({ok, 1}, wasm_component:call(Inst, ~"initialized",
+                                                        {[], u32}, [])),
+              ok = wasm_component:destroy(Inst)
+      end, [Bin, Prepared, Prepared]).
 
 link_ms(Bin, Held) ->
     Host = wasm_component:import_fun(

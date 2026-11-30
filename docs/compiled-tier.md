@@ -554,6 +554,7 @@ restored memory uses. One load at address `A`, in page `P`:
   the access, inline in the compiled function
     crosses two words? -------------yes---> wasm_exec:load_at, slow path
     P is the first cached page? ---yes---> read it, done
+    P is the second cached page? --yes---> read it, done (at full only)
         | no
         v
   a helper function inside the compiled module
@@ -567,8 +568,11 @@ restored memory uses. One load at address `A`, in page `P`:
     written ----------------------> read the private copy, cache it
 ```
 
-A hit costs one comparison. A write to a page that was never written goes to
-the slow path, which first makes a private copy of the page. [Memory](memory.md)
+A hit costs one comparison, or two on the second page. At the default
+quality, `full`, the access itself tests both cached pages. At `baseline` it
+tests the first only, and a hit on the second goes through the helper, which
+swaps the two. A write to a page that was never written goes to the slow
+path, which first makes a private copy of the page. [Memory](memory.md)
 describes the page table, and
 [Compiled tier internals](compiled-tier-internals.md#the-translation-cache)
 the cache.
@@ -583,8 +587,10 @@ the cache.
   faster and another not faster at all.
 - **A restored memory costs compiled code a lookup** when the two-page cache
   misses. A memory that was not restored pays one comparison.
-- **A memory access compiles to one comparison and a call.** Putting the
-  whole lookup at every access instead made the code more than twice as big
+- **A memory access compiles to its hits and a call.** The tests for the
+  cached pages are at the access, and everything else is one call to a
+  helper function in the module. Putting the whole lookup at every access
+  instead made the code more than twice as big
   and the compile four times slower; `test/audit/PERF.md`, "The miss path out
   of line", has the numbers.
 - **Generated code carries a format version, the ABI.** A release that

@@ -224,8 +224,8 @@ like ordinary Erlang code, so a guest in an infinite loop does not stop other
 processes from running. The tables, how they were taken, and what adding
 garbage collection support cost code that does not use it, are in
 `test/audit/PERF.md`, section "The feature page's benchmarks (from
-docs/features.md)". [Tuning a worker host](tuning.md) is about the costs a
-worker host sees.
+docs/features.md)". [Tuning](tuning.md) is about the costs a worker host,
+or a process that calls a busy guest, sees.
 
 ## WASI preview 1
 

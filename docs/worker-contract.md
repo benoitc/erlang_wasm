@@ -293,7 +293,7 @@ Notes:
 - **A default goes through the same checks** as a value from the caller. If
   it does not fit under the worker's `max_heap_words`, the worker logs it as
   the adapter's default and does not apply it.
-- **Only set a number you measured.** [Tuning a worker host](tuning.md)
+- **Only set a number you measured.** [Tuning](tuning.md)
   shows how to find the knee: the point after which a larger floor stops
   helping. A floor above it costs time. A capture floor can also kill a
   capture that fits without it, under the same maximum heap: CPython's

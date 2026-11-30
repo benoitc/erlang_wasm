@@ -8,7 +8,10 @@ the cause is garbage collection in the process the kernel starts for each
 request, and one worker option fixes it.
 
 **Do you need this?** Yes, when a request costs much more than the same work
-measured alone. No, until something is measurably slow.
+measured alone. No, until something is measurably slow. The heap floor
+matters to any process of yours that calls a busy compiled guest, not only
+to a worker: see [Give a floor to any process that calls a busy
+guest](#give-a-floor-to-any-process-that-calls-a-busy-guest).
 
 The numbers behind this page are in `test/audit/PERF.md`, section "The
 tuning guide's measurements (from docs/tuning.md)", and in the sections of
@@ -133,6 +136,35 @@ from about 92 s to 17 s. It applies only when a capture really happens, not
 to a worker that loads its image from `snapshot_dir`. No shipped adapter sets
 one, because it needs a larger `max_heap_words` too, as [Python](python.md)
 shows.
+
+## Give a floor to any process that calls a busy guest
+
+A heap floor is not only for script workers. Any process of yours that calls
+a compiled guest doing real work, a storage engine for example, has the same
+problem as the runner: it keeps little on its own heap, so the collector
+gives it 233 words and then collects over and over while the guest runs.
+Start that process with a floor:
+
+```erlang
+Pid = spawn_opt(fun() -> serve(Instance) end, [{min_heap_size, 262_144}]).
+```
+
+For a process that is already running, `process_flag(min_heap_size, Words)`
+sets the floor from its next collection on.
+
+On the redb database guest, measured by wasm_storage on its own caller
+process:
+
+| floor of the caller, words | random get | durable commit |
+| ---: | ---: | ---: |
+| none (233) | 58.5 us | 2,182 to 2,344 us |
+| 262,144 | 46.0 us | 1,732 us |
+| 1,048,576 | 42.6 us | 1,740 us |
+
+Without a floor, one durable commit ran 86 to 105 collections, a third of
+them full sweeps. A larger `min_bin_vheap_size` changed nothing, so what the
+guest leaves behind is ordinary terms, not binaries. Sweep the floor as for
+the runner: include none, go past the knee, take the knee.
 
 ## Leave the emulator's heap flags alone
 

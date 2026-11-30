@@ -9665,6 +9665,25 @@ Sweep, take the knee, and stop. Two rules, learned from mistakes:
 - **Go past the knee.** Otherwise you cannot tell where the time stops
   falling, and you may pick a value that is already too large.
 
+### Give a floor to any process that calls a busy guest
+
+Added 2026-11-30. These numbers are wasm_storage's, not this repository's:
+its redb guest (sha256 `4cac62e6...`) on erlang_wasm 0.14.0, full-quality
+compiled tier, a 100,000-key database of 1 KiB values and a 16 MiB cache, on
+the Mac mini, through `wasm_storage/benchmarks/wasm_redb_trace.erl` in `gc`
+mode, which runs reads and commits in a process spawned with each heap
+setting and counts its collections (`wasm_storage/benchmarks/results/`,
+2026-11-29 and 2026-11-30).
+
+| `min_heap_size` of the caller | random get | durable commit |
+| --- | ---: | ---: |
+| default, 233 words | 58.5 us | 2,182 to 2,344 us |
+| 262,144 words | 46.0 us | 1,732 us |
+| 1,048,576 words | 42.6 us | 1,740 us |
+
+With the default, one durable commit ran 86 to 105 collections, a third of
+them full sweeps. A larger `min_bin_vheap_size` changed nothing.
+
 ### Give the capture a floor as well
 
 This is the same setting for the process that runs a snapshot capture. For a

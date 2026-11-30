@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **New: how to give a guest the memory compiled code reaches fastest.** A
+  memory that cannot grow, of a power of two from 2 MiB to 4 GiB, is kept in
+  one piece, but toolchains give a memory that grows. The guide to producing
+  guests now gives the link flags for C, C++ and Rust, how to check a module,
+  and what it costs; an emulator linked this way ran in 0.86 to 0.89 of the
+  time. Its C examples now use `--target=wasm32-wasip1`, which wasi-sdk 34
+  requires.
+- **The compiled tier's guide says what set-up calls do.** The calls that set
+  up a reactor, such as `_initialize` and `init`, count toward
+  `compile_after`, and the tier chooses what to compile once, from what has
+  run by then. A guest that runs other functions later keeps them
+  interpreted for the life of the instance; the guide says to build a unit
+  file for such a guest.
+- **`bench/paths/coverage.erl` reads any module and names the large
+  functions.** It used to fail on a module with host imports of its own; it
+  now gives each a stub. It also lists the largest functions with their
+  index, size, locals and whether they compile, which is how you find the
+  one function that stays interpreted. The command in the guide is fixed:
+  it now puts the runtime's dependencies on the path.
+- **The compiled tier's guide tells C and C++ authors how to keep a guest
+  that uses `setjmp` or `try` compiled.** The function that catches stays
+  interpreted, so keep it small and call the hot loop from it. Link with
+  `--no-wasm-opt`: when Binaryen's `wasm-opt` is installed, clang runs it,
+  and it can inline the loop back into that function without a message.
+
 ## 0.16.0
 
 Two speed-ups and a fix, with nothing to change in your code. At the default

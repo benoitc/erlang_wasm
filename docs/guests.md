@@ -93,12 +93,15 @@ Strip the module, and check which library code your functions bring in.
 ## Build with C or C++, which needs a sysroot
 
 Apple clang, and the clang of most Linux distributions, cannot build for
-`wasm32-wasi`, because they have no sysroot for it. Install
+`wasm32-wasip1`, because they have no sysroot for it. Install
 [wasi-sdk](https://github.com/WebAssembly/wasi-sdk) and use its clang:
 
 ```sh
-$WASI_SDK/bin/clang --target=wasm32-wasi -O2 -o plugin.wasm plugin.c
+$WASI_SDK/bin/clang --target=wasm32-wasip1 -O2 -o plugin.wasm plugin.c
 ```
+
+wasi-sdk 34 no longer links for the older name, `--target=wasm32-wasi`: it
+warns that the name is deprecated and cannot find `crt1.o`.
 
 Without a sysroot you can still build freestanding modules, which have no
 standard library and no WASI at all:
@@ -110,6 +113,74 @@ clang --target=wasm32 -O2 -nostdlib -Wl,--no-entry -Wl,--export-dynamic \
 
 `scripts/build-native-fixture.sh` does this. It is enough for code that only
 computes over linear memory.
+
+## Give the guest a memory that cannot grow
+
+Compiled code reaches a guest's memory faster when that memory can never
+grow. Compiled code remembers the last two blocks of 64 KiB it used, and an
+access anywhere else takes a slower path. A memory that cannot grow is kept
+in one piece, and then the block is the whole memory, so every access in
+bounds takes the fast path. Do this for a guest you run compiled that works
+across much of its memory: an emulator, a database, a language runtime.
+Toolchains do not do it for you: wasi-sdk gives a C program the pages its
+data and stack need, two pages of 64 KiB for an empty one, and lets it grow;
+Rust starts at 17.
+
+The rule: memory 0 has a maximum equal to its size, and that size is a power
+of two from 2 MiB to 4 GiB. Set both at link time. For C or C++, 16 MiB:
+
+```sh
+$WASI_SDK/bin/clang --target=wasm32-wasip1 -O2 \
+    -Wl,--initial-memory=16777216 -Wl,--max-memory=16777216 \
+    -o guest.wasm guest.c
+```
+
+For Rust, the same two flags go to the linker:
+
+```sh
+rustc --target wasm32-wasip1 -O \
+    -C link-arg=--initial-memory=16777216 -C link-arg=--max-memory=16777216 \
+    -o guest.wasm guest.rs
+M=16777216
+RUSTFLAGS="-C link-arg=--initial-memory=$M -C link-arg=--max-memory=$M" \
+    cargo build --release --target wasm32-wasip1
+```
+
+To keep them with the project, put the same list under `rustflags` in a
+`[target.wasm32-wasip1]` table of `.cargo/config.toml`.
+
+Check what you built. The memory line shows two equal numbers, in pages of
+64 KiB:
+
+```sh
+wasm-tools print guest.wasm | grep '(memory ('
+```
+
+```text
+  (memory (;0;) 256 256)
+```
+
+One number, or two different ones, means the memory can grow and keeps the
+ordinary layout.
+
+- **The whole memory exists from the start.** Each instance holds all of it,
+  zeroed, from the moment it is created, including the parts the guest never
+  touches. Choose what the guest needs, not the most it could ever use.
+- **The guest cannot have more.** `memory.grow` fails, so `malloc` returns
+  `NULL` in C, and Rust stops with an allocation error. Leave room.
+- **A size that is not a power of two**, such as 24 MiB, works, but keeps the
+  ordinary layout. Both flags take a multiple of 64 KiB; `wasm-ld` refuses
+  any other number.
+- **An instance restored from a snapshot** does not get it: its memory reads
+  the snapshot's pages, as [Snapshots](snapshots.md) describes.
+- **What it gave.** The PDP-11 emulator of
+  [pdp11_beam](https://github.com/benoitc/pdp11_beam), compiled, ran its
+  2.11BSD boot workload in 0.86 to 0.89 of the time, 11.88 s instead of 13.54
+  s, with nothing changed but these two flags. A Linux kernel whose host gives
+  it a memory that cannot grow booted in 0.84 of the time when the runtime
+  began to keep such a memory in one piece. Both are in `test/audit/PERF.md`:
+  "What pdp11_beam measured" and "A memory that cannot grow is one array".
+  [The compiled tier's internals](compiled-tier-internals.md) explain why.
 
 ## Build with threads
 
@@ -125,7 +196,7 @@ threads:
 ```sh
 rustup target add wasm32-wasip1-threads     # needs wasi-sdk for the sysroot
 # or, for C:
-$WASI_SDK/bin/clang --target=wasm32-wasi-threads -matomics -mbulk-memory ...
+$WASI_SDK/bin/clang --target=wasm32-wasip1-threads -matomics -mbulk-memory ...
 ```
 
 People often confuse the two. To be clear: *running* a threaded module needs

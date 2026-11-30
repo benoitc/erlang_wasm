@@ -230,6 +230,22 @@ reads the image's pages where they are and copies only the 4 KiB pages a
 request writes, so a node holds one copy of each image however many requests
 run. There is nothing to set.
 
+## When the guest's own work is slow
+
+A guest that runs compiled and works across much of its memory, such as an
+emulator or a database, is faster when that memory cannot grow: its maximum
+equals its size, a power of two from 2 MiB to 4 GiB. The runtime then keeps
+it in one piece, and compiled code reaches all of it on its fast path.
+Toolchains give a memory that grows unless you say otherwise. [Give the guest
+a memory that cannot
+grow](guests.md#give-the-guest-a-memory-that-cannot-grow) has the link flags
+for C and Rust and how to check a module.
+
+The PDP-11 emulator of pdp11_beam ran its boot workload in 0.86 to 0.89 of
+the time with only that change (`test/audit/PERF.md`, "What pdp11_beam
+measured"). It costs memory: each instance holds the whole memory, zeroed,
+from the start.
+
 ## Size a node for many workers
 
 A runner's floor exists only while it runs a request, so the extra memory is

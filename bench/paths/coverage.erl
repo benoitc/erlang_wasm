@@ -8,7 +8,7 @@ a change paid for itself: how many more functions compile, and what the top
 refusal is now.
 
     erlc -o bench/paths -pa _build/default/lib/wasm/ebin bench/paths/coverage.erl
-    erl -noshell -pa _build/default/lib/wasm/ebin -pa bench/paths \\
+    ERL_LIBS=_build/default/lib erl -noshell -pa bench/paths \\
         -run coverage main test/fixtures/lang/qjs.wasm
 
 It walks the lowered IR of every function and asks `wasm_core:can_compile/2`,
@@ -17,6 +17,16 @@ model of it. Refusals are tallied by the *first* refusing instruction in each
 function, which is what makes the histogram an ordering rather than a census:
 removing the top entry uncovers whatever stood behind it, so predicting the
 next coverage number by summing rows overshoots. It has, by 7 points.
+
+Then it lists the largest functions, with their index, IR words, declared
+locals and verdict, because one large function the tier refuses can matter
+more than the whole histogram: a C guest whose instruction loop was inlined
+into the function that calls `setjmp` compiled everything but the one
+function it spent its time in.
+
+Any module instantiates: WASI is supplied, and every other function import is
+a stub that traps, since nothing here calls the guest. A module that imports a
+memory, a table or a global is refused, with the error.
 
 A diagnostic, never a timed run.
 """.
@@ -33,10 +43,22 @@ report(Path, Top) ->
     {ok, M} = wasm:compile(Bin),
     %% Unfused, because that is what the tier compiles: the superinstructions
     %% save the interpreter a dispatch and generated code has none to save.
-    {ok, I} = wasm:instantiate(M, wasi_preview1:imports(#{}), #{fuse => false}),
+    case wasm:instantiate(M, imports(M), #{fuse => false}) of
+        {ok, I} -> report(Path, Top, I);
+        {error, Why} ->
+            io:format("~ts~ncannot instantiate: ~tp~n", [Path, Why]),
+            init:stop()
+    end.
+
+report(Path, Top, I) ->
     Fns = [F || F <- tuple_to_list(I#inst.funcs), is_record(F, fn)],
-    Verdicts = [wasm_core:can_compile(F, wasm_instance:compiler_ir(F, I))
-                || F <- Fns],
+    %% The size is taken as each verdict is, so that no more than one
+    %% function's IR is alive at a time: CPython's whole module is gigabytes.
+    Rows = [begin
+                IR = wasm_instance:compiler_ir(F, I),
+                {erts_debug:flat_size(IR), F, wasm_core:can_compile(F, IR)}
+            end || F <- Fns],
+    Verdicts = [V || {_, _, V} <- Rows],
     ok = wasm:destroy(I),
 
     Total = length(Verdicts),
@@ -58,7 +80,29 @@ report(Path, Top) ->
     Rest = length(Refusals) - lists:sum(
                                 [C || {_, C} <- lists:sublist(tally(Refusals), Top)]),
     [io:format("~-34s ~8w~n", ["(everything else)", Rest]) || Rest > 0],
+
+    %% The index is the one `wasm-tools print' shows, imports counted first.
+    io:format("~n~-10s ~12s ~8s  ~s~n",
+              ["largest", "IR words", "locals", "verdict"]),
+    Largest = lists:sublist(lists:reverse(lists:keysort(1, Rows)), Top),
+    [io:format("~-10w ~12w ~8w  ~ts~n",
+               [F#fn.idx, Words, length(F#fn.locals), verdict(V)])
+     || {Words, F, V} <- Largest],
     init:stop().
+
+%% WASI as the tool always supplied it, and a trapping stub for every other
+%% function the module imports.
+imports(#module{imports = Imports}) ->
+    Wasi = wasi_preview1:imports(#{}),
+    Stub = fun(_Ctx, _Args) -> {trap, not_supplied_by_coverage} end,
+    maps:merge(maps:from_list([{{Mod, Name}, Stub}
+                               || #import{module = Mod, name = Name,
+                                          desc = {func, _}} <- Imports]),
+               Wasi).
+
+verdict({ok, _}) -> "compiles";
+verdict({unsupported, Instr}) -> io_lib:format("~p", [key(Instr)]);
+verdict({limit, R}) -> io_lib:format("over a bound: ~p", [R]).
 
 pct(_, 0) -> 0.0;
 pct(N, D) -> (N * 100) / D.

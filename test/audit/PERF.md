@@ -62,6 +62,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [A compiled worker's first request, with the code cache warm](#a-compiled-workers-first-request-with-the-code-cache-warm)
 - [What a code load holds up, and `preload => async`](#what-a-code-load-holds-up-and-preload--async)
 - [The preload loads on the last scheduler](#the-preload-loads-on-the-last-scheduler)
+- [What pdp11_beam measured (2026-11-30)](#what-pdp11_beam-measured-2026-11-30)
 
 **Compiler bounds and memory**
 
@@ -12082,3 +12083,52 @@ twice, for the first round's refills, where the base called it 200 times.
 **Raw.** `test/audit/raw/second-entry/`: `gates.py`, `manifest.json` with
 the builds, `results.json` with every pair, and `summary.txt`, what the run
 printed.
+
+## What pdp11_beam measured (2026-11-30)
+
+[pdp11_beam](https://github.com/benoitc/pdp11_beam) runs SIMH's PDP-11
+emulator, compiled to one WebAssembly module with wasi-sdk, and boots 2.11BSD
+on it. The emulator is deterministic: a native build of the same sources
+gives the console bytes and the cycle count that every run must reproduce, so
+each run below was checked exact as well as timed. Its own record is that
+repository's `test/audit/PERF.md`, with raw files under
+`test/audit/raw/2026-11-30/`; this section copies what the guides cite. A Mac
+mini, Apple M5 Pro, OTP 29.
+
+**A memory that cannot grow.** The module linked with wasi-sdk's default, 10
+pages that grow, against the same module linked with
+`-Wl,--initial-memory=16777216 -Wl,--max-memory=16777216`, on erlang_wasm
+0.15.1. The boot workload `w1` (boot, `ls /`, `halt`: 24,975,028 PDP-11
+instructions), on its unit of all functions, with a 262,144-word heap floor;
+five rounds, a fresh emulator per run, the order reversed every other round
+(`fixed-w1`):
+
+| memory | median | range |
+| --- | ---: | --- |
+| 10 pages that grow | 13.54 s | 13.36 to 13.63 s |
+| 16 MiB that cannot grow | 11.88 s | 11.72 to 11.96 s |
+
+The fixed memory took 0.86 to 0.89 of the time in every round. Cited by
+`docs/guests.md` and `docs/tuning.md`.
+
+**The background tier against a unit, window by window.** One run per mode
+and version, a longer workload of 131.6 million PDP-11 instructions, the time
+of each window of 5 million (`tier-windows.txt`). The machine is set up with
+11 calls and then run in slices.
+
+| | first window | second | every later window |
+| --- | ---: | ---: | --- |
+| unit of all functions, 0.15.1 | 2.40 s | 2.38 s | 2.12 to 2.57 s, mostly 2.33 |
+| background tier, 0.15.1 | 18.94 s | 4.48 s | 2.16 to 3.24 s, mostly 2.94 |
+| unit of all functions, 0.16.0 | 2.26 s | 2.27 s | 2.06 to 2.43 s, mostly 2.21 |
+| background tier, 0.16.0 | 18.99 s | 6.70 s | 2.06 to 2.83 s, mostly 2.55 |
+
+The tier's code is there after about 25 s and 10 million instructions, and
+from then on the tier is about 26% slower than the unit on 0.15.1 and about
+15% on 0.16.0. On 0.16.0 it compiled 231 functions and the process ran 269;
+two of the module's 1,046 functions cannot compile (`try_table` and
+`throw`). That the 38 left interpreted explain the gap is a reading of two
+counters, not a measured cause. The workload is a ready gate for a tier that
+grows its set: a fixed amount of work, runs within 1% of each other on a
+quiet machine, and an exact answer to compare. Cited by
+`docs/compiled-tier.md`.

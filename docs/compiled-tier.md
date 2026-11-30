@@ -260,13 +260,18 @@ Check a module of your own:
 
 ```sh
 erlc -o bench/paths -pa _build/default/lib/wasm/ebin bench/paths/coverage.erl
-erl -noshell -pa _build/default/lib/wasm/ebin -pa bench/paths \
+ERL_LIBS=_build/default/lib erl -noshell -pa bench/paths \
     -run coverage main your.wasm
 ```
 
 It reports how many functions compile and, for each one that does not, the
-first instruction that stopped it. What matters is reaching 100% for the
-functions you actually run.
+first instruction that stopped it. Then it lists the largest functions, with
+the index `wasm-tools print` shows, their size in IR words, their declared
+locals and their verdict: one large function that stays interpreted can
+matter more than every other line. What matters is reaching 100% for the
+functions you actually run. The tool supplies WASI and a stub that traps for
+any other function the module imports, so it loads any module that does not
+import a memory, a table or a global.
 
 The compiler handles: i32 and i64 arithmetic, including division and
 remainder that trap, comparisons, conversions, locals, constants, blocks,
@@ -302,6 +307,57 @@ catches it. You can rely on it behaving as it does interpreted:
 `wasm_exception_SUITE`'s `compiled_frames` group runs each of these in both
 tiers and checks that the compiled run entered compiled code.
 
+**Keep the function that catches small.** The function that holds the
+`try_table` stays interpreted, and so does everything inlined into it. In C
+that is the function that calls `setjmp`; in C++, the one with the `try`. Put
+the hot loop in a function of its own, call it from there, and keep the
+compiler from inlining it back:
+
+```c
+#include <setjmp.h>
+
+struct machine { jmp_buf fault; unsigned pc, acc; };
+
+static int run_loop(struct machine *m, int steps) __attribute__((noinline));
+
+int run(struct machine *m, int steps) {
+    if (setjmp(m->fault) != 0)
+        return -1;                  /* a fault in the loop lands here */
+    return run_loop(m, steps);
+}
+
+static int run_loop(struct machine *m, int steps) {
+    while (steps-- > 0) {
+        m->acc += m->pc++;          /* the work */
+        if (m->acc == 0)
+            longjmp(m->fault, 1);   /* a fault: back to run */
+    }
+    return (int)m->acc;
+}
+```
+
+`noinline` stops clang's own inliner and nothing else. When Binaryen's
+`wasm-opt` is on your `PATH`, clang's WebAssembly driver runs it on the linked
+module, and `wasm-opt` inlines the loop back into the function that calls
+`setjmp`. Nothing warns you: the one function that matters is then
+interpreted for the life of the instance. It happened to pdp11_beam, whose
+instruction loop became part of an 85,043-word function the tier refuses.
+Link with `--no-wasm-opt`; it also makes the module independent of what is
+installed:
+
+```sh
+$WASI_SDK/bin/clang --target=wasm32-wasip1 -O2 --no-wasm-opt \
+    -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false \
+    -o guest.wasm guest.c -lsetjmp
+```
+
+[Lua](lua.md) explains the two `-mllvm` flags. To see whether it happened,
+run the coverage tool below on the module: a large function in its list of
+the largest, refused for `try_table`, is the sign. The C file above, built
+as a reactor that exports `run` with `wasm-opt` 133 on the `PATH`, gives one
+767-word function refused for `try_table`; with `--no-wasm-opt` the loop is
+a function of its own, 305 words, and compiles.
+
 **A mutable global that is imported or exported costs more to use.** Another
 module can see it, so it is stored as a shared cell instead of a plain value,
 and compiled code reads and writes it through a table lookup: a read costs
@@ -317,6 +373,21 @@ functions, about 23 seconds of one core in the background. The hot set is
 taken once: a function that first runs after the compile stays interpreted.
 The tier suits long-lived instances of modules you run again and again, and
 helps less when the busy functions change over time.
+
+**Set-up calls count.** `compile_after` counts every call into the module that
+has the tier on, and the hot set is what the process making the call that
+reaches the count has run until then. A module that defines 256 functions or
+fewer is the exception: all of it compiles. For a reactor you drive yourself,
+`_initialize`, an `init` export and each configuration call are calls like any
+other, so the set is chosen from whatever the first few dozen calls ran,
+set-up included. pdp11_beam makes 11 set-up calls and then runs its machine in
+slices: the tier compiled 231 functions, the process went on to run 269, and
+the other 38 stay interpreted for the life of the instance, two of them
+because they cannot compile. Its compiled code arrived after about 25 seconds,
+and later work ran about 15% slower than on a unit of all its functions
+(`test/audit/PERF.md`, "What pdp11_beam measured"). For a guest like that,
+[build a unit file](#build-compiled-code-ahead-of-time): it runs compiled from
+the first call.
 
 **A large hot set is split into two units.** One unit holds at most 4,096
 functions, because each function needs a name and names come from a fixed

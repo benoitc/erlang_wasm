@@ -357,7 +357,7 @@ calls it.
 | --- | --- | --- | --- |
 | `wasm_worker_adapter` | a language for the worker kernel | `wasm_javascript`, `wasm_python`, `wasm_lua`, and the `fake_*_adapter` modules in `test/support/` | `wasm_adapter_conformance`, run from a suite of yours: [Add a language adapter](#add-a-language-adapter) |
 | `wasi_http_transport` | the outbound HTTP connection, one `request/2` callback | `wasi_http_h1`, `wasi_http_h2`, and `fake_http_transport` in `test/support/`, which connects to nothing | `wasm_wasi2_http_SUITE`, and `wasm_wasi2_https_SUITE`, which uses the fake: [Add an HTTP transport](#add-an-http-transport) |
-| the `wasi_fs` backend | not a behaviour: both backends are in `wasi_fs`, and `wasi_fs:backend/0` says which one runs | `native`, through `wasi_file_nif`, and `fallback`, pure Erlang through `wasi_path` | `wasi_SUITE` and `wasi_nif_SUITE`, on both backends |
+| the `wasi_fs` backend | not a behaviour: both backends are in `wasi_fs`, and `wasi_fs:backend/0` says which one runs | `native`, through `wasi_file_nif`, and `fallback`, pure Erlang through `wasi_path` | `wasi_SUITE` and `wasi_nif_SUITE`, on both backends, and `wasi_durability_SUITE`, which runs its sync cases once on each backend the build has |
 
 - If a new adapter needs a change in `wasm_script_worker`, that is a kernel
   change: see [Change the worker kernel](#change-the-worker-kernel).

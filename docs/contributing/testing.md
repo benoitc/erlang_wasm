@@ -101,6 +101,7 @@ need something a fresh clone does not have:
 | `wasm_scripts_SUITE` | `make` for the link-line cases, `git` for the pin cases | that group skips |
 | `wasi_nul_path_SUITE` | the file NIF built, for the `fs_native` group | that group skips |
 | `wasi_nif_SUITE` | the file NIF built | the cases about the native backend skip |
+| `wasi_durability_SUITE` | the file NIF built, for the native run of the six cases that run on each backend | those cases pass on the fallback alone and do not skip; each one's comment in the log says "fallback only" |
 | `wasm_docs_SUITE` | each block's checker tool and fixture | that block skips; fails under `WASM_DOCS_STRICT=1` |
 
 ## Set the test environment

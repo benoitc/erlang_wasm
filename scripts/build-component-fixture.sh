@@ -5,8 +5,9 @@
 #     echo     -- run: func(list<u8>) -> result<list<u8>, string>
 #     vectors  -- one echo function per WIT value type (the ABI test vectors)
 #     counter  -- an exported resource (constructor, method, dtor)
-#     limits   -- grow (allocates past a memory limit), boom, spin, forever,
-#                 bump; the same source as erlang_wasm_tools' fixture
+#     limits   -- functions that misbehave on purpose: grow (allocates and
+#                 touches N MiB, past a memory limit), boom (traps), spin,
+#                 forever (never returns), bump (a counter)
 #   import     -- the guest imports an interface the host supplies:
 #     hostcall -- example:host/clock (flat args and results)
 #     hostagg  -- example:agg/host   (a string both ways)

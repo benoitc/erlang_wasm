@@ -11764,12 +11764,13 @@ time each path the change touches; R1 and R2 are the whole workloads.
 
 **Results.** Run 1 is the branch as first built (`db62971`, before it was
 rebased onto 0.15.0). It failed M2, M5 and M7, so the next commit (`Take
-whole words first in a host read or write`) puts the aligned whole-word case first in a read and a write, where
-two range tests had gone ahead of it; run 2 had it with one more local call,
-run 3 without it. Only the change side was rebuilt for runs 2 and 3, and
-only the micro arms were run again: R1 and R2 had passed with room, and the
-commit only shortens the paths they take. Change over base, ab / ba; times
-are run 3's medians for the micro arms and run 1's for redb.
+whole words first in a host read or write`) puts the aligned whole-word case
+first in a read and a write, where two range tests had gone ahead of it; run
+2 had it with one more local call, run 3 without it. Only the change side
+was rebuilt for runs 2 and 3, and only the micro arms were run again: R1 and
+R2 had passed with room, and the commit only shortens the paths they take.
+Change over base, ab / ba; times are run 3's medians for the micro arms and
+run 1's for redb.
 
 | gate | null | run 1 | run 2 | run 3 | base | change |
 | --- | --- | --- | --- | --- | ---: | ---: |

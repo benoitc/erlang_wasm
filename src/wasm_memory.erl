@@ -818,9 +818,7 @@ Read a byte range as a binary, for host functions and WASI.
 
 Costs one `atomics:get` for each 64-bit word the range touches, because the
 bytes have to be assembled from atomic words. A range that does not start or
-end on a word costs a word at each end, not a read per byte. This is the
-operation that would most benefit from the optional native backend, where it
-becomes a single memcpy.
+end on a word costs a word at each end, not a read per byte.
 """.
 -spec load_bytes(mem(), non_neg_integer(), non_neg_integer()) -> binary().
 load_bytes(M, Addr, Len) ->

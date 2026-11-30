@@ -1439,3 +1439,264 @@ says so (P18). Q34: `compiled_functions/1` and `executed/1` stay in
 `wasm_jit`, supported through `start-here.md`; N2 waits for the next change
 to that code. Q33: the release is 0.14.0. Q31 stays open. N3 is its own
 small change.
+
+## Before the release after 0.14.0
+
+Reviewed on `main` at `ed37535`, 2026-11-30. Since 0.14.0 five pull requests
+merged. #177 holds a memory whose maximum is its size, when that size is a
+power of two above 1 MiB, in one `atomics` array, and compiled code covers it
+with one cache entry (ABI 20). #178 makes a guest's syncs durable:
+`fd_sync` and `fd_datasync`, directory syncs, the sync open flags refused,
+long stream writes, `fd_allocate` and `fd_advise`. #179 keeps the state an
+exception carries through compiled frames. #180 corrects the preview 1 pages.
+#181 adds `wasm_component:describe/1`, `check/2` and `custom_sections/1`,
+checks a call's arguments, adds the `http` grant and the `http_authorize`
+hook, puts `memory_limit` in errors, and requires `erlang_h1` 0.14 and `h2`
+0.19.1. Still 103 modules, now about 65,500 lines (64,000 at 0.14.0); 116
+suites, six more. CI on `ed37535` is green.
+
+The modules these pull requests grew, measured from the source at each
+commit:
+
+| module | at `f47af10` (0.14.0) | at `ed37535` | longest function now |
+| --- | --- | --- | --- |
+| `wasm_component` | 2,268 lines, 28 exports, 140 functions | 2,663, 31, 165 | `compose_step/2`, 59 lines; the new `%%% describe` section is 275 |
+| `wasm_canon` | 949, 15, 72 | 1,277, 18, 98 | `locate/3`, 84, new; the new `%%% checks` section is 309 |
+| `wasm_component_types` | 718, 8, 55 | 833, 11, 63 | `valtype/1`, 68 |
+| `wasi_http` | 1,069, 9, 87 | 1,185, 11, 92 | `http/1`, 217, unchanged |
+| `wasi_fs` | 819, 28, 60 | 919, 32, 65 | `map_posix/1`, 28 |
+| `wasi_preview1` | 2,542, 6, 133 | 2,571, 6, 134 | `handle/5`, from 812 to 841 |
+| `wasm_exec` | 2,625, 35, 153 | 2,701, 35, 157 | `run/3`, 596, unchanged |
+| `wasm_core` | 3,215, 17, 175 | 3,280, 19, 176 | `instr/4`, 462, unchanged |
+| `wasm` | 1,656, 39, 87 | 1,692, 39, 89 | `invoke_at/6`, from 71 to 82 |
+
+`c_src/wasi_file_nif.c` grew from 1,218 lines to 1,352. The growth is where
+the features are, and no module took on a new kind of work; the two places
+where a pattern grew are N5 and N6.
+
+**What is already right.** Each pull request changed the page a user reads
+first. `wasi.md` has "Make writes durable", with a table of what each call
+does on each backend, a section on macOS and "Two writers on one file";
+`wasi-0-2.md` and `wasi-0-3.md` point to it, and `security.md` says that
+nothing locks a file. `components.md` has "Describe a component", "Read the
+custom sections" and "When an argument does not fit", each with an example
+`wasm_docs_SUITE` runs. `http.md` has "Grant HTTP by host name", and
+`security.md` tells you to prefer it. `compiled-tier.md` says what a module
+that uses exceptions can rely on; `memory.md` and
+`compiled-tier-internals.md` explain the one-array memory. `upgrading.md`
+has a table for the changed argument errors and one for the dependencies.
+Of the known items: `wasm_component`'s map lists `describe/1`,
+`custom_sections/1` and `check/2`, `wasi_fs`'s lists `allocate/3`, `sync/2`
+and `sync_dir/2`, `wasm_memory`'s lists `single_chunk_shift/2`, and
+`wasm_exec`'s export count is still right: 35, with `call_toplevel/5` gone
+and `memory_limit/0` added, and its groups of 25, 2, 5 and 3 still add up.
+ABI 20 has its line above the define, and the changelog tells you to build
+unit files again, as P21 asked. `PERF.md` has a section for #177, #179 and
+#181, with the gates written first and the raw files kept; #181 keeps its
+failed gate, G4, with the reason, and #179 records that the maintainer
+agreed, before anything was measured, to answer AGENTS.md's `realbench` rule
+with a comparison of the instructions. The six new suites are in `map.md`,
+four of them in `component-internals.md`'s table too. No new module, no
+unlabelled code block and no em-dash were added.
+
+**Found, small.**
+
+- **P23. Two pages say compiled code is entered only at the outermost
+  call.** `architecture.md:230`: "The tier is entered once, at the outermost
+  call. It is not entered inside `do_call/4`". The comment in
+  `wasm:invoke_at/6` (`wasm.erl:685`) says the same, "and nowhere else".
+  Both are wrong, and both date from 0.1.0, not from #179.
+  `wasm_exec:do_call/4` (line 1705) runs a function the instance's unit
+  holds whenever the invocation carries that unit, which `wasm_jit` passes
+  when it interprets an export it has not compiled (`wasm_jit.erl:480`); the
+  comment above `do_call/4` (`wasm_exec.erl:1697`) says the old claim was
+  wrong, and why. Since #179, an exception that leaves those compiled frames
+  goes back into the interpreter's unwinding there, in `left_compiled/3`.
+  `architecture.md:179` already says that `wasm_exec` re-enters generated
+  code, so the page contradicts itself, and `compiled-tier.md` shows a
+  `reentered` count from `counts/0` without saying what it counts. The
+  paragraph should say what is decided where: `wasm_jit:entry/3` picks
+  compiled code once per outermost call, and the interpreter enters a
+  compiled callee for one comparison on the call path and nothing on the
+  dispatch path, which is why `run/3` and `branch/3` stay untouched. Primary
+  problem: documentation.
+- **P24. `compiled-tier.md` says the ABI is 16.** Line 578: "Generated code
+  uses format version (ABI) 16." It is 20 (`wasm_jit.erl:169`), and the
+  sentence has been wrong since 17. The recipe for a bump, "Change the
+  compiled tier", step 2, does not name this page and nothing checks it, so
+  the next bump would leave it wrong again. Drop the number: the sentence
+  tells a user what they need without it. Primary problem: documentation.
+- **P25. The changelog's Unreleased section reads as five branches.**
+  - Its intro is about #178 alone. It says nothing of the component tools,
+    the `http` grant, exceptions in compiled code, the faster fixed memory or
+    the new minimum versions, and the release recipe asks for an intro that
+    covers the release.
+  - "Changed: erlang_h1 0.13.1" (line 102) describes a requirement that never
+    reached `main`: `rebar.config` went from `~> 0.11.0` to `~> 0.14.0` in
+    one commit, `d1833e0`, and the next entry says 0.14. Remove it; its
+    reason, a project that also uses barrel_mcp, is Q39.
+  - The next entry's title says `h2` 0.19 and its text says 0.19.1.
+  - The 19 entries are in merge order: eight about WASI files, then
+    exceptions, then memory, then nine about components, HTTP and errors,
+    with New, Changed, Fixed and Faster mixed. Q41 asks for the order.
+  - "Fixed: `fd_advise` accepted any number" (line 39) says the wrong thing:
+    it accepted any descriptor, and it still accepts any advice
+    (`wasi_preview1.erl:392`). It now also needs the right `FD_ADVISE`, and
+    answers `EBADF` for a descriptor that is not a file.
+  - "whose case leaves a floating-point slot unused" (line 78) needs the
+    Canonical ABI to read. "An `option`, `result` or variant with a float in
+    one case and not in another" says it in your words.
+  - The cost of the argument check is not stated. `PERF.md`, "Checking a
+    component call's arguments", G4: a call with a 15 KiB string argument
+    went from 37.3 to 44.1 us, one more pass over the string, and the
+    maintainer kept it. The 0.14.0 entry for `baseline` stated its cost, 1 to
+    2 ns a memory access; by that practice this entry says that a string
+    argument costs about 0.45 ns a byte more.
+
+  Primary problem: documentation.
+- **P26. Two module maps state line counts, and one points to the wrong
+  banner.** `wasm_exec`'s says "2,400 lines" (line 43; it is 2,701),
+  `wasi_preview1`'s says "2,400 lines" (line 41; it is 2,571). P16 dropped
+  `wasm_instance`'s count; drop these two the same way. `wasm_exec`'s map
+  (line 56) says generated code is entered under `%%% call entry`: it is
+  entered in `do_call/4`, under `%%% calls`, and the outermost entry is in
+  `wasm`. In `wasm_jit`, #177 put `single_chunk/1` between `sigs/1` and its
+  comment, so the comment at line 1686, "Every function of the instance,
+  compiled or not", now sits above the wrong function. Comment changes only.
+  Primary problem: navigation.
+- **P27. The component modules' maps lag what #181 added.** `wasm_canon` is
+  now 1,277 lines in nine banners with 18 exports, and its checks alone are
+  309 lines; it has no "Where things are" table, the size at which
+  `wasm_component` got one. Its `check/2` doc (line 213) writes a path
+  element as `{case, Name}`, which is not an Erlang term, since `case` is a
+  reserved word; the guide writes `{'case', Name}`. `wasm_component_link`'s
+  map has no row for `describe_exports/2`, which `describe/1` relies on. And
+  the supported `wasm_component:check/2` sends you to the internal
+  `wasm_canon:check/2` for the keys of its error (`wasm_component.erl:1723`),
+  as P14 found for `stats/0`: point it at "When an argument does not fit" in
+  `components.md`, which has the table. Primary problem: navigation.
+- **P28. The new host-side raises are missing from the error model.**
+  `design-principles.md:107` lists `{bad_net_grant, Term}` for `net` and
+  `network`, not for `http`, which raises it too, as `http.md` says.
+  `{bad_http_authorize, Term}`, raised when `http_authorize` is not a fun of
+  one argument (`wasi_http.erl:800`), is in no page. One row in that table,
+  and a line in `http.md`. Primary problem: documentation.
+- **P29. Half of some durability cases does not run without the NIF, and no
+  page says so.** Six of `wasi_durability_SUITE`'s twelve cases run once on
+  each backend the build has (`on_each_backend/1`, line 401). Without the
+  NIF the native run is left out and nothing skips, so on a build without a
+  C compiler those six pass on the fallback alone. "Know what skips" in
+  `testing.md` has no row for it, and the backend row of "Replace an
+  implementation behind a behaviour" in `recipes.md` names `wasi_SUITE` and
+  `wasi_nif_SUITE`, not this suite. The component row of `fixtures.md` does
+  not name `wasi_durability_SUITE`, which reads `wasifs`, or
+  `wasm_memory_limit_SUITE`, which reads the new `limits`. That fixture's
+  line in `build-component-fixture.sh` and its suite's module doc say it is
+  "the same as erlang_wasm_tools' fixture", which nothing in this repository
+  links; say what the fixture does instead. Primary problem: navigation.
+- **P30. `map.md`'s HTTP and tier rows miss what is new.** The HTTP row
+  (line 213) gives `http_transport` as its configuration and the transport
+  behaviour as its extension point; `http` and `http_authorize` belong in
+  the first, and the hook in the second. The compiled tier row (line 205)
+  does not name `wasm_exception_SUITE`, whose `compiled_frames` group
+  `compiled-tier-internals.md` lists among the tier's tests. Primary
+  problem: navigation.
+- **P31. The release recipe misses two steps.** "Cut a release" in
+  `recipes.md` (line 671) renames `## Unreleased` in `CHANGELOG.md` only;
+  `upgrading.md` now has an `## Unreleased` of its own (line 9), which needs
+  the same rename. And the recipe does not say that a release waits on this
+  review: `test/audit/README.md:16` says so, but a maintainer follows the
+  recipe. A first step, "update `test/audit/DOCS_REVIEW.md` and wait for the
+  decision", closes it. Primary problem: documentation.
+- **P32. Seven em-dashes in two function docs.** `wasm_code_slots.erl:430`
+  to 436 and `wasm_core.erl:314` to 318, both published under the
+  "Internals" groups, both from 0.1.0. AGENTS.md forbids the character, and
+  nothing checks it. A colon in each place. Primary problem: documentation.
+
+**Found, in the code.**
+
+- **N4. The HTTP/2 transport leaves two messages in the caller's mailbox
+  for each request.** Run on this branch's build: one request through each
+  transport, from a fresh process, against `wasi_http_server`, then
+  `process_info(self(), messages)`. `wasi_http_h1` leaves `[]`;
+  `wasi_http_h2` leaves `{h2, Conn, connected}` and
+  `{h2, Conn, {closed, normal}}`. `h2` 0.19.1 tells its owner of every close
+  (`h2_connection:terminate/3`), and `h2:close/1` is `gen_statem:stop/1`, so
+  the message is in the mailbox when `close/1` returns;
+  `wasi_http_h2:request/2` closes and returns (line 29). #181 fixed this for
+  h1, with `close/2` and `flush/1` in `wasi_http_h1`, and its case,
+  `a_server_that_closes_does_not_kill_the_caller`, runs h1 only. At 0.2 the
+  caller is the instance's process, so a long-lived process that runs a
+  guest making HTTP/2 requests collects two messages a request until it
+  reads them. Only `http_transport => wasi_http_h2` is affected; h1 is the
+  default. Not checked against 0.14.0. The fix is the same close and flush
+  in `wasi_http_h2`, with the case run for both transports. Not
+  documentation: a defect of the family #181 fixed for h1. Q40 asks when.
+- **N5. `describe/1` reads the composition graph a second way.**
+  `shape_step/2` (`wasm_component.erl:582`) repeats the numbering of
+  instances and functions that `compose_step/2` (line 939) does, without
+  instantiating, and the two must agree for `describe/1` to name the nested
+  component `call/4` dispatches to. `component-internals.md` lists it among
+  the readers O1 would replace. Until then, one guard:
+  `wasm_component_describe_SUITE` describes two of the six composed
+  fixtures, `composed_greet` and `composed_counter`, and calls what it
+  describes; the four built from text (`composed`, `composedcall`,
+  `composedfunc`, `composedasync`) are described by no case. Describing each
+  and calling every export it lists would catch the two walks drifting
+  apart. Primary problem: module organisation.
+- **N6. The `wasm_core` arity ladder grew by two.** `module/4`, `module/6`
+  to `module/10` and `forms/5` to `forms/10` are twelve exported arities;
+  #177 added `forms/9` and `forms/10`. Outside `wasm_core`, `src/` calls
+  `module/10` and `forms/10` (from `wasm_jit`), the suites call `module/4`,
+  `module/6` and `forms/5`, and nothing calls `module/7` to `module/9` or
+  `forms/6` to `forms/9`. `module/10` already takes a map of options,
+  `single_chunk` among them, where `forms/10` takes the same value as a
+  tenth argument. One options map for `forms`, as `module/10` has, would end
+  the ladder. That answers Q14, so it waits for the maintainer and for the
+  next change to that code. Primary problem: module organisation.
+
+**Questions for the maintainer.**
+
+- **Q37. Which version.** New supported functions (`describe/1`, `check/2`,
+  `custom_sections/1`), a new grant and hook, an argument error that changes
+  what a caller matches (in Upgrading), new minimum versions of `erlang_h1`
+  and `h2`, and ABI 20. By the practice so far a minor release, 0.15.0.
+  Confirm.
+- **Q38. Should Upgrading list what a guest sees change?** The sync open
+  flags are refused where they were accepted. `fd_sync`, `fd_datasync` and
+  `fd_advise` answer `EBADF` or `ENOTCAPABLE` where they answered `ESUCCESS`,
+  and a read-only preopen gives no right to sync. Without the NIF, a
+  directory sync answers `ENOTSUP`. Your Erlang code needs no change, but a
+  guest that opens a file with `O_SYNC` now fails to open it. Q21 kept out
+  of Upgrading the refusal of a guest that was already wrong; these guests
+  were not. A WASI table in Upgrading, or the changelog alone?
+- **Q39. The release order with barrel_mcp.** barrel_mcp's `main` requires
+  `erlang_h1 ~> 0.13.0` and `h2 ~> 0.18.3`; this release requires
+  `~> 0.14.0` and `~> 0.19.1`. A project that uses both cannot resolve its
+  dependencies until barrel_mcp moves to both. Release barrel_mcp with both
+  bumps first, or together with this one?
+- **Q40. N4 before the release?** It is the other half of #181's h1 fix, and
+  small. With one pull request open at a time, it goes before or after the
+  documentation pull request.
+- **Q41. The order of the changelog.** By area (WASI files, components and
+  HTTP, compiled code, errors, dependencies) with New first in each, or by
+  kind across the release, as 0.14.0 was? Either way, the intro names each
+  area.
+
+**Still open.** Q31, whether the records in `include/wasm.hrl` are an
+interface. N1, the two meanings of "published" in `wasm_instance`, which has
+not changed since. N2: #177 changed both halves of `wasm_jit` by one line
+each, which is not the change N2 waits for. N3: on `ed37535` the three
+shards took 1 min 3 s, 11 min 26 s and 7 min 57 s, and the six new suites
+count one second each. O1, to which N5 adds a reader, and O2. And Q2, Q4,
+Q5, Q7, Q9 and Q11 to Q15 from earlier runs, unchanged: the M6 comment is at
+`wasm_instance.erl:1860`, `rebar.config:50` still names a `test/sys.config`
+that does not exist, nothing in `src/` calls `wasm_recipe`, and Q14 now has
+N6's numbers.
+
+**Suggested order.** N4 first, as its own pull request with its case, if
+Q40 says before the release. Then P23 to P32 in one pull request,
+documentation and comments only, with the changelog rewritten as Q38 and
+Q41 decide. N5's case can go in either. N3 as its own small change, N6 when
+that code is next changed. Then the version bump and the release section of
+the changelog, after barrel_mcp as Q39 decides.

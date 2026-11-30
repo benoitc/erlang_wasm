@@ -168,6 +168,51 @@ jobs:
     steps:
       - run: test "${{ needs.tests.result }}" = success
 
+  # The same shards on the other platforms people run the runtime on: Linux on
+  # arm64 and macOS on Apple silicon. The NIF must build on both, as it must
+  # in Compile. The cache key names the architecture, because a build from
+  # one machine type is no use on another.
+  platforms:
+    name: Tests on ${{ matrix.os }} (${{ matrix.shard }} of 3)
+    needs: compile
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-latest]
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          otp-version: ${{ env.OTP }}
+          rebar3-version: ${{ env.REBAR3 }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/rebar3
+            _build
+          key: ${{ runner.os }}-${{ runner.arch }}-rebar3-${{ env.OTP }}-${{ hashFiles('rebar.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-rebar3-${{ env.OTP }}-
+      - run: rebar3 compile
+      - name: The NIF built, rather than falling back
+        run: test -f priv/wasi_file_nif.so
+      - name: Fetch the specification and WASI test suites
+        run: scripts/fetch-suites.sh
+      - name: Fetch the QuickJS fixture
+        run: scripts/fetch-qjs-fixture.sh
+      - name: Run this shard's suites
+        run: rebar3 ct --suite="$(scripts/ct-shard.escript 3 ${{ matrix.shard }})"
+
+  platforms-all:
+    name: Tests on other platforms
+    needs: platforms
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.platforms.result }}" = success
+
   # wasmtime's own WASI 0.2 and 0.3 test programs, run as wasmtime's tests run
   # them. They are not vendored: `scripts/build-wasmtime-p2.sh' builds them
   # from wasmtime at a pinned tag, which takes a Rust toolchain and the better

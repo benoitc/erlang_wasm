@@ -1335,3 +1335,34 @@ the type after it. Kept only where the generator cannot bound the result
 (`wasm_core:fits_immediate/4`); `PERF.md`, "64-bit integers that fit a BEAM
 immediate", has both sets. **What would reopen it**: nothing; the bounded
 form is the same test applied where it pays.
+
+## A private global held in a compiled function's variables
+
+**The stack pointer kept in a Core variable of the compiled function, written
+back only where a trap or a host call could see it.** Not built. Built
+instead: a slot of `#inst.version`, written in place (`PERF.md`, "A global
+nothing else can see, written in place"). Four things decided it.
+
+A trap can come from nearly any instruction between a Rust function's
+prologue and its epilogue: a load or a store out of bounds, a division, a
+call past the depth limit, a callee that traps. A value held in a variable
+goes with the frame, so each of those would need a write-back before it,
+which is the checkpoint again, in more places.
+
+A `try` around each frame, writing the value back on the way out, cannot see
+its last value: a Core handler sees only what was bound before the `try`. It
+would also turn the tail calls that loops and branches are made of into
+calls that grow the stack.
+
+Threading the value through calls, as `#mut{}` is threaded, makes every
+stateful function return one more value, a word more on every return,
+whether or not the callee touches the global.
+
+The process dictionary as its home during a call is two homes: an instance
+moves between processes between calls, so the value would go back into
+`#mut{}` at the end of every call and come out at the start, and a `put`
+still allocates. The slot is one home, shared across processes as memory is,
+and nothing has to be written back. **What would reopen it**: a guest whose
+time goes to reading such a global rather than writing it, if a compiled
+`atomics:get/2` costs it more than the tuple read it replaced (`PERF.md`,
+the R1 rows).

@@ -11867,3 +11867,103 @@ functions that hold a small term and once with host functions that hold a
 first. On the same machine, at a load average of 4.6 to 6.9, with the linker
 of 0.15.0 put back on `0d9d116`, it failed twice: 3,747 and 3,780 ms against
 7 and 8 ms. With the fix, 0 ms, twice.
+
+## A global nothing else can see, written in place (2026-11-30)
+
+**What changed.** A mutable i32 or i64 global that no import or export can
+reach, such as a Rust or C guest's stack pointer, was a value in `#mut{}`.
+Each `global.set` of it built a new `#mut{}` and wrote it to the process
+dictionary, the checkpoint a trap is settled from, in both tiers. It is now a
+slot: a word of `#inst.version` from `?IX_GLOBALS` on, written with
+`atomics:put/3`. Generated code reads it with `atomics:get/2` where it called
+`wasm_exec:global_at/2`, and the interpreter reaches it through
+`wasm_global:get/1` and `set/2`, the path a cell already took, so `run/3` is
+unchanged. `ABI` 21.
+
+**Why.** wasm_storage's trace of the redb guest on 0.14.0
+(`benchmarks/results/20261129-trace.md` there) counted
+`wasm_exec:set_global_at/4` 28 times per random get and 1,700 times per
+durable commit, while collection was 31% of a get's samples and 12% of a
+commit's.
+
+**Untimed counts, for understanding and not evidence.** Words allocated per
+snippet, `perinstr` in `alloc` mode on this machine (exact counts, not
+timings). The `global.set` snippet is `(global.set $g (local.get $i))`, two
+instructions; `$g` is a mutable i32 nothing else sees.
+
+| row | tier | base `3e8b4c7` | change |
+| --- | --- | ---: | ---: |
+| `global.set` | compiled, `full` | 15 | 0 |
+| `global.set` | compiled, `baseline` | 15 | 0 |
+| `global.set` | interpreted | 37 | 24 |
+| `global.get` + drop | compiled | 0 | 0 |
+| `global.get` + drop | interpreted | 24 | 24 |
+
+What these do not say is time. A compiled read is now an `atomics:get/2`, a
+BIF call, where it was a remote call that read a tuple element, so the read
+can cost more while the write costs less; the gates price that on real code.
+
+**Gates, written before measuring.** Median of the paired ratios, change over
+base, in each ordering; both must pass. Six pairs per ordering, a null set
+(base against base) first in 0.95..1.05 with neither side bimodal, rerun at
+most three times and then inconclusive; a run counts only if the 5-minute
+load average was below 8 when it started and when it ended.
+
+| gate | arm | limit |
+| --- | --- | --- |
+| G1 | redb random get, `wasm_redb_trace engine` with `TRACE_OPS=5000`, `get_random_one_txn` us/op | a win at or below 0.98; at or below 1.03 in any case |
+| G2 | redb durable commit, the same launch, `commit_1_put_immediate` us/op | a win at or below 0.98; at or below 1.03 in any case |
+| G3 | QuickJS compiled, warm `_start`, `qjsunit warm` on a preloaded unit | at or below 1.03; nothing compiled on the node, output `864318946` |
+| G4 | QuickJS cold compile, once a side in setup | recorded, not gated |
+| G5 | QuickJS generated module size, the unit's module | at or below 1.01; 223 functions in the unit |
+| G6 | `pathbench call` (`call-fac-10`) | at or below 1.03 |
+| G7 | `pathbench inst_plugin`, a Rust module whose stack pointer is now a slot | at or below 1.03 |
+| G8 | `pathbench global_set_compiled`; `pathbench sp_frame_compiled` | wins at or below 0.75 and 0.90; at or below 1.03 in any case |
+| G9 | `pathbench global_set` and `sp_frame`; `realbench qjs` and `realbench plugin`, interpreted | at or below 1.03 |
+| R1 | `perinstr` `global` rows, compiled and interpreted | recorded, not gated |
+
+G3 to G5 first read the QuickJS cold path in every launch (`qjsbench
+time`), about 80 minutes for the set; before anything was measured, the
+maintainer agreed to time warm runs on a unit each side builds in setup from
+one function set, and to run redb with 5,000 operations a launch instead of
+20,000, both per-operation figures either way.
+
+The change goes in only if every bound passes. A speed claim cites only a
+win that passed. G1 and G2 may not resolve: the writes removed are a percent
+or two of a get or a commit, and six pairs resolve about 3% on arms this
+size; that would be reported as it is, not met by moving the gate.
+
+**Method.** `test/audit/raw/global-set/gates.py`, which builds both trees
+from `git archive`, compiles the change's harness (`benchlib`, `pathbench`,
+`realbench`, `perinstr`, `qjsunit`) against each side so both run one
+harness, links wasm_storage's apps beside each side's `wasm` for the redb
+runs, and gives each side its own unit file and every redb launch the same
+copy of the database. `selftest` checks its acceptance rules on made-up
+records and passes; `check` runs every arm once per side and checks that it
+parses, timing nothing. `setup` and `check` were run on the loaded
+development machine to prove the plumbing, and every arm parses on both
+sides; no value from them is kept. `run` has not been run.
+
+```sh
+python3 -I test/audit/raw/global-set/gates.py selftest
+python3 -I test/audit/raw/global-set/gates.py \
+    setup REPO BASE CHANGE ROOT WS QJS
+python3 -I test/audit/raw/global-set/gates.py check ROOT
+python3 -I test/audit/raw/global-set/gates.py run ROOT
+```
+
+**Results.** Not measured yet: to be filled in from `results.json` on the
+Mac mini, with every pair, its loads and attempts.
+
+| gate | null (ab / ba) | change / base (ab / ba) | base | change | verdict |
+| --- | --- | --- | ---: | ---: | --- |
+| G1 | TODO | TODO | TODO | TODO | TODO |
+| G2 | TODO | TODO | TODO | TODO | TODO |
+| G3 | TODO | TODO | TODO | TODO | TODO |
+| G4 | TODO | TODO | TODO | TODO | TODO |
+| G5 | TODO | TODO | TODO | TODO | TODO |
+| G6 | TODO | TODO | TODO | TODO | TODO |
+| G7 | TODO | TODO | TODO | TODO | TODO |
+| G8 | TODO | TODO | TODO | TODO | TODO |
+| G9 | TODO | TODO | TODO | TODO | TODO |
+| R1 | | TODO | TODO | TODO | recorded |

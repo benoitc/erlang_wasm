@@ -9,6 +9,12 @@ a directory.
 
 ### Changes
 
+- **Fixed: an HTTP/2 request left messages in the guest's mailbox.** With
+  `http_transport => wasi_http_h2`, every outbound request left two messages
+  from its connection in the mailbox of the process running the guest, one
+  when the connection opened and one when it closed, so a guest that made
+  many requests collected them for as long as it ran. They are taken out
+  now, as the HTTP/1.1 transport already did.
 - **Fixed: `fd_sync` and `fd_datasync` did nothing.** They answered success
   without syncing, so a database in a preview 1 guest believed its commits
   were on disk when they were not. They now sync the file, and answer

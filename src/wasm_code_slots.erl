@@ -427,13 +427,13 @@ Reserve a slot for `Key`, held by `Lease` on behalf of `Owner`.
 
 Four answers, and they are four situations rather than two:
 
-- `{compile, Name, Token}` — the slot is yours, empty, and held exclusively
+- `{compile, Name, Token}`: the slot is yours, empty, and held exclusively
   until you `publish/1` or `abort/1`. Nothing can enter it meanwhile.
-- `{resident, Name}` — already loaded. A lease was added; nothing was reloaded.
-- `loading` — somebody else is filling this key in. **Interpret.** Waiting on
+- `{resident, Name}`: already loaded. A lease was added; nothing was reloaded.
+- `loading`: somebody else is filling this key in. **Interpret.** Waiting on
   another process's compilation is a latency hazard and interpreting is always
   correct.
-- `{error, no_slot}` — every slot is held. Interpret.
+- `{error, no_slot}`: every slot is held. Interpret.
 
 `Owner` is monitored for the duration of the reservation as well as for the
 lease, so a compiler that dies does not hold the slot for ever.

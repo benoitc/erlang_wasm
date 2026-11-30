@@ -311,11 +311,11 @@ Answers a diagnosis rather than a boolean, because a refusal that is expected
 and a refusal that is a defect look identical as `false`, and the conformance
 suite's force-eligible mode has to tell them apart:
 
-- `{ok, Metadata}` — nothing known to refuse. Generation may still answer
+- `{ok, Metadata}`: nothing known to refuse. Generation may still answer
   `{limit, _}`, because a continuation's arity is only known once the
   compile-time operand stack has been walked.
-- `{unsupported, Instr}` — outside the subset. Expected, and the common answer.
-- `{limit, Reason}` — inside the subset but past a bound. Expected, and rare:
+- `{unsupported, Instr}`: outside the subset. Expected, and the common answer.
+- `{limit, Reason}`: inside the subset but past a bound. Expected, and rare:
   QuickJS's worst function nests 257 deep against a bound of 512.
 """.
 -spec can_compile(#fn{}, [term()]) ->

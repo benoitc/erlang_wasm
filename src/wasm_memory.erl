@@ -816,34 +816,53 @@ mask_bits(N) -> (1 bsl N) - 1.
 -doc """
 Read a byte range as a binary, for host functions and WASI.
 
-Costs roughly a nanosecond per byte because the bytes have to be assembled
-from atomic words. This is the operation that would most benefit from the
-optional native backend, where it becomes a single memcpy.
+Costs one `atomics:get` for each 64-bit word the range touches, because the
+bytes have to be assembled from atomic words. A range that does not start or
+end on a word costs a word at each end, not a read per byte. This is the
+operation that would most benefit from the optional native backend, where it
+becomes a single memcpy.
 """.
 -spec load_bytes(mem(), non_neg_integer(), non_neg_integer()) -> binary().
 load_bytes(M, Addr, Len) ->
     Pages = size_pages(M),
     check_bounds(Addr, Len, Pages),
-    collect(M, Addr, Len, <<>>).
+    bytes(M, Addr, Len).
 
-%% Accumulates into a binary rather than a list of small binaries. The runtime
-%% over-allocates on `<<Acc/binary, ...>>' append, so this grows in amortised
-%% constant time; building 8192 heap binaries and then joining them measured
-%% roughly eight times slower.
-collect(_M, _Addr, 0, Acc) -> Acc;
-%% As `scatter/3`: one chunk resolution for a run of words rather than one per
-%% word.
-collect(M, Addr, Len, Acc) when Len >= 8, Addr band 7 =:= 0 ->
-    case run_words(M, Len, [Addr]) of
-        0 ->
-            collect(M, Addr + 8, Len - 8,
-                    <<Acc/binary, (word(M, Addr)):64/little>>);
-        N ->
-            collect(M, Addr + N * 8, Len - N * 8,
-                    collect_src(src_at(M, Addr), N, Acc))
-    end;
-collect(M, Addr, Len, Acc) ->
-    collect(M, Addr + 1, Len - 1, <<Acc/binary, (read(M, Addr, 1)):8>>).
+%% The bytes of a range: the whole words that cover it, read into one binary,
+%% and the range cut out of that. A word costs one `atomics:get' however few
+%% of its bytes are wanted, so the ends cost a word each rather than a read
+%% per byte. The memory's size is a whole number of words, so the words that
+%% cover an in-bounds range are in bounds.
+bytes(_M, _Addr, 0) ->
+    <<>>;
+bytes(M, Addr, Len) when (Addr band 7) + Len =< 8 ->
+    <<(read(M, Addr, Len)):Len/little-unit:8>>;
+bytes(M, Addr, Len) ->
+    Lo = Addr band (bnot 7),
+    Words = words(M, Lo, (Addr + Len - Lo + 7) bsr 3, <<>>),
+    case Addr =:= Lo andalso Len band 7 =:= 0 of
+        true -> Words;
+        false -> binary:part(Words, Addr - Lo, Len)
+    end.
+
+%% `N' whole words from the aligned `Addr', appended to `Acc' a run at a time:
+%% a run never leaves its chunk or, in the image region, its page
+%% (`run_words/3'), so its array and index are resolved once for the run.
+%%
+%% The accumulator is appended to in place. The compiler does that only for a
+%% binary that starts as `<<>>' in the caller and goes through nothing but
+%% appends on its way back (`private_append', in the Efficiency Guide's
+%% "Constructing and Matching Binaries"); a segment of variable width breaks
+%% it (`collect_src/3'). Otherwise every append builds a new binary term on
+%% the heap: a 4 KiB read allocated 659 words that way, against 24
+%% (`test/audit/raw/bulk-copy/shape-*.txt').
+%% `wasm_paged_memory_SUITE:a_read_appends_its_words_in_place' fails if a
+%% change here loses it.
+words(_M, _Addr, 0, Acc) ->
+    Acc;
+words(M, Addr, N, Acc) ->
+    R = run_words(M, N * 8, [Addr]),
+    words(M, Addr + R * 8, N - R, collect_src(src_at(M, Addr), R, Acc)).
 
 -spec store_bytes(mem(), non_neg_integer(), binary()) -> ok.
 store_bytes(M, Addr, Bin) ->
@@ -1034,10 +1053,15 @@ src_at(#mem{img_bytes = IB, tab = Tab, image = Image} = M, Addr)
 src_at(#mem{shift = Shift} = M, Addr) ->
     {at, chunk(M, Addr bsr Shift), ((Addr band ((1 bsl Shift) - 1)) bsr 3) + 1}.
 
+%% A run of zeros is cut from a literal page rather than written as one wide
+%% integer: a segment of variable width is something the compiler cannot
+%% append in place (`words/4'), and a run in the image region never leaves
+%% its page.
 collect_src({at, C, I}, N, Acc) -> collect_run(C, I, N, Acc);
 collect_src({bin, Bin, Off}, N, Acc) ->
     <<Acc/binary, (binary:part(Bin, Off, N * 8))/binary>>;
-collect_src(zero, N, Acc) -> <<Acc/binary, 0:(N * 64)>>.
+collect_src(zero, N, Acc) ->
+    <<Acc/binary, (binary:part(?ZERO_SLOT, 0, N * 8))/binary>>.
 
 copy_src(DC, DI, {at, SC, SI}, N) -> copy_run(DC, DI, SC, SI, N);
 copy_src(DC, DI, {bin, Bin, Off}, N) ->
@@ -1065,7 +1089,7 @@ run_words(#mem{shift = Shift, img_bytes = IB}, Len, Addrs) ->
                           PerChunk - ((A band ((1 bsl Shift) - 1)) bsr 3)
                   end || A <- Addrs]]).
 
-%% Blocks of at most 4 KiB, each read whole (`collect/4') and then written
+%% Blocks of at most 4 KiB, each read whole (`bytes/3') and then written
 %% (`scatter/3'), both of which move whole words wherever their own address
 %% is aligned. Going up is safe when the destination is below the source or
 %% clear of it, and going down when it is above and overlapping: either way a
@@ -1075,13 +1099,13 @@ run_words(#mem{shift = Shift, img_bytes = IB}, Len, Addrs) ->
 copy_blocks_up(_M, _D, _S, 0) -> ok;
 copy_blocks_up(M, D, S, Len) ->
     B = min(?COPY_BLOCK, Len),
-    ok = scatter(M, D, collect(M, S, B, <<>>)),
+    ok = scatter(M, D, bytes(M, S, B)),
     copy_blocks_up(M, D + B, S + B, Len - B).
 
 copy_blocks_down(_M, _D, _S, 0) -> ok;
 copy_blocks_down(M, D, S, Len) ->
     B = min(?COPY_BLOCK, Len),
-    ok = scatter(M, D + Len - B, collect(M, S + Len - B, B, <<>>)),
+    ok = scatter(M, D + Len - B, bytes(M, S + Len - B, B)),
     copy_blocks_down(M, D, S, Len - B).
 
 %% A copy from the top down whose source and destination are aligned alike,

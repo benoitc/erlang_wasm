@@ -4,6 +4,15 @@
 
 ### Changes
 
+- **New: a host for `wasi:config/store`.** A component that reads its
+  configuration through `wasi:config` loads now: give the values with the
+  `config` option of `wasi_preview2:command/1`, `run_command/3` or
+  `run_serve/3`, as a map of keys to values. A key you leave out reads as
+  absent, and without the option such a component is refused as before. It
+  serves version `0.2.0-rc.1`, which Wassette's `get-weather-js` and
+  `github-js` examples import. The standard snapshot hooks declare it, so
+  such a component can be captured, and a restored instance answers from the
+  grant it is restored with.
 - **Faster: a long-lived guest that is the only user of its instance.** Such
   a guest, a database for example, kept every function body it prepared on
   its own heap for its whole life, and each garbage collection copied them:

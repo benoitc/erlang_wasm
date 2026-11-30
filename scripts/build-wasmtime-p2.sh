@@ -65,6 +65,12 @@ for f in "$out"/p2_*.component.wasm; do
   n=$((n + 1))
 done
 echo "built $n command components into $dest ($(du -sh "$dest" | cut -f1))"
+
+# wasmtime's wasi:config program, a command that reads the config store. It
+# needs a grant, so wasm_wasi2_config_SUITE runs it, not the p2 runner, which
+# takes only p2_* files.
+wasm-tools strip "$out/config_get.component.wasm" \
+    -o "$dest/config_get.component.wasm"
 echo "built $s serve reactors into $serve_dest ($(du -sh "$serve_dest" | cut -f1))"
 
 # The same build makes wasmtime's WASI 0.3 programs (p3_*), driven by

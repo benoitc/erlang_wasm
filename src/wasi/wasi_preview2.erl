@@ -24,6 +24,7 @@ version when it resolves them, so one host serves every `0.2.x`.
 | `wasi:sockets`: TCP, UDP, name lookup | `wasi_p2_sockets:sockets/1`, over `wasi_sock2` |
 | `wasi:http` | `wasi_http:http/1` |
 | `wasi:nn`, with the `nn` option | `wasi_nn:imports/1` |
+| `wasi:config/store`, with the `config` option | `wasi_config:imports/1` |
 | a whole `wasi:cli/command` world | `command/1`, run by `run_command/2` |
 | one `wasi:http/incoming-handler` request | `run_serve/3` |
 
@@ -352,6 +353,9 @@ to a command component and call its `wasi:cli/run.run` export.
 Options: `stdin` (a binary, default empty), `stdout` and `stderr`
 (`fun((binary()) -> ok)` sinks, default discard). `nn` is a `wasi_nn:grant()`
 and adds `wasi:nn`; without it a component that imports `wasi:nn` is refused.
+`config` is a map of keys to values, both UTF-8 binaries, and adds
+`wasi:config/store` answering from it (`wasi_config:imports/1`); without it a
+component that imports `wasi:config/store` is refused.
 
 `network` is a `wasi_net` grant for `wasi:sockets` and, unless `http` is
 given, for `wasi:http`. `http` is a grant for `wasi:http` alone,
@@ -376,7 +380,8 @@ by host name before any lookup, and by address once the grant admitted one;
                 http_transport => module(),
                 http_tls => [ssl:tls_client_option()],
                 http_max_body_bytes => pos_integer(),
-                nn => wasi_nn:grant()}) ->
+                nn => wasi_nn:grant(),
+                config => wasi_config:values()}) ->
           #{{binary(), binary()} => fun()}.
 command(Opts) ->
     Stdin = maps:get(stdin, Opts, <<>>),
@@ -416,7 +421,14 @@ command(Opts) ->
              {ok, NnGrant} -> [wasi_nn:imports(NnGrant)];
              error         -> []
          end,
-    lists:foldl(fun maps:merge/2, #{}, Base ++ Fs ++ Net ++ Http ++ Nn).
+    %% wasi:config is opt-in too: the embedder names every value a guest may
+    %% read, and a guest without the option cannot link against it.
+    Config = case maps:find(config, Opts) of
+                 {ok, Values} -> [wasi_config:imports(Values)];
+                 error        -> []
+             end,
+    lists:foldl(fun maps:merge/2, #{},
+                Base ++ Fs ++ Net ++ Http ++ Nn ++ Config).
 
 %% The mounts a command exposes: an explicit named list, or the single preopen.
 -doc "The mounts the `preopen`, `writable` and `preopens` options describe.".
@@ -573,7 +585,8 @@ options (a `network` grant lets the reactor make its own outbound requests).
                   max_depth => pos_integer(),
                   max_memory_pages => non_neg_integer(),
                   max_heap_words => pos_integer(),
-                  max_host_calls => non_neg_integer() | infinity}) ->
+                  max_host_calls => non_neg_integer() | infinity,
+                  config => wasi_config:values()}) ->
           {ok, 0..65535, [{binary(), binary()}], binary()} | {error, term()}.
 run_serve(Bin, Request, Extra) ->
     run_serve_with(Bin, Request, Extra, fun command/1, fun serve/2).
@@ -885,10 +898,14 @@ The WASI interfaces this host serves, declared for `wasm_component:snapshot/2`'s
 `snapshot_hooks`. Their functions keep nothing between calls but the host
 entries the capture checks itself: a stdio stream or a preopened directory is
 kept and made again by `host_remake/1`; any other entry refuses the capture.
+`wasi:config/store` is among them: the host answers from the grant the
+instance is given, and keeps nothing.
 """.
 -spec snapshot_hooks() -> #{binary() => stateless}.
 snapshot_hooks() ->
-    Keys = maps:keys(command(#{network => #{connect => [], listen => [], resolve => deny}})),
+    Grants = #{network => #{connect => [], listen => [], resolve => deny},
+               config => #{}},
+    Keys = maps:keys(command(Grants)),
     maps:from_list([{Iface, stateless} || {Iface, _} <- Keys]).
 
 -doc """

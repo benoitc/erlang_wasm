@@ -1,6 +1,6 @@
 # Architecture
 
-This page is the map of the runtime: what the hundred and three modules are,
+This page is the map of the runtime: what the hundred and four modules are,
 which ones depend on which, and where to start reading. Read it before you
 change anything. Each module documents itself, but no module describes how
 they fit together.
@@ -91,6 +91,7 @@ L10 wasm_javascript  wasm_javascript_command  wasm_python
     wasi_p3_filesystem  wasi_p3_sockets  wasi_p3_http
 L9  wasi  wasm_script_worker  wasm_actor  wasi_preview2  wasi_p2_filesystem  wasi_p2_sockets
     wasi_http  wasi_http_transport  wasi_http_h1  wasi_http_h2  wasi_nn
+    wasi_config
 L8  wasi_preview1  wasm_snapshot_store  wasm_instance_worker
     wasm_component  wasm_component_link  wasm_canon  wasm_async  wasm_component_types
     wasm_worker_images

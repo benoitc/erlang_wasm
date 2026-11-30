@@ -835,15 +835,15 @@ load_bytes(M, Addr, Len) ->
 %% cover an in-bounds range are in bounds.
 bytes(_M, _Addr, 0) ->
     <<>>;
+%% Whole words, the common case, first: nothing to cut.
+bytes(M, Addr, Len) when Addr band 7 =:= 0, Len band 7 =:= 0 ->
+    words(M, Addr, Len bsr 3, <<>>);
 bytes(M, Addr, Len) when (Addr band 7) + Len =< 8 ->
     <<(read(M, Addr, Len)):Len/little-unit:8>>;
 bytes(M, Addr, Len) ->
     Lo = Addr band (bnot 7),
     Words = words(M, Lo, (Addr + Len - Lo + 7) bsr 3, <<>>),
-    case Addr =:= Lo andalso Len band 7 =:= 0 of
-        true -> Words;
-        false -> binary:part(Words, Addr - Lo, Len)
-    end.
+    binary:part(Words, Addr - Lo, Len).
 
 %% `N' whole words from the aligned `Addr', appended to `Acc' a run at a time:
 %% a run never leaves its chunk or, in the image region, its page
@@ -876,18 +876,12 @@ store_bytes(M, Addr, Bin) ->
 %% for each of its bytes.
 scatter(_M, _Addr, <<>>) ->
     ok;
-scatter(M, Addr, Bin) when Addr band 7 =/= 0 ->
-    K = min(8 - (Addr band 7), byte_size(Bin)),
-    <<V:K/little-unit:8, Rest/binary>> = Bin,
-    ok = splice(M, Addr, K, V),
-    scatter(M, Addr + K, Rest);
-scatter(M, Addr, Bin) when byte_size(Bin) < 8 ->
-    splice(M, Addr, byte_size(Bin), binary:decode_unsigned(Bin, little));
-%% A run of whole words inside one chunk, with the chunk and the index resolved
-%% once for the run rather than once per word. `put_word/3` also masks with
-%% `16#FFFFFFFFFFFFFFFF` on the way in, which is a bignum literal doing nothing:
-%% the word came out of a 64-bit binary field and is already in range.
-scatter(M, Addr, Bin) ->
+%% Whole words, the common case, first: a run of whole words inside one
+%% chunk, with the chunk and the index resolved once for the run rather than
+%% once per word. `put_word/3` also masks with `16#FFFFFFFFFFFFFFFF` on the way
+%% in, which is a bignum literal doing nothing: the word came out of a 64-bit
+%% binary field and is already in range.
+scatter(M, Addr, Bin) when Addr band 7 =:= 0, byte_size(Bin) >= 8 ->
     N = run_words(M, byte_size(Bin), [Addr]),
     {C, I} = wword_at(M, Addr),
     %% Split once for the run, and let `scatter_run/3` consume its binary to
@@ -896,7 +890,14 @@ scatter(M, Addr, Bin) ->
     %% write 133 microseconds against 87.
     {Head, Tail} = split_binary(Bin, N * 8),
     ok = scatter_run(C, I, Head),
-    scatter(M, Addr + N * 8, Tail).
+    scatter(M, Addr + N * 8, Tail);
+scatter(M, Addr, Bin) when Addr band 7 =/= 0 ->
+    K = min(8 - (Addr band 7), byte_size(Bin)),
+    <<V:K/little-unit:8, Rest/binary>> = Bin,
+    ok = splice(M, Addr, K, V),
+    scatter(M, Addr + K, Rest);
+scatter(M, Addr, Bin) ->
+    splice(M, Addr, byte_size(Bin), binary:decode_unsigned(Bin, little)).
 
 %% `N' bytes at `Addr', all inside one word, given as the little-endian
 %% integer `V': written with one read and one write of that word, its other

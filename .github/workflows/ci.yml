@@ -242,6 +242,8 @@ jobs:
         run: test ! -e priv/wasi_file_nif.so
       - name: Fetch the specification and WASI test suites
         run: scripts/fetch-suites.sh
+      - name: Fetch the QuickJS fixture
+        run: scripts/fetch-qjs-fixture.sh
       - name: Run the suites
         run: rebar3 ct
 

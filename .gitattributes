@@ -1,3 +1,8 @@
+# Text files are LF everywhere, a Windows checkout included: the suites read
+# the docs and the sources, and a page with CRLF line endings parses
+# differently.
+* text=auto eol=lf
+
 # Captured command output: kept byte for byte as the tool printed it, so
 # whitespace checks do not apply.
 test/audit/raw/** -whitespace

@@ -52,7 +52,8 @@ an atom.
 
 -export([fold_sections/3, skip_export_desc/1, load_core/2]).
 -export([parse/1, link/4, core_imports/1, export_map/1, export_encodings/1,
-         export_bindings/1, exports_resolve_on_entry/3, validate_lifts/2,
+         export_bindings/1, exports_resolve_on_entry/3, starts_off_entry/2,
+         validate_lifts/2,
          validate_lifts/3, resource_info/2, resource_info/3, parsed/1,
          describe_exports/2]).
 
@@ -103,6 +104,7 @@ an atom.
 %% component section).
 -define(CORE_SEC_IMPORT, 2).
 -define(CORE_SEC_EXPORT, 7).
+-define(CORE_SEC_START, 8).
 
 -doc """
 `parse/1`, for the readers that take its answer in place of the bytes: a
@@ -287,6 +289,47 @@ exports_resolve_on_entry(Parsed, EntryModIdx, EntryBytes) ->
     catch
         _:_ -> true
     end.
+
+-doc """
+Whether building a core other than the entry runs guest code: the graph
+instantiates another module that has a start function.
+
+`wasm-tools component new` calls a reactor's `_initialize` that way, from the
+start function of a small core it adds, and TinyGo sets up its runtime there.
+When it is `true`, the caller must build every core, or the start function
+never runs. Tolerant: a graph it cannot read yields `false`, which leaves the
+path as `exports_resolve_on_entry/3` chose it.
+""".
+-spec starts_off_entry(binary() | parsed(), non_neg_integer()) -> boolean().
+starts_off_entry(Sec, EntryModIdx) when is_binary(Sec) ->
+    starts_off_entry(parsed(Sec), EntryModIdx);
+starts_off_entry(Parsed, EntryModIdx) ->
+    try
+        case Parsed of
+            {ok, Graph} ->
+                Mods = list_to_tuple([B || {core_module, B} <- Graph]),
+                lists:any(fun(ModIdx) ->
+                                  ModIdx =/= EntryModIdx andalso
+                                      has_start(element(ModIdx + 1, Mods))
+                          end, lists:usort(maps:values(inst_modules(Graph))));
+            {error, _} ->
+                false
+        end
+    catch
+        _:_ -> false
+    end.
+
+has_start(<<16#00, 16#61, 16#73, 16#6d, _:4/binary, Rest/binary>>) ->
+    has_start_section(Rest).
+
+has_start_section(<<>>) ->
+    false;
+has_start_section(<<?CORE_SEC_START, _/binary>>) ->
+    true;
+has_start_section(<<_Id, Rest0/binary>>) ->
+    {Size, Rest1} = wasm_leb128:u32(Rest0),
+    <<_:Size/binary, Rest2/binary>> = Rest1,
+    has_start_section(Rest2).
 
 -doc """
 Statically check every `canon lift` against its declared component function type.

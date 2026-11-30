@@ -221,17 +221,27 @@ wasm:call/3                      check per-call limits, if any were given
                                  if a slot is resident, otherwise the one it
                                  was given
   wasm_exec:call/5               the interpreter: dispatch in run/3, control
-                                 flow in branch/3, calls in do_call/4
+                                 flow in branch/3, calls in do_call/4, which
+                                 runs a callee the unit holds compiled
   wasm:settle/2                  values out, or an error value
 ```
 
 Three things about that shape are deliberate and easy to undo by accident.
 
-**The tier is entered once, at the outermost call.** It is not entered inside
-`do_call/4`, because there an "is this function compiled?" test would run on
-every interpreted call. Three separate changes to `run/3` and `branch/3` each
-made QuickJS about 70% slower, while the small synthetic loop benchmark showed
-no change; `test/audit/PERF.md` records them.
+**The tier is chosen once a call, and entered at calls.** `wasm_jit:entry/3`
+runs at the outermost call only, and answers compiled code when the module
+has a unit loaded. When the export itself was not compiled, the interpreter
+runs it with that unit in hand, and `do_call/4` runs every callee the unit
+holds as compiled code. An exception that leaves those compiled frames goes
+back into the interpreter's unwinding at that call (`left_compiled/3`). An
+interpreted call pays one comparison for this, in the clause head of
+`do_call/4`, and the dispatch path pays nothing: `run/3` and `branch/3` do
+not know the tier exists. Keep it that way. Three separate changes to
+`run/3` and `branch/3` each made QuickJS about 70% slower, while the small
+synthetic loop benchmark showed no change; `test/audit/PERF.md` records
+them. Entering compiled code only at the outermost call is not the answer
+either: everything below the first refused function or `call_indirect` then
+ran interpreted, as the comment above `do_call/4` explains.
 
 **Depth is per process.** A host function may call back into the instance that
 called it, so the count cannot live on the instance.

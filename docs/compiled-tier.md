@@ -55,6 +55,15 @@ wasm_jit:counts().
 %%   refused => R, failed => F, crashed => X}
 ```
 
+- `compiled`: functions compiled, and `cached`: compiles answered from the
+  code cache on disk.
+- `entered`: outermost calls that ran compiled code.
+- `reentered`: calls from an interpreted function into a compiled one. A
+  partly compiled module enters compiled code at each such call, not only at
+  the outermost one.
+- `refused`, `failed` and `crashed`: compiles the runtime declined, that the
+  OTP compiler rejected, and that died; `wasm_jit:diagnostics/0` says why.
+
 ## How the pieces fit
 
 ```text

@@ -682,12 +682,14 @@ invoke_at(Mode, Inst, Idx, Args, Opts, Depth) ->
     %% changed it.
     Stored = wasm_instance:mut(Inst),
     Mut = wasm_exec:fresh_mems(Stored),
-    %% Compiled code is entered *here*, at the outermost invocation, and nowhere
-    %% else. The interpreter's dispatch path is not touched at all: three
-    %% separate changes to `run/3', `branch/3' or what they call have cost about
-    %% 70% on QuickJS while the synthetic loop measured nothing, and a "is this
-    %% callee compiled?" test inside `do_call/4' is exactly that kind of change.
-    %% See `test/audit/PERF.md'.
+    %% The tier is chosen *here*, once, at the outermost invocation: the entry
+    %% runs compiled code when the module has a unit, and otherwise interprets
+    %% with that unit in hand, so that `wasm_exec:do_call/4' runs a callee the
+    %% unit holds as compiled code. The interpreter's dispatch path is not
+    %% touched at all: three separate changes to `run/3', `branch/3' or what
+    %% they call have cost about 70% on QuickJS while the synthetic loop
+    %% measured nothing. `do_call/4' pays one comparison per call for it, and
+    %% its comment says why that one is worth it. See `test/audit/PERF.md'.
     Entry = case Depth of
                 0 -> wasm_jit:entry(Inst, Limits, fun wasm_exec:call/5);
                 _ -> fun wasm_exec:call/5

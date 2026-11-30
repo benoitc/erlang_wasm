@@ -4,6 +4,11 @@
 
 ### Changes
 
+- **The build no longer runs a shell script on Windows.** The step that
+  builds the optional file NIF is a POSIX shell script, and it ran on every
+  system, Windows included. It now runs only on Linux, macOS, Solaris and the
+  BSDs; on Windows the build skips it and the runtime uses its pure Erlang
+  file resolver. `WASM_NIF=off` builds without the NIF on any system.
 - **Fixed: a component whose guest sets itself up in `_initialize` ran
   without that set-up.** A toolchain that makes a component from a reactor
   module calls the module's `_initialize` from a small core of its own when

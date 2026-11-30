@@ -37,6 +37,15 @@ The cost is that a narrow store is a read-modify-write: about 9.6 to 19
 nanoseconds against 4.8 for a plain `atomics:get`. An aligned i64 store is one
 `put`; an access spanning two words takes a slower path.
 
+A bulk operation moves whole words. `wasm:read_memory/3`,
+`wasm:write_memory/3`, `memory.copy`, `memory.fill` and `memory.init` make
+one `atomics` call for each 8-byte word they read and one for each word they
+write. A word that the range covers only in part, at either end, is read
+once, changed and written once. When the source and the destination of a
+copy are not aligned alike, which means their addresses differ by a number of
+bytes that is not a multiple of 8, the copy reads up to 4 KiB of the source
+into a binary, then writes it out word by word.
+
 A NIF would be faster and was declined. It puts the sandbox boundary in C,
 where a bug is a node crash rather than a trap, and the pure Erlang version is
 what makes the safety claims checkable.

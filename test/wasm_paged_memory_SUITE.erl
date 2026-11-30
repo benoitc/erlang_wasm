@@ -47,6 +47,9 @@ all() ->
      a_shared_memory_agrees_with_the_interpreter,
      a_module_with_no_memory_compiles,
      every_copy_alignment_agrees_with_a_binary,
+     every_bulk_alignment_agrees_with_a_binary,
+     a_read_appends_its_words_in_place,
+     a_bulk_operation_touches_each_word_once,
      a_memory_that_cannot_grow_is_one_chunk,
      one_entry_covers_a_memory_that_is_one_chunk,
      one_entry_covers_an_imported_memory_that_is_one_chunk,
@@ -1518,6 +1521,199 @@ copies(Make) ->
                              end, Model0, Cases),
                  wasm_memory:load_bytes(M, 0, 4 * ?PAGE)),
     ok = wasm_memory:free(M).
+
+%%% ---------------------------------------------- bulk reads and writes ---
+
+%% Every offset from a word that a range can start at, against lengths either
+%% side of a word, a 4 KiB page and a 64 KiB chunk: a read, a write, a fill,
+%% and a copy from another memory from every offset of its own, each compared
+%% with the same operation on a binary. On an ordinary memory grown a chunk at
+%% a time, on one laid on an image with a chunk grown after it, and on a
+%% thread-shared one, near a chunk boundary and near the end of the image.
+%% What a write left is read back a word at a time with `wasm_memory:load/3',
+%% so a fault in `load_bytes/3' cannot hide one in a write.
+every_bulk_alignment_agrees_with_a_binary(_Config) ->
+    ct:timetrap({minutes, 10}),
+    Noise = noise(4 * ?PAGE),
+    {ok, Other} = wasm_memory:create(#limits{min = 1}, #{}),
+    OtherBytes = binary:part(noise(5 * ?PAGE), 4 * ?PAGE, ?PAGE),
+    ok = wasm_memory:store_bytes(Other, 0, OtherBytes),
+    [begin
+         M = Make(Noise),
+         ranges(M, Noise, Other, OtherBytes),
+         ok = wasm_memory:free(M)
+     end || Make <- [fun plain/1, fun paged_and_grown/1, fun shared/1]],
+    same_around(Other, OtherBytes, 0, ?PAGE, other),
+    ok = wasm_memory:free(Other).
+
+ranges(M, Model0, Other, OtherBytes) ->
+    Lens = [0, 1, 2, 3, 5, 7, 8, 9, 15, 16, 17, 23, 24, 25, 31, 33,
+            4095, 4096, 4097, 65537],
+    Ranges = [{A, L} || Base <- [?PAGE - 300, 3 * ?PAGE - 300],
+                        Mod <- lists:seq(0, 7), L <- Lens,
+                        A <- [Base + Mod], A + L =< 4 * ?PAGE],
+    Fresh = noise(2 * ?PAGE + 8),
+    lists:foldl(
+      fun({A, L}, Model) ->
+              ?assertEqual({read, A, L, binary:part(Model, A, L)},
+                           {read, A, L, wasm_memory:load_bytes(M, A, L)}),
+              Bin = binary:part(Fresh, L band 7, L),
+              ok = wasm_memory:store_bytes(M, A, Bin),
+              M1 = put_bytes(Model, A, Bin),
+              same_around(M, M1, A, L, {write, A, L}),
+              B = (A + L) band 255,
+              ok = wasm_memory:fill(M, A, B, L),
+              M2 = put_bytes(M1, A, binary:copy(<<B>>, L)),
+              same_around(M, M2, A, L, {fill, A, L}),
+              lists:foldl(
+                fun(S, Mo) when S + L =< ?PAGE ->
+                        ok = wasm_memory:copy(M, A, Other, S, L),
+                        Mo1 = put_bytes(Mo, A, binary:part(OtherBytes, S, L)),
+                        same_around(M, Mo1, A, L, {copy, A, S, L}),
+                        Mo1;
+                   (_S, Mo) ->
+                        Mo
+                end, M2, [1000 + SMod || SMod <- lists:seq(0, 7)])
+      end, Model0, Ranges).
+
+%% The words around a range, read one at a time, against the model.
+same_around(M, Model, Addr, Len, What) ->
+    Lo = max(0, Addr - 16) band (bnot 7),
+    Hi = min(byte_size(Model), (Addr + Len + 23) band (bnot 7)),
+    Got = << <<(wasm_memory:load(M, W, 8)):64/little>>
+             || W <- lists:seq(Lo, Hi - 8, 8) >>,
+    ?assertEqual({What, binary:part(Model, Lo, Hi - Lo)}, {What, Got}).
+
+plain(Bytes) ->
+    {ok, M0} = wasm_memory:create(#limits{min = 1, max = 8}, #{}),
+    {ok, 1, M} = wasm_memory:grow(M0, 3),
+    ok = wasm_memory:store_bytes(M, 0, Bytes),
+    M.
+
+paged_and_grown(Bytes) ->
+    M0 = paged(binary:part(Bytes, 0, 3 * ?PAGE), 8),
+    {ok, 3, M} = wasm_memory:grow(M0, 1),
+    ok = wasm_memory:store_bytes(M, 3 * ?PAGE,
+                                 binary:part(Bytes, 3 * ?PAGE, ?PAGE)),
+    M.
+
+shared(Bytes) ->
+    {ok, M0} = wasm_memory:create(#limits{min = 1, max = 8, shared = true},
+                                  #{}),
+    {ok, 1, M} = wasm_memory:grow(M0, 3),
+    ok = wasm_memory:store_bytes(M, 0, Bytes),
+    M.
+
+%% A read of whole words of small values builds its binary in place, so it
+%% leaves no garbage for each word or for each append, whatever its length,
+%% from a chunk, a private page or a page of the image. The accumulator used
+%% to be appended to as an ordinary binary, and every append built a new
+%% binary term on the heap: 643 words for a 4 KiB read, ten times that for a
+%% 64 KiB one.
+a_read_appends_its_words_in_place(_Config) ->
+    %% Bytes of 7 make words below 2^59, which are not bignums.
+    Two = binary:copy(<<7>>, 2 * ?PAGE),
+    {ok, M} = wasm_memory:create(#limits{min = 2}, #{}),
+    ok = wasm_memory:store_bytes(M, 0, Two),
+    I = paged(Two),
+    ok = wasm_memory:store(I, 8, 8, 16#0707070707070707),
+    _ = [begin
+             {Bin, #{words := Words}} =
+                 traced([], fun() -> wasm_memory:load_bytes(Mem, A, L) end),
+             ?assertEqual(binary:part(Two, A, L), Bin),
+             ?assert(Words < 64, {What, A, L, Words})
+         end || {What, Mem, A, L} <- [{chunk, M, 0, 4096},
+                                       {chunk, M, 0, ?PAGE},
+                                       {chunk, M, 3, 4097},
+                                       {private_page, I, 0, 4096},
+                                       {image_page, I, 4096, 4096}]],
+    ok = wasm_memory:free(I),
+    ok = wasm_memory:free(M).
+
+%% A bulk operation reads each word it needs once and writes each word it
+%% changes once. A word the destination covers only in part is read and
+%% written once, not once for each of its bytes, and a copy between ranges
+%% aligned differently reads each source word once whatever its length. On
+%% a private memory, whose size is in its handle, so every `atomics' call
+%% counted is one on a word.
+a_bulk_operation_touches_each_word_once(_Config) ->
+    {ok, M} = wasm_memory:create(#limits{min = 2}, #{}),
+    ok = wasm_memory:store_bytes(M, 0, noise(2 * ?PAGE)),
+    Bin = binary:part(noise(64), 3, 22),
+    Cases = [{read, fun() -> wasm_memory:load_bytes(M, 5, 20) end,
+              {words(5, 20), 0}},
+             {write, fun() -> wasm_memory:store_bytes(M, 1, Bin) end,
+              {ends(1, 22), words(1, 22)}},
+             {fill, fun() -> wasm_memory:fill(M, 3, 16#5A, 30) end,
+              {ends(3, 30), words(3, 30)}},
+             {copy_aligned_alike,
+              fun() -> wasm_memory:copy(M, 403, 603, 26) end,
+              {words(603, 26) + ends(403, 26), words(403, 26)}},
+             {copy_misaligned,
+              fun() -> wasm_memory:copy(M, 69, 130, 40) end,
+              {words(130, 40) + ends(69, 40), words(69, 40)}},
+             {copy_misaligned_short,
+              fun() -> wasm_memory:copy(M, 201, 306, 13) end,
+              {words(306, 13) + ends(201, 13), words(201, 13)}},
+             {copy_misaligned_overlapping,
+              fun() -> wasm_memory:copy(M, 1003, 1000, 21) end,
+              {words(1000, 21) + ends(1003, 21), words(1003, 21)}}],
+    _ = [begin
+             {_, #{gets := G, puts := P}} =
+                 traced([{atomics, get, 2}, {atomics, put, 3}], F),
+             ?assert(G =< MaxGets andalso P =< MaxPuts,
+                     {What, {gets, G, MaxGets}, {puts, P, MaxPuts}})
+         end || {What, F, {MaxGets, MaxPuts}} <- Cases],
+    ok = wasm_memory:free(M).
+
+%% The words a range touches, and how many of them it covers only in part.
+words(A, L) -> ((A + L + 7) bsr 3) - (A bsr 3).
+
+ends(A, L) when (A bsr 3) =:= ((A + L - 1) bsr 3) -> 1;
+ends(A, L) -> min(1, A band 7) + min(1, (A + L) band 7).
+
+%% `F' run in a fresh process with its calls traced: its answer, the calls it
+%% made to each of `MFAs', and the heap words the functions of `wasm_memory'
+%% allocated while it ran. The process reads its own counters before it exits.
+traced(MFAs, F) ->
+    Self = self(),
+    Mods = [{wasm_memory, '_', '_'}],
+    {Pid, Ref} =
+        spawn_monitor(
+          fun() ->
+                  _ = [erlang:trace_pattern(P, true, [call_memory])
+                       || P <- Mods ++ MFAs],
+                  1 = erlang:trace(self(), true, [call]),
+                  R = F(),
+                  1 = erlang:trace(self(), false, [call]),
+                  Mine = fun(MFA) ->
+                                 case erlang:trace_info(MFA, call_memory) of
+                                     {call_memory, Rows} when is_list(Rows) ->
+                                         [{C, W} || {P, C, W} <- Rows,
+                                                    P =:= self()];
+                                     _ ->
+                                         []
+                                 end
+                         end,
+                  Fns = wasm_memory:module_info(functions),
+                  Words = lists:sum(
+                            [W || {Fn, Ar} <- Fns,
+                                  {_, W} <- Mine({wasm_memory, Fn, Ar})]),
+                  [Gets, Puts] = [lists:sum([C || {C, _} <- Mine(MFA)])
+                                  || MFA <- [{atomics, get, 2},
+                                             {atomics, put, 3}]],
+                  _ = [erlang:trace_pattern(P, false, [call_memory])
+                       || P <- Mods ++ MFAs],
+                  Self ! {self(), R, #{words => Words, gets => Gets,
+                                       puts => Puts}}
+          end),
+    receive
+        {Pid, R, Counts} ->
+            erlang:demonitor(Ref, [flush]),
+            {R, Counts};
+        {'DOWN', Ref, process, Pid, Why} ->
+            error({traced, Why})
+    end.
 
 %% Bytes from a multiplicative hash of their position: no period a copy's
 %% offsets could line up with.

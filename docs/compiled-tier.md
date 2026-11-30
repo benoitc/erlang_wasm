@@ -490,11 +490,14 @@ yourself wins.
 | `compile_quality` | `full` | `baseline` |
 | `compile_after` | 32, the default | **1** |
 
-`full` makes faster code; `baseline` compiles faster. On QuickJS, `full` runs
-in 75.0 to 76.8 ms against 86.1 to 87.7 ms for `baseline`, but takes 129.3
-seconds to compile against 58.1. A plugin compiles once and gains on every
-call after, so `full` is worth it. A script may run only a few times, so the
-quicker compile wins unless it runs thousands of times.
+`full` makes faster code; `baseline` compiles faster. On QuickJS, `full` ran
+in 75.0 to 76.8 ms against 86.1 to 87.7 ms for `baseline`, but took 129.3
+seconds to compile against 58.1. Those figures were measured before 0.16.0.
+It made a warm QuickJS run about 26% faster at `full` and its compile 23%
+slower, and the change behind that does not apply to `baseline`, so both
+gaps are wider now, by amounts not yet measured. A plugin compiles once and
+gains on every call after, so `full` is worth it. A script may run only a
+few times, so the quicker compile wins unless it runs thousands of times.
 
 `compile_after => 1` matters for scripts. A script is often a single call,
 `_start`, so the default of 32 calls is never reached and nothing would ever
@@ -580,7 +583,8 @@ the cache.
 ## Short notes
 
 - `full` is the default quality. `baseline` skips one optimisation pass of the
-  OTP compiler: it compiles about twice as fast and runs about 14% slower.
+  OTP compiler: it compiles about twice as fast and ran about 14% slower in a
+  measurement made before 0.16.0, which made `full` faster still.
   Ask for `#{compile_quality => baseline}` when compile time matters more than
   run time.
 - The tier is off by default on purpose: it made one real workload 8 times

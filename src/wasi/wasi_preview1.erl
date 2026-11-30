@@ -36,9 +36,10 @@ whoever is debugging it) can tell "you were not granted this" from "the host
 operating system refused".
 
 Path resolution, which is where sandboxes actually fail, is in `wasi_path`.
+
 ## Where things are
 
-2,400 lines, one clause per syscall. The banners group them by the part of the
+One clause of `handle/5` per syscall. The banners group them by the part of the
 capability model they belong to:
 
 | you want | look at |

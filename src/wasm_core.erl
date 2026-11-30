@@ -2714,8 +2714,10 @@ from_tuple(Form, Call) ->
 
 %%% -------------------------------------------------------- miss functions ---
 
-%% What `cached/8' leaves to a function: an access that passed the straddle
-%% test and missed the first entry.
+%% What `cached/9' leaves to a function: an access that passed the straddle
+%% test and found its page in no entry the site tested. That is both entries
+%% at `full', and the first only at `baseline' and for a load that answers a
+%% tuple.
 %%
 %% It takes the state, the address, the value for a store and the six cache
 %% values, and answers `{Result, P1, A1, B1, P2, A2, B2}' on every path, where
@@ -2909,16 +2911,17 @@ miss_shapes(Unit) ->
 %%   last   the cache, then the result: `<A2, B2, A1, B1, P2, P1, R>', the
 %%          second entry's array and base, the first's, then the pages. Within
 %%          the cache this order holds by construction:
-%%          - The next access never reads the second entry: its hit is in
-%%            the out-of-line function, `miss_fn/1'. Every use of it at a
-%%            site (the slow path, the `apply' of that function, a
-%%            continuation, a trap) hands on all six values together. A use
-%%            of `A2' or `B2' is therefore a use of `A1' and `B1'.
+%%          - Every site that reads the second entry hands on all six values
+%%            as well. At `full' the site tests it (`either_entry/4'), and
+%%            its hit answers the cache as it found it; the slow path, the
+%%            `apply' of `miss_fn/1', a continuation and a trap take all
+%%            six. A use of `A2' or `B2' is therefore a use of `A1' and
+%%            `B1'.
 %%          - A hit uses both its array and its base, and a hand-on both.
 %%          - Every use of an array or a base uses its page: a hit compares it
 %%            first, a hand-on carries it.
-%%          - The second page is only ever handed on, with the first, so a
-%%            use of `P2' is a use of `P1'.
+%%          - The second page is compared only after the first and handed on
+%%            only with it, so a use of `P2' is a use of `P1'.
 %%          - Every site that uses a page uses the instance state: the slow
 %%            path and the `apply' both take it.
 %%          A store answers the state, so a store is always `last'. A load is

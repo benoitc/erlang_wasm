@@ -16,6 +16,7 @@ notes](design-notes.md#generated-code-checks-a-stamp-and-does-not-hold-a-lease).
 | **unit** | one generated BEAM module. It holds the compiled functions of one guest module, or of part of one. |
 | **shard** | the code's word for one unit of a guest module that was split into several units. |
 | **slot** | one of the 16 places a unit can be loaded into. Each slot has a fixed module name, `wasm_code_0` to `wasm_code_15`. |
+| **slot** (of a global) | one word of an instance's counter array, `#inst.version`, that holds a mutable i32 or i64 global no other module can see. Not a place for a unit; see [How compiled code holds a global](#how-compiled-code-holds-a-global). |
 | **key** | how the tier names a guest module: its content hash (or, for a module built from text, a reference) together with the ABI. |
 | **generation** | a counter of a slot, increased each time the slot is reserved. |
 | **stamp** | the value a unit is built for. A caller must give the same value to enter it. It is the module's content hash, or the slot generation for a module that has no hash. |
@@ -243,6 +244,12 @@ the helper; the hits; and an `apply` for every other case.
 - At `baseline` the site compares against the first entry only, because
   picking an entry binds two values at once and `baseline` has the compiler
   defect described in the next section.
+- At `full` too, one kind of load compares against the first entry only: a
+  load whose cache some paths after it use and others do not. It answers a
+  tuple, as every access does at `baseline`, and `cached/9` in `wasm_core`
+  takes the one-entry site with the tuple, not with the quality. Such loads
+  are few; how often they run, and whether they should test both entries,
+  has not been measured.
 
 The `apply` calls a function of the generated module. There is one such
 function for each access shape the module uses, built by `wasm_core`'s
@@ -250,8 +257,9 @@ private `miss_fn/1`:
 
 - It holds the second entry's hit, which swaps the two entries, the bounds
   test, the page table, the growth chunks, the read of an untouched image
-  page and the call to the helper. At `full` an access reaches it only when
-  neither entry holds its page, so its second-entry hit serves `baseline`.
+  page and the call to the helper. At `full` an access that tests both
+  entries reaches it only when neither holds its page, so its second-entry
+  hit serves `baseline` and the loads above that test one.
 - It takes the state, the address, the value for a store, the six cache
   values and the block's shift, and returns
   `{Result, P1, A1, B1, P2, A2, B2}` on every path.
@@ -410,8 +418,14 @@ place:
 | any other | `#mut.globals`, as a value | `wasm_exec:global_at/2`, `set_global_at/4` |
 
 `#mut.globals` has an entry for every global: the value in the last row, a
-handle to the cell or the slot in the other two. The interpreter reaches both
-handles through `wasm_global:get/1` and `set/2`.
+handle to the cell or the slot in the other two. The interpreter reaches a
+cell through its handle, with `wasm_global:get/1` and `set/2`. A slot it
+reaches as generated code does: the instruction carries the word's index
+(`global_get_slot` and `global_set_slot`), and `run/3` reads and writes the
+word in `#inst.version`. Going through the handle cost an interpreted Rust
+guest, which reads its stack pointer in most functions, up to 5%
+(`test/audit/PERF.md`, "A global nothing else can see, written in place",
+run 1).
 
 What differs is the cost of a write. A trap does not undo the writes before
 it, but `#mut{}` is threaded through execution and goes with the stack the
@@ -537,7 +551,8 @@ moves.
 | `wasm_jit_bounds_SUITE` | splitting into units, the 8,192 refusal, the heap ceiling and the budget, the diagnostics ring |
 | `wasm_spec_SUITE` | the specification suite through generated code, in `compiled_phase` and `unfused_compiled_phase` |
 | `wasm_exception_SUITE`, `compiled_frames` group | exceptions that cross compiled frames, interpreted and compiled: the state the handler resumes from, uncaught exceptions, imports, tables and host functions in between |
-| `wasm_paged_memory_SUITE` | compiled memory accesses over an image, and the size of an access site |
+| `wasm_trap_effects_SUITE`, `both_tiers` group | globals written before a trap, interpreted and compiled: two compiled frames, a call back in through a host function, an interpreted frame between compiled ones, and a function of another instance reached through a table |
+| `wasm_paged_memory_SUITE` | compiled memory accesses over an image, the size of an access site, and which cache entries an access tests |
 | `wasm_file_cache_SUITE` | the eviction that the code cache and the snapshot store share |
 
 Run them:
@@ -545,7 +560,8 @@ Run them:
 ```sh
 for s in wasm_core_SUITE wasm_core_prop_SUITE wasm_code_slots_SUITE \
          wasm_jit_lifetime_SUITE wasm_jit_bounds_SUITE \
-         wasm_paged_memory_SUITE wasm_file_cache_SUITE; do
+         wasm_paged_memory_SUITE wasm_trap_effects_SUITE \
+         wasm_file_cache_SUITE; do
     rebar3 ct --suite="test/$s" || break
 done
 ```

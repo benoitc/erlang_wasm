@@ -140,7 +140,7 @@ adds its own output limits; see
 | `profile` | none | `plugin` or `script`: sets the compile options below for that kind of workload. An option you set yourself wins | [The compiled tier](compiled-tier.md#choose-a-profile-instead-of-setting-each-option) |
 | `compile` | `false` | `true` turns on the compiled tier for this instance | [The compiled tier](compiled-tier.md#turn-it-on) |
 | `compile_after` | 32 | how many calls of the module before its hot functions compile | [The compiled tier](compiled-tier.md#turn-it-on) |
-| `compile_quality` | `full` | `baseline` compiles about twice as fast and runs about 14% slower | [The compiled tier](compiled-tier.md#short-notes) |
+| `compile_quality` | `full` | `baseline` compiles about twice as fast and ran about 14% slower before 0.16.0, which made `full` faster still | [The compiled tier](compiled-tier.md#short-notes) |
 | `link` | none | an instance to share a garbage-collected object store with | `wasm:instantiate/3` |
 | `snapshotable` | `false` | `true` makes the instance capturable with `wasm:snapshot/1` | [Snapshots](snapshots.md#capture-one) |
 | `snapshot_hooks` | `#{}` | what your imports hold, so a capture can check it | [Snapshots](snapshots.md#declare-what-your-imports-hold) |

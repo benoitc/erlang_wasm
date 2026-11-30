@@ -1907,3 +1907,232 @@ components, and says the numbers are single runs on the development machine,
 not a gate; the changelog's Fixed entry now claims only those numbers. And
 the tuning page lost "a worker host" from its title, so `features.md` and
 `worker-contract.md`, which linked it by that title, say "Tuning" too.
+
+## Before 0.16.0
+
+Reviewed on #191's branch `second-entry` at `f83abe0`, 2026-11-30. It sits
+on `main` at `fe99ecb`, where #190 merged. Since 0.15.1 (`e2cb5d6`) #190
+writes a mutable i32 or i64 global that no other module can see, such as a
+Rust or C stack pointer, in place in both tiers (ABI 21), and with it a
+callee reached through a table keeps such a global when it traps. #191
+tests both translation cache entries at the access at `full` quality (ABI
+22). Still 103 modules, now 65,795 lines (65,620 at 0.15.1), and 116
+suites, none new. CI on `f83abe0`: every job passed but Tests (2 of 3),
+which was still pending.
+
+| module | at `e2cb5d6` (0.15.1) | now | what grew |
+| --- | --- | --- | --- |
+| `wasm_core` | 3,280 lines, 19 exports | 3,349, 19 | the access site `cached/9`, 27 to 34 lines, and `either_entry/4`, 19; two `instr/4` clauses for slots |
+| `wasm_global` | 93, 8 | 149, 11 and a type | `slot/2`, `held/1`, `value/1`, and a section of its module doc |
+| `wasm_instance`, `wasm_exec`, `wasm_validate` | 2,309, 2,705, 652 | 2,324, 2,715, 670 | where a global lives, two interpreter clauses, `slot_globals/1` |
+
+No module took on a new kind of work.
+
+**What is already right.** Both `PERF.md` sections, "A global nothing else
+can see, written in place" and "The second cache entry at the access", have
+the gates written before measuring, a null set, both orderings and the raw
+pairs with a manifest. #190 kept run 1's failed G9 and says what the next
+commit changed, and its G9 ran `realbench qjs` interpreted, six pairs in
+both orderings, which is what AGENTS.md asks of a change to `run/3`. The
+code measured is the code merged: `02c6210` and `4eae206` do not differ in
+#190's files, nor `a76c636` and `69ee431` under `src/` and `include/`. The
+new cases fail where they should, run here. With `wasm_trap_effects_SUITE`
+from `f83abe0` on `e2cb5d6`, `a_callee_reached_through_a_table_keeps_its_global`
+fails (`[0]` where 77 is expected) and the other three new cases pass, as
+`c9269b0` says: they guard the change, not a defect. With
+`wasm_paged_memory_SUITE` on `5026947`, `two_regions_stay_at_the_access`
+fails with 200 calls of the miss function against 2. On `f83abe0` both
+pass, 9 of 9 and 2 of 2. The ABI history above the define in `wasm_jit` says
+what a unit of 20 and of 21 would do. `map.md`'s `wasm_global` row,
+`compiled-tier-internals.md`'s "How compiled code holds a global" and its
+rewritten translation cache, and `ATTEMPTS.md`'s entry with what would
+reopen it are in place. Every number in the Unreleased section is in
+`PERF.md`: 28 and 1,700 writes for "dozens" and "well over a thousand"; G1,
+G2 and G8 for 2%, 3% and three times; the counts for "a third or more"; R1,
+R2 and Q1 for 14%, 2 to 4% and 26%; S1 and C1 for 8% and 15 to 23%. C1 is
+one build a tree, but the prototype's builds (106 against 86 s, 594 against
+516 s) agree with it. A snapshot image saved by 0.15.1 restores on
+`f83abe0` with its i32 and i64 globals in slots, and two restores of it do
+not share them, run here; `IMAGE_ABI` is still 1. No em-dash, no unlabelled
+code block, no new module. P33 to P37 are on `main`.
+
+**Found, small.**
+
+- **P38. The Unreleased section should say what to do, and less of how.**
+  - The intro names the three changes, but not that nothing changes in
+    your code, nor that compiled code cached by 0.15 is compiled again and
+    unit files must be built again. Both Faster entries end with that
+    sentence; say it once, in the intro, as 0.15.0 did. Add that the
+    `wasm-units.escript` hook builds them again on the next compile (it
+    compares the ABI, `scripts/wasm-units.escript:135`), and that a file
+    you made with `wasm:precompile/2` you make again.
+  - The second entry's gain is at `full` only. At `baseline`, which
+    `profile => script` and a script worker's `compiled => true` set, the
+    access still tests one entry (`compiled-tier-internals.md:243`). Someone
+    who runs QuickJS in a script worker reads 26% and gets nothing. "At the
+    default quality" belongs in the entry and the intro.
+  - Mechanism a reader does not need: "leaves garbage behind each time it
+    moves", "Each change made garbage for the collector", "remembers the
+    last two parts of a guest's memory it used, but only the first was
+    reached without a function call", "made that call". What they need is
+    who gains (a Rust or C guest; a guest that works across two regions of
+    memory, as a database or a JavaScript engine does) and the numbers.
+  - A blank line (line 29) splits the list between the two Faster entries.
+
+  Primary problem: documentation.
+- **P39. "What a memory access costs" still shows 0.15.** In
+  `compiled-tier.md` the diagram puts the second entry in the helper, with a
+  swap (lines 556 and 560); line 570 says "A hit costs one comparison", and
+  the note at line 586 "A memory access compiles to one comparison and a
+  call". At `full` both entries are tested at the access, a hit on the
+  second costs two comparisons and swaps nothing, and the helper's test of
+  the second entry serves `baseline` and N9's loads. The diagram needs the
+  two qualities, and the text "one or two comparisons". Primary problem:
+  documentation.
+- **P40. The note on the ABI says there is nothing to do.**
+  `compiled-tier.md:590` to 593: "Units saved by an earlier release are then
+  ignored and compiled again once. Nothing to set." That is the code cache.
+  A unit file you built with `wasm:precompile/2` is `{miss, abi}` at every
+  boot until you build it again, and until then the module is interpreted
+  and compiles in the background: a host that preloads so that it serves
+  compiled code from the first request no longer does. `recipes.md`, "Change
+  the compiled tier", step 2, already asks the changelog to say so; this
+  note should say it too. Primary problem: documentation.
+- **P41. Where a global lives is told three ways.**
+  - `compiled-tier-internals.md:413` and `wasm_global`'s module doc (line
+    30) say the interpreter reaches a slot through `wasm_global:get/1` and
+    `set/2`. Since `4eae206` it reads the word itself, with
+    `global_get_slot` and `global_set_slot` in `wasm_exec:run/3`; `get/1`
+    and `set/2` serve a snapshot, a restore and constant expressions.
+    `PERF.md:11880`, written before run 1, says the same and that `run/3` is
+    unchanged; one sentence there pointing at run 2 is enough.
+  - That page defines **slot** as one of the 16 places a unit loads into
+    (line 18), then gives the bold word to a word of `#inst.version` (line
+    409), and `memory.md` has a third, a page's private slot. A second row
+    in the word table, "slot (of a global)", is the smallest fix; the
+    code's names (`global_get_slot`, `wasm_global:slot/2`) can stay.
+  - `gc.md`, "What a trap does not undo" (lines 336 to 340), says a global
+    that is not a cell is saved by the call's `catch`, and that the suite
+    "checks all five cases". A slot is written in place, the suite now has
+    nine, and a callee reached through a table still loses the rest (N8).
+
+  Primary problem: documentation, and naming for the second point.
+- **P42. The tier's tests do not list the new group.**
+  `wasm_trap_effects_SUITE`'s `both_tiers` group runs each case in both
+  tiers and checks that the compiled run entered generated code, as
+  `wasm_exception_SUITE`'s `compiled_frames` group does, but the test table
+  in `compiled-tier-internals.md` (line 539) and `map.md`'s compiled tier
+  row (line 205) name only the second. The `wasm_paged_memory_SUITE` row
+  can add "and which entries an access tests". Primary problem: navigation.
+- **P43. Two comments in `wasm_core` still describe one entry at the
+  access.** Line 2718 says the miss function serves an access that "missed
+  the first entry"; at `full` it missed both. The argument for the `last`
+  order (line 2912) starts "The next access never reads the second entry:
+  its hit is in the out-of-line function"; at `full` the site reads it. The
+  conclusion still looks right, since a hit at the site hands on all six
+  values, but this is the argument a reader checks before touching the
+  order, so it should be restated. In `wasm_paged_memory_SUITE.erl` the
+  comment for `forced/2` now sits above `two_wat/0` (line 1446), and line
+  1491 is 88 columns. Primary problem: documentation.
+- **P44. The figures for choosing a quality predate 0.16.0.**
+  `compiled-tier.md:493` (QuickJS at 75.0 to 76.8 ms with `full` against
+  86.1 to 87.7 with `baseline`, 129.3 s against 58.1 to compile), line 579
+  and `configuration.md:143` ("runs about 14% slower") come from
+  `PERF.md:3190`, many ABIs ago. #191's 26% went to `full` alone and its
+  compile took 23% longer, so both gaps grew, by amounts nobody has
+  measured. Until Q46 is decided, say which release the figures are from.
+  Primary problem: documentation.
+
+**Found, in the code.**
+
+- **N8. A callee reached through a table still loses part of its state on
+  a trap.** Run here on `f83abe0`: B exports a table, A calls B's function
+  through it, and the function sets an i32 global and an f64 global, grows
+  B's private memory by a page, drops a data segment and traps. B's next
+  calls find the i32 at 77, kept; the f64 at 0.0, not 7.5; one page, not
+  two; and a `memory.init` from the dropped segment that succeeds. The
+  specification keeps all four. The changelog says so in one sentence; no
+  page, no row in `features.md` and no case records it. When an exception
+  leaves such a callee, `wasm_exec:left_callee/2` stores its state; the
+  `catch` in `foreign_call/5` and `indirect_out/9` takes only an exception,
+  so a trap passes with nothing stored. Primary problem: code; a sentence
+  now.
+- **N9. At `full`, some loads still test one entry.** A load whose cache
+  only some paths use answers a tuple (`{full, mixed} -> {tuple, New}`,
+  `wasm_core.erl:1379`), and `cached/9` picks the one-entry site by that
+  form, not by the quality (line 2627). From `wasm_jit:dump/1`, at `full`:
+  15 of 1,621 access sites in `plugin.wasm` and 68 of 12,845 in the Lua
+  reactor test one entry, 0.5 to 0.9%. How often they run is not measured.
+  If it is intended, the pages and the comment that say "at `full` the site
+  tests both" add "except a load whose cache only some paths use"; if not,
+  it is a small code change. Primary problem: documentation or code (Q47).
+- **N10. Whether a global's entry is a handle is read from its shape.**
+  `wasm_global:held/1` takes any `{wasm_slot, Ref, Ix}` with a reference for
+  a slot, as `is_global/1` takes any `{wasm_global, Ref}` for a cell. A
+  private mutable `externref` global holding a host term of that shape makes
+  `wasm:snapshot/1` raise `badarg` from `atomics:get/2`, run here; a
+  `{wasm_global, Ref}` there throws a `runtime_stopped` trap, as on 0.15.1;
+  any other term is refused with `foreign_reference_not_snapshottable`. Only
+  a host can make such a term, so the rule on what a guest supplies holds.
+  Deciding by the global's index, which `#ctx.slot_globals` and
+  `shared_globals` already hold, closes it, when that code is next changed.
+  Primary problem: code.
+
+**Questions for the maintainer.**
+
+- **Q44. Which version.** Two speed-ups and a fix: no new function, option
+  or error, and ABI 22. By Q42's practice that is a patch, 0.15.2, and
+  0.11.2 bumped the ABI as a patch. What 0.11.2 did not have is unit files:
+  since 0.14.0 an ABI change makes every unit file a user ships a miss until
+  it is built again. If that is why this is 0.16.0, write it down as the
+  rule, so the next release need not ask. Upgrading needs no section: the
+  recipe puts "build your unit files again" in the changelog, and P38 and
+  P40 say it there and in the guide. Confirm 0.16.0, and no Upgrading
+  section.
+- **Q45. N8 before the release?** The fix stores the callee's state when a
+  trap leaves it, as `left_callee/2` does for an exception, in the `catch`
+  of `foreign_call/5` and `indirect_out/9`. That is the call path, so it is
+  measured as AGENTS.md asks. The suggestion: a sentence in `gc.md` and a
+  row in `features.md` for 0.16.0, and the fix in a pull request of its own
+  after.
+- **Q46. Should a script stay at `baseline`?** `profile => script` and a
+  script worker's `compiled => true` choose `baseline` for its compile time.
+  0.16.0 makes `full` faster again and slower to compile, and a unit file
+  moves the compile to build time. Measuring both qualities on QuickJS,
+  warm and cold, answers it, after the release.
+- **Q47. N9: intended?** If not, the site's choice follows the quality, and
+  a count like `two_regions_stay_at_the_access`, on a load whose cache only
+  some paths use, guards it.
+
+**Still open.** Q31, N1, N2, N5, N6, N7, O1 and O2, and Q2, Q4, Q5, Q7, Q9
+and Q11 to Q15, unchanged: #190 changed `wasm_instance` but not
+`published/3`, `wasm_jit` only in its ABI, and `wasm_core`'s `module/4` to
+`module/10` ladder not at all. N3: on `f83abe0` shard 1 took 1 min 8 s and
+shard 3 7 min 24 s; shard 2 was still pending.
+
+**Suggested order.** Merge #191 when Tests (2 of 3) is green, since one
+pull request is open at a time. Then P38 to P44 in one pull request,
+documentation and comments only, with N8's sentence as Q45 decides and
+N9's as Q47 decides. Then the version bump and the release section of the
+changelog, as Q44 decides. N8's fix, N9's if it is not intended, and N10,
+each in a pull request of its own after the release, and Q46's measurement
+on the Mac mini.
+
+**Decided, 2026-11-30.** P38 to P44 are fixed before the release, in the
+pull request that carries this section, documentation and comments only.
+N8 and N9 get a sentence each now: N8 in `gc.md`, "What a trap does not
+undo", and a row under "Not implemented" in `features.md`; N9 in
+`compiled-tier-internals.md`, where it describes the two-entry site. Their
+code fixes come after the release, each in a pull request of its own, as
+does N10's. Q44: the release is 0.16.0, and "Cut a release" in `recipes.md`
+now says that a release that changes the ABI is a minor release, because a
+unit file a user ships misses until it is built again. Q45: N8's sentence
+now, its fix after the release. Q46 and Q47 stay open, to be measured after
+the release, and N9's code change waits on Q47.
+
+Fixing them added three things the findings did not say. The miss
+function's comment named `cached/8`, an arity the access site no longer
+has; it says `cached/9` now. `compiled-tier-internals.md` says why the
+interpreter takes a slot's index rather than its handle, with run 1's cost
+from `PERF.md`. And the loop that runs the compiled tier's suites on that
+page now runs `wasm_trap_effects_SUITE` too.

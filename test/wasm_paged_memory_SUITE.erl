@@ -1443,8 +1443,6 @@ the_end_of_a_memory_of_one_chunk_traps(_Config) ->
     ok = wasm:destroy(C),
     ok = wasm:destroy(Plain).
 
-%% Instantiate with the tier forced, make the warm-up calls, and wait for the
-%% compile, so the next calls are served by generated code.
 %% A loop that reads two words five blocks apart on a memory that can grow:
 %% each read in a different 64 KiB block, so the two cache entries hold one
 %% block each.
@@ -1487,11 +1485,12 @@ two_regions_at_baseline_are_correct(_Config) ->
     {ok, I} = wasm:instantiate(M, #{}, Opts),
     _ = [{ok, _} = wasm:call(I, F, A, Opts) || {F, A} <- two_warm()],
     ok = wasm_jit:await(I, 120_000),
-    ?assertEqual({ok, [800]}, entered(true, I, fun() ->
-                                                       wasm:call(I, ~"two", [100], Opts)
-                                               end)),
+    Two = fun() -> wasm:call(I, ~"two", [100], Opts) end,
+    ?assertEqual({ok, [800]}, entered(true, I, Two)),
     ok = wasm:destroy(I).
 
+%% Instantiate with the tier forced, make the warm-up calls, and wait for the
+%% compile, so the next calls are served by generated code.
 forced(Wat, Warm) ->
     forced_with(Wat, #{}, Warm).
 

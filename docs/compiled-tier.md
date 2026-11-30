@@ -490,11 +490,14 @@ yourself wins.
 | `compile_quality` | `full` | `baseline` |
 | `compile_after` | 32, the default | **1** |
 
-`full` makes faster code; `baseline` compiles faster. On QuickJS, `full` runs
-in 75.0 to 76.8 ms against 86.1 to 87.7 ms for `baseline`, but takes 129.3
-seconds to compile against 58.1. A plugin compiles once and gains on every
-call after, so `full` is worth it. A script may run only a few times, so the
-quicker compile wins unless it runs thousands of times.
+`full` makes faster code; `baseline` compiles faster. On QuickJS, `full` ran
+in 75.0 to 76.8 ms against 86.1 to 87.7 ms for `baseline`, but took 129.3
+seconds to compile against 58.1. Those figures were measured before 0.16.0.
+It made a warm QuickJS run about 26% faster at `full` and its compile 23%
+slower, and the change behind that does not apply to `baseline`, so both
+gaps are wider now, by amounts not yet measured. A plugin compiles once and
+gains on every call after, so `full` is worth it. A script may run only a
+few times, so the quicker compile wins unless it runs thousands of times.
 
 `compile_after => 1` matters for scripts. A script is often a single call,
 `_start`, so the default of 32 calls is never reached and nothing would ever
@@ -554,6 +557,7 @@ restored memory uses. One load at address `A`, in page `P`:
   the access, inline in the compiled function
     crosses two words? -------------yes---> wasm_exec:load_at, slow path
     P is the first cached page? ---yes---> read it, done
+    P is the second cached page? --yes---> read it, done (at full only)
         | no
         v
   a helper function inside the compiled module
@@ -567,8 +571,11 @@ restored memory uses. One load at address `A`, in page `P`:
     written ----------------------> read the private copy, cache it
 ```
 
-A hit costs one comparison. A write to a page that was never written goes to
-the slow path, which first makes a private copy of the page. [Memory](memory.md)
+A hit costs one comparison, or two on the second page. At the default
+quality, `full`, the access itself tests both cached pages. At `baseline` it
+tests the first only, and a hit on the second goes through the helper, which
+swaps the two. A write to a page that was never written goes to the slow
+path, which first makes a private copy of the page. [Memory](memory.md)
 describes the page table, and
 [Compiled tier internals](compiled-tier-internals.md#the-translation-cache)
 the cache.
@@ -576,21 +583,28 @@ the cache.
 ## Short notes
 
 - `full` is the default quality. `baseline` skips one optimisation pass of the
-  OTP compiler: it compiles about twice as fast and runs about 14% slower.
+  OTP compiler: it compiles about twice as fast and ran about 14% slower in a
+  measurement made before 0.16.0, which made `full` faster still.
   Ask for `#{compile_quality => baseline}` when compile time matters more than
   run time.
 - The tier is off by default on purpose: it made one real workload 8 times
   faster and another not faster at all.
 - **A restored memory costs compiled code a lookup** when the two-page cache
   misses. A memory that was not restored pays one comparison.
-- **A memory access compiles to one comparison and a call.** Putting the
-  whole lookup at every access instead made the code more than twice as big
+- **A memory access compiles to its hits and a call.** The tests for the
+  cached pages are at the access, and everything else is one call to a
+  helper function in the module. Putting the whole lookup at every access
+  instead made the code more than twice as big
   and the compile four times slower; `test/audit/PERF.md`, "The miss path out
   of line", has the numbers.
 - **Generated code carries a format version, the ABI.** A release that
   changes the shape of generated code changes the ABI, and the changelog
-  says so. Units saved by an earlier release are then ignored and compiled
-  again once. Nothing to set.
+  says so. What the tier cached on disk under an earlier release is then
+  ignored and compiled again once, with nothing to set. A unit file you
+  built with `wasm:precompile/2` is `{miss, abi}` at every boot until you
+  build it again, and until then the module is interpreted and compiles in
+  the background, so build your unit files again for such a release. The
+  build hook that writes unit files at compile time rebuilds its own.
 - **A call between compiled functions is a plain local call.** Only a call
   that can recurse checks the call depth, with one comparison. A function
   that only calls other arithmetic functions needs nothing of the instance,

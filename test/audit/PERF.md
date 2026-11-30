@@ -11878,7 +11878,9 @@ slot: a word of `#inst.version` from `?IX_GLOBALS` on, written with
 `atomics:put/3`. Generated code reads it with `atomics:get/2` where it called
 `wasm_exec:global_at/2`, and the interpreter reaches it through
 `wasm_global:get/1` and `set/2`, the path a cell already took, so `run/3` is
-unchanged. `ABI` 21.
+unchanged. `ABI` 21. That is what run 1 measured; after it the interpreter
+was given the word's index, in two clauses of `run/3`, and run 2 measured
+that (see Results).
 
 **Why.** wasm_storage's trace of the redb guest on 0.14.0
 (`benchmarks/results/20261129-trace.md` there) counted

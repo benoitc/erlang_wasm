@@ -674,14 +674,18 @@ to `test/audit/PERF.md` in the same commit. A dropped idea goes in
    `test/audit/DOCS_REVIEW.md` for what merged since the last release, give
    it to the maintainer, and wait until they say which findings are fixed
    before the release. Nothing below starts before that.
-2. On a `release-X.Y.Z` branch, rename `## Unreleased` in `CHANGELOG.md`
+2. Choose the version. A release that changes `ABI` in `wasm_jit` is a minor
+   release, even with nothing else new: every unit file a user built and
+   ships is `{miss, abi}` until they build it again, so the release asks
+   something of them.
+3. On a `release-X.Y.Z` branch, rename `## Unreleased` in `CHANGELOG.md`
    and in [Upgrading](../upgrading.md), check that the changelog's intro
    covers the whole release, bump `vsn` in `src/wasm.app.src`, and add
    upgrade notes to Upgrading if anything breaks.
-3. Open a pull request; merge when CI is green.
-4. Tag `main` with an annotated `X.Y.Z` tag, and create the GitHub release
+4. Open a pull request; merge when CI is green.
+5. Tag `main` with an annotated `X.Y.Z` tag, and create the GitHub release
    with the changelog section as its notes.
-5. The maintainer publishes to hex with `make publish`.
+6. The maintainer publishes to hex with `make publish`.
 
 ## Read this next
 

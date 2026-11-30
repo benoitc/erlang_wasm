@@ -4,6 +4,14 @@
 
 ### Changes
 
+- **Fixed: linking a component with a large guest could take minutes, or
+  never end.** A component built from an interpreter, such as a Python
+  component from componentize-py or a JavaScript one from componentize-js,
+  spent its time linking its imports rather than running: the Python one
+  never finished, and the JavaScript one took about 19 s for every
+  instance. A deadline could not stop it, because the time went into one
+  step the runtime cannot interrupt. Both now link in milliseconds once the
+  component is prepared.
 - **Faster: copies between the host and a guest's memory, and copies and
   fills inside it.** `wasm:read_memory/3` left the garbage collector work in
   proportion to what it read. A copy, a fill or a `wasm:write_memory/3` that

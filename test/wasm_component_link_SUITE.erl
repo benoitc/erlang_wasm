@@ -29,7 +29,8 @@ all() ->
      async_lifts_are_checked_by_the_async_rule,
      an_instance_sort_alias_is_parsed,
      a_non_utf8_string_encoding_is_accepted,
-     destroy_closes_host_resources_and_clears_the_tables].
+     destroy_closes_host_resources_and_clears_the_tables,
+     a_host_function_holding_a_large_term_links_as_fast].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -221,6 +222,34 @@ a_non_utf8_string_encoding_is_accepted(_Config) ->
     ?assertEqual({error, no_entry_core},
                  wasm_component_link:link([{canon_lift, 0, utf8, sync, none, none, 0}], 0,
                                           fun(_) -> #{} end, #{})).
+
+%% The linker records where each lowered import came from. It keyed that record
+%% by the lowered function, a closure over the host function and the guest
+%% instance, and a map of more than 32 keys hashes its keys: every insert and
+%% every lookup walked all those closures held, in one BIF that does not yield.
+%% A component that embeds an interpreter, with a large guest instance and many
+%% imports, never finished linking. `manylower' lowers 40 host functions; here
+%% each one holds 128 MiB, so a hash of one costs tens of milliseconds and
+%% linking took seconds where it takes milliseconds.
+a_host_function_holding_a_large_term_links_as_fast(_Config) ->
+    Bin = read(fixture("manylower.component.wasm")),
+    Small = link_ms(Bin, <<"small">>),
+    Big = link_ms(Bin, binary:copy(<<7>>, 128 * 1024 * 1024)),
+    ct:pal("linking with a small term ~b ms, with 128 MiB ~b ms", [Small, Big]),
+    ?assert(Big < Small + 1000).
+
+link_ms(Bin, Held) ->
+    Host = wasm_component:import_fun(
+             {[], none}, fun([]) -> byte_size(Held) > 0 end),
+    Imports = maps:from_list(
+                [{{~"test:many/host", <<"f", (integer_to_binary(I))/binary>>},
+                  Host} || I <- lists:seq(0, 39)]),
+    {T, {ok, Inst}} = timer:tc(fun() ->
+                                       wasm_component:instantiate(Bin, Imports)
+                               end),
+    ?assertEqual({ok, 42}, wasm_component:call(Inst, ~"run", {[], u32}, [])),
+    ok = wasm_component:destroy(Inst),
+    T div 1000.
 
 leaked(F) ->
     Before = live_instance_tables(),

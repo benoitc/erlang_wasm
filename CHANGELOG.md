@@ -2,41 +2,42 @@
 
 ## Unreleased
 
-Compiled code that works across two parts of a guest's memory at once runs
-faster, a Rust or C guest's stack pointer no longer leaves garbage behind
-each time it moves, and an instance called through a table keeps the stack
-pointer it set before a trap.
+Two speed-ups and a fix, with nothing to change in your code. At the default
+compile quality, compiled code that works across two regions of a guest's
+memory, as a database or a JavaScript engine does, is faster: a redb lookup
+by about 14% and a warm QuickJS run by about 26%. A Rust or C guest, which
+moves its stack pointer on most calls, is a little faster: 2 to 3% on redb.
+An instance called through a table now keeps the integer globals it set
+before a trap. Compiled code cached by an earlier version is compiled again.
+A unit file you built with `wasm:precompile/2` is not loaded until you build
+it again; the build hook that writes unit files at compile time rebuilds its
+own.
 
 ### Changes
 
 - **Fixed: an instance called through a table forgot a global it set before
   a trap.** When one instance called a function of another through a table
   and that function trapped, the other instance's next call found the global
-  as it was before. It now keeps the value when the global is an integer the
-  module keeps to itself, such as a stack pointer. A global of another type,
-  a memory it grew and a segment it dropped are still lost in that case.
-- **Faster: moving a guest's stack pointer.** A Rust or C guest keeps its
-  stack pointer in a global that no other module sees, and changes it on
-  entry to and exit from most functions: a lookup in the redb guest changes
-  it dozens of times, a durable commit well over a thousand. Each change made
-  garbage for the collector, in compiled and interpreted code alike. Such a
-  global, any mutable 32- or 64-bit integer one a module keeps to itself, now
-  changes in place, and a trap, a host function and the next call still see
-  its last value. A redb lookup is about 2% faster and a durable commit about
-  3%, and compiled code changes such a global more than three times as
-  fast. Compiled code cached by an earlier version is compiled again, and unit
-  files built by an earlier version must be built again.
-
-- **Faster: compiled code that works across two parts of memory at once.**
-  Compiled code remembers the last two parts of a guest's memory it used,
-  but only the first was reached without a function call, and a guest that
-  moves between two regions, as a database or a JavaScript engine does,
-  made that call for a third or more of its memory accesses. Both are
-  reached directly now: a redb lookup is about 14% faster, a durable commit
-  2 to 4%, and a warm QuickJS run about 26%. Compiling takes 15 to 23%
-  longer and the compiled code is about 8% larger. Compiled code cached by
-  an earlier version is compiled again, and unit files built by an earlier
-  version must be built again.
+  as it was before. It now keeps the value when the global is a 32- or
+  64-bit integer the module keeps to itself, such as a stack pointer. A
+  global of another type, a memory it grew and a segment it dropped are
+  still lost in that case.
+- **Faster: a guest that moves its stack pointer.** A Rust or C guest keeps
+  its stack pointer in a global that no other module sees, and changes it on
+  entry to and exit from most functions: a lookup in a redb database guest
+  changes it dozens of times, a durable commit well over a thousand.
+  Changing such a global, any mutable 32- or 64-bit integer global a module
+  neither imports nor exports, now costs less. In compiled code it is more
+  than three times as fast, and a redb lookup is about 2% faster and a
+  durable commit about 3%.
+- **Faster: compiled code that works across two regions of memory.** A
+  guest that moves between two regions of its memory, as a database or a
+  JavaScript engine does, runs faster compiled at the default quality,
+  `full`: a redb lookup by about 14%, a durable commit by 2 to 4%, and a
+  warm QuickJS run by about 26%. Compiling takes 15 to 23% longer and the
+  compiled code is about 8% larger. At `compile_quality => baseline`, which
+  `profile => script` and a script worker's `compiled => true` use, the
+  speed does not change.
 
 ## 0.15.1
 

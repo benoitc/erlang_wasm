@@ -1,0 +1,37 @@
+ew-base ed37535e18fe1b1f3162208ced37596098850c20
+ew-change db62971bc6aecf4944d23e4813682cd259312d43
+ew-base wasm_memory.beam md5 e09674a3f12f1a816335dd94af5e0800, splice/4 0
+ew-change wasm_memory.beam md5 826139f79afa061a69a9a69233f67314, splice/4 1
+qjs b8451261a244b7bc62ae95acb43882044aed2f3d5f08355889252b418ec89231  /Users/benoitc/bench-shared/bc-src/test/fixtures/lang/qjs.wasm
+wasm_storage 
+redb guest 4cac62e661b5590b2586f0d9972f3855c9158ee5c9a25c21226325e98fa7b48b  /Users/benoitc/wasm_storage/apps/wasm_redb/priv/wasm_redb.wasm
+#{tag => "base",load_end => 1.41,load_start => 1.41,
+  memory_beam => <<"E09674A3F12F1A816335DD94AF5E0800">>,
+  counts =>
+      #{failed => 0,compiled => 2,entered => 6,crashed => 0,refused => 0,
+        cached => 0,reentered => 0},
+  checked =>
+      [read_4k,read_64,read_1001,write_4k,write_64,copy_4k_aligned,
+       copy_4k_misaligned,copy_1000_misaligned,copy_22_misaligned,fill_4k,
+       fill_127_odd]}.
+#{tag => "change",load_end => 1.41,load_start => 1.41,
+  memory_beam => <<"826139F79AFA061A69A9A69233F67314">>,
+  counts =>
+      #{failed => 0,compiled => 2,entered => 6,crashed => 0,refused => 0,
+        cached => 0,reentered => 0},
+  checked =>
+      [read_4k,read_64,read_1001,write_4k,write_64,copy_4k_aligned,
+       copy_4k_misaligned,copy_1000_misaligned,copy_22_misaligned,fill_4k,
+       fill_127_odd]}.
+micro healthy                ok
+micro failed run refused     ok
+micro high load refused      ok
+redb healthy                 ok
+redb failed run refused      ok
+redb high load refused       ok
+qjs healthy                  ok
+qjs failed run refused       ok
+bimodal seen                 ok
+unimodal kept                ok
+ew-change rebuilt at 8a66e4acec78cd3fb1f408c813e4b73c46d29456 for the micro re-run
+ew-change rebuilt at 89b42635690f3fdd04fb96eac35e21f0b9a528e5 for the second micro re-run

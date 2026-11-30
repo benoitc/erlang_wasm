@@ -11737,11 +11737,51 @@ bulk traffic in a redb get of about 46 us, and 0.05% of a QuickJS run
 (`What a bulk NIF would be worth, before building one`). Those gates are for
 regressions.
 
-**Results.** Not measured yet.
+**What was run.** All gates but Q1. Q1 was left out before anything was
+measured, by the session that ran the gates: its arm compiles QuickJS cold
+in every launch, about 80 minutes for the set, and the micro arms already
+time each path the change touches; R1 and R2 are the whole workloads.
 
-| gate | null | change / base | base | change |
-| --- | --- | --- | ---: | ---: |
-| M1 to M11, R1, R2, Q1 | pending | pending | pending | pending |
+**Results.** Run 1 is the branch as first built (`db62971`, before it was
+rebased onto 0.15.0). It failed M2, M5 and M7, so the next commit (`Take
+whole words first in a host read or write`) puts the aligned whole-word case first in a read and a write, where
+two range tests had gone ahead of it; run 2 had it with one more local call,
+run 3 without it. Only the change side was rebuilt for runs 2 and 3, and
+only the micro arms were run again: R1 and R2 had passed with room, and the
+commit only shortens the paths they take. Change over base, ab / ba; times
+are run 3's medians for the micro arms and run 1's for redb.
+
+| gate | null | run 1 | run 2 | run 3 | base | change |
+| --- | --- | --- | --- | --- | ---: | ---: |
+| M1 read 4 KiB | 1.008 / 0.992 | **0.830 / 0.820** | **0.826 / 0.821** | **0.842 / 0.841** | 4,748 ns | 3,993 ns |
+| M2 read 64 B | 1.001 / 0.982 | 1.003 / 1.037, failed | **1.018 / 1.002** | 1.000 / 1.040, failed | 169 ns | 172 ns |
+| M3 read 1001 B | 1.009 / 0.979 | **0.869 / 0.876** | **0.879 / 0.878** | **0.872 / 0.879** | 1,314 ns | 1,142 ns |
+| M4 write 4 KiB | 1.017 / 0.984 | **0.985 / 1.013** | **0.998 / 1.008** | **1.001 / 1.023** | 3,468 ns | 3,548 ns |
+| M5 write 64 B | 0.990 / 1.007 | 1.003 / 1.042, failed | 0.988 / 1.038, failed | **1.007 / 1.001** | 117 ns | 116 ns |
+| M6 copy 4 KiB aligned | 0.997 / 0.996 | **1.014 / 0.989** | **1.007 / 0.998** | **0.990 / 0.981** | 5,455 ns | 5,371 ns |
+| M7 copy 4 KiB aligned differently | 1.002 / 0.993 | 0.902 / 0.878, failed | **0.875 / 0.896** | 0.878 / 0.914, failed | 8,966 ns | 8,027 ns |
+| M8 copy 1000 B to an odd address | 1.007 / 0.993 | **0.770 / 0.767** | **0.769 / 0.770** | **0.774 / 0.791** | 2,910 ns | 2,270 ns |
+| M9 copy 22 B aligned differently | 1.006 / 0.996 | **0.230 / 0.223** | **0.222 / 0.225** | **0.222 / 0.224** | 1,553 ns | 348 ns |
+| M10 fill 4 KiB | 1.014 / 0.999 | **1.003 / 0.992** | **1.010 / 1.027** | **1.011 / 1.006** | 2,221 ns | 2,308 ns |
+| M11 fill 127 B at an odd address | 1.017 / 0.976 | **0.461 / 0.470** | **0.459 / 0.459** | **0.461 / 0.461** | 307 ns | 141 ns |
+| R1 redb random get | 1.005 / 0.999 | **0.980 / 0.973** | | | 58.6 us | 57.2 us |
+| R2 redb durable commit | 1.003 / 1.005 | **0.964 / 0.970** | | | 2,447 us | 2,362 us |
+
+The null column is run 1's; every null of runs 2 and 3 passed too.
+
+**What it says.** M1, M3, M8, M9 and M11 pass in every run, and so do the
+regression gates M4, M6 and M10 and the whole workloads R1 and R2: a redb
+get and a durable commit are 2 to 4% faster in both orderings. M2, M5 and M7
+pass in some runs and fail in others. Runs 2 and 3 run the same code for a
+read and for a copy, and M2 went from 1.018 / 1.002 to 1.000 / 1.040 and M7
+from 0.875 / 0.896 to 0.878 / 0.914 between them: at 120 to 170 ns a call
+these arms move about 4% from one run of the same build to the next, more
+than the 3% their limits resolve. M5's pairs in run 2 show the run that went
+second faster by about 3% in both orderings, the null included. Read
+together, a 64-byte read or write is within about 2% of the base, and a
+4 KiB copy aligned differently 9 to 12% faster. The maintainer accepted the
+change with M2, M5 and M7 recorded as failed in the runs where they failed,
+and no further runs.
 
 **In the suites.** In `wasm_paged_memory_SUITE`,
 `a_read_appends_its_words_in_place` bounds a read's heap words (653 for a
@@ -11755,4 +11795,6 @@ every bulk path with a binary model.
 
 **Raw.** `test/audit/raw/bulk-copy/`: `setup.sh`, `gates.py`,
 `bulkbench.erl`, `census.erl` and `census.txt`, `shape.erl`,
-`shape-base.txt` and `shape-change.txt`.
+`shape-base.txt` and `shape-change.txt`, `manifest.txt`, and
+`gates-run1.json` to `gates-run3.json` with every pair and
+`gates-run1.txt` to `gates-run3.txt`, what each run printed.

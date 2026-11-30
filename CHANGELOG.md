@@ -17,6 +17,12 @@
   run by then. A guest that runs other functions later keeps them
   interpreted for the life of the instance; the guide says to build a unit
   file for such a guest.
+- **`bench/paths/coverage.erl` reads any module and names the large
+  functions.** It used to fail on a module with host imports of its own; it
+  now gives each a stub. It also lists the largest functions with their
+  index, size, locals and whether they compile, which is how you find the
+  one function that stays interpreted. The command in the guide is fixed:
+  it now puts the runtime's dependencies on the path.
 
 ## 0.16.0
 

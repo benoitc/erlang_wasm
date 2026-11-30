@@ -260,13 +260,18 @@ Check a module of your own:
 
 ```sh
 erlc -o bench/paths -pa _build/default/lib/wasm/ebin bench/paths/coverage.erl
-erl -noshell -pa _build/default/lib/wasm/ebin -pa bench/paths \
+ERL_LIBS=_build/default/lib erl -noshell -pa bench/paths \
     -run coverage main your.wasm
 ```
 
 It reports how many functions compile and, for each one that does not, the
-first instruction that stopped it. What matters is reaching 100% for the
-functions you actually run.
+first instruction that stopped it. Then it lists the largest functions, with
+the index `wasm-tools print` shows, their size in IR words, their declared
+locals and their verdict: one large function that stays interpreted can
+matter more than every other line. What matters is reaching 100% for the
+functions you actually run. The tool supplies WASI and a stub that traps for
+any other function the module imports, so it loads any module that does not
+import a memory, a table or a global.
 
 The compiler handles: i32 and i64 arithmetic, including division and
 remainder that trap, comparisons, conversions, locals, constants, blocks,

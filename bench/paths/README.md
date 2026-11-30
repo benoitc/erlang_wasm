@@ -231,9 +231,13 @@ the decision the tier will make at run time rather than a model of it.
 
 ```sh
 erlc -o bench/paths -pa _build/default/lib/wasm/ebin bench/paths/coverage.erl
-erl -noshell -pa _build/default/lib/wasm/ebin -pa bench/paths \
+ERL_LIBS=_build/default/lib erl -noshell -pa bench/paths \
     -run coverage main test/fixtures/lang/qjs.wasm
 ```
+
+After the histogram it lists the largest functions with their index, IR
+words, declared locals and verdict. A module with host imports of its own
+loads too: every function import WASI does not answer is a stub that traps.
 
 Run it before and after every change that adds an instruction to
 `wasm_core:supported/1`, and put both histograms in `test/audit/PERF.md`. A

@@ -551,7 +551,8 @@ moves.
 | `wasm_jit_bounds_SUITE` | splitting into units, the 8,192 refusal, the heap ceiling and the budget, the diagnostics ring |
 | `wasm_spec_SUITE` | the specification suite through generated code, in `compiled_phase` and `unfused_compiled_phase` |
 | `wasm_exception_SUITE`, `compiled_frames` group | exceptions that cross compiled frames, interpreted and compiled: the state the handler resumes from, uncaught exceptions, imports, tables and host functions in between |
-| `wasm_paged_memory_SUITE` | compiled memory accesses over an image, and the size of an access site |
+| `wasm_trap_effects_SUITE`, `both_tiers` group | globals written before a trap, interpreted and compiled: two compiled frames, a call back in through a host function, an interpreted frame between compiled ones, and a function of another instance reached through a table |
+| `wasm_paged_memory_SUITE` | compiled memory accesses over an image, the size of an access site, and which cache entries an access tests |
 | `wasm_file_cache_SUITE` | the eviction that the code cache and the snapshot store share |
 
 Run them:
@@ -559,7 +560,8 @@ Run them:
 ```sh
 for s in wasm_core_SUITE wasm_core_prop_SUITE wasm_code_slots_SUITE \
          wasm_jit_lifetime_SUITE wasm_jit_bounds_SUITE \
-         wasm_paged_memory_SUITE wasm_file_cache_SUITE; do
+         wasm_paged_memory_SUITE wasm_trap_effects_SUITE \
+         wasm_file_cache_SUITE; do
     rebar3 ct --suite="test/$s" || break
 done
 ```

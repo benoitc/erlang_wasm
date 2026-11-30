@@ -2117,3 +2117,22 @@ N9's as Q47 decides. Then the version bump and the release section of the
 changelog, as Q44 decides. N8's fix, N9's if it is not intended, and N10,
 each in a pull request of its own after the release, and Q46's measurement
 on the Mac mini.
+
+**Decided, 2026-11-30.** P38 to P44 are fixed before the release, in the
+pull request that carries this section, documentation and comments only.
+N8 and N9 get a sentence each now: N8 in `gc.md`, "What a trap does not
+undo", and a row under "Not implemented" in `features.md`; N9 in
+`compiled-tier-internals.md`, where it describes the two-entry site. Their
+code fixes come after the release, each in a pull request of its own, as
+does N10's. Q44: the release is 0.16.0, and "Cut a release" in `recipes.md`
+now says that a release that changes the ABI is a minor release, because a
+unit file a user ships misses until it is built again. Q45: N8's sentence
+now, its fix after the release. Q46 and Q47 stay open, to be measured after
+the release, and N9's code change waits on Q47.
+
+Fixing them added three things the findings did not say. The miss
+function's comment named `cached/8`, an arity the access site no longer
+has; it says `cached/9` now. `compiled-tier-internals.md` says why the
+interpreter takes a slot's index rather than its handle, with run 1's cost
+from `PERF.md`. And the loop that runs the compiled tier's suites on that
+page now runs `wasm_trap_effects_SUITE` too.

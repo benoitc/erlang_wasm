@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.1
 
 A fix and a speed-up, with nothing to change in your code. A component that
 embeds an interpreter, such as one built with componentize-py or

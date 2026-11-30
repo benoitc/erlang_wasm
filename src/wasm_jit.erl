@@ -172,7 +172,11 @@ moved, because even with all three a refusal still interprets.
 %% `#mut.globals' holds a handle to it. A 20 unit would call
 %% `wasm_exec:global_at/2' and `set_global_at/4' and take the handle for the
 %% value.
--define(ABI, 21).
+%%
+%% 22: at `full' quality an access to memory 0 tests the translation cache's
+%% second entry at the access as well as its first, and uses it without a
+%% call. A 21 unit is correct and calls its miss function for that entry.
+-define(ABI, 22).
 
 -define(DEFAULT_AFTER, 32).
 

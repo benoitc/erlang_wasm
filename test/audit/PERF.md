@@ -12003,3 +12003,80 @@ documentation, nothing on the path of a global.
 `manifest.json` (with the QuickJS builds), `results-run1.json` and
 `results-run2.json` with every pair, its loads and attempts, and
 `summary-run1.txt` and `summary-run2.txt`, what each run printed.
+
+## The second cache entry at the access (2026-11-30)
+
+**The question.** Compiled code reaches memory 0 through a cache of two
+entries, and until this change only the first entry's hit was generated at
+the access; a hit on the second went through the miss function, which built
+and returned the cache as a tuple. Counted on the redb guest with
+`test/audit/raw/fixed-memory/memcount-patch.py` (main `3e8b4c7`, all 815
+functions compiled): of 821 accesses per random get, 48.6% hit the first
+entry at the site, 35.2% the second, 14.1% refilled; of 39,936 per durable
+commit, 63.3%, 19.8% and 13.5%. QuickJS's `_start` sent 38.8% of its accesses
+to the second entry.
+
+**Two shapes, measured first.** On scratch branches from `fde2a8f`: B picks
+the entry with two compares and makes one access under it; C keeps the
+second entry's hit in a local function per access shape that answers the
+result alone, so it allocates nothing. Mac mini, the gates below, base
+`fde2a8f`, nulls 0.999 to 1.005:
+
+| gate | B | C |
+| --- | --- | --- |
+| R1 redb random get | 0.860 / 0.862 | 0.851 / 0.854 |
+| R2 redb durable commit | 0.957 / 0.964 | 0.953 / 0.950 |
+| Q1 QuickJS warm `_start` | 0.740 / 0.744 | 0.750 / 0.755 |
+| S1 module size, QuickJS / redb | 1.075 / 1.086 | 1.111 / 1.126, over 1.10 |
+| C1 precompile, QuickJS / redb | 106 s / 594 s against 86 s / 516 s | 106 s / 610 s |
+
+C failed S1; B is the change. On memory restored from an image, as a
+reactor worker's is, the same B measured about 2% on Lua, QuickJS and CPython
+requests: an untouched image page is read from the binary and never cached,
+so those accesses miss whatever the cache holds.
+
+**The change.** B at `full` quality. `baseline` keeps the first entry only:
+picking an entry binds two values at once, and under `no_ssa_opt` an unused
+value of such a binding can clobber a used one ("Values a multi-value `let`
+must not leave unused" in `docs/compiled-tier-internals.md`). ABI 22.
+
+**Gates, written before measuring the change.** A ratio is change over base;
+six pairs per ordering, every run a fresh emulator, the 5-minute load below
+8 at both ends; the median of the paired ratios in each ordering, both must
+pass; a null set first in 0.95 to 1.05.
+
+| gate | arm | limit |
+| --- | --- | --- |
+| R1 | redb random get, `wasm_redb_trace engine`, `TRACE_OPS=5000` | at or below 1.03; a win cited at or below 0.98 |
+| R2 | redb durable commit, the same launch | at or below 1.03; a win cited at or below 0.98 |
+| Q1 | QuickJS warm `_start` on a preloaded unit (`qjsunit warm`) | at or below 1.03 |
+| S1 | generated module size, the QuickJS unit's and the redb unit's | at or below 1.10 |
+| C1 | precompile time of QuickJS's set and redb's 815 functions | recorded, one build a tree |
+
+**Results.** Base `5026947` (the head of #190, merged as is), change
+`a76c636`, on the Mac mini, every run a fresh emulator; both sides compile
+the same 223 QuickJS functions and redb's 815.
+
+| gate | null | change / base | base | change | verdict |
+| --- | --- | --- | ---: | ---: | --- |
+| R1 redb random get | 1.000 / 1.006 | **0.850 / 0.861** | 51.0 us | 43.3 us | a win |
+| R2 redb durable commit | 1.000 / 1.012 | **0.962 / 0.978** | 2,447 us | 2,379 us | a win |
+| Q1 QuickJS warm `_start` | 0.997 / 1.011 | **0.744 / 0.745** | 82.3 ms | 61.2 ms | a win |
+| S1 QuickJS unit's module | | **1.076** | 12,766,448 B | 13,739,952 B | pass |
+| S1 redb unit | | **1.088** | 36,643,577 B | 39,855,397 B | pass |
+| C1 QuickJS precompile, 223 functions | | 1.23 | 89.8 s | 110.6 s | recorded |
+| C1 redb precompile, 815 functions | | 1.15 | 543 s | 625 s | recorded |
+
+**What it says.** Every gate passes and R1, R2 and Q1 are wins in both
+orderings: a redb get about 14% faster, a durable commit 2 to 4%, a warm
+QuickJS run about 26%. The price is generated code about 8% larger and a
+compile 15 to 23% longer, paid by the background tier and by a unit file's
+build. The final code measured what the prototype did.
+
+**In the suites.** `wasm_paged_memory_SUITE:two_regions_stay_at_the_access`
+reads two words five blocks apart in a loop: the miss function is called
+twice, for the first round's refills, where the base called it 200 times.
+
+**Raw.** `test/audit/raw/second-entry/`: `gates.py`, `manifest.json` with
+the builds, `results.json` with every pair, and `summary.txt`, what the run
+printed.

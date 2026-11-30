@@ -1,0 +1,30 @@
+{
+ "trees": {
+  "base": {
+   "tree": "/Users/benoitc/bench-shared/se/ew-base",
+   "harness": "/Users/benoitc/bench-shared/se/h-base",
+   "lib": "/Users/benoitc/bench-shared/se/lib-base",
+   "data": "/Users/benoitc/bench-shared/se/redb-base",
+   "commit": "5026947b04795a3f83978fe048f528d5c32ba18e",
+   "redb_precompile": "precompiled #{compiled => 815,left_out => 0} in 543 s",
+   "redb_unit_bytes": 36643577,
+   "qjs_unit": "/Users/benoitc/bench-shared/se/qjs-base.unit",
+   "qjs_build": "#{functions => 223, info => #{compiled => 223,left_out => 0}, mode => \"build\",beam_bytes => 12766448,cold_ms => 100156, precompile_ms => 89826}."
+  },
+  "change": {
+   "tree": "/Users/benoitc/bench-shared/se/ew-change",
+   "harness": "/Users/benoitc/bench-shared/se/h-change",
+   "lib": "/Users/benoitc/bench-shared/se/lib-change",
+   "data": "/Users/benoitc/bench-shared/se/redb-change",
+   "commit": "a76c636df19bd535844619724ae8cf8d7e5cc7cb",
+   "redb_precompile": "precompiled #{compiled => 815,left_out => 0} in 625 s",
+   "redb_unit_bytes": 39855397,
+   "qjs_unit": "/Users/benoitc/bench-shared/se/qjs-change.unit",
+   "qjs_build": "#{functions => 223, info => #{compiled => 223,left_out => 0}, mode => \"unit\",beam_bytes => 13739952,precompile_ms => 110640}."
+  }
+ },
+ "qjs": "/Users/benoitc/bench-shared/percommit/qjs.wasm",
+ "ws": "/Users/benoitc/wasm_storage",
+ "pristine": "/Users/benoitc/bench-shared/se/trace.redb.pristine",
+ "set_up": "2026-11-30 15:30:50"
+}

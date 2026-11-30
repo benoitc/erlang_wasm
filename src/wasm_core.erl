@@ -2577,13 +2577,26 @@ access(Dir, Mut, M, N, Kind, Addr, Val) ->
 %% and never cached. An access that straddles a word goes straight to the
 %% helper, as the ordinary access would send it.
 %%
-%% **Only the first entry's hit is emitted at the access.** The site is the
-%% straddle test with its call to the helper, one compare against the first
-%% cached page with the load or store under it, and for everything else an
-%% `apply' of a function local to the generated module, one per access shape
-%% the module uses: `miss_fn/1'. That function holds the second entry's hit
-%% with its swap, the bounds test, the page table, the growth chunks, the read
-%% of an untouched image page and the call to the helper.
+%% **Only the hits are emitted at the access.** The site is the straddle test
+%% with its call to the helper, a compare against each cached page, and one
+%% load or store for whichever entry matched; for everything else an `apply'
+%% of a function local to the generated module, one per access shape the
+%% module uses: `miss_fn/1'. That function holds the bounds test, the page
+%% table, the growth chunks, the read of an untouched image page and the call
+%% to the helper. A hit on the second entry at the site leaves the two entries
+%% as they are; one inside the miss function swaps them.
+%%
+%% At `full' quality the site tests both entries: it picks the matching
+%% entry's array and difference with two compares and makes the one access
+%% under them. A guest that works across two regions at once, a fresh
+%% QuickJS or a redb database, sent a third or more of its accesses out of
+%% line for the second entry alone, and each of those calls built and
+%% returned the cache as a tuple. Testing both at the site made a redb get
+%% about 14% faster and QuickJS about a quarter, for about 8% more code and
+%% 15 to 23% more compile time (`test/audit/PERF.md', "The second cache entry
+%% at the access"). At `baseline' the site tests the first entry only: picking
+%% an entry binds two values at once, and with `no_ssa_opt' an unused value of
+%% such a binding can clobber a used one.
 %%
 %% All of it used to be emitted at every site, and it is not rare code: the
 %% cache starts empty in every function, so 31 to 50% of a real guest's
@@ -2600,22 +2613,52 @@ cached(Dir, Mut, N, Kind, Addr, Val, Tlb, Ts, Form) ->
     Pg = cerl:c_var('Pg'),
     %% Either leaves the cache as it was.
     Keep = fun(R) -> answer(Form, R, Tlb) end,
-    Hit = cerl:c_let([Ix], bif('+', [TB, addr_word(A)]),
-                     Keep(perform(Dir, Mut, N, Kind, A, TA, Ix, Bit, Val))),
+    Access = fun(C, B) ->
+                     cerl:c_let([Ix], bif('+', [B, addr_word(A)]),
+                                Keep(perform(Dir, Mut, N, Kind, A, C, Ix, Bit,
+                                             Val)))
+             end,
     Slow = Keep(helper(Dir, Mut, N, Kind, A, Val)),
     Vals = case Dir of load -> []; store -> [Val] end,
     Out = from_tuple(Form,
                      cerl:c_apply(miss_fname(Dir, N, Kind),
                                   [Mut, A | Vals] ++ tuple_to_list(Tlb)
                                   ++ [Ts])),
+    Hits = case Form of
+               tuple -> all([bif('=:=', [Pg, TP])], Access(TA, TB), Out);
+               _ -> either_entry(Pg, Tlb, Access, Out)
+           end,
     cerl:c_let([A], Addr,
       cerl:c_let([Bit], bif('*', [bif('band', [A, cerl:abstract(7)]),
                                   cerl:abstract(8)]),
         cerl:c_let([Pg], bif('bsr', [A, Ts]),
           all([bif('=<', [bif('+', [Bit, cerl:abstract(N * 8)]),
                           cerl:abstract(64)])],
-              all([bif('=:=', [Pg, TP])], Hit, Out),
+              Hits,
               Slow)))).
+
+%% The array and difference of whichever entry holds page `Pg', picked by two
+%% compares, and one access under them; `none' when neither does, for the
+%% miss function. One access rather than one under each compare keeps the
+%% site's code to one copy of the load or store.
+either_entry(Pg, {TP, TA, TB, TP2, TA2, TB2}, Access, Out) ->
+    C = cerl:c_var('Ec'), B = cerl:c_var('Eb'),
+    Pick = cerl:c_case(
+             bif('=:=', [Pg, TP]),
+             [cerl:c_clause([cerl:abstract(true)], cerl:c_values([TA, TB])),
+              cerl:c_clause(
+                [cerl:c_var('_E1')],
+                cerl:c_case(
+                  bif('=:=', [Pg, TP2]),
+                  [cerl:c_clause([cerl:abstract(true)],
+                                 cerl:c_values([TA2, TB2])),
+                   cerl:c_clause([cerl:c_var('_E2')],
+                                 cerl:c_values([cerl:abstract(none),
+                                                cerl:abstract(0)]))]))]),
+    cerl:c_let([C, B], Pick,
+               cerl:c_case(C, [cerl:c_clause([cerl:abstract(none)], Out),
+                               cerl:c_clause([cerl:c_var('_Ec')],
+                                             Access(C, B))])).
 
 %% The number of the word an address is in, counted from the start of memory.
 %% Inside one block it and the word's index in the block's array go up

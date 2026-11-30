@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-A Rust or C guest's stack pointer no longer leaves garbage behind each time it
-moves, and an instance called through a table keeps the stack pointer it set
-before a trap.
+Compiled code that works across two parts of a guest's memory at once runs
+faster, a Rust or C guest's stack pointer no longer leaves garbage behind
+each time it moves, and an instance called through a table keeps the stack
+pointer it set before a trap.
 
 ### Changes
 
@@ -25,6 +26,17 @@ before a trap.
   3%, and compiled code changes such a global more than three times as
   fast. Compiled code cached by an earlier version is compiled again, and unit
   files built by an earlier version must be built again.
+
+- **Faster: compiled code that works across two parts of memory at once.**
+  Compiled code remembers the last two parts of a guest's memory it used,
+  but only the first was reached without a function call, and a guest that
+  moves between two regions, as a database or a JavaScript engine does,
+  made that call for a third or more of its memory accesses. Both are
+  reached directly now: a redb lookup is about 14% faster, a durable commit
+  2 to 4%, and a warm QuickJS run about 26%. Compiling takes 15 to 23%
+  longer and the compiled code is about 8% larger. Compiled code cached by
+  an earlier version is compiled again, and unit files built by an earlier
+  version must be built again.
 
 ## 0.15.1
 

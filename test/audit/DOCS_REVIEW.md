@@ -1894,3 +1894,16 @@ Q11 to Q15, unchanged: nothing they name changed since 0.15.0. N3: on
 is open at a time. Then P33 to P37 in one pull request, documentation and
 comments only, with P34's `PERF.md` section and N7's sentence as Q43
 decides. Then the version bump and the release section of the changelog.
+
+**Decided, 2026-11-30.** #187 merged first. P33 to P37 are fixed before the
+release, in the pull request that carries this section. Q42: the release is
+0.15.1. Q43: `tuning.md` now names the three processes that cannot take a
+floor yet, and a floor option comes later, in a minor release, once a
+measurement shows one of them collecting. N7 stays open for that option.
+
+Fixing them added two things the findings did not say. P34's section in
+`PERF.md` also carries the toolchain versions and the sha256 of both
+components, and says the numbers are single runs on the development machine,
+not a gate; the changelog's Fixed entry now claims only those numbers. And
+the tuning page lost "a worker host" from its title, so `features.md` and
+`worker-contract.md`, which linked it by that title, say "Tuning" too.

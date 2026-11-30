@@ -299,6 +299,20 @@ their order, and `wasm_wasi2_nn_wasmtime_SUITE` runs wasmtime's five
 `nn_wit_*` programs. Both use backends that run no model, so they check the
 host and not an engine.
 
+## Platforms
+
+CI runs every suite on Linux on amd64 and arm64 and on macOS, with the
+optional file NIF built. On Windows the runtime builds without the NIF and
+passes every suite except the ones that touch these, which do not work there
+yet:
+
+- the compiled-code cache: a cache directory is never used, because the
+  checks on its owner and permissions assume a POSIX system;
+- the pure Erlang path resolver's handling of links, directory listings and
+  `fd_allocate`;
+- sockets, HTTP and TLS;
+- the project's own POSIX shell scripts.
+
 ## Real toolchain acceptance
 
 An unmodified `rustc --target wasm32-wasip1 -O` build runs from start to end,

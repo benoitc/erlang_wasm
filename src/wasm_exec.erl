@@ -479,16 +479,24 @@ run([{global_get, I} | Rest], Ctrl, #st{stack = S, mut = M} = St) ->
 run([{global_set, I} | Rest], Ctrl, #st{stack = [V | S], mut = M} = St) ->
     Mu1 = M#mut{globals = setelement(I + 1, M#mut.globals, V)},
     run(Rest, Ctrl, St#st{stack = S, mut = checkpoint(St, Mu1)});
-%% A global another module can observe is a cell rather than a value, and a
-%% mutable integer one nothing else sees is a slot of the instance's counter
-%% array; either way the tuple entry holds the handle and the access goes
-%% through it. Which globals those are is decided when the IR is built, so the
-%% two clauses above stay a tuple read and a tuple write.
+%% A global another module can observe is a cell rather than a value: the
+%% tuple entry holds the handle and the access goes through it. A mutable
+%% integer one nothing else sees is a slot, a word of the instance's counter
+%% array, read and written in place. Which globals those are is decided when
+%% the IR is built, so the two clauses above stay a tuple read and a tuple
+%% write.
 run([{global_get_ref, I} | Rest], Ctrl, #st{stack = S, mut = M} = St) ->
     Cell = element(I + 1, M#mut.globals),
     run(Rest, Ctrl, St#st{stack = [wasm_global:get(Cell) | S]});
 run([{global_set_ref, I} | Rest], Ctrl, #st{stack = [V | S], mut = M} = St) ->
     ok = wasm_global:set(element(I + 1, M#mut.globals), V),
+    run(Rest, Ctrl, St#st{stack = S});
+run([{global_get_slot, Ix} | Rest], Ctrl,
+    #st{stack = S, inst = #inst{version = Slots}} = St) ->
+    run(Rest, Ctrl, St#st{stack = [atomics:get(Slots, Ix) | S]});
+run([{global_set_slot, Ix} | Rest], Ctrl,
+    #st{stack = [V | S], inst = #inst{version = Slots}} = St) ->
+    ok = atomics:put(Slots, Ix, V),
     run(Rest, Ctrl, St#st{stack = S});
 
 %% - references ------------------------------------------------------------

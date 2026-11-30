@@ -1129,20 +1129,16 @@ ir_instr({global_get, I}, #ctx{shared_globals = Sh}) when is_map_key(I, Sh) ->
 ir_instr({global_set, I}, #ctx{shared_globals = Sh}) when is_map_key(I, Sh) ->
     {global_set_ref, I};
 %% A mutable integer global nothing else can see is a slot of the counter
-%% array, so neither tier rebuilds `#mut{}' to write it. The interpreter
-%% reaches it as it reaches a cell, through the handle in `#mut.globals', and
-%% leaves `run/3' as it was; generated code is given the word, the compiler's
-%% IR only (`compiler_ir/2'), and reads and writes it without a call.
+%% array, so neither tier rebuilds `#mut{}' to write it. Both tiers are given
+%% the word's index and read and write it without a call: the interpreter
+%% through the instance its state holds, generated code through the one it
+%% was entered with. Reached through the handle in `#mut.globals' as a cell
+%% is, a read cost an interpreted Rust guest, which reads its stack pointer in
+%% most functions, about 4% (`test/audit/PERF.md').
 ir_instr({global_get, I}, #ctx{slot_globals = Sl}) when is_map_key(I, Sl) ->
-    case get(wasm_typed_frames) of
-        true -> {global_get_slot, ?IX_GLOBALS + map_get(I, Sl)};
-        _ -> {global_get_ref, I}
-    end;
+    {global_get_slot, ?IX_GLOBALS + map_get(I, Sl)};
 ir_instr({global_set, I}, #ctx{slot_globals = Sl}) when is_map_key(I, Sl) ->
-    case get(wasm_typed_frames) of
-        true -> {global_set_slot, ?IX_GLOBALS + map_get(I, Sl)};
-        _ -> {global_set_ref, I}
-    end;
+    {global_set_slot, ?IX_GLOBALS + map_get(I, Sl)};
 %% The label list becomes a tuple. Selecting one was `length/1' and then
 %% `lists:nth/2', two walks of the list on every dispatch, where a tuple makes
 %% it `tuple_size/1' and `element/2' and neither depends on how many labels

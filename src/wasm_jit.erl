@@ -15,13 +15,14 @@ loaded into and when that name may be reused.
 | adopting a module another instance already compiled | `maybe_adopt/3`, `adopt/2` |
 | the per-instance compiled entry, and its lease | `cached_entry/3`, `compiled/3`, `hashed_entry/6`, `generational_entry/4` |
 | asking for a compile when a call returns | `after_call/2`, `ask/2` |
+| a call from another instance: entering, counting, asking | `crossing/8`, `going_hot/3`, `held_ask/2`, `instantiated/1` |
 | which functions get compiled | `wanted/2`, `unit/2`, `ran/1` |
-| starting the work off the calling process | `spawn_compile/2`, `start_compiler/0`, `compiler_loop/0` |
+| starting the work off the calling process | `spawn_compile/3`, `start_compiler/0`, `compiler_loop/0` |
 | one compile, from generation to publish | `compile/4`, `generate/5`, `build/9`, `publish_all/5` |
 | splitting a compile into shards | `shard_count/2`, `shards/1`, `pmap/2` |
 | heap and concurrency limits on a compile | `compile_limits/0`, `max_heap_words/0`, `concurrency/2` |
 | waiting until an instance has compiled code | `await/2` |
-| counting every outcome | `record/3`, `counts/0`, `reset_counts/0` |
+| counting every outcome | `record/4`, `counts/0`, `reset_counts/0` |
 | diagnostics and the generated source | `diagnostics/0`, `dump/1` |
 | an instance letting go of its slot | `release/1` |
 | compiled code built ahead of time, and loading it before the first call | `precompile/3`, `preload_unit/2`, `compiled_functions/1`, `executed/1`, in `%%% ahead of time` |
@@ -81,7 +82,7 @@ moved, because even with all three a refusal still interprets.
 """.
 
 -export([entry/3, after_call/2, counts/0, reset_counts/0, await/2, release/1]).
--export([crossing/8]).
+-export([crossing/8, instantiated/1]).
 -export([diagnostics/0, normalize_reason/1, shard_count/2, shards/1]).
 -export([compile_limits/0, max_heap_words/0, compile_budget_heap_words/0]).
 -export([reentered/0, ensure_counts/0]).
@@ -431,33 +432,107 @@ does.
           {ok, [term()], #mut{}}.
 crossing(FInst, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
     case element(F + 1, FInst#inst.funcs) of
-        #fn{} ->
-            case crossing_slot(FInst, Opts) of
-                undefined -> Interp(FInst, FMut, F, Args, Opts);
-                Slot -> cross_into(FInst, Slot, FMut, F, Args, Opts, Depth,
-                                   MaxDepth, Interp)
+        #fn{} = Fn ->
+            case crossing_slot(FInst, Fn, Opts) of
+                {slot, Slot} -> cross_into(FInst, Slot, FMut, F, Args, Opts,
+                                           Depth, MaxDepth, Interp);
+                interpret -> Interp(FInst, FMut, F, Args, Opts);
+                %% Asked once the call has returned, as an outermost call
+                %% asks, and for the callee: the outermost call's own ask is
+                %% a flag in this process and is neither read nor set here.
+                ask ->
+                    try Interp(FInst, FMut, F, Args, Opts)
+                    after held_ask(FInst, Opts)
+                    end
             end;
         #hostfn{} ->
             Interp(FInst, FMut, F, Args, Opts)
     end.
 
-%% The callee's slot, adopting a resident module for it on the way. Residency
-%% is one `ets:select` and is read first, so the manager round trip in
-%% `compile/4` is paid only when there is something to adopt.
-crossing_slot(FInst, Opts) ->
+%% The callee's slot, adopting a resident module for it on the way, or whether
+%% this call makes it hot. Residency is one `ets:select` and is read first, so
+%% the manager round trip in `compile/4` is paid only when there is something
+%% to adopt.
+crossing_slot(FInst, Fn, Opts) ->
     case wasm_instance:code_slot(FInst) of
         undefined ->
             case wasm_code_slots:resident_module(key(FInst)) of
                 {ok, _Mod} ->
                     case compile(FInst, Opts, [], adopt) of
-                        {ok, Slot} -> Slot;
-                        _ -> undefined
+                        {ok, Slot} -> {slot, Slot};
+                        _ -> interpret
                     end;
                 error ->
-                    undefined
+                    going_hot(FInst, Fn, Opts)
             end;
         Slot ->
-            Slot
+            {slot, Slot}
+    end.
+
+%% Counted toward `compile_after` as an outermost call is, but only for a
+%% callee small enough to compile whole: one whose functions were lowered when
+%% it was made, so that its empty record of what ran means "everything". A
+%% larger one, a kernel, records what has run in each process, a crossing sees
+%% only part of that, and a compile is one shot, so it is left to its own
+%% outermost calls. An ask already standing is not counted again: the compile
+%% it started adopts its slot for it.
+going_hot(_FInst, #fn{body = {lazy, _}}, _Opts) ->
+    interpret;
+going_hot(FInst, _Fn, Opts) ->
+    case wasm_instance:asking(FInst) of
+        true ->
+            interpret;
+        false ->
+            After = maps:get(compile_after, Opts, ?DEFAULT_AFTER),
+            case wasm_code_slots:hot(key(FInst), After) of
+                true -> ask;
+                false -> interpret
+            end
+    end.
+
+-doc """
+Ask for a new instance's compile now, if it was made with
+`compile_after => 0` and is small enough to compile whole.
+
+Called by `wasm:instantiate/3` once the start function has run. A small module
+lowers every function when it is instantiated and records nothing about what
+runs, so there is nothing to wait for: its compile covers every function,
+whenever it is asked. The compile runs in the background like every other and
+calls interpret until it lands. A larger module keeps the meaning
+`compile_after => 0` has always had, that every call is hot.
+""".
+-spec instantiated(#inst{}) -> ok.
+instantiated(#inst{limits = L} = Inst) ->
+    case maps:get(compile, L, false) andalso
+         maps:get(compile_after, L, ?DEFAULT_AFTER) =:= 0 andalso
+         maps:get(fuel, L, infinity) =:= infinity andalso
+         whole(Inst) of
+        true -> held_ask(Inst, L);
+        false -> ok
+    end.
+
+whole(#inst{funcs = Fs}) ->
+    not lists:any(fun(#fn{body = {lazy, _}}) -> true;
+                     (_) -> false
+                  end, tuple_to_list(Fs)).
+
+%% An ask from a crossing or from `instantiated/1`, which is not given back.
+%%
+%% `ask/2`'s compile gives its ask back when it found no slot or nothing to do,
+%% so that the next hot call asks again. A crossing happens far more often than
+%% an outermost call, and with the pool full that started a compiler on almost
+%% every crossing. Held, the ask stands for `compile_retry_seconds` whatever
+%% comes of it, which is the pacing a refusal already has.
+held_ask(Inst, Limits) ->
+    case maps:get(compile_sync, Limits, false) of
+        true ->
+            _ = record(Inst, Limits, compile(Inst, Limits, wanted(Limits, Inst),
+                                             generate), held),
+            ok;
+        false ->
+            _ = wasm_instance:ask_compile(Inst) andalso
+                spawn_compile(Inst, Limits, held),
+            ok
     end.
 
 %% Leased as an outermost entry leases, by content hash or by generation, and
@@ -732,13 +807,14 @@ ask(Inst, Limits) ->
         %% It does not consult `ask_compile/1`, so a synchronous caller retries
         %% on every call rather than once per retry interval. That is what
         %% asking to compile synchronously means, and it is why the pacing in
-        %% `record/3` is described as covering the asynchronous path.
+        %% `record/4` is described as covering the asynchronous path.
         true ->
             record(Inst, Limits, compile(Inst, Limits, wanted(Limits, Inst),
-                                         generate)),
+                                         generate), released),
             ok;
         false ->
-            _ = wasm_instance:ask_compile(Inst) andalso spawn_compile(Inst, Limits),
+            _ = wasm_instance:ask_compile(Inst) andalso
+                spawn_compile(Inst, Limits, released),
             ok
     end.
 
@@ -756,14 +832,14 @@ ask(Inst, Limits) ->
 %%
 %% `compile_force` raises *after* the outcome is recorded and outside any
 %% `try`, so a forced failure is one record and not a record plus a crash.
-record(Inst, Limits, Outcome) ->
+record(Inst, Limits, Outcome, Hold) ->
     case Outcome of
         {ok, _Slot} -> ok;
-        retry -> wasm_instance:release_ask(Inst);
+        retry -> give_back(Inst, Hold);
         {refused, Reason} -> note(Inst, refused, ?IX_REFUSED, Reason);
         {failed, Reason} ->
             note(Inst, failed, ?IX_FAILED, Reason),
-            wasm_instance:release_ask(Inst)
+            give_back(Inst, Hold)
     end,
     case Outcome of
         {ok, _} -> ok;
@@ -772,6 +848,11 @@ record(Inst, Limits, Outcome) ->
                     ok
     end,
     Outcome.
+
+%% `held` is an ask from a crossing or from `instantiated/1`, which stands
+%% until it expires; see `held_ask/2`.
+give_back(Inst, released) -> wasm_instance:release_ask(Inst);
+give_back(_Inst, held) -> ok.
 
 note(Inst, Outcome, Index, Reason) ->
     bump(Index, 1),
@@ -818,7 +899,7 @@ wanted(Limits, Inst) ->
         false -> wasm_instance:executed(Inst)
     end.
 
-spawn_compile(Inst, Limits) ->
+spawn_compile(Inst, Limits, Hold) ->
     %% Read here rather than in the compiler, because the record of what has run
     %% lives in *this* process's dictionary and the compiler's is empty.
     %%
@@ -832,13 +913,13 @@ spawn_compile(Inst, Limits) ->
             %% Started empty and then told what to do: passing the instance as a
             %% start argument would copy it into the supervisor as well, and a
             %% real instance is 35 MB.
-            Pid ! {compile, Inst, Limits, Wanted},
+            Pid ! {compile, Inst, Limits, Wanted, Hold},
             true;
         %% Every slot is already being filled, so there is nothing for a
         %% seventeenth compiler to publish into. Give the ask back and let the
         %% next hot call decide again.
         {error, _} ->
-            wasm_instance:release_ask(Inst),
+            give_back(Inst, Hold),
             true
     end.
 
@@ -872,8 +953,8 @@ The wait has a deadline for the same reason: a child whose sender died between
 -spec compiler_loop() -> ok.
 compiler_loop() ->
     receive
-        {compile, Inst, Limits, Executed} ->
-            %% The `try` covers the compile and nothing else. `record/3` runs
+        {compile, Inst, Limits, Executed, Hold} ->
+            %% The `try` covers the compile and nothing else. `record/4` runs
             %% after it, so `compile_force`'s deliberate exception is not caught
             %% here and counted a second time as a crash.
             Outcome =
@@ -884,12 +965,12 @@ compiler_loop() ->
                     %% which is what the ask expiring is for.
                     C:R ->
                         bump(?IX_CRASHED, 1),
-                        wasm_instance:release_ask(Inst),
+                        give_back(Inst, Hold),
                         {crashed, {C, R}}
                 end,
             case Outcome of
                 {crashed, _} -> ok;
-                _ -> _ = record(Inst, Limits, Outcome), ok
+                _ -> _ = record(Inst, Limits, Outcome, Hold), ok
             end
     after 30000 ->
         ok

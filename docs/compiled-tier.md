@@ -47,6 +47,29 @@ To wait for the compile, in a test or at warm-up:
 ok = wasm_jit:await(I, 60000).
 ```
 
+### A module that another instance calls
+
+A function of this instance that another instance reaches through a table,
+such as a block a guest's own JIT made and put in the guest's table, runs
+this instance's compiled code too. Those calls count toward `compile_after` as
+direct calls do, so a module that nothing calls directly still compiles. This
+counting applies to a module that defines 256 functions or fewer; a larger one
+is compiled only from its own direct calls, because it compiles what ran and a
+call from outside sees only part of that.
+
+For such a small module you can ask for the compile when you create the
+instance, with `compile_after => 0`. The compile starts at once in the
+background, and calls run interpreted until it lands:
+
+```erlang
+{ok, Block} = wasm:instantiate(M, Imports, #{compile => true,
+                                            compile_after => 0}).
+```
+
+A call from another instance runs interpreted when it is metered (`fuel`), and
+when this instance's `max_depth` is not the caller's: give both instances the
+same limit.
+
 To see what happened on the node:
 
 ```erlang

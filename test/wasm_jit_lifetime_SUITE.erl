@@ -51,6 +51,10 @@ all() ->
      a_call_into_another_instance_enters_its_compiled_code,
      a_compiled_crossing_keeps_max_depth,
      a_crossing_adopts_a_preloaded_unit,
+     a_module_only_called_through_a_table_gets_compiled,
+     a_crossing_asks_once_while_no_slot_is_free,
+     a_large_module_is_never_asked_for_from_a_crossing,
+     compile_after_zero_compiles_a_small_module_when_it_is_created,
      a_crossing_without_a_budget_starts_where_it_is_told,
      a_fresh_instance_adopts_resident_code_on_its_first_call,
      a_group_writable_cache_directory_is_refused,
@@ -1006,6 +1010,120 @@ a_crossing_adopts_a_preloaded_unit(_) ->
     after
         ok = wasm:destroy(IB), ok = wasm:destroy(IA)
     end.
+
+%% Calls through a table count toward `compile_after' as outermost calls do,
+%% and the compile is asked for when the call that went hot returns. Before,
+%% an instance nothing called directly was never compiled, however often it
+%% ran. A is compiled too, through its own outermost calls, and its ask is not
+%% confused with B's.
+a_module_only_called_through_a_table_gets_compiled(_) ->
+    {ok, IA} = wasm:instantiate(build(cross_wat(a)), #{}, opts()),
+    {ok, T} = wasm:extern(IA, ~"t"),
+    {ok, IB} = wasm:instantiate(build(cross_wat(b)), #{{~"env", ~"t"} => T},
+                                #{compile => true, compile_after => 4,
+                                  link => IA}),
+    try
+        %% a(1) crosses into b once: three crossings are not enough.
+        [{ok, [1]} = wasm:call(IA, ~"a", [1]) || _ <- lists:seq(1, 3)],
+        ?assertEqual(ok, wasm_jit:await(IA, 60000)),
+        ?assertEqual(timeout, wasm_jit:await(IB, 200)),
+        {ok, [1]} = wasm:call(IA, ~"a", [1]),
+        ?assertEqual(ok, wasm_jit:await(IB, 60000)),
+        %% A's entry and six crossings, all compiled.
+        ?assertEqual({{ok, [6]}, 7}, counting_entries(IA, ~"a", [6], #{}))
+    after
+        ok = wasm:destroy(IB), ok = wasm:destroy(IA)
+    end.
+
+%% An ask made at a crossing is held for the retry interval whatever comes of
+%% it. On the outermost path a compile that found no slot gives its ask back so
+%% that the next hot call asks again; a crossing happens far more often than an
+%% outermost call, and doing the same there started a compiler on almost every
+%% crossing while the pool was full.
+a_crossing_asks_once_while_no_slot_is_free(_) ->
+    Fill = [begin
+                {ok, I} = wasm:instantiate(build(loop_wat()), #{}, sync_opts()),
+                {ok, [55]} = wasm:call(I, ~"f", [10]),
+                true = wasm_instance:code_slot(I) =/= undefined,
+                I
+            end || _ <- wasm_code_slots:slots()],
+    {ok, IA} = wasm:instantiate(build(cross_wat(a)), #{}, #{}),
+    {ok, T} = wasm:extern(IA, ~"t"),
+    {ok, IB} = wasm:instantiate(build(cross_wat(b)), #{{~"env", ~"t"} => T},
+                                #{compile => true, compile_after => 1,
+                                  link => IA}),
+    {module, _} = code:ensure_loaded(wasm_jit),
+    1 = erlang:trace_pattern({wasm_jit, start_compiler, 0}, true, [call_count]),
+    try
+        [{ok, [1]} = wasm:call(IA, ~"a", [1]) || _ <- lists:seq(1, 1000)],
+        {call_count, N} = erlang:trace_info({wasm_jit, start_compiler, 0},
+                                            call_count),
+        ?assertEqual(1, N),
+        ?assertEqual(undefined, wasm_instance:code_slot(IB))
+    after
+        _ = erlang:trace_pattern({wasm_jit, start_compiler, 0}, false,
+                                 [call_count]),
+        ok = wasm:destroy(IB), ok = wasm:destroy(IA),
+        [ok = wasm:destroy(I) || I <- Fill]
+    end.
+
+%% A module too large to compile whole records what has run, and a crossing
+%% knows only part of that: what the caller's process lowered. Compiles are
+%% one shot, so a module like a kernel is never asked for from a crossing, nor
+%% at its creation by `compile_after => 0'. Its outermost calls still ask.
+a_large_module_is_never_asked_for_from_a_crossing(_) ->
+    {ok, IA} = wasm:instantiate(build(cross_wat(a)), #{}, #{}),
+    {ok, T} = wasm:extern(IA, ~"t"),
+    {module, _} = code:ensure_loaded(wasm_jit),
+    1 = erlang:trace_pattern({wasm_jit, start_compiler, 0}, true, [call_count]),
+    try
+        {ok, IB} = wasm:instantiate(build(large_b_wat()),
+                                    #{{~"env", ~"t"} => T},
+                                    #{compile => true, compile_after => 0,
+                                      link => IA}),
+        try
+            [{ok, [1]} = wasm:call(IA, ~"a", [1]) || _ <- lists:seq(1, 50)],
+            {call_count, N} = erlang:trace_info({wasm_jit, start_compiler, 0},
+                                                call_count),
+            ?assertEqual(0, N),
+            ?assertEqual(undefined, wasm_instance:code_slot(IB))
+        after
+            ok = wasm:destroy(IB)
+        end
+    after
+        _ = erlang:trace_pattern({wasm_jit, start_compiler, 0}, false,
+                                 [call_count]),
+        ok = wasm:destroy(IA)
+    end.
+
+%% `compile_after => 0' asks for a small module's compile when its instance is
+%% created, so it can be compiled before anything calls it.
+compile_after_zero_compiles_a_small_module_when_it_is_created(_) ->
+    {ok, I} = wasm:instantiate(build(loop_wat()), #{},
+                               #{compile => true, compile_after => 0}),
+    try
+        ?assertEqual(ok, wasm_jit:await(I, 60000)),
+        ?assertEqual({{ok, [55]}, 1}, counting_entries(I, ~"f", [10], #{}))
+    after
+        ok = wasm:destroy(I)
+    end.
+
+%% `cross_wat(b)' and 300 functions nothing calls: over the size above which
+%% an instance lowers its functions only when they first run.
+large_b_wat() ->
+    Filler = [io_lib:format("(func (result i32) i32.const ~b)~n", [N])
+              || N <- lists:seq(1, 300)],
+    iolist_to_binary(
+      ["(module
+        (type $ii (func (param i32) (result i32)))
+        (import \"env\" \"t\" (table $t 2 funcref))
+        (elem (table $t) (i32.const 0) func $b)
+        (func $b (export \"b\") (param i32) (result i32)
+          local.get 0 i32.eqz
+          if (result i32) i32.const 0
+          else local.get 0 i32.const 1 i32.sub i32.const 1
+               call_indirect (type $ii) i32.const 1 i32.add end)\n",
+       Filler, ")"]).
 
 %% A call's answer, and how many times it entered generated code.
 counting_entries(Inst, Name, Args, Opts) ->

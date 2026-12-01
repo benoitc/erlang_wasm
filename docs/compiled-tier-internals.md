@@ -491,6 +491,17 @@ against its own. The callers keep what the interpreted crossing does around
 it: the depth published for the callee, its state written back if the call
 changed it, and an exception that leaves it stored at its checkpoint.
 
+A callee with no slot and nothing resident to adopt is counted toward
+`compile_after` by `going_hot/3`, and asked for when the crossing returns,
+but only when it is small enough to compile whole: a function body still
+`{lazy, _}` means its module lowers on first run and records what ran per
+process, which a crossing sees only part of. The ask is `held_ask/2`, which is
+not given back when the compile finds no slot or nothing to do, as an outermost
+ask is: crossings come far more often than outermost calls, and a full pool
+would otherwise start a compiler on almost every one. `compile_after => 0`
+makes the same held ask from `wasm:instantiate/3`, through
+`wasm_jit:instantiated/1`.
+
 ## Bump the ABI when generated code changes shape
 
 `wasm_jit`'s `ABI` is part of every cache key, so a node never enters an

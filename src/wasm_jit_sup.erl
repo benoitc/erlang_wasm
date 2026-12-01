@@ -12,7 +12,7 @@ A child is started empty and then *sent* the work:
 
 ```erlang
 {ok, Pid} = supervisor:start_child(?MODULE, []),
-Pid ! {compile, Inst, Limits, Executed}
+Pid ! {compile, Inst, Limits, Executed, Hold}
 ```
 
 Passing the instance as a start argument is the ordinary shape and it would copy

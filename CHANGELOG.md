@@ -11,6 +11,11 @@
   the caller. Such a call now runs the callee's compiled code at the caller's
   depth, unless the call is metered or the callee's `max_depth` is not the
   caller's. `wasm_jit:counts()` counts it as `entered`.
+- **New: a module only called from another instance gets compiled.** Calls
+  through a table now count toward `compile_after`, so such a module compiles
+  like one called directly, and `compile_after => 0` compiles a module of 256
+  functions or fewer as soon as it is instantiated. Before, a module nothing
+  called directly was never compiled.
 - **Fixed: an image file whose globals or tables are not its module's
   failed only when restored.** Such a file, which only a hand-made or
   damaged one can be, loaded, and its restore failed with `internal`. It is

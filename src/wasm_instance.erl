@@ -758,12 +758,12 @@ the node's life, a database for example, and an instance of a module the
 cache holds called from several processes, as a kernel's tasks or a
 component's threads are, each with its own copy. So what a process lowers for
 an instance of a module the cache holds, not built to be captured, is
-published as it goes under generations (`?SHARED_IR_GEN_KEY'): a
-`persistent_term' literal, which taking copies nothing and collecting skips.
-A process publishes once it has `?SHARED_IR_FLOOR_BYTES' of bodies, then only
+published as it goes under generations (`?SHARED_IR_GEN_KEY`): a
+`persistent_term` literal, which taking copies nothing and collecting skips.
+A process publishes once it has `?SHARED_IR_FLOOR_BYTES` of bodies, then only
 once it has as much again as it already published, so a request that lowers
 less publishes nothing until its destroy; and a module has at most
-`?SHARED_IR_GENERATIONS': a new key starts no node-wide scan, but erasing
+`?SHARED_IR_GENERATIONS`: a new key starts no node-wide scan, but erasing
 each one does, at eviction.
 """.
 -spec body_of(#fn{}, #inst{}) -> [term()].
@@ -2161,7 +2161,7 @@ The first set is published once per module, fuse setting and node: a key
 already there means somebody published, and replacing it would start the
 global scan a new key does not. It is the one a request reaches, and it is
 stable from one request to the next. What a later instance reaches beyond it
-becomes a generation of its own, once it is past `?SHARED_IR_FLOOR_BYTES',
+becomes a generation of its own, once it is past `?SHARED_IR_FLOOR_BYTES`,
 which `publish_generation/2` publishes; under the floor it stays this
 process's, as it always did.
 

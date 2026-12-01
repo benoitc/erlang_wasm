@@ -27,6 +27,7 @@ the few internal functions a guide documents.
 | `c_src/` | the optional file NIF, `wasi_file_nif.c` |
 | `priv/script_v1/` | the boot scripts the shipped JavaScript and Python adapters load |
 | `examples/` | `plugin_worker`, `qjs_worker` and `nn_upper`, three demonstrations to read and copy |
+| `apps/` | sub-applications built from the repository root; today `openai_wasi_nn`, a `wasi:nn` backend that serves any OpenAI-compatible HTTP endpoint |
 | `test/` | every Common Test suite, one `*_SUITE.erl` each |
 | `test/support/` | what suites share: fake adapters, the conformance runners, `wasm_asm` |
 | `test/fixtures/` | the WebAssembly files suites load; [Fixtures](contributing/fixtures.md) says where each comes from |

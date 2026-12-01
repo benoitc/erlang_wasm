@@ -36,14 +36,18 @@ main(_) ->
     usage().
 
 shard(N, K) ->
-    Suites = [filename:basename(F, ".erl")
-              || F <- filelib:wildcard("test/*_SUITE.erl")],
-    Suites =/= [] orelse halt(1),
-    Order = [S || {_, S} <- lists:sort([{-weight(S), S} || S <- Suites])],
+    Entries = [{"test/" ++ filename:basename(F, ".erl"), filename:basename(F, ".erl")}
+               || F <- filelib:wildcard("test/*_SUITE.erl")]
+        ++ [{"apps/" ++ filename:basename(D) ++ "/test/" ++ filename:basename(F, ".erl"),
+             filename:basename(F, ".erl")}
+            || D <- filelib:wildcard("apps/*"),
+               F <- filelib:wildcard(filename:join(D, "test/*_SUITE.erl"))],
+    Entries =/= [] orelse halt(1),
+    Order = [S || {_, S} <- lists:sort([{-weight(S), S} || {_, S} <- Entries])],
     Shards = lists:foldl(fun place/2, [{0, I, []} || I <- lists:seq(1, N)],
                          Order),
     {_, K, Mine} = lists:keyfind(K, 2, Shards),
-    Paths = ["test/" ++ S || S <- lists:sort(Mine)],
+    Paths = lists:sort([P || {P, S} <- Entries, lists:member(S, Mine)]),
     io:format("~s~n", [lists:join(",", Paths)]).
 
 usage() ->

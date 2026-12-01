@@ -9,9 +9,12 @@ an inference engine to the runtime.
 
 The runtime has no inference engine of its own. You give it a **backend**: an
 Erlang module that implements the `wasi_nn` behaviour and calls the engine.
-One backend exists outside this project, for llama.cpp:
+Two backends exist. In this repository, `apps/openai_wasi_nn` serves a guest
+from any OpenAI-compatible HTTP endpoint, so the model runs wherever an
+endpoint runs and the API key stays on the host. Outside this project,
 [`erllama_wasi_nn`](https://github.com/benoitc/erllama), in the erllama
-repository. It is in progress and not yet published.
+repository, serves it from llama.cpp models loaded in erllama; it is in
+progress and not yet published.
 
 `wasi:nn` is a release candidate upstream (`0.2.0-rc-2024-10-28`), and so is
 this part of the runtime: `wasi_nn`, its callbacks and the `nn` option may

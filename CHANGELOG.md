@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+`apps/openai_wasi_nn` adds a `wasi:nn` backend that serves a guest from any
+OpenAI-compatible HTTP endpoint (llama.cpp's server, Ollama, vLLM, LM Studio,
+erllama_server, hosted APIs): `completion` over `POST /chat/completions` and
+`embedding` over `POST /embeddings`, HTTP through hackney, the endpoint and
+API key configured host-side in the `nn` grant. One module, no process, no
+native code; the runtime itself is unchanged.
+
 ## 0.16.0
 
 Two speed-ups and a fix, with nothing to change in your code. At the default

@@ -1,0 +1,15 @@
+{application, openai_wasi_nn, [
+    {description,
+        "wasi:nn backend served by any OpenAI-compatible HTTP endpoint"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {applications, [
+        kernel,
+        stdlib,
+        hackney
+    ]},
+    {env, []},
+    {modules, []},
+    {licenses, ["Apache-2.0"]},
+    {links, [{"GitHub", "https://github.com/benoitc/erlang_wasm"}]}
+]}.

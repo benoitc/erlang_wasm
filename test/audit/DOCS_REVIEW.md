@@ -2136,3 +2136,195 @@ has; it says `cached/9` now. `compiled-tier-internals.md` says why the
 interpreter takes a slot's index rather than its handle, with run 1's cost
 from `PERF.md`. And the loop that runs the compiled tier's suites on that
 page now runs `wasm_trap_effects_SUITE` too.
+
+## Before 0.17.0
+
+Reviewed on `main` at `1c08840`, 2026-12-01. Since 0.16.0 (`a8fa319`):
+#194 the pdp11 findings in the guides, #195 a component's start-up core on
+the single-core path (TinyGo), #197 `WASM_NIF=off` and CI on ARM Linux and
+macOS, #198 a lone guest's lowered bodies, #200 a host for
+`wasi:config/store`, #201 the TinyGo and Go guides, #202 snapshot storage as
+a behaviour, on by default, #203 component images in files and storages,
+#204 how long a component's core modules stay loaded. 107 modules (103),
+67,844 lines (65,800), 120 suites (116). Four modules are new:
+`wasi_config` (59 lines), `wasm_snapshot_storage` (68),
+`wasm_snapshot_storage_file` (213) and `wasm_component_image_file` (522).
+The JIT ABI is still 22 and the core image ABI still 1, so compiled code,
+unit files and core images from 0.16.0 stay valid; a CPython image is
+captured once more, because its key now covers its library. CI: `2574bbf`
+passed, `012c74b` was cancelled by the shard 2 hang (N3), `1c08840` was still
+running.
+
+| module | at `a8fa319` (0.16.0) | now | what grew |
+| --- | --- | --- | --- |
+| `wasm_component` | 2,664 lines | 3,143, 346 functions, 18 banners | images in files, build paths, the restore's path checks |
+| `wasm_file_cache` | 113 | 397 | the directory check and the private atomic write, moved from `wasm_code_cache` and `wasm` |
+| `wasm_python` | 447 | 579 | the library digest, read in chunks beside the module load |
+| `wasm_snapshot`, `wasm_snapshot_file` | 1,208, 623 | 1,318, 708 | `part_from_parts/5`; the frame, a body and the value codec as pieces |
+| `wasm_instance` | 2,324 | 2,426 | `drop_compiled/2` and publishing a lone guest's bodies |
+
+**What is already right.** The four new modules are in
+`architecture.md`'s levels, `map.md` and an ex_doc group, and `ex_doc`
+builds with no warning. Each of #198, #202 and #203 has its `PERF.md`
+section with the gates written first, a null set, both orderings and the
+raw files; #202 keeps its two failed G1 runs and what changed between them,
+and #203 its two runs that started above the load the gates allow. Each new
+case was seen failing on the commit before its step or under a mutation
+that removes the check it guards; the pull requests' commits say which. A
+core file keeps its bytes (`a_core_file_keeps_its_bytes`, a digest taken on
+0.16.0). The upgrading page has the two storage rows, and the guides say what
+the default directory is and how to turn it off. No em-dash.
+
+**Found, small.**
+
+- **P45. The release section needs its intro, and names too little.**
+  - Released sections open with a paragraph that says what the release is
+    and what to do; Unreleased has none yet. It should say: workers keep
+    their images by default, in a private directory under your user's cache
+    (`snapshot_storage => none` keeps nothing); a `snapshot_dir` must be
+    writable only by the node's user; component images now survive a
+    restart; compiled code, unit files and core images from 0.16.0 stay
+    valid, and a CPython worker captures once.
+  - Three new functions are in no entry: `wasm:encode_snapshot/1` and
+    `decode_snapshot/2` (#202), and `wasm_component:instantiation_paths/2`
+    (#203).
+  - The "Faster: a long-lived guest" entry says how more than who gains:
+    "publishes the others for every instance of the module once it has
+    prepared 256 KiB of them", "A destroy after the first one also
+    publishes what the published bodies lack". Who gains (a guest that is its
+    instance's only user, a database) and the number are enough.
+  - #204's entry comes first, above the new features; at release the order
+    is New, Fixed, Faster, then the guides.
+
+  Primary problem: documentation.
+- **P46. The upgrading page misses two changes that ask something.**
+  - A component restore whose imports build its cores on another path, or
+    lack a grant, or build another module in a core's place, answered
+    `internal`; it answers `snapshot_wrong_shape`, `{unresolved_import,
+    Key}` or `snapshot_wrong_module`. Code that matched `internal` there
+    matches these.
+  - Your own test runs file images in your user's cache now, and so does
+    every node a suite starts. Set `snapshot_storage => none` in the test
+    configuration and give it to each peer, as this repository does
+    (`test/sys.config`, and the peers of `wasm_docs_SUITE` and
+    `wasm_worker_sup_SUITE`).
+
+  Primary problem: documentation.
+- **P47. Three things in the snapshot guide.**
+  - "Keep a component image in a file" says a save is refused for "a
+    compatibility key holding an atom". `true`, `false`, `undefined` and the
+    runtime's own names are allowed, as `encode_snapshot/1`'s doc says.
+  - "When a file is refused" covers only `wasm:load_snapshot/2`. A component
+    load also refuses another component's file (`snapshot_wrong_module`),
+    another path or number of parts (`snapshot_wrong_shape`) and a file from
+    another component image ABI (`snapshot_abi_mismatch`), and a save refuses
+    with `snapshot_not_representable`.
+  - "Match an image to a configuration" should say what the adapter contract
+    now says: what an initialisation reads from its host, configuration
+    included, belongs in the key, or the image is never filed.
+
+  Primary problem: documentation.
+- **P48. The contributor pages lag the new pieces.**
+  - `recipes.md`, "Change the snapshot format": the component image file has
+    an ABI of its own (`wasm_component_image_file:abi/0`), bumped when its
+    fields change; a worker's component key carries both ABIs; the cases are
+    in `wasm_component_image_file_SUITE`.
+  - `recipes.md`, "Replace an implementation behind a behaviour", lists three
+    boundaries; `wasm_snapshot_storage` is a fourth, with
+    `wasm_snapshot_storage_file`, `recording_image_store` in
+    `test/support/`, and the storage cases of `wasm_snapshot_SUITE`.
+  - `testing.md`: the fixture table and the variables lack `wasm_go_SUITE`
+    and `WASM_REQUIRE_GO_FIXTURE`, and the `WASM_REQUIRE_WASMTIME_FIXTURES`
+    row omits `wasm_wasi2_config_SUITE`, which CI runs with it. The test
+    support list lacks `recording_image_store`, `fresh_vm` and
+    `fake_component_image_adapter`. Nothing says the suites run with
+    `test/sys.config`, storage off, nor that a peer a suite starts reads no
+    `sys.config` and must be given `snapshot_storage => none`: #202's first
+    full run filed CPython images into a real cache through two such peers.
+
+  Primary problem: navigation.
+- **P49. `wasm_file_cache`'s doc names one of its three jobs.** Since #202 it
+  also judges whether a directory can be trusted (`dir_verdict/2`, for both
+  caches) and writes a file atomically, readable by its owner only
+  (`write_atomic/2`, for both and for `wasm:save_snapshot/2`). Its module doc
+  and `map.md`'s row describe the bounded directory alone, and the module doc
+  still names `wasm_snapshot_store` as the snapshot cache, where it is
+  `wasm_snapshot_storage_file` now. Documentation first; the name can stay.
+  Primary problem: documentation.
+- **P50. `wasm_component`'s banners.** The "images in files" banner (line
+  1561) comes before `acquire/1`, `release/1`, `restore/3` and the restore's
+  path checks, which are snapshot code, so they read as part of the file
+  format. The module doc's banner table has no row for "build paths" or
+  "images in files", and its "instantiate" row does not name `entry_path/2`,
+  which now decides the path for `instantiate_valid/4` and
+  `instantiation_paths/2` alike. The fix moves the block below the restore,
+  with no change to any line in it, and adds the rows. Primary problem:
+  navigation.
+- **P51. Small.**
+  - `start-here.md` lists `wasm_snapshot_storage` as an extension point but
+    not `wasm_snapshot_storage_file` as a supported module, though `map.md`
+    marks it supported and the guide configures it with options (Q51).
+  - `configuration.md`: `max_snapshot_dir_bytes` is "the disk
+    `snapshot_dir` may hold"; it caps the default directory too.
+  - `embedding.md`'s paragraph on prepared bodies (#198) gives the mechanism
+    (256 KiB, a later destroy adds what is missing) where an embedder needs
+    who gains and when.
+
+  Primary problem: documentation.
+
+**Found, in the code.**
+
+- **N11. A core image with more globals or tables than its module restores
+  as `internal`.** Run here on `1c08840`, with `reactor.wasm`: a file whose
+  globals or tables list has one entry more than the module defines loads,
+  and its restore answers `internal`, where "When a file is refused"
+  promises `snapshot_wrong_shape`. `part_from_parts/5` checks those counts
+  for a component's parts since #203 (`part_shape_ok/2`); `from_parts/3`
+  does not, and the `shape` section a core file writes is never read. Only a
+  file made by hand reaches it, and the answer is a value, not a raise.
+  Running `part_shape_ok/2` in `restore_admissible/2` closes it. Primary
+  problem: code.
+
+**Maintainability.**
+
+- **M1. `wasm_component` holds a second subsystem.** 3,143 lines and 346
+  functions; the snapshot code (capture, the file form, the restore and its
+  path checks) is 725 lines, between the banners at 1344 and 2069, the
+  largest block in the module. It is a responsibility of its own, built on
+  `wasm_snapshot` and `wasm_component_image_file`, as `wasm_snapshot` serves
+  `wasm` for an instance on its own. A `wasm_component_snapshot` module
+  would leave `wasm_component` the component's lifecycle and its calls. The
+  snapshot suites and `wasm_component_image_file_SUITE` would cover the move
+  unchanged. P50 first, either way. Primary problem: module organisation.
+
+**Questions for the maintainer.**
+
+- **Q48. Which version.** New public API (`wasm:encode_snapshot/1` and
+  `decode_snapshot/2`, `wasm_component:save_snapshot/2`, `load_snapshot/2`,
+  `encode_snapshot/1`, `decode_snapshot/2`, `instantiation_paths/2` and
+  `image_paths/1`, the `wasm_snapshot_storage` behaviour and the
+  `snapshot_storage` setting), a changed default and changed restore
+  answers: a minor release, 0.17.0, with an Upgrading section. Confirm.
+- **Q49. N11 before the release or after?** The fix is a few lines on the
+  load path, which #203's G1 gate measures; the suggestion is a pull request
+  of its own after the release, since only a file made by hand reaches it.
+- **Q50. M1: split `wasm_component`?** After the release, if at all, as a
+  move with no change in behaviour.
+- **Q51. Is `wasm_snapshot_storage_file` supported?** Its options (`dir`,
+  `max_bytes`) are what the guide tells you to write in `sys.config`, so the
+  suggestion is yes, listed in `start-here.md` beside the behaviour.
+
+**Still open.** N8, N9 and N10, Q46 and Q47, unchanged: nothing since 0.16.0
+touched the call path through a table, the access site's choice of entries
+or `wasm_global:held/1`. Q31, N1, N2, N5, N6, N7, O1 and O2, and Q2, Q4, Q5,
+Q7, Q9 and Q11 to Q15, unchanged. N3: `012c74b`'s Tests (2 of 3) was
+cancelled at 35 minutes with no log, and #204's first run the same way; both
+passed on a rerun.
+
+**Suggested order.** P45 to P51 in one pull request that carries this
+section: documentation and comments, and P50's move of a block of
+`wasm_component` with no change in it. Then the release pull request:
+`## Unreleased` renamed to 0.17.0 in the changelog and in Upgrading, the
+intro P45 describes, `vsn` bumped. Then the tag and the GitHub release, and
+the Hex publish, which is the maintainer's. After the release, N11, and M1
+if Q50 says so, each in a pull request of its own.

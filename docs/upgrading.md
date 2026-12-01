@@ -14,6 +14,13 @@ not on this page needs no change in your code.
 | --- | --- |
 | workers keep their images between restarts by default, as files in `images` under your user's cache directory, `filename:basedir(user_cache, "erlang_wasm")`. They used to keep nothing unless `snapshot_dir` was set | nothing, to start faster after a restart; set `snapshot_storage` to `none` to keep nothing, as before |
 | a `snapshot_dir` you set is checked before it is used, as `code_cache_dir` is: it must be owned by the node's user and writable by nobody else, and so must every directory above it. One that fails is not used, with one warning, and workers capture. It used to be created as needed and used whatever its permissions, so a directory under `/tmp`, which everyone can write, worked | name a directory only the node's user can write, such as one under its home |
+| your own test runs keep images too, in your user's cache, and so does every node a suite starts: a peer reads no `sys.config` | set `snapshot_storage` to `none` in the configuration your tests run with, and give it to each node they start, as this repository's `test/sys.config` and its suites' peers do |
+
+**Components.**
+
+| what changed | what to change |
+| --- | --- |
+| `wasm_component:restore/3` with imports that build the component's cores on another path than the image was captured on, that lack a grant the capture had, or that build another module in a core's place, answered `internal`. It now answers `snapshot_wrong_shape`, `{unresolved_import, Key}` as instantiating does, or `snapshot_wrong_module` | match those instead of `internal`; [Keep a component image in a file](snapshots.md#keep-a-component-image-in-a-file) says when each comes |
 
 ## 0.15.0
 

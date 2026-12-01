@@ -115,6 +115,7 @@ call these modules and no others.
 | inference | `wasi_nn`, a release candidate: it follows `wasi:nn`, which is one upstream, and may change with it |
 | workers | `wasm_instance_worker`, `wasm_actor`, `wasm_script_worker`, `wasm_worker_error` |
 | language adapters | `wasm_javascript`, `wasm_javascript_command`, `wasm_python`, `wasm_python_command`, `wasm_lua` |
+| snapshot storage | `wasm_snapshot_storage_file`, the default storage of snapshot images, with its options `dir` and `max_bytes` |
 
 An **extension point** is a behaviour: a list of callbacks your own module
 exports so that the runtime can use it. These are supported too:

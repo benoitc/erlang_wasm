@@ -206,6 +206,16 @@ A snapshot file carries two version numbers in its header, both defined in
 5. Update [When a file is refused](../snapshots.md#when-a-file-is-refused)
    if the reasons change.
 
+A component image file is `wasm_component_image_file`'s. It has the same
+frame and keeps each core's part in the core file's own form, so a bump of
+`IMAGE_ABI` reaches it too, and an ABI of its own, read with
+`wasm_component_image_file:abi/0`: bump that when a field the component
+file holds changes, its tree, guest table, host entries, options or
+counters. A worker's key for a component image carries both numbers, so two
+releases sharing a storage never trade an image across either change. Test
+it in `wasm_component_image_file_SUITE`, whose damaged-file case must still
+find only refusals by name.
+
 ## Debug a trap
 
 1. Read the error value: `class` says which stage failed, `kind` is
@@ -349,7 +359,7 @@ Implement the `wasi_http_transport` behaviour, one `request/2` callback, as
 
 ## Replace an implementation behind a behaviour
 
-Three parts of the runtime have more than one implementation. A new one must
+Four parts of the runtime have more than one implementation. A new one must
 pass the same tests as the ones that exist, without a change to the code that
 calls it.
 
@@ -358,6 +368,7 @@ calls it.
 | `wasm_worker_adapter` | a language for the worker kernel | `wasm_javascript`, `wasm_python`, `wasm_lua`, and the `fake_*_adapter` modules in `test/support/` | `wasm_adapter_conformance`, run from a suite of yours: [Add a language adapter](#add-a-language-adapter) |
 | `wasi_http_transport` | the outbound HTTP connection, one `request/2` callback | `wasi_http_h1`, `wasi_http_h2`, and `fake_http_transport` in `test/support/`, which connects to nothing | `wasm_wasi2_http_SUITE`, and `wasm_wasi2_https_SUITE`, which uses the fake: [Add an HTTP transport](#add-an-http-transport) |
 | the `wasi_fs` backend | not a behaviour: both backends are in `wasi_fs`, and `wasi_fs:backend/0` says which one runs | `native`, through `wasi_file_nif`, and `fallback`, pure Erlang through `wasi_path` | `wasi_SUITE` and `wasi_nif_SUITE`, on both backends, and `wasi_durability_SUITE`, which runs its sync cases once on each backend the build has |
+| `wasm_snapshot_storage` | where snapshot images are kept between restarts: four callbacks over keys and bytes | `wasm_snapshot_storage_file`, the default, and `recording_image_store` in `test/support/`, which keeps them in an ETS table and records every call | the storage cases of `wasm_snapshot_SUITE`, and the worker cases of `wasm_worker_kernel_SUITE` and `wasm_component_image_file_SUITE`, which name the storage they run with; [Keep images in a storage of your own](../snapshots.md#keep-images-in-a-storage-of-your-own) |
 
 - If a new adapter needs a change in `wasm_script_worker`, that is a kernel
   change: see [Change the worker kernel](#change-the-worker-kernel).

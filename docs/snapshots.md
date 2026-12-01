@@ -323,6 +323,15 @@ import, and the capability configuration as declared. Do not use a closure, a
 newly spawned pid or a path made for one request. These change every time, so
 the key would never match itself.
 
+Put in it, too, what the guest reads from its host while it initialises:
+configuration, a file, an environment variable. The image holds what it read,
+and a key without it lets an image captured with one configuration be
+restored with another. A worker files its image under this key, so an adapter
+that cannot name what its initialisation read gives `undefined`, and its
+image is never filed; [Writing an
+adapter](worker-contract.md#skip-the-startup-if-your-guest-is-a-reactor) says
+the same.
+
 ## Limit their size
 
 ```erlang
@@ -420,7 +429,8 @@ against what this component builds before any page is laid:
 A file holds only what it can say exactly. An image is refused at save, with
 `snapshot_not_representable`, when it holds an option a component image does
 not keep, a host entry whose origin is not a WASI stdio stream or preopen,
-or a compatibility key holding an atom.
+or a compatibility key holding an atom other than `true`, `false`,
+`undefined` and the names the runtime's own values use, such as `null`.
 
 **A worker checks the path at lookup too.** A worker files the image under its
 adapter's key, and at its next start compares the paths of the image it finds
@@ -523,7 +533,16 @@ A restore is refused with `snapshot_incompatible` when its
 `snapshot_corrupt`, `snapshot_truncated`, `snapshot_wrong_module`,
 `snapshot_wrong_shape`, `snapshot_too_large`, `snapshot_unknown_atom` and
 `snapshot_abi_mismatch`. A worker treats all of them as "no image" and
-captures. A table that decodes to neither a list of entries nor whole 32-bit
+captures.
+
+`wasm_component:load_snapshot/2` refuses with the same names, and for its own
+reasons: another component's file is `snapshot_wrong_module`, as is a part
+that is not the module built in its place; an image built on another path,
+or with another number of parts than its path builds, is
+`snapshot_wrong_shape`; a file written under another component image ABI is
+`snapshot_abi_mismatch`; and a resource of a type the component does not
+define is `snapshot_invalid_value`. A save of what a file cannot hold is
+refused with `snapshot_not_representable`. A table that decodes to neither a list of entries nor whole 32-bit
 words is `snapshot_corrupt`. A table that names a function the module does
 not have is `snapshot_invalid_value`.
 

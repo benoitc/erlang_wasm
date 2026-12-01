@@ -95,7 +95,8 @@ need something a fresh clone does not have:
 | `wasm_module_cache_SUITE` | `qjs.wasm` for one case | that case **fails** |
 | `wasm_worker_lang_SUITE` | `qjs.wasm`, then `qjs_reactor.wasm` and `lua_reactor.wasm` for their groups | skips, or the group skips |
 | `wasm_worker_lang_SUITE`, the `python_*` groups | `python.wasm` or `py_reactor.wasm`; not in `all/0`, so run them with `--group` | not run |
-| `wasm_wasi2_p2_SUITE`, `wasm_wasi2_serve_SUITE`, `wasm_wasi2_http_limits_SUITE`, `wasm_wasi3_p3_SUITE`, `wasm_wasi2_nn_wasmtime_SUITE` | wasmtime's programs | skips; fails with `WASM_REQUIRE_WASMTIME_FIXTURES` set |
+| `wasm_wasi2_p2_SUITE`, `wasm_wasi2_serve_SUITE`, `wasm_wasi2_http_limits_SUITE`, `wasm_wasi3_p3_SUITE`, `wasm_wasi2_nn_wasmtime_SUITE`, `wasm_wasi2_config_SUITE` | wasmtime's programs | skips; fails with `WASM_REQUIRE_WASMTIME_FIXTURES` set |
+| `wasm_go_SUITE` | `test/fixtures/go/calculator.component.wasm`, which `scripts/build-go-fixture.sh` builds with Go | skips; fails with `WASM_REQUIRE_GO_FIXTURE` set |
 | `wasm_wasi2_async_SUITE` | wasmtime's `p2_cli_invoke_async` program | skips, whatever the variables say |
 | `wasm_wasi3_p3_SUITE`, `slow_programs` | `WASM_RUN_SLOW_PROGRAMS=1` | that case skips |
 | `wasm_wasi2_conformance_SUITE`, `wasm_wasi2_real_SUITE`, `wasm_component_worker_SUITE` | `wasmtime` on the path, for the cases that compare with it | those cases skip |
@@ -116,7 +117,8 @@ for a plain `rebar3 ct`.
 | `WASM_TESTSUITE` | where the specification suite checkout is | `testsuite/`, found by walking up from the working directory |
 | `WASI_TESTSUITE` | where the WASI suite checkout is | `wasi-testsuite/`, found the same way |
 | `WASM_SPEC_MAX_FAILURES` | how many failures `wasm_spec_SUITE` keeps for each suite; set it to 1000 to see them all | 25 |
-| `WASM_REQUIRE_WASMTIME_FIXTURES` | makes a missing wasmtime program fail `wasm_wasi2_p2_SUITE`, `wasm_wasi2_serve_SUITE`, `wasm_wasi2_http_limits_SUITE`, `wasm_wasi3_p3_SUITE` and `wasm_wasi2_nn_wasmtime_SUITE` instead of skipping; any value but empty or `0` | unset: they skip |
+| `WASM_REQUIRE_WASMTIME_FIXTURES` | makes a missing wasmtime program fail `wasm_wasi2_p2_SUITE`, `wasm_wasi2_serve_SUITE`, `wasm_wasi2_http_limits_SUITE`, `wasm_wasi3_p3_SUITE`, `wasm_wasi2_nn_wasmtime_SUITE` and `wasm_wasi2_config_SUITE` instead of skipping; any value but empty or `0` | unset: they skip |
+| `WASM_REQUIRE_GO_FIXTURE` | makes a missing Go component fail `wasm_go_SUITE` instead of skipping, as in CI's Integration job, which builds it | unset: it skips |
 | `WASM_RUN_SLOW_PROGRAMS` | `1` runs `wasm_wasi3_p3_SUITE`'s `slow_programs` case, about seven minutes | unset: skipped |
 | `WASM_DOCS_STRICT` | `1` makes `wasm_docs_SUITE` fail on a missing checker tool, and run every block whose fixture is declared | unset: those blocks skip |
 | `WASM_DOCS_FIXTURES` | the fixtures you declare present, by id, comma separated: `qjs`, `python`, `qjs_reactor`, `lua_reactor`, `python_reactor` | none |
@@ -187,7 +189,19 @@ stops someone fixing it.
   driving the worker kernel without a real language;
 - `wasm_spec_runner` and `wasm_spec_manifest`, the conformance harness;
 - `wasm_asm`, for building a module from instructions in a test;
-- `wasi_p2_runner`, `wasi_http_server` and the WASI test-suite runners.
+- `wasi_p2_runner`, `wasi_http_server` and the WASI test-suite runners;
+- `recording_image_store`, a snapshot storage that keeps images in an ETS
+  table and records every call it answers, so a case can tell a read from
+  storage from a capture;
+- `fresh_vm`, which runs one function in a new emulator whose user's cache is
+  under a directory the case chooses.
+
+**The suites keep no snapshot images.** `rebar3 ct` reads `test/sys.config`,
+which sets `snapshot_storage` to `none`, so a worker a case starts files its
+image nowhere. A case that wants a storage names one and puts the setting
+back. A node a case starts with `peer` reads no `sys.config`: give it
+`snapshot_storage => none` before it starts a worker, or run it with
+`fresh_vm`, or its images go to the cache of whoever runs the suite.
 
 ## Run the benchmarks
 

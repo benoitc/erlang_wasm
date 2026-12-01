@@ -2,42 +2,36 @@
 
 ## Unreleased
 
+Workers now keep their snapshot images between restarts by default, and a
+component's image can be kept too. A worker's image goes to a directory under
+your user's cache that only you can read: set `snapshot_storage` to `none` to
+keep nothing, or name a storage of your own. A `snapshot_dir` you set must now
+be writable only by the node's user, or it is not used. Also new: a host for
+`wasi:config/store`, guides for building guests with TinyGo and with Go, and
+a faster long-lived guest. Compiled code, unit files and core images from
+0.16.0 stay valid; a CPython worker captures once after you upgrade, because
+its image is now filed by what its library holds. The upgrading page has what
+to change.
+
 ### Changes
 
-- **The component guide says how long core modules stay loaded.**
-  Destroying a component instance does not unload its core modules: they
-  stay loaded for the process that instantiated it until that process exits,
-  so the next instance finds them. `wasm_component:destroy/1` and the guide
-  say so, and point to `hold/1` for a server that instantiates in short-lived
-  processes.
 - **New: component images survive a restart.** A component image lived only
   in the node that captured it. It can now be saved to a file or kept in a
   snapshot storage, and a worker files one as it files a core image, so a
   restarted component worker restores instead of initialising again.
-  Loading checks the image against the component you name, core by core. A
-  worker whose image was captured on other paths than its imports choose now
-  captures a fresh one before serving.
-- **Fixed: a component restored with imports that build it differently
-  failed inside the runtime.** A restore whose imports would build the
-  component's cores on another path, or that lack a grant the capture had,
-  is now refused with `snapshot_wrong_shape` or `unresolved_import`.
+  Loading checks the image against the component you name, core by core, and
+  `wasm_component:instantiation_paths/2` says which cores a set of imports
+  builds. A worker whose image was captured on other paths than its imports
+  choose now captures a fresh one before serving.
 - **New: workers keep their snapshot images by default, and you choose
   where.** A worker's image of a started guest was kept between restarts only
   when `snapshot_dir` was set. It is now kept by default, as files in a
   directory under your user's cache that nobody else can read, so a CPython
   worker restarts in about a second instead of a hundred. Set
   `snapshot_storage` to `none` to keep nothing, or to a module of your own to
-  keep images in a database or an object store. A `snapshot_dir` you set must
-  now be writable only by the node's user, or it is not used.
-- **Fixed: a CPython worker could restore an image of an older standard
-  library.** Its image was filed under the adapter's version alone, so a
-  library rebuilt at the same path restored the image of the old one. What the
-  library holds is now part of the key, and the first start after you upgrade
-  captures once.
-- **Fixed: image files were readable by every user, and two nodes saving to
-  one directory could write the same temporary file.** An image can hold what
-  the guest read while it started. Image files are now readable by their owner
-  only, and every save writes a temporary file of its own.
+  keep images in a database or an object store: `wasm:encode_snapshot/1` and
+  `wasm:decode_snapshot/2` give and read an image's bytes. A `snapshot_dir`
+  you set must now be writable only by the node's user, or it is not used.
 - **New: a host for `wasi:config/store`.** A component that reads its
   configuration through `wasi:config` loads now: give the values with the
   `config` option of `wasi_preview2:command/1`, `run_command/3` or
@@ -47,15 +41,10 @@
   `github-js` examples import. The standard snapshot hooks declare it, so
   such a component can be captured, and a restored instance answers from the
   grant it is restored with.
-- **Faster: a long-lived guest that is the only user of its instance.** Such
-  a guest, a database for example, kept every function body it prepared on
-  its own heap for its whole life, and each garbage collection copied them:
-  one SQLite query in 37 took 1.8 ms instead of 0.1 ms. A guest now lets go
-  of the bodies of functions that run compiled, and publishes the others for
-  every instance of the module once it has prepared 256 KiB of them, instead
-  of waiting for an instance to be destroyed. A destroy after the first one
-  also publishes what the published bodies lack, so a guest that started
-  after a short-lived one no longer prepares the rest on its own heap.
+- **New: `WASM_NIF=off` builds without the optional file NIF**, whatever
+  the machine has, and the runtime then uses its pure Erlang file resolver.
+  The step that builds the NIF, a POSIX shell script, now runs only on
+  Linux, macOS, Solaris and the BSDs.
 - **New: how to build a component with Go's own toolchain.** The guide to
   producing guests shows the build: a `wasip1` reactor with
   `//go:wasmexport` exports, made a component with wasmtime's preview 1
@@ -66,10 +55,26 @@
   call takes about 4 ms interpreted and 0.8 ms compiled, against under a
   microsecond when the guest is built with `-scheduler=none`. The guide to
   producing guests shows the build and says when to drop the scheduler.
-- **New: `WASM_NIF=off` builds without the optional file NIF**, whatever
-  the machine has, and the runtime then uses its pure Erlang file resolver.
-  The step that builds the NIF, a POSIX shell script, now runs only on
-  Linux, macOS, Solaris and the BSDs.
+- **New: how to give a guest the memory compiled code reaches fastest.** A
+  memory that cannot grow, of a power of two from 2 MiB to 4 GiB, is kept in
+  one piece, but toolchains give a memory that grows. The guide to producing
+  guests now gives the link flags for C, C++ and Rust, how to check a module,
+  and what it costs; an emulator linked this way ran in 0.86 to 0.89 of the
+  time. Its C examples now use `--target=wasm32-wasip1`, which wasi-sdk 34
+  requires.
+- **Fixed: a component restored with imports that build it differently
+  failed inside the runtime.** A restore whose imports would build the
+  component's cores on another path, or that lack a grant the capture had,
+  is now refused with `snapshot_wrong_shape` or `unresolved_import`.
+- **Fixed: a CPython worker could restore an image of an older standard
+  library.** Its image was filed under the adapter's version alone, so a
+  library rebuilt at the same path restored the image of the old one. What the
+  library holds is now part of the key, and the first start after you upgrade
+  captures once.
+- **Fixed: image files were readable by every user, and two nodes saving to
+  one directory could write the same temporary file.** An image can hold what
+  the guest read while it started. Image files are now readable by their owner
+  only, and every save writes a temporary file of its own.
 - **Fixed: a component whose guest sets itself up in `_initialize` ran
   without that set-up.** A toolchain that makes a component from a reactor
   module calls the module's `_initialize` from a small core of its own when
@@ -78,30 +83,35 @@
   component built by TinyGo, whose runtime starts there, failed on every
   call. The set-up now runs in every instance, and a TinyGo 0.44 component
   answers as it does in wasmtime.
-- **New: how to give a guest the memory compiled code reaches fastest.** A
-  memory that cannot grow, of a power of two from 2 MiB to 4 GiB, is kept in
-  one piece, but toolchains give a memory that grows. The guide to producing
-  guests now gives the link flags for C, C++ and Rust, how to check a module,
-  and what it costs; an emulator linked this way ran in 0.86 to 0.89 of the
-  time. Its C examples now use `--target=wasm32-wasip1`, which wasi-sdk 34
-  requires.
+- **Faster: a long-lived guest that is the only user of its instance.** Such
+  a guest, a database for example, kept every function body it prepared on
+  its own heap, and each garbage collection copied them: one SQLite query in
+  37 took 1.8 ms instead of 0.1 ms. It now shares them with the module's other
+  instances and lets go of those that run compiled, and the slowest query in
+  a hundred takes 0.13 ms.
 - **The compiled tier's guide says what set-up calls do.** The calls that set
   up a reactor, such as `_initialize` and `init`, count toward
   `compile_after`, and the tier chooses what to compile once, from what has
   run by then. A guest that runs other functions later keeps them
   interpreted for the life of the instance; the guide says to build a unit
   file for such a guest.
+- **The compiled tier's guide tells C and C++ authors how to keep a guest
+  that uses `setjmp` or `try` compiled.** The function that catches stays
+  interpreted, so keep it small and call the hot loop from it. Link with
+  `--no-wasm-opt`: when Binaryen's `wasm-opt` is installed, clang runs it,
+  and it can inline the loop back into that function without a message.
 - **`bench/paths/coverage.erl` reads any module and names the large
   functions.** It used to fail on a module with host imports of its own; it
   now gives each a stub. It also lists the largest functions with their
   index, size, locals and whether they compile, which is how you find the
   one function that stays interpreted. The command in the guide is fixed:
   it now puts the runtime's dependencies on the path.
-- **The compiled tier's guide tells C and C++ authors how to keep a guest
-  that uses `setjmp` or `try` compiled.** The function that catches stays
-  interpreted, so keep it small and call the hot loop from it. Link with
-  `--no-wasm-opt`: when Binaryen's `wasm-opt` is installed, clang runs it,
-  and it can inline the loop back into that function without a message.
+- **The component guide says how long core modules stay loaded.**
+  Destroying a component instance does not unload its core modules: they
+  stay loaded for the process that instantiated it until that process exits,
+  so the next instance finds them. `wasm_component:destroy/1` and the guide
+  say so, and point to `hold/1` for a server that instantiates in short-lived
+  processes.
 
 ## 0.16.0
 

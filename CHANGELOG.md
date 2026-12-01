@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **Fixed: an image file whose globals or tables are not its module's
+  failed only when restored.** Such a file, which only a hand-made or
+  damaged one can be, loaded, and its restore failed with `internal`. It is
+  now refused when it is loaded, with `snapshot_wrong_shape`, so a worker
+  treats it as no image and captures.
+
 ## 0.17.0
 
 Workers now keep their snapshot images between restarts by default, and a

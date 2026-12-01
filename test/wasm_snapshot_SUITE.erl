@@ -80,6 +80,7 @@ all() ->
      a_corrupt_image_is_refused,
      a_truncated_image_is_refused,
      an_image_for_another_module_is_refused,
+     an_image_of_another_shape_is_refused,
      an_image_over_the_ceiling_is_refused,
      a_malformed_ceiling_is_refused,
      an_image_naming_an_unknown_atom_is_refused,
@@ -1098,13 +1099,14 @@ an_out_of_range_funcref_on_disk_is_refused(_Config) ->
                       bare_parts(#{tables => [[null, {funcref, self, 99}]]})),
                     Lim),
     ?assertMatch(#{tables := [<<16#FFFFFFFF:32, 99:32>>]}, Parts),
+    Two = #limits{min = 2},
     ?assertMatch({error, #{kind := snapshot_invalid_value,
                            ctx := #{shape := funcref}}},
                  wasm_snapshot:from_parts(Parts, {wasm_module, <<0:256>>},
-                                          module_with(1))),
+                                          with_table(module_with(1), Two))),
     ?assertMatch({ok, _},
                  wasm_snapshot:from_parts(Parts, {wasm_module, <<0:256>>},
-                                          module_with(100))),
+                                          with_table(module_with(100), Two))),
     %% A binary that is not whole words is no table at all.
     ?assertMatch({error, #{kind := snapshot_corrupt}},
                  restore_parts(#{tables => [<<0, 0, 0>>]}, module_with(1))).
@@ -1293,6 +1295,46 @@ an_image_for_another_module_is_refused(Config) ->
     ?assertMatch({error, #{kind := snapshot_wrong_module}},
                  wasm:load_snapshot(Path, fixture(started))).
 
+%% A file is checked against the module it is bound to before it is a hit, so
+%% one with more or fewer globals or tables than the module defines, or a
+%% table outside the module's limits, is refused by name when it is read.
+%% Fail-first: each of these loaded, and its restore answered `internal'.
+an_image_of_another_shape_is_refused(_Config) ->
+    Handle = fixture(reactor),
+    Init = init(Handle, #{}),
+    {ok, Image} = wasm:snapshot(Init, #{version => ~"v1",
+                                        compatibility_key => ~"k"}),
+    {ok, Bin} = wasm:encode_snapshot(Image),
+    ok = wasm:release(Image),
+    ok = wasm:destroy(Init),
+    {ok, Lim} = wasm_snapshot_file:limits(),
+    {ok, #{globals := [G | _] = Gs, tables := [T]} = Parts} =
+        wasm_snapshot_file:decode(Bin, Lim),
+    %% reactor's table is two entries, at its minimum.
+    ?assertEqual(8, byte_size(T)),
+    Forged = [{extra_global, Parts#{globals := Gs ++ [G]}},
+              {missing_global, Parts#{globals := tl(Gs)}},
+              {extra_table, Parts#{tables := [T, T]}},
+              {missing_table, Parts#{tables := []}},
+              {table_below_its_minimum,
+               Parts#{tables := [binary:part(T, 0, 4)]}}],
+    Answers = [{Name, kind(wasm:decode_snapshot(
+                             wasm_snapshot_file:encode(P), Handle))}
+               || {Name, P} <- Forged],
+    ?assertEqual([{Name, snapshot_wrong_shape} || {Name, _} <- Forged],
+                 Answers),
+    %% The file as it was still loads, so the refusals are the forgeries'.
+    {ok, Read} = wasm:decode_snapshot(Bin, Handle),
+    ok = wasm:release(Read),
+    %% No fixture declares a table maximum, so the module is built here.
+    Capped = with_table(module_with(1), #limits{min = 1, max = 1}),
+    ?assertMatch({ok, _}, restore_parts(#{tables => [[null]]}, Capped)),
+    ?assertMatch({error, #{kind := snapshot_wrong_shape}},
+                 restore_parts(#{tables => [[null, null]]}, Capped)).
+
+kind({ok, Image}) -> ok = wasm:release(Image), loaded;
+kind({error, #{kind := Kind}}) -> Kind.
+
 %% The size ceilings are operator settings, so an image larger than the
 %% configured stored limit is refused before its payload is read.
 an_image_over_the_ceiling_is_refused(Config) ->
@@ -1453,6 +1495,12 @@ restore_parts(Overrides, M) ->
 module_with(NFuncs) ->
     #module{identity = {sha256, <<0:256>>},
             funcs = [#func{type = 0} || _ <- lists:seq(1, NFuncs)]}.
+
+%% One funcref table of these limits: an image with one table is bound only to
+%% a module that declares one.
+with_table(M, Limits) ->
+    M#module{tables = [#tabletype{limits = Limits,
+                                  elemtype = {ref, null, func}}]}.
 
 written(Config, Path) ->
     Handle = fixture(reactor),

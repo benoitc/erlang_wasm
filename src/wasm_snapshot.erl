@@ -988,8 +988,7 @@ what a core of a component may hold and an instance on its own may not: it
 may import a memory, table or global from a sibling, so its imports are not
 refused, and a table slot or global may hold `{sibling, C, F}`, which must
 name another core of the same component and one of that core's functions.
-Its counts of globals and tables must be its module's, each table within
-its declared limits, and each dropped segment one the module has.
+Each dropped segment must be one the module has.
 """.
 -spec part_from_parts(wasm_snapshot_file:parts(), wasm_module_cache:handle(),
                       #module{}, tuple(), non_neg_integer()) ->
@@ -1009,7 +1008,7 @@ part_from_parts(#{hash := Hash} = P, {wasm_module, Want} = Handle, M,
                                                 element(C + 1, NodeModules))
                       end,
             Checks = [fun() -> no_defined_shared_memory(M) end,
-                      fun() -> part_shape_ok(P1, M) end,
+                      fun() -> shape_ok(P1, M) end,
                       fun() -> part_values_ok(P1, NFuncs, Sibling) end,
                       fun() -> mems_ok(P1, M) end,
                       fun() -> dropped_ok(P1, M) end],
@@ -1030,9 +1029,9 @@ part_from_parts(#{hash := Hash} = P, {wasm_module, Want} = Handle, M,
 
 %% As many globals and tables as the module defines, each table no smaller
 %% than its minimum and no larger than its maximum, which a restore grows it
-%% to and could not grow it past.
-part_shape_ok(#{globals := Gs, tables := Ts}, #module{globals = MGs,
-                                                     tables = MTs})
+%% to and could not grow it past. A restore writes them one for one into what
+%% the module declares, so any other count fails inside it.
+shape_ok(#{globals := Gs, tables := Ts}, #module{globals = MGs, tables = MTs})
   when is_list(Gs), is_list(Ts), length(Gs) =:= length(MGs),
        length(Ts) =:= length(MTs) ->
     case lists:all(fun({T, #tabletype{limits = Limits}}) ->
@@ -1040,17 +1039,17 @@ part_shape_ok(#{globals := Gs, tables := Ts}, #module{globals = MGs,
                                within(table_size(T), Limits)
                    end, lists:zip(Ts, MTs)) of
         true -> ok;
-        false -> part_wrong_shape()
+        false -> wrong_shape()
     end;
-part_shape_ok(_P, _M) ->
-    part_wrong_shape().
+shape_ok(_P, _M) ->
+    wrong_shape().
 
 within(Size, #limits{min = Min, max = Max}) ->
     Size >= Min andalso (Max =:= undefined orelse Size =< Max).
 
-part_wrong_shape() ->
+wrong_shape() ->
     refuse(snapshot_wrong_shape,
-           ~"the part's globals or tables do not match its module", #{}).
+           ~"the image's globals or tables do not match its module", #{}).
 
 %% Every value one capture could have written for this core: what an image of
 %% an instance on its own may hold, or a sibling's function.
@@ -1112,13 +1111,16 @@ words_below(<<>>, _NFuncs) -> true;
 words_below(_R, _NFuncs) -> false.
 
 %% A forged image, with a valid digest, must not be able to produce an instance
-%% that capture could never have produced. Two things are re-checked off disk
-%% that the live capture path enforces on the way in: the module's own
-%% eligibility, and that every value is one the allowlist admits.
+%% that capture could never have produced. Three things are re-checked off disk
+%% that the live capture path guarantees: the module's own eligibility, that
+%% every value is one the allowlist admits, and that the globals, tables and
+%% memories are the module's. The values come first, so a table that is no
+%% table at all is `snapshot_corrupt' rather than the wrong shape.
 restore_admissible(P, M) ->
     Checks = [fun() -> no_imported_state(M) end,
               fun() -> no_defined_shared_memory(M) end,
               fun() -> restore_values_ok(P, M) end,
+              fun() -> shape_ok(P, M) end,
               fun() -> mems_ok(P, M) end],
     lists:foldl(fun(_C, {error, _} = E) -> E;
                    (C, ok) -> C()

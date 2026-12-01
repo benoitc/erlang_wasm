@@ -178,7 +178,12 @@ moved, because even with all three a refusal still interprets.
 %% 22: at `full' quality an access to memory 0 tests the translation cache's
 %% second entry at the access as well as its first, and uses it without a
 %% call. A 21 unit is correct and calls its miss function for that entry.
--define(ABI, 22).
+%%
+%% 23: a continuation takes the locals its `block', `loop' or `if' writes,
+%% not every local, and an `i64.shr_u' by a constant from 1 to 63 is not
+%% wrapped. A 22 unit would still be right; the number moved so that its
+%% larger code is rebuilt and not loaded, as at 15.
+-define(ABI, 23).
 
 -define(DEFAULT_AFTER, 32).
 

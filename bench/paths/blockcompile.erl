@@ -18,7 +18,11 @@ a wait until the instance has its slot.
 
 The first argument is a `.wasm` file whose imports are a memory and a table,
 or `fixture`, a module of that shape built here (`fixture/0`). The second is
-`baseline` or `full`. The third is `traced` or `untraced`.
+`baseline` or `full`. The third is `traced`, `untraced` or `run`.
+
+`run` compiles as `untraced` does and then times what the compiled code
+costs: 20,000 calls of the fixture's `f(0, 1, 2, 3)`, five times, and prints
+the median in `run_us`. Only for `fixture`, whose arguments are known.
 
 Before the module is timed, another one is compiled through the same path, so
 what is measured is a node's second compile, not its first, which also loads
@@ -58,16 +62,32 @@ main([File, Quality, Mode]) ->
     {_, _} = compile_once(encoded(fixture(4)), Imports, Opts),
     Tracer = case Mode of
                  "traced" -> trace_stages();
-                 "untraced" -> undefined
+                 _ -> undefined
              end,
     {Us, I} = compile_once(Bin, Imports, Opts),
     Stages = stages(Tracer),
     Core = core_nodes(I),
-    io:format("~p.~n", [#{file => File, quality => Quality, mode => Mode,
-                         wasm_bytes => byte_size(Bin), core_nodes => Core,
-                         total_us => Us, stages_us => Stages,
-                         counts => wasm_jit:counts()}]),
+    Run = case Mode of
+              "run" -> #{run_us => run(I)};
+              _ -> #{}
+          end,
+    io:format("~p.~n", [Run#{file => File, quality => Quality, mode => Mode,
+                             wasm_bytes => byte_size(Bin), core_nodes => Core,
+                             total_us => Us, stages_us => Stages,
+                             counts => wasm_jit:counts()}]),
     erlang:halt(0).
+
+%% The compiled fixture's `f', 20,000 calls a batch, the median of five.
+run(I) ->
+    {ok, [_]} = wasm:call(I, ~"f", [0, 1, 2, 3]),
+    Ts = [element(1, timer:tc(fun() -> calls(I, 20000) end))
+          || _ <- lists:seq(1, 5)],
+    lists:nth(3, lists:sort(Ts)).
+
+calls(_I, 0) -> ok;
+calls(I, N) ->
+    {ok, [_]} = wasm:call(I, ~"f", [0, 1, 2, 3]),
+    calls(I, N - 1).
 
 compile_once(Bin, Imports, Opts) ->
     T0 = erlang:monotonic_time(),

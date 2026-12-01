@@ -368,6 +368,17 @@ exit takes exactly its results, gets no continuation function: its branches
 go straight to that exit. A function such as `fib`, which ends with an `if`,
 would otherwise make one extra local call on every invocation.
 
+Any other block, loop or `if` becomes a continuation function, and that
+function takes the locals the construct writes, nested constructs included,
+with the memory state and the construct's results. A local the construct does
+not write holds the same value at every exit as on the way in, so the
+continuation reads it from the enclosing scope, and the Erlang compiler passes
+it as an argument only if the continuation uses it. Taking every local instead
+made each join of a guest JIT's block, with 70 locals, pass 70 values, about a
+third of its generated code. For the same reason a function is refused when it
+reads or writes more locals than `?MAX_ARITY` allows, not when it declares
+more.
+
 ## How compiled code holds an i32
 
 The interpreter holds an i32 *signed*, between -2^31 and 2^31 - 1. Wrapping a
@@ -513,7 +524,9 @@ two-entry cache; 13 belonged to the deferred mmap prototype and is skipped.
 ABI 15 is the miss path out of line: an older artifact would still be right,
 and the number moved so that its larger code is rebuilt and not loaded. ABI
 16 is the call convention above and the unsigned i32: every function's
-arity, return shape and i32 representation changed.
+arity, return shape and i32 representation changed. ABI 23 is continuations
+taking only the locals their construct writes: an older artifact would still
+be right, and its larger code is rebuilt.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

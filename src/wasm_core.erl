@@ -53,7 +53,9 @@ Rust plugin and over QuickJS:
 **Arity is not the constraint it looks like.** The worst function in QuickJS
 would generate a 71-argument continuation against the BEAM's limit of 255, so
 `?MAX_ARITY` costs no coverage at all and exists to refuse the pathological
-rather than to shape the common case. The decoder admits a million locals, which
+rather than to shape the common case. It bounds the locals a function reads or
+writes, since a continuation takes the ones its construct writes and the
+compiler adds the ones it reads. The decoder admits a million locals, which
 `wasm_decode` expands, and that is what a bound has to survive rather than what
 it has to accommodate.
 
@@ -331,11 +333,16 @@ can_compile(#fn{nparams = NP, defaults = Defaults}, IR) ->
         {value, I} -> {unsupported, I};
         false ->
             Nesting = nesting(IR),
+            Referenced = referenced(NP, IR),
             if
-                %% Every continuation carries at least the locals, so this is a
-                %% floor on the arity the generator would emit and can be
-                %% refused before walking anything.
-                Locals > MaxA -> {limit, too_many_locals};
+                %% A continuation takes the locals its construct writes, and
+                %% the OTP compiler turns the locals it reads from outside into
+                %% arguments when it lifts it to a function of the module. So
+                %% the locals a function reads or writes bound the arity of
+                %% every continuation it makes, where the locals it declares
+                %% bound nothing: a guest JIT's block declares hundreds and
+                %% touches a few dozen.
+                Referenced > MaxA -> {limit, too_many_locals};
                 Nesting >= MaxK -> {limit, too_deeply_nested};
                 true ->
                     {ok, #{locals => Locals, nesting => Nesting,
@@ -404,6 +411,25 @@ fold({try_table, _, _, _, B} = I, F, Acc) -> fold(B, F, F(I, Acc));
 fold({if_, _, _, T, E, _} = I, F, Acc) ->
     fold(E, F, fold(T, F, F(I, Acc)));
 fold(I, F, Acc) -> F(I, Acc).
+
+%% How many locals a function reads or writes, its parameters among them.
+referenced(NP, IR) ->
+    length(ordsets:union(lists:seq(0, NP - 1),
+                         fold(IR, fun({local_get, I}, A) -> ordsets:add_element(I, A);
+                                     ({local_set, I}, A) -> ordsets:add_element(I, A);
+                                     ({local_tee, I}, A) -> ordsets:add_element(I, A);
+                                     (_, A) -> A
+                                  end, []))).
+
+%% The locals a body writes, nested bodies included, in index order: what a
+%% continuation of the construct around it has to take. A local the body does
+%% not write holds at every exit what it held on the way in, so the
+%% continuation closes over it.
+written(Body) ->
+    fold(Body, fun({local_set, I}, A) -> ordsets:add_element(I, A);
+                  ({local_tee, I}, A) -> ordsets:add_element(I, A);
+                  (_, A) -> A
+               end, []).
 
 nesting(L) when is_list(L) -> lists:max([0 | [nesting(I) || I <- L]]);
 nesting({block, _, _, B, _}) -> 1 + nesting(B);
@@ -1118,8 +1144,8 @@ go(return, #g{stack = S, nres = NRes, mut = undefined, rflags = F} = G) ->
     results(as_slots(top(NRes, S), F, G));
 go(return, #g{stack = S, nres = NRes, mut = Mut, rflags = F} = G) ->
     cerl:c_tuple([results(as_slots(top(NRes, S), F, G)), Mut]);
-go({K, NArgs, Flags}, #g{stack = S} = G) ->
-    cerl:c_apply(K, carried(G) ++ as_slots(top(NArgs, S), Flags, G)).
+go({K, NArgs, Flags, Carry}, #g{stack = S} = G) ->
+    cerl:c_apply(K, carried(Carry, G) ++ as_slots(top(NArgs, S), Flags, G)).
 
 %% The top N operands, in stack order bottom first.
 top(N, S) -> lists:reverse(lists:sublist(S, N)).
@@ -1129,35 +1155,42 @@ top(N, S) -> lists:reverse(lists:sublist(S, N)).
 results([R]) -> R;
 results(Rs) -> cerl:make_list(Rs).
 
-%% What every continuation takes: the locals, and the mutable state when there
-%% is any. Both change as a body runs, which is exactly why they are parameters
-%% where an operand below the frame's base is closed over instead.
-carried(#g{mut = undefined} = G) -> locals(G);
-carried(#g{mut = Mut, d = D, tlb = Tlb} = G) ->
-    locals(G) ++ [Mut, D | tuple_to_list(Tlb)].
+%% What a continuation takes: the locals its construct writes, `Carry', and the
+%% mutable state when there is any. Both change as a body runs, which is why
+%% they are parameters, where a local the construct does not write and an
+%% operand below the frame's base are closed over instead.
+%%
+%% Taking every local made a block of a guest JIT, with 70 locals and a dozen
+%% written per branch, pass 70 arguments at every join: a third of its Core
+%% Erlang, and most of what the compiler's register allocation spent its time
+%% on (`test/audit/PERF.md', "Where a guest JIT block's compile goes").
+carried(Carry, #g{mut = undefined} = G) -> locals(Carry, G);
+carried(Carry, #g{mut = Mut, d = D, tlb = Tlb} = G) ->
+    locals(Carry, G) ++ [Mut, D | tuple_to_list(Tlb)].
 
 %% Each local in the form its slot holds: an i32 local's literal is masked on
 %% the way into a continuation, whose parameter is `u32'.
-locals(#g{env = Env, nlocals = N} = G) ->
+locals(Carry, #g{env = Env} = G) ->
     [case i32_local(I, G) of
          true -> u32(maps:get(I, Env), G);
          false -> maps:get(I, Env)
-     end || I <- lists:seq(0, N - 1)].
+     end || I <- Carry].
 
 %% A fresh Core variable. Integers, so nothing is interned.
 var(#g{n = N} = G) -> {cerl:c_var(N), G#g{n = N + 1}}.
 
-%% A continuation takes the locals and the frame's results, and closes over
-%% everything else. Its name comes from the nesting depth, because `letrec'
-%% scoping puts a sibling's name out of scope and only a nesting path has to be
-%% unique.
-frame(NRes, RFlags, #g{depth = Depth, nlocals = NL, n = N0, mut = Mut} = G) ->
+%% A continuation takes the locals in `Carry', the state, and the frame's
+%% results, and closes over everything else. Its name comes from the nesting
+%% depth, because `letrec' scoping puts a sibling's name out of scope and only
+%% a nesting path has to be unique.
+frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G) ->
+    NL = length(Carry),
     NCarried = case Mut of undefined -> NL; _ -> NL + 2 + ?TLB_SIZE end,
     Total = NCarried + NRes,
     Name = cerl:c_fname(frame_name(Depth), Total),
     Vars = [cerl:c_var(N) || N <- lists:seq(N0, N0 + Total - 1)],
-    Env = maps:from_list(lists:zip(lists:seq(0, NL - 1),
-                                   lists:sublist(Vars, NL))),
+    Env = maps:merge(Env0, maps:from_list(lists:zip(Carry,
+                                                    lists:sublist(Vars, NL)))),
     {NewMut, NewD, NewTlb} =
         case Mut of
             %% No state to carry. A calls-only function keeps its depth, which
@@ -1172,7 +1205,7 @@ frame(NRes, RFlags, #g{depth = Depth, nlocals = NL, n = N0, mut = Mut} = G) ->
                                  false -> Acc
                              end
                      end, G#g{n = N0 + Total},
-                     lists:zip(lists:seq(0, NL - 1), lists:sublist(Vars, NL))),
+                     lists:zip(Carry, lists:sublist(Vars, NL))),
     Res = lists:nthtail(NCarried, Vars),
     %% The frame's own i32 values, results or a loop's parameters, are `u32'.
     {Name, Vars, Env, {NewMut, NewTlb}, NewD, Res,
@@ -1199,16 +1232,17 @@ instr({block, NPar, NRes, Body, _}, Rest, G, Exit)
                   depth = G#g.depth + 1}, Exit);
 instr({block, NPar, NRes, Body, {_, RTs}}, Rest, G, Exit) ->
     RF = i32s(RTs),
-    {K, KVars, KEnv, {KMut, KTlb}, KD, KRes, G1} = frame(NRes, RF, G),
+    Carry = written(Body),
+    {K, KVars, KEnv, {KMut, KTlb}, KD, KRes, G1} = frame(NRes, RF, Carry, G),
     {Top, Below} = split_stack(NPar, G#g.stack),
     Cont = cerl:c_fun(KVars,
                       seq(Rest, G1#g{env = KEnv, mut = KMut, d = KD,
                                      tlb = KTlb,
                                      stack = lists:reverse(KRes) ++ Below},
                           Exit)),
-    Inner = G1#g{stack = Top, frames = [{K, NRes, RF} | G#g.frames],
+    Inner = G1#g{stack = Top, frames = [{K, NRes, RF, Carry} | G#g.frames],
                  depth = G#g.depth + 1},
-    cerl:c_letrec([{K, Cont}], seq(Body, Inner, {K, NRes, RF}));
+    cerl:c_letrec([{K, Cont}], seq(Body, Inner, {K, NRes, RF, Carry}));
 
 %% Branching to a loop label means the top of the loop, so the loop's own frame
 %% takes its *parameters* where a block's takes its results, and falling off the
@@ -1218,36 +1252,40 @@ instr({loop, NPar, NRes, Body, {PTs, _}}, Rest, G, Exit)
     PF = i32s(PTs),
     {Top, _Below} = split_stack(NPar, G#g.stack),
     G2 = G#g{depth = G#g.depth + 1},
-    {Lp, LpVars, LpEnv, {LpMut, LpTlb}, LpD, LpPar, G3} = frame(NPar, PF, G2),
+    Carry = written(Body),
+    {Lp, LpVars, LpEnv, {LpMut, LpTlb}, LpD, LpPar, G3} =
+        frame(NPar, PF, Carry, G2),
     Inner = G3#g{env = LpEnv, mut = LpMut, d = LpD, tlb = LpTlb,
                  stack = lists:reverse(LpPar),
-                 frames = [{Lp, NPar, PF} | G#g.frames],
+                 frames = [{Lp, NPar, PF, Carry} | G#g.frames],
                  depth = G2#g.depth + 1},
     Loop = cerl:c_fun(LpVars, seq(Body, Inner, Exit)),
     cerl:c_letrec([{Lp, Loop}],
-                  cerl:c_apply(Lp, carried(G) ++
+                  cerl:c_apply(Lp, carried(Carry, G) ++
                                    as_slots(lists:reverse(Top), PF, G)));
 instr({loop, NPar, NRes, Body, {PTs, RTs}}, Rest, G, Exit) ->
     PF = i32s(PTs), RF = i32s(RTs),
-    {K, KVars, KEnv, {KMut, KTlb}, KD, KRes, G1} = frame(NRes, RF, G),
+    Carry = written(Body),
+    {K, KVars, KEnv, {KMut, KTlb}, KD, KRes, G1} = frame(NRes, RF, Carry, G),
     {Top, Below} = split_stack(NPar, G#g.stack),
     Cont = cerl:c_fun(KVars,
                       seq(Rest, G1#g{env = KEnv, mut = KMut, d = KD,
                                      tlb = KTlb,
                                      stack = lists:reverse(KRes) ++ Below},
                           Exit)),
-    G2 = G1#g{depth = G#g.depth + 1},
-    {Lp, LpVars, LpEnv, {LpMut, LpTlb}, LpD, LpPar, G3} = frame(NPar, PF, G2),
+    G2 = G1#g{depth = G#g.depth + 1, env = G#g.env},
+    {Lp, LpVars, LpEnv, {LpMut, LpTlb}, LpD, LpPar, G3} =
+        frame(NPar, PF, Carry, G2),
     Inner = G3#g{env = LpEnv, mut = LpMut, d = LpD,
                  tlb = LpTlb,
                  stack = lists:reverse(LpPar),
-                 frames = [{Lp, NPar, PF} | G#g.frames],
+                 frames = [{Lp, NPar, PF, Carry} | G#g.frames],
                  depth = G2#g.depth + 1},
-    Loop = cerl:c_fun(LpVars, seq(Body, Inner, {K, NRes, RF})),
+    Loop = cerl:c_fun(LpVars, seq(Body, Inner, {K, NRes, RF, Carry})),
     cerl:c_letrec(
       [{K, Cont}],
       cerl:c_letrec([{Lp, Loop}],
-                    cerl:c_apply(Lp, carried(G) ++
+                    cerl:c_apply(Lp, carried(Carry, G) ++
                                      as_slots(lists:reverse(Top), PF, G))));
 
 instr({if_, NPar, NRes, Then, Else, _}, Rest, G0, Exit)
@@ -1262,16 +1300,17 @@ instr({if_, NPar, NRes, Then, Else, _}, Rest, G0, Exit)
 instr({if_, NPar, NRes, Then, Else, {_, RTs}}, Rest, G0, Exit) ->
     RF = i32s(RTs),
     {C, G} = pop_raw(G0),
-    {K, KVars, KEnv, {KMut, KTlb}, KD, KRes, G1} = frame(NRes, RF, G),
+    Carry = ordsets:union(written(Then), written(Else)),
+    {K, KVars, KEnv, {KMut, KTlb}, KD, KRes, G1} = frame(NRes, RF, Carry, G),
     {Top, Below} = split_stack(NPar, G#g.stack),
     Cont = cerl:c_fun(KVars,
                       seq(Rest, G1#g{env = KEnv, mut = KMut, d = KD,
                                      tlb = KTlb,
                                      stack = lists:reverse(KRes) ++ Below},
                           Exit)),
-    Inner = G1#g{stack = Top, frames = [{K, NRes, RF} | G#g.frames],
+    Inner = G1#g{stack = Top, frames = [{K, NRes, RF, Carry} | G#g.frames],
                  depth = G#g.depth + 1},
-    Arm = fun(Body) -> seq(Body, Inner, {K, NRes, RF}) end,
+    Arm = fun(Body) -> seq(Body, Inner, {K, NRes, RF, Carry}) end,
     cerl:c_letrec([{K, Cont}],
                   cerl:c_case(C, [cerl:c_clause([cerl:abstract(0)], Arm(Else)),
                                   cerl:c_clause([cerl:c_var('_C')], Arm(Then))]));
@@ -2197,7 +2236,18 @@ inline(i64_shr_s) -> fun(A, B) -> bif('bsr', [A, shamt(64, B)]) end;
 %% right, which is why nothing caught it until the conformance suite ran
 %% through generated code.
 inline(i32_shr_u) -> fun(A, B) -> wrap(32, bif('bsr', [uns(32, A), shamt(32, B)])) end;
-inline(i64_shr_u) -> fun(A, B) -> wrap(64, bif('bsr', [uns(64, A), shamt(64, B)])) end;
+%% Shifted right by a constant from 1 to 63, an unsigned 64-bit value is below
+%% 2^63 and so already in the signed range: nothing to wrap. A guest JIT shifts
+%% by constants at nearly every step.
+inline(i64_shr_u) ->
+    fun(A, B) ->
+            Shifted = bif('bsr', [uns(64, A), shamt(64, B)]),
+            case cerl:is_literal(B) andalso is_integer(cerl:concrete(B))
+                 andalso cerl:concrete(B) band 63 >= 1 of
+                true -> Shifted;
+                false -> wrap(64, Shifted)
+            end
+    end;
 inline(Op) -> relop(Op).
 
 %% A comparison yields the integer 1 or 0, not a boolean. Unsigned comparisons

@@ -700,15 +700,38 @@ capture_image(Adapter, Artifact, Budget) ->
 %% another build -- costs exactly the capture that would have happened anyway,
 %% which is why `wasm_snapshot_store:lookup/2` answers `miss` rather than
 %% raising.
-%% A component's image is never filed: there is no file form for one.
-from_store_or_capture(#{runtime := component} = Cap, Budget) ->
-    capture_elsewhere(Cap, Budget);
+%%
+%% A component's image is checked once more before it is used: its cores were
+%% built on the paths its capture's bindings chose then, and a capture now
+%% would be built on the paths they choose now. An image of other paths is
+%% stale even when it restores, since a request whose bindings choose its paths
+%% would be served state no capture can make any more; it is replaced, once.
+from_store_or_capture(#{runtime := component, module := M,
+                        imports := ImportSet} = Cap, Budget) ->
+    Key = image_key(M, Cap, ImportSet),
+    case wasm_snapshot_store:lookup(Key, M) of
+        {ok, Image} ->
+            case current_paths(Image, M, ImportSet) of
+                true ->
+                    {ok, Image, Cap};
+                false ->
+                    ok = wasm_component:release(Image),
+                    ok = wasm_snapshot_store:delete(Key),
+                    capture_and_file(Key, Cap, Budget)
+            end;
+        miss ->
+            capture_and_file(Key, Cap, Budget)
+    end;
 from_store_or_capture(#{module := M, imports := ImportSet} = Cap, Budget) ->
     Key = image_key(M, Cap, ImportSet),
     case wasm_snapshot_store:lookup(Key, M) of
         {ok, Image} -> {ok, Image, Cap};
         miss        -> capture_and_file(Key, Cap, Budget)
     end.
+
+current_paths(Image, M, #{bindings := Bindings}) ->
+    wasm_component:instantiation_paths(M, Bindings)
+        =:= {ok, wasm_component:image_paths(Image)}.
 
 capture_and_file(Key, Cap, Budget) ->
     case capture_elsewhere(Cap, Budget) of
@@ -725,10 +748,14 @@ capture_and_file(Key, Cap, Budget) ->
 %% A component is keyed by the hash of its own bytes, which no core module's
 %% hash is, and by its version and key, so two initialisations of the same
 %% bytes never share.
+%% Its file holds core parts and a component's own fields, so both ABIs are in
+%% its key: two releases that share a storage never trade an image across a
+%% change to either.
 image_key(Bin, #{runtime := component, version := Version}, ImportSet) when is_binary(Bin) ->
     wasm_snapshot_store:key(crypto:hash(sha256, Bin), Version,
                             maps:get(compatibility_key, ImportSet, undefined),
-                            wasm_snapshot_file:image_abi());
+                            {wasm_snapshot_file:image_abi(),
+                             wasm_component_image_file:abi()});
 image_key({wasm_module, Hash}, #{version := Version}, ImportSet) ->
     wasm_snapshot_store:key(Hash, Version,
                             maps:get(compatibility_key, ImportSet, undefined),

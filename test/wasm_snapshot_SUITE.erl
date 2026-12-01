@@ -104,6 +104,10 @@ all() ->
      a_storage_that_raises_is_a_miss_and_said_once,
      the_suites_keep_nothing,
      the_default_directory_is_private,
+     a_core_file_keeps_its_bytes,
+     a_frame_reads_back_only_under_its_own_magic_and_abi,
+     a_part_body_reads_back_and_spends_the_budget,
+     a_table_of_names_refuses_every_name_it_does_not_list,
      a_default_directory_others_can_read_is_refused,
      an_image_in_a_directory_you_name_is_private].
 
@@ -1720,6 +1724,76 @@ a_storage_that_raises_is_a_miss_and_said_once(_Config) ->
     ?assertEqual([], recording_image_store:calls(T)),
     Raised = [L || L <- Said, binary:match(L, ~"storage_down") =/= nomatch],
     ?assertEqual(4, length(Raised)).
+
+%%% ----------------------------------------------------- the file's pieces ---
+%%
+%% `wasm_snapshot_file' gives another format its frame, one image's body and
+%% the value encoding. Taking them apart must not move a byte of a core file.
+
+%% The bytes of one small image, as `main' wrote them before the pieces were
+%% exported. Under 4 KiB, so stored as it is: no zlib in it to differ between
+%% platforms.
+a_core_file_keeps_its_bytes(_Config) ->
+    Handle = fixture(reactor),
+    Init = init(Handle, #{}),
+    {ok, Image} = wasm:snapshot(Init, #{version => ~"v1",
+                                        compatibility_key => ~"k"}),
+    {ok, Bin} = wasm:encode_snapshot(Image),
+    ok = wasm:release(Image),
+    ok = wasm:destroy(Init),
+    ?assertEqual(340, byte_size(Bin)),
+    ?assertEqual(<<"C025645336BC8FD11546AA43B6DDB25C"
+                   "CE514A6EDDD14CD9B0FB787D0FBF0F02">>,
+                 binary:encode_hex(crypto:hash(sha256, Bin))).
+
+a_frame_reads_back_only_under_its_own_magic_and_abi(_Config) ->
+    {ok, Lim} = wasm_snapshot_file:limits(),
+    [begin
+         Framed = wasm_snapshot_file:frame(~"WASMTST\0", 7, Body),
+         ?assertEqual({ok, Body},
+                      wasm_snapshot_file:unframe(Framed, ~"WASMTST\0", 7, Lim)),
+         ?assertMatch({error, #{kind := snapshot_not_an_image}},
+                      wasm_snapshot_file:unframe(Framed, ~"WASMIMG\0", 7, Lim)),
+         ?assertMatch({error, #{kind := snapshot_abi_mismatch}},
+                      wasm_snapshot_file:unframe(Framed, ~"WASMTST\0", 8, Lim))
+     end || Body <- [~"small", binary:copy(~"compressed ", 1000)]].
+
+a_part_body_reads_back_and_spends_the_budget(_Config) ->
+    Handle = fixture(reactor),
+    Init = init(Handle, #{}),
+    {ok, Image} = wasm:snapshot(Init, #{version => ~"v1",
+                                        compatibility_key => ~"k"}),
+    Parts = wasm_snapshot:to_parts(Image),
+    ok = wasm:release(Image),
+    ok = wasm:destroy(Init),
+    {ok, Lim} = wasm_snapshot_file:limits(),
+    Body = wasm_snapshot_file:part_body(Parts),
+    {ok, Read, #{nodes := Left}} =
+        wasm_snapshot_file:decode_part(Body, Lim, existing),
+    {ok, Whole} = wasm_snapshot_file:decode(wasm_snapshot_file:encode(Parts),
+                                            Lim),
+    ?assertEqual(Whole, Read),
+    ?assert(Left < maps:get(nodes, Lim)).
+
+%% `null' is in the table and reads back. `exit' exists on every node but is
+%% not in it, and is refused; read as `existing' it is accepted. A name no node
+%% has is refused either way and mints nothing.
+a_table_of_names_refuses_every_name_it_does_not_list(_Config) ->
+    Table = #{~"null" => null, ~"funcref" => funcref, ~"self" => self},
+    Read = fun(V, Atoms) ->
+                   wasm_snapshot_file:decode_value(
+                     wasm_snapshot_file:encode_value(V), 8, 100, Atoms)
+           end,
+    ?assertMatch({ok, [null, {funcref, self, 3}], <<>>, _},
+                 Read([null, {funcref, self, 3}], Table)),
+    ?assertMatch({ok, exit, <<>>, _}, Read(exit, existing)),
+    ?assertMatch({error, #{kind := snapshot_unknown_atom}}, Read(exit, Table)),
+    Atoms = erlang:system_info(atom_count),
+    Planted = <<4, 1:32, 3, 4:16, "qqqz">>,
+    [?assertMatch({error, #{kind := snapshot_unknown_atom}},
+                  wasm_snapshot_file:decode_value(Planted, 8, 100, A))
+     || A <- [existing, Table]],
+    ?assertEqual(Atoms, erlang:system_info(atom_count)).
 
 %%% ------------------------------------------------- the default directory ---
 %%

@@ -18,7 +18,9 @@ for src in asyncabi/asyncabi wasi3keys/wasi3keys wasi3keys/asyncping \
            composedfunc/composedfunc threadleft/threadleft \
            forwardref/forwardref resinit/resinit \
            stdioinit/stdioinit latedtor/latedtor \
-           syncrun/syncrun coopthreads/coopthreads; do
+           syncrun/syncrun coopthreads/coopthreads choosepath/choosepath \
+           tworesinit/tworesinit samecore/samecore \
+           composedpaths/composedpaths; do
   out="$dir/$(basename "$src").component.wasm"
   wasm-tools parse "$dir/$src.wat" -o "$out"
   wasm-tools validate --features all "$out"

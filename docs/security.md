@@ -402,7 +402,10 @@ node's user, as `code_cache_dir` must, or the runtime does not use it.
 An image also holds what the guest read while it started, configuration
 included, so the default directory must be readable by nobody else either,
 and every image file is readable by its owner only. A storage of your own
-holds the same bytes: protect it as you would the configuration itself.
+holds the same bytes: protect it as you would the configuration itself. A
+component image is no different: its file holds each core's state and the
+handles the guest held, and is checked against the component you name, not
+against who wrote it.
 
 ## Reporting
 

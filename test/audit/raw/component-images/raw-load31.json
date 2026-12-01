@@ -1,0 +1,518 @@
+[
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11841
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11780
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11685
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11662
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11886
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11963
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11733
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11809
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11751
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11816
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11920
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11992
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11846
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11587
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11845
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11758
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11988
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11820
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11917
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 12139
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11809
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11734
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11778
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11866
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11793
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11983
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 12210
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11868
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11913
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 12252
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11980
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11727
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11738
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 12243
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11915
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11943
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11927
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 12601
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 12087
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11824
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11548
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 12180
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11951
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 12251
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11831
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11528
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 11940
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/py.img",
+  "core_us": 12455
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 663
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 618
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 645
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 619
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 723
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 633
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 606
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 585
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 668
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 597
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 694
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 656
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 660
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 648
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 624
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 709
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 643
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 681
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 681
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 737
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 662
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 672
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 606
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-cimg/img/qjs.img",
+  "core_us": 692
+ },
+ {
+  "fixture": "realupper",
+  "where": "none",
+  "component_us": 40485,
+  "captures": 1
+ },
+ {
+  "fixture": "realupper",
+  "where": "none",
+  "component_us": 38848,
+  "captures": 1
+ },
+ {
+  "fixture": "realupper",
+  "where": "none",
+  "component_us": 38836,
+  "captures": 1
+ },
+ {
+  "fixture": "realupper",
+  "where": "none",
+  "component_us": 41498,
+  "captures": 1
+ },
+ {
+  "fixture": "realupper",
+  "where": "none",
+  "component_us": 39224,
+  "captures": 1
+ },
+ {
+  "fixture": "realupper",
+  "where": "none",
+  "component_us": 40433,
+  "captures": 1
+ },
+ {
+  "fixture": "realupper",
+  "where": "/Users/benoitc/bench-cimg/cimg-realupper",
+  "component_us": 44468,
+  "captures": 1
+ },
+ {
+  "fixture": "realupper",
+  "where": "/Users/benoitc/bench-cimg/cimg-realupper",
+  "component_us": 31158,
+  "captures": 0
+ },
+ {
+  "fixture": "realupper",
+  "where": "/Users/benoitc/bench-cimg/cimg-realupper",
+  "component_us": 31313,
+  "captures": 0
+ },
+ {
+  "fixture": "realupper",
+  "where": "/Users/benoitc/bench-cimg/cimg-realupper",
+  "component_us": 30620,
+  "captures": 0
+ },
+ {
+  "fixture": "realupper",
+  "where": "/Users/benoitc/bench-cimg/cimg-realupper",
+  "component_us": 30514,
+  "captures": 0
+ },
+ {
+  "fixture": "realupper",
+  "where": "/Users/benoitc/bench-cimg/cimg-realupper",
+  "component_us": 31119,
+  "captures": 0
+ },
+ {
+  "fixture": "realupper",
+  "where": "/Users/benoitc/bench-cimg/cimg-realupper",
+  "component_us": 31781,
+  "captures": 0
+ },
+ {
+  "fixture": "forwardref",
+  "where": "none",
+  "component_us": 28762,
+  "captures": 1
+ },
+ {
+  "fixture": "forwardref",
+  "where": "none",
+  "component_us": 27960,
+  "captures": 1
+ },
+ {
+  "fixture": "forwardref",
+  "where": "none",
+  "component_us": 28445,
+  "captures": 1
+ },
+ {
+  "fixture": "forwardref",
+  "where": "none",
+  "component_us": 28709,
+  "captures": 1
+ },
+ {
+  "fixture": "forwardref",
+  "where": "none",
+  "component_us": 28722,
+  "captures": 1
+ },
+ {
+  "fixture": "forwardref",
+  "where": "none",
+  "component_us": 28178,
+  "captures": 1
+ },
+ {
+  "fixture": "forwardref",
+  "where": "/Users/benoitc/bench-cimg/cimg-forwardref",
+  "component_us": 30175,
+  "captures": 1
+ },
+ {
+  "fixture": "forwardref",
+  "where": "/Users/benoitc/bench-cimg/cimg-forwardref",
+  "component_us": 24268,
+  "captures": 0
+ },
+ {
+  "fixture": "forwardref",
+  "where": "/Users/benoitc/bench-cimg/cimg-forwardref",
+  "component_us": 25177,
+  "captures": 0
+ },
+ {
+  "fixture": "forwardref",
+  "where": "/Users/benoitc/bench-cimg/cimg-forwardref",
+  "component_us": 25599,
+  "captures": 0
+ },
+ {
+  "fixture": "forwardref",
+  "where": "/Users/benoitc/bench-cimg/cimg-forwardref",
+  "component_us": 24476,
+  "captures": 0
+ },
+ {
+  "fixture": "forwardref",
+  "where": "/Users/benoitc/bench-cimg/cimg-forwardref",
+  "component_us": 25917,
+  "captures": 0
+ },
+ {
+  "fixture": "forwardref",
+  "where": "/Users/benoitc/bench-cimg/cimg-forwardref",
+  "component_us": 25197,
+  "captures": 0
+ }
+]

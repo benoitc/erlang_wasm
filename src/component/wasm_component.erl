@@ -50,6 +50,8 @@ through `wasm_async`.
 | free the instance | `destroy/1`, `destroy/2` |
 | capture an initialised instance, and start a new one from it | `snapshot/2`, `restore/3` |
 | keep an image alive past the process that captured it | `acquire/1`, `release/1` |
+| keep an image in a file, or as bytes for a storage of yours | `save_snapshot/2`, `load_snapshot/2`, `encode_snapshot/1`, `decode_snapshot/2` |
+| say which cores a set of imports builds, and which an image was built on | `instantiation_paths/2`, `image_paths/1` |
 | write a host import | `import_fun/2` |
 | keep host-side state behind a handle | `host_new/2`, `host_get/1`, `host_update/2`, `host_drop/1` |
 | a host entry an image can keep, because it says where it came from | `host_new/3` |
@@ -91,9 +93,12 @@ The banners divide the file in this order.
 -export([import_fun/2, exports/1, hold/1, source/1, describe/1, check/2,
          custom_sections/1]).
 -export([snapshot/2, restore/3, acquire/1, release/1]).
+-export([instantiation_paths/2, image_paths/1]).
+-export([encode_snapshot/1, decode_snapshot/2, save_snapshot/2,
+         load_snapshot/2]).
 -export([host_new/2, host_new/3, host_get/1, host_update/2, host_drop/1, host_live/0]).
 
--export_type([component/0, prepared/0, instance/0, image/0]).
+-export_type([component/0, prepared/0, instance/0, image/0, paths/0]).
 -export_type([description/0, export_desc/0, import_desc/0]).
 
 %% What `describe/1' answers.
@@ -117,6 +122,10 @@ The banners divide the file in this order.
 
 %% What `snapshot/2' captures: an Erlang term, held through `acquire/1'.
 -type image() :: #{component_image := ?MODULE, owner := pid(), atom() => term()}.
+%% What a component's cores are built on: its entry core alone, or every core
+%% through the linker; for a composition, the same for each nested component,
+%% by its place in the composition.
+-type paths() :: single | linked | #{non_neg_integer() => paths()}.
 
 -opaque component() :: #{core := binary(), cores := [binary()],
                          sec := binary(), entry_idx := non_neg_integer(),
@@ -783,31 +792,15 @@ instantiate_decoded(#{core := Core, sec := Sec} = Decoded, Imports, Opts, Limits
 instantiate_valid(#{core := Core, exports := Exports, sec := Sec} = Decoded,
                   Imports, Opts, Limits) ->
     Loader = maps:get(loader, Opts, load),
-    EntryIdx = maps:get(entry_idx, Decoded, 0),
-    %% What the resource built-ins and the host boundary check handles by: each
-    %% export's real signature, the types this component defines, and the type
-    %% of each built-in the entry core imports.
-    Res = pre(res, Decoded, fun() -> wasm_component_link:resource_info(Sec, EntryIdx) end),
-    EntryImports = pre(entry_imports, Decoded,
-                       fun() -> wasm_component_link:core_imports(Core) end),
+    #{simple := UseSimple, host := Resolved, entry_imports := EntryImports,
+      intrinsics := Intrinsics, res := Res} = entry_path(Decoded, Imports),
     %% An async host import is bound here as the linker binds it, so a
     %% component that never reaches the linker can call one too.
-    Intrinsics = resource_imports(EntryImports, Res),
-    Host = maps:map(fun(_Key, P) -> provider(P) end,
-                    resolve_imports(EntryImports, Imports, Intrinsics)),
+    Host = maps:map(fun(_Key, P) -> provider(P) end, Resolved),
     %% The export map lets `call/4` reach a core function whose name differs from the
     %% component export name; where they coincide it is the identity and the same-name
     %% fallback in `call/4` covers exports it does not resolve.
     ExportMap = pre(export_map, Decoded, fun() -> wasm_component_link:export_map(Sec) end),
-    %% Imports the host set does not cover are wired from other cores of this
-    %% component (the linker). A multi-core component whose entry is self-sufficient
-    %% still takes the linker when an exported lift names a core other than the
-    %% largest, so every core is built and the export reaches the core its lift names
-    %% rather than the largest by size. A lone core, or one whose exports all resolve
-    %% on the entry, stays on the single-core path unchanged.
-    Leftovers = [K || K <- EntryImports, not maps:is_key(K, Host)],
-    UseSimple = Leftovers =:= []
-        andalso pre(on_entry, Decoded, fun() -> on_entry(Decoded) end),
     %% This instance's own resource handle table (see wasm_resources). It is
     %% current while the cores are built, so a start function that mints a
     %% handle mints it here; guest calls run with it current, and destroy frees
@@ -836,16 +829,52 @@ instantiate_valid(#{core := Core, exports := Exports, sec := Sec} = Decoded,
                   _ -> Result
               end,
     with_recipe(with_export_map(Result1, ExportMap, StrEnc, Bindings, ResId, Res, Async),
-                Decoded, Opts).
+                Decoded, Opts, #{path => path(UseSimple)}).
+
+%% Which cores a component builds for these imports: the entry core alone, or
+%% every core through the linker. Imports the host set does not cover are wired
+%% from other cores of this component (the linker). A multi-core component
+%% whose entry is self-sufficient still takes the linker when an exported lift
+%% names a core other than the largest, so every core is built and the export
+%% reaches the core its lift names rather than the largest by size. A lone
+%% core, or one whose exports all resolve on the entry, stays on the
+%% single-core path unchanged.
+%%
+%% Names only: nothing is built and no import is called, so an image's path can
+%% be compared with the one a set of imports would choose.
+entry_path(#{core := Core, sec := Sec} = Decoded, Imports) ->
+    EntryIdx = maps:get(entry_idx, Decoded, 0),
+    %% What the resource built-ins and the host boundary check handles by: each
+    %% export's real signature, the types this component defines, and the type
+    %% of each built-in the entry core imports.
+    Res = pre(res, Decoded,
+              fun() -> wasm_component_link:resource_info(Sec, EntryIdx) end),
+    EntryImports = pre(entry_imports, Decoded,
+                       fun() -> wasm_component_link:core_imports(Core) end),
+    Intrinsics = resource_imports(EntryImports, Res),
+    Host = resolve_imports(EntryImports, Imports, Intrinsics),
+    Leftovers = [K || K <- EntryImports, not maps:is_key(K, Host)],
+    Simple = Leftovers =:= []
+        andalso pre(on_entry, Decoded, fun() -> on_entry(Decoded) end),
+    #{simple => Simple, host => Host, entry_imports => EntryImports,
+      intrinsics => Intrinsics, res => Res, leftovers => Leftovers}.
+
+path(true) -> single;
+path(false) -> linked.
 
 %% A snapshotable instance keeps what it was built from, so that an image of it
 %% can build it again: the decoded component, with what `prepare/1' derived,
-%% and the options that are not functions (a closer is given again).
-with_recipe({ok, #{} = Inst}, Decoded, #{snapshotable := true} = Opts) ->
-    {ok, Inst#{recipe => #{decoded => Decoded,
-                           opts => maps:filter(fun(_K, V) -> not is_function(V) end,
-                                               Opts)}}};
-with_recipe(Result, _Decoded, _Opts) ->
+%% the options that are not functions (a closer is given again), and for a
+%% component, the path its cores were built on.
+with_recipe(Result, Decoded, Opts) ->
+    with_recipe(Result, Decoded, Opts, #{}).
+
+with_recipe({ok, #{} = Inst}, Decoded, #{snapshotable := true} = Opts, More) ->
+    {ok, Inst#{recipe => More#{decoded => Decoded,
+                               opts => maps:filter(
+                                         fun(_K, V) -> not is_function(V) end,
+                                         Opts)}}};
+with_recipe(Result, _Decoded, _Opts, _More) ->
     Result.
 
 %% Whether the component binds any async built-in: only then does a
@@ -1228,6 +1257,90 @@ start(Loader, Core, Imports, Limits0, Exports, Extra) ->
             E
     end.
 
+%%% ------------------------------------------------------ build paths ---
+
+-doc """
+What `instantiate/3` would build `Component` on with `Imports`: `single` when
+the entry core alone is built, `linked` when every core is, and for a
+composition, the same for each nested component by its place in the
+composition, judged with the imports its siblings give it.
+
+Reads names only: no core is built and no import is called. An image records
+the paths it was captured on, so this says whether a set of imports would
+build what the image holds.
+""".
+-spec instantiation_paths(binary() | prepared(), map()) ->
+          {ok, paths()} | {error, term()}.
+instantiation_paths(Component, Imports) ->
+    wasm_error:capture(
+      fun() ->
+              case prepare(Component) of
+                  {ok, {prepared, #{decoded := Decoded, pre := Pre}}} ->
+                      paths_of(Decoded#{pre => Pre}, Imports);
+                  {error, _} = E ->
+                      E
+              end
+      end).
+
+%% A composition is walked as `instantiate_composed/3' walks it, each nested
+%% component standing in for itself by its paths, so its siblings are judged
+%% with the names it would give them.
+paths_of(#{composed := true} = Decoded, Imports) ->
+    Judge = fun(_N, Bytes, Bridged, _O) ->
+                    case decode(Bytes) of
+                        {ok, D} ->
+                            case paths_of(D, Bridged) of
+                                {ok, P} -> {ok, #{composed => true, cores => [],
+                                                  paths => P}};
+                                {error, _} = E -> E
+                            end;
+                        {error, _} = E ->
+                            E
+                    end
+            end,
+    case instantiate_composed(Decoded, Imports, #{sub_builder => Judge}) of
+        {ok, #{insts := Insts}} ->
+            {ok, maps:from_list([{N, P} || N := {instance, #{paths := P}}
+                                               <- Insts])};
+        {error, _} = E ->
+            E
+    end;
+paths_of(Decoded, Imports) ->
+    {ok, path(maps:get(simple, entry_path(Decoded, Imports)))}.
+
+-doc """
+The paths an image's cores were built on, in the shape `instantiation_paths/2`
+answers, so the two can be compared.
+""".
+-spec image_paths(image()) -> paths().
+image_paths(#{component_image := ?MODULE, tree := Tree}) ->
+    tree_paths(Tree).
+
+tree_paths({composed, _R, Trees}) ->
+    maps:map(fun(_N, T) -> tree_paths(T) end, Trees);
+tree_paths({component, #{path := Path}, _Parts, _Guest}) ->
+    Path.
+
+%% The module index of each core a path builds, in the order it builds them,
+%% which is the order an image's parts are in: the entry core alone, or each
+%% core the graph instantiates, a synthetic instance of exports skipped.
+build_order(Decoded, single) ->
+    {ok, [maps:get(entry_idx, Decoded, 0)]};
+build_order(Decoded, linked) ->
+    case graph(Decoded) of
+        {ok, Graph} ->
+            {ok, [M || {core_instance, {instantiate, M, _Args}} <- Graph]};
+        {error, _} = E ->
+            E
+    end.
+
+graph(#{sec := Sec} = Decoded) ->
+    case pre(graph, Decoded, fun() -> wasm_component_link:parse(Sec) end) of
+        {ok, G} -> {ok, G};
+        {error, _} = E -> E;
+        G -> {ok, G}
+    end.
+
 %%% ------------------------------------------------------------ snapshots ---
 
 -doc """
@@ -1445,6 +1558,265 @@ built_tree({component, R, Parts, Guest}, Img) ->
 snapshot_refused(Kind, Msg, Ctx) ->
     {error, #{class => invalid, kind => Kind, msg => Msg, ctx => Ctx}}.
 
+%%% ----------------------------------------------------- images in files ---
+
+-doc """
+The bytes `save_snapshot/2` would write, for a storage of your own.
+
+```erlang
+{ok, Bin} = wasm_component:encode_snapshot(Image),
+{ok, Image2} = wasm_component:decode_snapshot(Bin, Component).
+```
+
+Refused with `snapshot_not_representable`, and nothing written, when the image
+holds what a file cannot say: an option a component image does not keep, a
+host entry whose origin is not a WASI stdio stream or preopen, or a
+compatibility key holding an atom other than `true`, `false`, `undefined` and
+the names the runtime's own values use.
+""".
+-spec encode_snapshot(image()) -> {ok, binary()} | {error, term()}.
+encode_snapshot(#{component_image := ?MODULE, tree := Tree,
+                  counters := #{host := Host, host_next := HostNext,
+                                async_next := AsyncNext},
+                  version := Version, key := Key}) ->
+    wasm_error:capture(
+      fun() ->
+              #{decoded := Decoded, opts := Opts} = element(2, Tree),
+              wasm_component_image_file:encode(
+                #{component => component_id(Decoded), version => Version,
+                  key => Key, opts => Opts,
+                  counters => #{host_next => HostNext, async_next => AsyncNext},
+                  host => Host, tree => file_tree(Tree)})
+      end).
+
+file_tree({composed, _R, Trees}) ->
+    {composed, maps:map(fun(_N, T) -> file_tree(T) end, Trees)};
+file_tree({component, #{path := Path}, Parts, Guest}) ->
+    {component, Path, Guest, [wasm_snapshot:to_parts(P) || P <- Parts]}.
+
+%% What names a component in its image: its bytes past the header, which is
+%% what its decoded form keeps.
+component_id(#{sec := Sec}) -> crypto:hash(sha256, Sec).
+
+-doc """
+Write a component image to `Path`, for a later `load_snapshot/2`.
+
+The file is written to a temporary file of its own and renamed, readable by
+its owner only. It holds what an image is: guest state a restore lays into a
+live runtime. Anyone who can write it can choose what a restored instance
+believes.
+""".
+-spec save_snapshot(image(), file:filename_all()) -> ok | {error, term()}.
+save_snapshot(Image, Path) ->
+    case encode_snapshot(Image) of
+        {ok, Bin} ->
+            case wasm_file_cache:write_atomic(Path, Bin) of
+                ok -> ok;
+                {error, {_, Why}} ->
+                    snapshot_refused(snapshot_not_written,
+                                     ~"the image could not be written",
+                                     #{reason => Why})
+            end;
+        {error, _} = E ->
+            E
+    end.
+
+-doc """
+An image from the bytes `encode_snapshot/1` gave, for a component the caller
+names: its bytes, or what `prepare/1` gave.
+
+The file never names its component, so another component's image is refused
+(`snapshot_wrong_module`). Each core its image was captured from is loaded
+through the module cache, and every part is checked against its core before
+any page is built: the parts the path builds, in the order it builds them,
+each the module that order puts in its place, each value one a capture could
+have written, each resource type one the component defines. The image's pages
+are charged against `max_snapshot_bytes` as a captured image's are.
+""".
+-spec decode_snapshot(binary(), binary() | prepared()) ->
+          {ok, image()} | {error, term()}.
+decode_snapshot(Bin, Component) when is_binary(Bin) ->
+    case {wasm_snapshot_file:limits(), whereis(wasm_module_cache)} of
+        {{error, _} = E, _} ->
+            E;
+        {_, undefined} ->
+            snapshot_refused(module_not_loaded,
+                             ~"the module cache is not running", #{});
+        {{ok, Lim}, _} ->
+            wasm_error:capture(fun() -> decode_image(Bin, Component, Lim) end)
+    end.
+
+-doc "As `decode_snapshot/2`, from the file `save_snapshot/2` wrote.".
+-spec load_snapshot(file:filename_all(), binary() | prepared()) ->
+          {ok, image()} | {error, term()}.
+load_snapshot(Path, Component) ->
+    case file:read_file(Path) of
+        {ok, Bin} -> decode_snapshot(Bin, Component);
+        {error, Why} -> snapshot_refused(snapshot_not_read,
+                                         ~"the image could not be read",
+                                         #{reason => Why})
+    end.
+
+decode_image(Bin, Component, Lim) ->
+    case prepare(Component) of
+        {ok, {prepared, #{decoded := D, pre := Pre}}} ->
+            case wasm_component_image_file:decode(Bin, Lim) of
+                {ok, Contents} -> from_contents(Contents, D#{pre => Pre});
+                {error, _} = E -> E
+            end;
+        {error, _} = E ->
+            E
+    end.
+
+from_contents(#{component := Id} = Contents, Decoded) ->
+    case component_id(Decoded) of
+        Id -> with_loaded(fun(Load) -> image_from(Contents, Decoded, Load) end);
+        _ -> snapshot_refused(snapshot_wrong_module,
+                              ~"this image was captured from another component",
+                              #{})
+    end.
+
+%% Every module this load takes a claim on, given back when it ends: the
+%% owner of a built image has claimed them for itself by then, and a load that
+%% failed must not leave one behind. One entry per `wasm:load/1', so a core
+%% used twice is given back twice.
+with_loaded(F) ->
+    Key = {?MODULE, loaded, make_ref()},
+    put(Key, []),
+    Load = fun(Bytes) ->
+                   case wasm:load(Bytes) of
+                       {ok, H} -> put(Key, [H | get(Key)]), {ok, H};
+                       {error, _} = E -> E
+                   end
+           end,
+    try
+        F(Load)
+    after
+        lists:foreach(fun(H) -> ok = wasm:unload(H) end, erase(Key))
+    end.
+
+image_from(#{tree := FileTree, opts := Kept, version := Version, key := Key,
+             counters := #{host_next := HostNext, async_next := AsyncNext},
+             host := Host}, Decoded, Load) ->
+    Opts = Kept#{snapshotable => true, loader => load},
+    case node_from(FileTree, Decoded, Opts, Load) of
+        {ok, Tree, Parts} ->
+            owned(Tree, [wasm_snapshot:module_of(P) || P <- Parts],
+                  lists:sum([wasm_snapshot:bytes(P) || P <- Parts]),
+                  #{host => Host, host_next => HostNext,
+                    async_next => AsyncNext},
+                  #{version => Version, compatibility_key => Key});
+        {error, _} = E ->
+            E
+    end.
+
+%% One node of the image's tree, rebuilt against the component in its place:
+%% a composition's children by the place each nested component takes in it,
+%% a component's parts against the cores its path builds.
+node_from({composed, Children}, #{composed := true} = Decoded, Opts, Load) ->
+    Nested = nested_components(Decoded),
+    case lists:sort(maps:keys(Children)) =:= lists:sort(maps:keys(Nested)) of
+        true ->
+            lists:foldl(
+              fun(_, {error, _} = E) -> E;
+                 ({N, Child}, {ok, {composed, R, Trees}, Ps}) ->
+                      {ok, Sub} = decode(maps:get(N, Nested)),
+                      case node_from(Child, Sub, Opts, Load) of
+                          {ok, T, P1} ->
+                              {ok, {composed, R, Trees#{N => T}}, Ps ++ P1};
+                          {error, _} = E -> E
+                      end
+              end,
+              {ok, {composed, #{decoded => Decoded, opts => Opts}, #{}}, []},
+              lists:sort(maps:to_list(Children)));
+        false ->
+            wrong_shape(~"the image's composition is not this component's", #{})
+    end;
+node_from({component, Path, Guest, Data}, #{core := _} = Decoded, Opts, Load) ->
+    case build_order(Decoded, Path) of
+        {ok, Order} when length(Order) =:= length(Data) ->
+            Bytes = list_to_tuple(maps:get(cores, Decoded)),
+            case loaded([element(I + 1, Bytes) || I <- Order], Load, []) of
+                {ok, Loaded} ->
+                    component_from(Path, Guest, Data, Loaded, Decoded, Opts);
+                {error, _} = E ->
+                    E
+            end;
+        {ok, Order} ->
+            wrong_shape(<<"the image has another number of parts than its "
+                          "path builds cores">>,
+                        #{parts => length(Data), cores => length(Order)});
+        {error, _} = E ->
+            E
+    end;
+node_from(_Node, _Decoded, _Opts, _Load) ->
+    wrong_shape(~"the image's tree is not this component's", #{}).
+
+%% Each core loaded, before any part is checked: a part's sibling marks are
+%% checked against the modules of every core.
+loaded([], _Load, Acc) ->
+    {ok, lists:reverse(Acc)};
+loaded([Bytes | Rest], Load, Acc) ->
+    case Load(Bytes) of
+        {ok, H} ->
+            {ok, M} = wasm_module_cache:get(H),
+            loaded(Rest, Load, [{H, M} | Acc]);
+        {error, _} = E ->
+            E
+    end.
+
+component_from(Path, Guest, Data, Loaded, Decoded, Opts) ->
+    Modules = list_to_tuple([M || {_H, M} <- Loaded]),
+    Built = [wasm_snapshot:part_from_parts(P, H, M, Modules, K)
+             || {K, {P, {H, M}}} <- lists:enumerate(0,
+                                                    lists:zip(Data, Loaded))],
+    case [E || {error, _} = E <- Built] of
+        [E | _] ->
+            E;
+        [] ->
+            case guest_types_ok(Guest, Decoded) of
+                ok ->
+                    Parts = [P || {ok, P} <- Built],
+                    {ok, {component, #{decoded => Decoded, opts => Opts,
+                                       path => Path}, Parts, Guest}, Parts};
+                {error, _} = E ->
+                    E
+            end
+    end.
+
+%% A guest resource of a type this component defines, or one it imports.
+guest_types_ok({_Next, Entries}, #{sec := Sec} = Decoded) ->
+    EntryIdx = maps:get(entry_idx, Decoded, 0),
+    #{defined := Defined} =
+        pre(res, Decoded,
+            fun() -> wasm_component_link:resource_info(Sec, EntryIdx) end),
+    case [Rt || {_H, Rt, _Rep} <- Entries, is_integer(Rt),
+                not lists:member(Rt, Defined)] of
+        [] -> ok;
+        [Rt | _] -> snapshot_refused(snapshot_invalid_value,
+                                     <<"a guest resource has a type this "
+                                       "component does not define">>,
+                                     #{type => Rt})
+    end.
+
+%% Each nested component a composition instantiates, by the place it takes
+%% in the component-instance index space, as `compose_step/2' counts it.
+nested_components(Decoded) ->
+    {ok, Graph} = graph(Decoded),
+    {_, _, Nested} = lists:foldl(fun nested_step/2, {#{}, 0, #{}}, Graph),
+    Nested.
+
+nested_step({component_def, B}, {Comps, NI, M}) ->
+    {Comps#{map_size(Comps) => B}, NI, M};
+nested_step({comp_import_instance, _}, {Comps, NI, M}) ->
+    {Comps, NI + 1, M};
+nested_step({comp_instance_alias, _, _}, {Comps, NI, M}) ->
+    {Comps, NI + 1, M};
+nested_step({comp_instantiate, CI, _}, {Comps, NI, M}) ->
+    {Comps, NI + 1, M#{NI => maps:get(CI, Comps)}};
+nested_step(_Item, Acc) ->
+    Acc.
+
 -doc """
 Keep a component image alive past the process that captured it, as
 `wasm:acquire/1` does for a core image.
@@ -1514,11 +1886,18 @@ restore_tree({composed, #{decoded := Decoded, opts := ROpts}, Trees}, Imports, O
         {ok, Inst} -> {ok, Inst};
         {error, _} = E -> E
     end;
-restore_tree({component, #{decoded := Decoded, opts := ROpts}, Parts, Guest}, Imports, Opts) ->
+restore_tree({component, #{} = R, Parts, Guest}, Imports, Opts) ->
+    case path_kept(R, Imports, length(Parts)) of
+        ok -> restore_component(R, Parts, Guest, Imports, Opts);
+        {error, _} = E -> E
+    end.
+
+restore_component(#{decoded := Decoded, opts := ROpts}, Parts, Guest, Imports,
+                  Opts) ->
     Laid = make_ref(),
     Parts1 = list_to_tuple(Parts),
     Builder = fun(N, Mod, ImportMap, Limits) ->
-                      restore_core(element(N + 1, Parts1), Mod, ImportMap, Limits, N, Laid)
+                      restore_core(Parts1, Mod, ImportMap, Limits, N, Laid)
               end,
     Opts1 = (maps:merge(maps:without([snapshotable], ROpts), Opts))#{core_builder => Builder},
     Pre = maps:get(pre, Decoded, #{}),
@@ -1526,14 +1905,82 @@ restore_tree({component, #{decoded := Decoded, opts := ROpts}, Parts, Guest}, Im
     try
         case instantiate(Prepared, Imports, Opts1) of
             {ok, Inst} ->
-                ok = wasm_resources:restore(maps:get(res_id, Inst), Guest),
-                lay_later(Inst, get({?MODULE, Laid}));
+                laid_every_part(Inst, get({?MODULE, Laid}), Parts1, Guest);
             {error, _} = E ->
                 E
         end
     after
         erase({?MODULE, Laid})
     end.
+
+%% Every part laid on a core, or the image does not describe what was built.
+laid_every_part(Inst, Restored, Parts, Guest) ->
+    case Restored of
+        #{} when map_size(Restored) =:= tuple_size(Parts) ->
+            ok = wasm_resources:restore(maps:get(res_id, Inst), Guest),
+            lay_later(Inst, Restored);
+        _ ->
+            ok = destroy(Inst),
+            wrong_shape(<<"the instance built fewer cores than the image has "
+                          "parts">>,
+                        #{parts => tuple_size(Parts)})
+    end.
+
+%% The parts were captured on one path, and a restore whose imports would build
+%% the component on the other cannot lay them. When the imports leave an entry
+%% import that neither the host nor a sibling core answers, the restore fails as
+%% instantiating with them fails: on that import, by name.
+path_kept(#{decoded := Decoded, path := Path}, Imports, NParts) ->
+    #{simple := Simple, leftovers := Leftovers} = entry_path(Decoded, Imports),
+    case {Path, path(Simple)} of
+        {Same, Same} ->
+            case build_order(Decoded, Path) of
+                {ok, Order} when length(Order) =:= NParts -> ok;
+                {ok, Order} ->
+                    wrong_shape(<<"the component builds another number of "
+                                  "cores than the image has parts">>,
+                                #{parts => NParts, cores => length(Order)});
+                {error, _} = E -> E
+            end;
+        {single, linked} ->
+            unresolved_or_wrong_path(Decoded, Leftovers);
+        {linked, single} ->
+            wrong_path(linked, single)
+    end.
+
+unresolved_or_wrong_path(Decoded, Leftovers) ->
+    case graph(Decoded) of
+        {ok, Graph} ->
+            Insts = list_to_tuple([I || {core_instance, I} <- Graph]),
+            Entry = maps:get(entry_idx, Decoded, 0),
+            Args = case [A || {instantiate, M, A} <- tuple_to_list(Insts),
+                              M =:= Entry] of
+                       [A | _] -> A;
+                       [] -> []
+                   end,
+            Sibling = fun(NS) ->
+                              case lists:keyfind(NS, 1, Args) of
+                                  {NS, I} when I < tuple_size(Insts) ->
+                                      element(1, element(I + 1, Insts))
+                                          =:= instantiate;
+                                  _ -> false
+                              end
+                      end,
+            case [K || {NS, _} = K <- Leftovers, not Sibling(NS)] of
+                [K | _] -> {error, {unresolved_import, K}};
+                [] -> wrong_path(single, linked)
+            end;
+        {error, _} = E ->
+            E
+    end.
+
+wrong_path(Image, Imports) ->
+    wrong_shape(<<"these imports build the component on another path "
+                  "than the image was captured on">>,
+                #{image => Image, imports => Imports}).
+
+wrong_shape(Msg, Ctx) ->
+    snapshot_refused(snapshot_wrong_shape, Msg, Ctx).
 
 %% The references to later cores, now that every core exists.
 lay_later(Inst, Restored) ->
@@ -1573,8 +2020,13 @@ remake_host([{H, Tag, Origin} | Rest], Remake) ->
 
 %% One core laid from its part: the module the link loaded, the imports it
 %% built. What it could not lay yet (a reference to a later core) is kept.
-restore_core(Part, Mod, ImportMap, Limits, N, Laid) ->
-    case module_record(Mod) of
+restore_core(Parts, _Mod, _ImportMap, _Limits, N, _Laid)
+  when N >= tuple_size(Parts) ->
+    wrong_shape(~"the instance builds more cores than the image has parts",
+                #{parts => tuple_size(Parts)});
+restore_core(Parts, Mod, ImportMap, Limits, N, Laid) ->
+    Part = element(N + 1, Parts),
+    case part_module(Part, Mod) of
         {error, _} = E -> E;
         {ok, M} ->
             case wasm_snapshot:restore_part(Part, M, ImportMap, Limits) of
@@ -1589,6 +2041,21 @@ restore_core(Part, Mod, ImportMap, Limits, N, Laid) ->
                     E
             end
     end.
+
+%% The module a core was built from, if it is the one its part was captured
+%% from: a restore whose link builds another core in this place would lay one
+%% core's state over another's layout. A restore builds through the module
+%% cache, as its capture did, so the core comes as a handle.
+part_module(Part, {wasm_module, _} = Mod) ->
+    case wasm_snapshot:module_of(Part) of
+        Mod -> module_record(Mod);
+        _ -> snapshot_refused(snapshot_wrong_module,
+                              <<"a core is not the module its part was "
+                                "captured from">>,
+                              #{})
+    end;
+part_module(_Part, Mod) ->
+    module_record(Mod).
 
 module_record({wasm_module, _} = Handle) ->
     case wasm_module_cache:get(Handle) of

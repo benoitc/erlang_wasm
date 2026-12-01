@@ -12283,3 +12283,46 @@ default directory cost nothing measurable. Raw files:
 `test/audit/raw/snapshot-storage/` (`gates.md`, `gates.py`, `storebench.erl`,
 `results-first.txt`, `diag.txt`, `results-overlap.txt`, `results-chunks.txt`,
 `results.txt` for the code as shipped, and the runs as JSON).
+
+## Component images in files (2026-12-01)
+
+**The question.** Component images can now be saved, loaded and filed by
+workers, and the core image decoder was taken apart to share its frame, its
+body and its value encoding with the component image file. Does reading a
+core image cost more than it did, and what does a component worker gain from
+a stored image?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. `base` is `main`
+(`2574bbf`), `null` a second copy of it, `change` this branch; all built with
+the file NIF. One fresh emulator per run (`loadbench.erl`), which loads the
+module and reads the same image file nine times with `wasm:load_snapshot/2`,
+its value the median of the nine; six runs per ordering, the ratio of medians
+within an ordering, gates written first (`gates.md`). The images are the ones
+the snapshot storage gates filed: CPython's, 2.7 MB, and QuickJS's, 102 KB.
+
+| run | N0 null | G1 CPython image, gate 1.03 | G2 QuickJS image, gate 1.03 |
+| --- | --- | --- | --- |
+| first, sections started at load 2.5 to 2.7 | 1.000 / 1.002 | 0.995 / 0.995 | 0.958 / 0.937 |
+| second, first section at 1.85, later ones 2.6 to 3.1 | 1.001 / 1.005 | 1.004 / 0.977 | 0.929 / 0.949 |
+| third, each section started under 2.5, as the gates require | 0.996 / 0.996 | **1.006 / 0.993, passes** | **0.944 / 0.940, passes** |
+
+Ratios are `ab / ba`. The runs themselves raise the load, so the third waits
+for it to fall under 2.5 before each section; all three agree. Reading
+CPython's image takes 11.6 ms either way. QuickJS's read about 6% faster on
+the change in every run; that is not investigated and not claimed as a gain.
+
+**A component worker's start**, reported rather than gated: the first
+`start_link/2` in a fresh emulator on the change build, median of six, with
+no storage (it captures) against a storage an earlier run filed (it reads and
+captures nothing).
+
+| component | captured | from storage |
+| --- | ---: | ---: |
+| `realupper`, a Rust WASI command, 67 KB | 36.9 ms | 28.6 ms |
+| `forwardref`, two hand-written cores | 26.0 ms | 23.1 ms |
+
+These components initialise in a few milliseconds, so most of either number
+is the emulator and the worker starting; the saving is a component whose
+initialisation is long. Raw files: `test/audit/raw/component-images/`
+(`gates.md`, `gates.py`, `loadbench.erl`, `results-load27.txt`,
+`results-load31.txt`, `results.txt` for the third run, and the runs as JSON).

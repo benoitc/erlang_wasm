@@ -7,6 +7,9 @@
 ;;
 ;; present()  get("hello")
 ;; missing()  get("missing")
+;; init()     get("hello"), keeping where the string is and its length, at 128
+;;            and 132, as initialisation code keeps what it read
+;; retained() the length init kept, read from memory without a lookup
 (module
   (import "wasi:config/store@0.2.0-rc.1" "get"
     (func $get (param i32 i32 i32)))
@@ -29,4 +32,13 @@
   (func (export "present") (result i32)
     (call $lookup (i32.const 0) (i32.const 5)))
   (func (export "missing") (result i32)
-    (call $lookup (i32.const 8) (i32.const 7))))
+    (call $lookup (i32.const 8) (i32.const 7)))
+  (func (export "init")
+    (call $get (i32.const 0) (i32.const 5) (i32.const 64))
+    (if (i32.and (i32.eqz (i32.load8_u (i32.const 64)))
+                 (i32.load8_u (i32.const 68)))
+      (then
+        (i32.store (i32.const 128) (i32.load (i32.const 72)))
+        (i32.store (i32.const 132) (i32.load (i32.const 76))))))
+  (func (export "retained") (result i32)
+    (i32.load (i32.const 132))))

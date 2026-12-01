@@ -4,6 +4,17 @@
 
 ### Changes
 
+- **New: component images survive a restart.** A component image lived only
+  in the node that captured it. It can now be saved to a file or kept in a
+  snapshot storage, and a worker files one as it files a core image, so a
+  restarted component worker restores instead of initialising again.
+  Loading checks the image against the component you name, core by core. A
+  worker whose image was captured on other paths than its imports choose now
+  captures a fresh one before serving.
+- **Fixed: a component restored with imports that build it differently
+  failed inside the runtime.** A restore whose imports would build the
+  component's cores on another path, or that lack a grant the capture had,
+  is now refused with `snapshot_wrong_shape` or `unresolved_import`.
 - **New: workers keep their snapshot images by default, and you choose
   where.** A worker's image of a started guest was kept between restarts only
   when `snapshot_dir` was set. It is now kept by default, as files in a

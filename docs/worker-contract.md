@@ -239,6 +239,12 @@ Notes:
 - **Give the initialisation as few bindings as the guest allows.**
   Everything that `init()` touches is shared by every request that restores
   the image.
+- **Put what the initialisation reads in `compatibility_key`.** The image is
+  filed under the module, your version and that key, and is read back by the
+  next worker started with the same three. When `init()` reads configuration,
+  a preopened directory or any other value from its host, the image holds
+  what it read: put that value's identity in the key, a digest of the grant
+  for example, or give `undefined`, and the image is never filed.
 - **`validate` should ask the runtime, not the module.** The kernel does not
   read guest values, so it never sees what `init` returned. A `validate` that
   only checks that an export exists cannot tell a started runtime from one

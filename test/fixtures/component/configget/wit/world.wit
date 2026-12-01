@@ -1,7 +1,9 @@
 // The world of the configget fixture, for wasm_wasi2_config_SUITE: it reads
 // one key that the suite grants and one that it does not, and says what
 // `wasi:config/store.get' answered for each. The interface, under deps/, is
-// wasmtime 48's copy of wasi:config 0.2.0-rc.1.
+// wasmtime 48's copy of wasi:config 0.2.0-rc.1. `init` and `retained` show
+// what an image keeps of what initialisation read, for the component image
+// suite.
 package test:configget;
 
 world fixture {
@@ -9,4 +11,6 @@ world fixture {
 
     export present: func() -> u32;
     export missing: func() -> u32;
+    export init: func();
+    export retained: func() -> u32;
 }

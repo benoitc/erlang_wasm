@@ -1,0 +1,12 @@
+# start 15:41  up 5 days, 23:44, 4 users, load averages: 3.10 2.58 2.23
+# N0 15:42  up 5 days, 23:45, 4 users, load averages: 2.41 2.48 2.22
+N0  ab 0.996 ba 0.996   x 11.64 ms  y 11.60 ms
+# G1 15:43  up 5 days, 23:46, 4 users, load averages: 2.43 2.50 2.24
+G1  ab 1.006 ba 0.993   x 11.62 ms  y 11.58 ms
+# G2 15:43  up 5 days, 23:46, 4 users, load averages: 2.34 2.47 2.24
+G2  ab 0.944 ba 0.940   x 0.62 ms  y 0.59 ms
+# R1 15:43  up 5 days, 23:46, 4 users, load averages: 2.32 2.46 2.24
+R1  realupper   captured 36.9 ms (captures [1])  from storage 28.6 ms (captures [0])
+R1  forwardref  captured 26.0 ms (captures [1])  from storage 23.1 ms (captures [0])
+# end 15:43  up 5 days, 23:46, 4 users, load averages: 2.29 2.46 2.24
+done

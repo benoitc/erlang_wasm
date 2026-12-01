@@ -78,28 +78,31 @@ The key an image is filed under.
 `undefined` when the adapter supplied no compatibility key, which the caller
 must read as "do not cache this" rather than as a key of its own.
 """.
--spec key(binary(), binary(), term(), pos_integer()) -> binary() | undefined.
+-spec key(binary(), binary(), term(), term()) -> binary() | undefined.
 key(_Hash, _Version, undefined, _Abi) ->
     undefined;
 key(Hash, Version, CompatKey, Abi) ->
     crypto:hash(sha256, term_to_binary({Hash, Version, CompatKey, Abi})).
 
 -doc """
-The image filed under this key, for a module the caller names.
+The image filed under this key, for a module or a component the caller names:
+a module handle for an image of an instance, a component's bytes or what
+`wasm_component:prepare/1` gave for a component image.
 
 **Every failure is a miss.** No storage, no entry, bytes that do not decode,
 bytes from another build or for another module: none of them is an error,
 because the caller's answer to all of them is the same and it is to capture
 instead.
 """.
--spec lookup(binary() | undefined, wasm:module_()) ->
-          {ok, wasm:snapshot()} | miss.
+-spec lookup(binary() | undefined,
+             wasm:module_() | binary() | wasm_component:prepared()) ->
+          {ok, wasm:snapshot() | wasm_component:image()} | miss.
 lookup(undefined, _Handle) ->
     miss;
 lookup(Key, Handle) ->
     case call(get, [Key]) of
         {ok, Bin} when is_binary(Bin) ->
-            case wasm:decode_snapshot(Bin, Handle) of
+            case decode(Bin, Handle) of
                 {ok, Image} -> {ok, Image};
                 {error, _} -> miss
             end;
@@ -119,7 +122,8 @@ Answers `ok` whatever happens, because a store that failed is a miss next time
 and there is nothing a caller could usefully do about it. Storage that refuses
 should not fail a worker that has a perfectly good image in memory.
 """.
--spec store(binary() | undefined, wasm:snapshot(), term()) -> ok.
+-spec store(binary() | undefined, wasm:snapshot() | wasm_component:image(),
+            term()) -> ok.
 store(undefined, _Image, _Meta) ->
     ok;
 store(Key, Image, _Meta) ->
@@ -127,7 +131,7 @@ store(Key, Image, _Meta) ->
         none ->
             ok;
         _ ->
-            case wasm:encode_snapshot(Image) of
+            case encode(Image) of
                 {ok, Bin} -> _ = call(put, [Key, Bin]), ok;
                 {error, _} -> ok
             end
@@ -165,6 +169,13 @@ max_bytes() ->
         _ ->
             wasm_snapshot_storage_file:max_bytes(#{})
     end.
+
+encode(#{component_image := _} = Image) ->
+    wasm_component:encode_snapshot(Image);
+encode(Image) -> wasm:encode_snapshot(Image).
+
+decode(Bin, {wasm_module, _} = Handle) -> wasm:decode_snapshot(Bin, Handle);
+decode(Bin, Component) -> wasm_component:decode_snapshot(Bin, Component).
 
 %% One callback of the storage in force, with its own `Opts' last. Whatever it
 %% raises is caught: a cache is an optimisation, and its failure is the caller's

@@ -16,6 +16,7 @@ testing the artifact rather than the mechanism.
 
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("kernel/include/file.hrl").
 -include("wasm.hrl").
 -include("wasm_snapshot_budget.hrl").
 -include("wasm_exec.hrl").
@@ -73,6 +74,9 @@ all() ->
      a_zeroed_gap_between_runs_stays_zero,
      a_global_holding_a_host_term_refuses_the_capture,
      an_image_survives_a_file,
+     an_image_file_is_its_owners_alone,
+     an_image_survives_its_own_bytes,
+     two_nodes_saving_one_path_never_share_a_temporary,
      a_corrupt_image_is_refused,
      a_truncated_image_is_refused,
      an_image_for_another_module_is_refused,
@@ -1142,6 +1146,84 @@ a_global_holding_a_host_term_refuses_the_capture(_Config) ->
 
 image_file(Config) ->
     filename:join(?config(priv_dir, Config), "image.img").
+
+%% An image can hold what the guest read while it initialised, so only this
+%% node's user may read the file. Fail-first: the file took the umask's mode,
+%% readable by everyone under the usual 022.
+an_image_file_is_its_owners_alone(Config) ->
+    Path = image_file(Config),
+    Handle = fixture(reactor),
+    Init = init(Handle, #{}),
+    {ok, Image} = wasm:snapshot(Init, #{}),
+    ok = wasm:save_snapshot(Image, Path),
+    {ok, #file_info{mode = Mode}} = file:read_file_info(Path),
+    ?assertEqual(8#600, Mode band 8#777),
+    ok = wasm:release(Image),
+    ok = wasm:destroy(Init).
+
+%% The bytes a storage of one's own keeps: what `encode_snapshot/1' gives,
+%% `decode_snapshot/2' takes back for the module the caller names, as a file
+%% would be; another module's handle is refused by name. Fail-first: neither
+%% function existed.
+an_image_survives_its_own_bytes(_Config) ->
+    Handle = fixture(reactor),
+    Init = init(Handle, #{}),
+    {ok, Image} = wasm:snapshot(Init, #{version => ~"v1"}),
+    Live = wasm:call(Init, ~"handle", []),
+    {ok, Bin} = wasm:encode_snapshot(Image),
+    ok = wasm:release(Image),
+    ok = wasm:destroy(Init),
+    {ok, Read} = wasm:decode_snapshot(Bin, Handle),
+    ?assertEqual(~"v1", maps:get(version, wasm:snapshot_info(Read))),
+    Opts = #{snapshotable => true, snapshot_hooks => #{}},
+    {ok, R} = wasm:restore(Read, #{}, Opts),
+    ?assertEqual(Live, wasm:call(R, ~"handle", [])),
+    ok = wasm:destroy(R),
+    ok = wasm:release(Read),
+    ?assertMatch({error, #{kind := snapshot_wrong_module}},
+                 wasm:decode_snapshot(Bin, fixture(started))),
+    ?assertMatch({error, _}, wasm:decode_snapshot(<<"not an image">>, Handle)).
+
+%% Two nodes keeping images in one directory, as two releases sharing the
+%% default one do, save to the same path at the same time, many times: every
+%% save lands, what is left is a whole image, and no temporary is left behind.
+%% This passed before the exclusive writer too: two fresh nodes draw
+%% `unique_integer/1' from different offsets, so the old names rarely met. The
+%% case that shows a taken name is never written into is
+%% `wasm_file_cache_SUITE:a_temporary_another_writer_holds_is_never_written'.
+two_nodes_saving_one_path_never_share_a_temporary(Config) ->
+    Dir = filename:join(?config(priv_dir, Config), "shared"),
+    ok = filelib:ensure_path(Dir),
+    Path = filename:join(Dir, "image.img"),
+    Peers = [begin
+                 {ok, P, _} = peer:start_link(
+                                #{connection => standard_io,
+                                  args => ["-pa" | code:get_path()]}),
+                 P
+             end || _ <- [1, 2]],
+    try
+        Self = self(),
+        [spawn_link(fun() ->
+                            Self ! {saved, P, peer:call(P, ?MODULE, save_many,
+                                                        [Path, 300], 120000)}
+                    end) || P <- Peers],
+        Failed = [receive {saved, P, F} -> F after 150000 -> ct:fail(slow) end
+                  || P <- Peers],
+        ?assertEqual([[], []], Failed),
+        ?assertMatch({ok, _}, wasm:load_snapshot(Path, fixture(reactor))),
+        ?assertEqual([], filelib:wildcard(filename:join(Dir, "*.tmp")))
+    after
+        [peer:stop(P) || P <- Peers]
+    end.
+
+%% In a peer: capture the reactor's image, then save it `N' times to `Path',
+%% answering every save that did not answer `ok'.
+save_many(Path, N) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    Init = init(fixture(reactor), #{}),
+    {ok, Image} = wasm:snapshot(Init, #{}),
+    [R || R <- [wasm:save_snapshot(Image, Path) || _ <- lists:seq(1, N)],
+          R =/= ok].
 
 %% The whole point, in one case: capture here, restore from a file, and get
 %% what the live image gave. Twice, because an image read once must serve every

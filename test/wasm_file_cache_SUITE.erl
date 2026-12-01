@@ -14,6 +14,7 @@ No fixtures, no network, no application: this runs wherever `ct` does.
 
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("kernel/include/file.hrl").
 
 suite() -> [{timetrap, {seconds, 30}}].
 
@@ -26,7 +27,12 @@ all() ->
      a_fresh_temp_is_left_alone,
      a_temp_is_neither_an_entry_nor_a_byte,
      purge_takes_temps_as_well_as_entries,
-     a_directory_that_cannot_be_read_is_a_no_op].
+     a_directory_that_cannot_be_read_is_a_no_op,
+     the_private_rule_refuses_a_directory_others_can_read,
+     a_missing_chain_is_made_private_level_by_level,
+     a_leaf_is_made_only_where_its_parent_is,
+     an_atomic_write_is_its_owners_alone,
+     a_temporary_another_writer_holds_is_never_written].
 
 -define(SUFFIX, ".img").
 
@@ -147,3 +153,73 @@ a_directory_that_cannot_be_read_is_a_no_op(Config) ->
     ?assertEqual(ok, wasm_file_cache:purge(Gone, ?SUFFIX)),
     ?assertEqual([], wasm_file_cache:entries(Gone, ?SUFFIX)),
     ?assertEqual(ok, wasm_file_cache:touch(filename:join(Gone, "x.img"))).
+
+%%% ------------------------------------------------- directories and writes ---
+
+%% A directory others may read and enter suits the code cache, whose files are
+%% code a release already trusts, and not snapshot images, which can hold what
+%% a guest read. Fail-first: there was no private rule to ask for.
+the_private_rule_refuses_a_directory_others_can_read(Config) ->
+    Dir = ?config(dir, Config),
+    ok = file:change_mode(Dir, 8#755),
+    ?assertMatch({ok, _}, verdict(Dir, shared, none)),
+    ?assertMatch({refused, {leaf, _}}, verdict(Dir, private, none)),
+    ok = file:change_mode(Dir, 8#700),
+    ?assertMatch({ok, _}, verdict(Dir, private, none)).
+
+%% The default snapshot directory sits two levels below the user cache
+%% directory, so both may be missing; each is made `0700' and judged before the
+%% next. Fail-first: only the leaf could be made.
+a_missing_chain_is_made_private_level_by_level(Config) ->
+    Root = ?config(dir, Config),
+    Deep = filename:join([Root, "a", "b", "c"]),
+    ?assertEqual({ok, Deep}, verdict(Deep, private, chain)),
+    [?assertEqual(8#700, mode(filename:join(Root, P)))
+     || P <- ["a", "a/b", "a/b/c"]].
+
+%% What the code cache asks for: a missing parent is a refusal, not a chain.
+a_leaf_is_made_only_where_its_parent_is(Config) ->
+    Root = ?config(dir, Config),
+    ?assertMatch({refused, _},
+                 verdict(filename:join([Root, "x", "y"]), shared, leaf)),
+    ?assertMatch({ok, _}, verdict(filename:join(Root, "x"), shared, leaf)).
+
+%% No reader sees part of the file, only its owner can read it, and nothing is
+%% left beside it. Fail-first: the writer did not exist.
+an_atomic_write_is_its_owners_alone(Config) ->
+    Dir = ?config(dir, Config),
+    Path = filename:join(Dir, "x.img"),
+    ok = wasm_file_cache:write_atomic(Path, <<"bytes">>),
+    ok = wasm_file_cache:write_atomic(Path, <<"again">>),
+    ?assertEqual({ok, <<"again">>}, file:read_file(Path)),
+    ?assertEqual(8#600, mode(Path)),
+    ?assertEqual([], filelib:wildcard(filename:join(Dir, "*.tmp"))).
+
+%% Two writers, in one node or two, that draw the same temporary name: the one
+%% that finds it taken draws again and never writes into the other's file.
+%% Fail-first: the writer opened its temporary without `exclusive', so it
+%% truncated and overwrote whatever another writer had there.
+a_temporary_another_writer_holds_is_never_written(Config) ->
+    Dir = ?config(dir, Config),
+    Path = filename:join(Dir, "x.img"),
+    Taken = Path ++ ".taken.tmp",
+    ok = file:write_file(Taken, <<"another writer's">>),
+    Names = counters:new(1, []),
+    Name = fun(P) ->
+                   ok = counters:add(Names, 1, 1),
+                   case counters:get(Names, 1) of
+                       1 -> Taken;
+                       _ -> P ++ ".fresh.tmp"
+                   end
+           end,
+    ok = wasm_file_cache:write_atomic(Path, <<"mine">>, Name),
+    ?assertEqual(2, counters:get(Names, 1)),
+    ?assertEqual({ok, <<"mine">>}, file:read_file(Path)),
+    ?assertEqual({ok, <<"another writer's">>}, file:read_file(Taken)).
+
+verdict(Dir, Rule, Create) ->
+    wasm_file_cache:dir_verdict(Dir, #{rule => Rule, create => Create}).
+
+mode(Path) ->
+    {ok, #file_info{mode = M}} = file:read_file_info(Path),
+    M band 8#777.

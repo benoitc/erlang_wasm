@@ -78,7 +78,7 @@ steps.
 | `snapshot_storage` | files | where workers keep images between restarts: `{Module, Opts}` for a `wasm_snapshot_storage` module, or `none` to keep nothing. Unset, image files in `snapshot_dir` | [Snapshots](snapshots.md#keep-images-in-a-storage-of-your-own) |
 | `snapshot_dir` | your user's cache | the directory image files are kept in. Unset, `images` under `filename:basedir(user_cache, "erlang_wasm")`, readable by nobody else | [Snapshots](snapshots.md#keep-images-across-restarts) |
 | `max_snapshot_bytes` | `infinity` | the memory all snapshot images keep, on the whole node | [Snapshots](snapshots.md) |
-| `max_snapshot_dir_bytes` | 512 MiB | the disk `snapshot_dir` may hold | [Snapshots](snapshots.md#keep-images-across-restarts) |
+| `max_snapshot_dir_bytes` | 512 MiB | the disk the snapshot directory may hold, the default one or the one `snapshot_dir` names | [Snapshots](snapshots.md#keep-images-across-restarts) |
 | `max_snapshot_stored_bytes` | 256 MiB | the largest image file the runtime reads, as stored | `wasm_snapshot_file` |
 | `max_snapshot_inflated_bytes` | 1 GiB | the largest image once decompressed | `wasm_snapshot_file` |
 | `max_snapshot_decode_depth` | 64 | how deeply nested a value in an image file may be | `wasm_snapshot_file` |

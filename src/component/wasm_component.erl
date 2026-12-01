@@ -2085,6 +2085,12 @@ live instance per process, destroyed from that same process: the worker runs one
 instance per request and destroys it in its runner, and the inline API instantiates
 and destroys in order in one process. Running two instances concurrently in one
 process and destroying one would free the other's handles; do not.
+
+The core modules stay loaded. Instantiating, or restoring an image, loads each
+core through the module cache, which keeps it for the calling process until
+that process exits, so the next instance the process builds finds the cores
+loaded instead of decoding them again. To keep them loaded across processes,
+call `hold/1` from one that lives as long as your server.
 """.
 -spec destroy(instance()) -> ok.
 destroy(Inst) ->

@@ -4,6 +4,12 @@
 
 ### Changes
 
+- **The component guide says how long core modules stay loaded.**
+  Destroying a component instance does not unload its core modules: they
+  stay loaded for the process that instantiated it until that process exits,
+  so the next instance finds them. `wasm_component:destroy/1` and the guide
+  say so, and point to `hold/1` for a server that instantiates in short-lived
+  processes.
 - **New: component images survive a restart.** A component image lived only
   in the node that captured it. It can now be saved to a file or kept in a
   snapshot storage, and a worker files one as it files a core image, so a

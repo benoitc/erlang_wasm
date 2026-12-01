@@ -476,6 +476,12 @@ instantiates the prepared component.
 
 - The process that instantiated a component instance owns it. Call it from
   that process, and call `destroy/1` there.
+- `destroy/1` frees the instance, not its core modules. The module cache
+  keeps each core it loaded for the process that instantiated it, until that
+  process exits, so the next instance the process builds finds them loaded. A
+  server that instantiates in short-lived processes keeps them loaded with
+  `hold/1`; see [Instantiate one component many
+  times](#instantiate-one-component-many-times).
 - Malformed input is a value, never a crash: a truncated or ill-typed component
   returns `{error, _}` from `instantiate`, and a bad argument or guest trap
   returns `{error, _}` from `call/4`. A bad argument is `bad_argument`, see

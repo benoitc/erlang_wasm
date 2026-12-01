@@ -2328,3 +2328,15 @@ section: documentation and comments, and P50's move of a block of
 intro P45 describes, `vsn` bumped. Then the tag and the GitHub release, and
 the Hex publish, which is the maintainer's. After the release, N11, and M1
 if Q50 says so, each in a pull request of its own.
+
+**Decided, 2026-12-01.** P45 to P51 are fixed before the release, in the
+pull request that carries this section: documentation and comments, and
+P50's move of the images-in-files block of `wasm_component`, with no line
+in it changed. Q48: the release is 0.17.0, with an Upgrading section. Q49:
+N11 is fixed after the release, in a pull request of its own. Q51: yes,
+`wasm_snapshot_storage_file` is supported, and `start-here.md` lists it.
+Q50 stays open.
+
+Fixing them added one thing the findings did not say: the testing page now
+says why a suite's peer needs `snapshot_storage => none`, with the two ways
+to give it, since that is the mistake #202's first full run made.

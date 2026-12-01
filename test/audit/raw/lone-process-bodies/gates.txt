@@ -1,0 +1,17 @@
+sqlite base   loading {'heap': 833026, 'private': 408, 'p50': 103, 'p99': 1827, 'over': 133} new {'heap': 318187, 'private': 2, 'p50': 99, 'p99': 139, 'over': 1}
+sqlite change loading {'heap': 318187, 'private': 26, 'p50': 100, 'p99': 131, 'over': 0} new {'heap': 318187, 'private': 2, 'p50': 99, 'p99': 132, 'over': 0}
+sqlite change loading {'heap': 318187, 'private': 26, 'p50': 101, 'p99': 131, 'over': 0} new {'heap': 318187, 'private': 2, 'p50': 100, 'p99': 132, 'over': 0}
+sqlite base   loading {'heap': 999631, 'private': 408, 'p50': 105, 'p99': 1834, 'over': 132} new {'heap': 318187, 'private': 2, 'p50': 102, 'p99': 131, 'over': 0}
+sqlite base   loading {'heap': 833026, 'private': 408, 'p50': 106, 'p99': 1817, 'over': 133} new {'heap': 318187, 'private': 2, 'p50': 102, 'p99': 144, 'over': 0}
+sqlite change loading {'heap': 318187, 'private': 26, 'p50': 103, 'p99': 134, 'over': 0} new {'heap': 318187, 'private': 2, 'p50': 102, 'p99': 152, 'over': 0}
+S1 change loading p99 131 (gate 174), over 0, heap 318187 (gate 397734): pass
+S1 change loading p99 131 (gate 174), over 0, heap 318187 (gate 397734): pass
+S1 change loading p99 134 (gate 174), over 0, heap 318187 (gate 397734): pass
+S2 new guest p99 change/base 0.950 (gate 1.05)
+redb null                  get      ab 1.003 ba 0.995   x 48.35  y 48.39
+redb null                  commit   ab 1.000 ba 0.997   x 2399.06  y 2398.61
+R1 R2 redb                 get      ab 1.009 ba 1.096   x 48.12  y 48.52
+R1 R2 redb                 commit   ab 1.004 ba 1.002   x 2391.03  y 2398.16
+qjs null                   median   ab 0.998 ba 0.992   x 9905.20  y 9895.15
+Q1 realbench qjs off       median   ab 0.983 ba 0.990   x 9995.45  y 9736.00
+done

@@ -111,13 +111,19 @@ module loaded there stays. A server that runs a component per request calls
 
 A module from the cache is also what lets processes share an instance's
 code. In a module with more than 256 functions, each function body is
-prepared the first time a process calls it, and each process keeps its own
-copy. When several processes call one instance, as a kernel's tasks or a
-component's threads do, and the module came from `wasm:load/1`, they publish
-what they prepare for each other instead, so the work is done once and kept
-once. The shared bodies stay in `persistent_term` until the module leaves
+prepared the first time a process calls it. When the module came from
+`wasm:load/1`, a process publishes what it prepared once it has prepared
+256 KiB of bodies, and every other instance of the module takes them instead
+of preparing them again: several processes calling one instance, as a
+kernel's tasks or a component's threads do, and also a single long-lived
+guest such as a database, whose copies would otherwise stay on its heap,
+copied by each garbage collection. A request that prepares less publishes
+what it prepared when its instance is destroyed, and a later destroy adds
+what the published bodies still lack, once that is past the same 256 KiB. The shared bodies stay in `persistent_term` until the module leaves
 the cache, so `persistent_term:info/0` counts them, with everything else held
-there.
+there. A process lets go of its own copy of a body once that function runs
+compiled in the instance; if a call interprets it again, it is prepared
+again.
 
 `wasm:compile/1` does not use the cache. Use it only for work you do once.
 It also takes the text format:

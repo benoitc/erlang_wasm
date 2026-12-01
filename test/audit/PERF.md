@@ -91,6 +91,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [Four rows of the price table had stopped measuring anything](#four-rows-of-the-price-table-had-stopped-measuring-anything)
 - [The bimodality, caught on a bigger guest: 183 major collections against one](#the-bimodality-caught-on-a-bigger-guest-183-major-collections-against-one)
 - [Where the words go: an 11-word record, rebuilt once per instruction](#where-the-words-go-an-11-word-record-rebuilt-once-per-instruction)
+- [Lowered bodies on the heap of a lone guest (2026-12-01)](#lowered-bodies-on-the-heap-of-a-lone-guest-2026-12-01)
 
 **Linear memory and shared pages**
 
@@ -12132,3 +12133,66 @@ counters, not a measured cause. The workload is a ready gate for a tier that
 grows its set: a fixed amount of work, runs within 1% of each other on a
 quiet machine, and an exact answer to compare. Cited by
 `docs/compiled-tier.md`.
+
+## Lowered bodies on the heap of a lone guest (2026-12-01)
+
+**What was wrong.** A process that is the only user of its instance, as a
+database guest is for the node's life, kept every function body it lowered
+on its own heap until the instance was destroyed, the bodies of functions
+the tier had since compiled included, and every collection copied them. Only
+a destroy, or a second process taking bodies from the same instance,
+published them as `persistent_term` literals. Reported from wasm_storage,
+whose SQLite guest answered one point select in 37 in 1.8 ms.
+
+**The change**, three commits: a process lets go of the bodies of the
+functions its instance's compiled code holds, the first time it caches its
+entry into that code; any process publishes what it lowered once past
+`?SHARED_IR_FLOOR_BYTES`, under the generation rules and cap, and every
+instance of the module looks in the generations; a destroy after the first
+one publishes what no set or generation holds as a new generation, past the
+same floor.
+
+**Method.** A Mac mini, Apple M5 Pro, OTP 29.1.3. Base `main` (`020b98a`),
+change `e7196df` (the same code as the branch rebased on `076376c`, which
+changed only CI and documentation), each from `git archive`. wasm_storage's
+harnesses from a copy of its working tree, with `wasm` from each build first
+on the path. A fresh VM per run, the order alternated, the 5-minute load
+below 8 at both ends; it stayed under 1.8. Gates written before measuring
+(`gates.py`). Raw files: `test/audit/raw/lone-process-bodies/`.
+
+**SQLite** (`wasm_sqlite_trace`: 100,000 rows loaded, the background tier
+waited for, 5000 point selects measured, 262,144-word heap floor), three runs
+per side, base, change, change, base, base, change:
+
+| guest | side | heap after a collection | private bodies | p50 | p99 | over 1 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| the guest that loaded the data | base | 833,026 to 999,631 words | 408 | 103 to 106 us | 1817 to 1834 us | 132 to 133 |
+| the guest that loaded the data | change | 318,187 words | 26 | 100 to 103 us | 131 to 134 us | 0 |
+| a new guest after that one closed | base | 318,187 words | 2 | 99 to 102 us | 131 to 144 us | 0 to 1 |
+| a new guest after that one closed | change | 318,187 words | 2 | 99 to 102 us | 132 to 152 us | 0 |
+
+S1, the loading guest on the change against 1.25 times the base's new guest
+(p99 at most 174 us, at most 2 selects over 1 ms, heap at most 397,734
+words): **passes** in all three runs. S2, the new guest's p99, change over
+base: **0.950**, gate at most 1.05. The guest that loaded the data now runs
+as a fresh one does: its heap is the floor, and of the 408 bodies it held
+privately 26 remain, the functions it still interprets.
+
+**Regressions**, a null set first, three pairs per ordering:
+
+| gate | null | change / base | base | change | rule |
+| --- | --- | --- | ---: | ---: | --- |
+| R1 redb get, `get_random_one_txn` | 1.003 / 0.995 | **1.009 / 1.096** | 48.12 us | 48.52 us | at most 1.03 |
+| R2 redb durable commit, `commit_1_put_immediate_3_calls` | 1.000 / 0.997 | **1.004 / 1.002** | 2391 us | 2398 us | at most 1.03 |
+| Q1 `realbench qjs off` | 0.998 / 0.992 | **0.983 / 0.990** | 9995 ms | 9736 ms | at most 1.03 |
+
+R2 and Q1 pass. **R1 fails as written in its second ordering**, and the pairs
+say where: two base runs of that ordering took 44.25 and 44.48 us, a mode no
+other run reached, while the change's six runs were 47.67 to 48.74 us, inside
+the null set's 47.69 to 48.81. In this harness the guest runs a unit compiled
+ahead of time, so the change has nearly nothing to let go of or publish
+there. A confirmation of R1 alone (`r1confirm.py`), with the same builds and
+rules, a null set and six pairs per ordering, gave null **1.000 / 1.011** and
+change **1.003 / 0.997** (49.00 against 48.99 us), and none of its 48 runs,
+base or change, fell under 46 us. The gate is not changed by it; both runs
+are recorded here.

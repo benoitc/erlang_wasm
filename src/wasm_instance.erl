@@ -37,6 +37,7 @@ Instantiation is only the first part. The banners are the map:
 | the start function | not here: `wasm` runs it, after `new/3` returns |
 | finding an export by name | `export_kind/2`, in `%%% exports` |
 | a body lowered on first call, kept per process, shared | `body_of/2`, in `%%% lowering` |
+| letting a body go once its function runs compiled | `drop_compiled/2`, in `%%% lowering` |
 | turning one body into IR | `ir/2`, in `%%% IR` |
 | the compiler's IR, and the compiled-code slot | `compiler_ir/2`, `code_slot/1`, in `%%% compiled code` |
 | a module seen as a compile sees it, with no instance | `compile_view/1`, in `%%% funcs` |
@@ -58,7 +59,7 @@ restore twice. The bounds are still checked, because they trap.
 -export([tag/2, default_value/1]).
 -export([mut/1, set_mut/2, memory/2, heap/1]).
 -export([root_view/1, mut_of/1, elems_of/1, release/1]).
--export([remember/1, id/1, lookup/1, body_of/2]).
+-export([remember/1, id/1, lookup/1, body_of/2, drop_compiled/2]).
 -export([identity/1, module_handle/1, code_slot/1, set_code_slot/2,
          compiler_ir/2]).
 -export([ask_compile/1, release_ask/1, executed/1]).
@@ -68,7 +69,8 @@ restore twice. The bounds are still checked, because they trap.
 -export([publish/2, unpublish/2, published/1]).
 -export([commit_inflight/0, refresh_inflight/0]).
 -export([get_extra/2, set_extra/3, on_destroy/2, run_cleanups/1]).
--export([note_entry/2, prep/1, shared_prep/1, unshared_ir/1]).
+-export([note_entry/2, prep/1, shared_prep/1, unshared_ir/1,
+         publish_generation/2]).
 -export([compile_view/1]).
 
 -define(DEFAULT_LIMITS, #{fuel => infinity, max_depth => 1024}).
@@ -749,17 +751,20 @@ Cached in this process's dictionary, which is where it has to be: a dictionary
 read is 9 ns and copies nothing, where reading the IR out of a table would copy
 the whole function body on every call.
 
-A body somebody already lowered and published is taken instead of lowered. An
-instance of a module the cache holds can be called from several processes, as
-a kernel's tasks or a component's threads do, and each would otherwise lower
-every body it reaches and keep its own copy on its heap, where every full
-collection copies it again. So once a second process takes a body from the
-instance, what they lower is published under generations of their own
-(`?SHARED_IR_GEN_KEY'): a `persistent_term' literal, which taking copies
-nothing and collecting skips. A process publishes once it has
-`?SHARED_IR_FLOOR_BYTES' of bodies, then only once it has as much again as it
-already published, and a module has at most `?SHARED_IR_GENERATIONS': a new
-key starts no node-wide scan, but erasing each one does, at eviction.
+A body somebody already lowered and published is taken instead of lowered. A
+process that keeps what it lowered keeps it on its heap, where every full
+collection copies it again: a guest that is the only user of its instance for
+the node's life, a database for example, and an instance of a module the
+cache holds called from several processes, as a kernel's tasks or a
+component's threads are, each with its own copy. So what a process lowers for
+an instance of a module the cache holds, not built to be captured, is
+published as it goes under generations (`?SHARED_IR_GEN_KEY`): a
+`persistent_term` literal, which taking copies nothing and collecting skips.
+A process publishes once it has `?SHARED_IR_FLOOR_BYTES` of bodies, then only
+once it has as much again as it already published, so a request that lowers
+less publishes nothing until its destroy; and a module has at most
+`?SHARED_IR_GENERATIONS`: a new key starts no node-wide scan, but erasing
+each one does, at eviction.
 """.
 -spec body_of(#fn{}, #inst{}) -> [term()].
 body_of(#fn{body = {lazy, Raw}, idx = Idx}, #inst{id = Id} = Inst) ->
@@ -773,13 +778,17 @@ body_of(#fn{body = {lazy, Raw}, idx = Idx}, #inst{id = Id} = Inst) ->
             put(Key, IR),
             %% Remembering which indices were lowered, so releasing an instance
             %% erases exactly those. Scanning the whole dictionary instead cost
-            %% more than instantiation did.
-            put({wasm_ir_keys, Id}, [Idx | ir_keys(Id)]),
+            %% more than instantiation did. A body `drop_compiled/2' let go of
+            %% is recorded already.
+            case get({wasm_ir_dropped, Id}) of
+                #{Idx := _} -> ok;
+                _ -> put({wasm_ir_keys, Id}, [Idx | ir_keys(Id)])
+            end,
             %% And noting the instance, so that a process which calls without
             %% instantiating still gets swept. A module's worth of lowered
             %% bodies is megabytes to leak otherwise.
             ok = note(Id, Inst#inst.store),
-            ok = case Shared andalso Lowered of
+            ok = case Lowered andalso publishable(Inst) of
                      true -> pend(Idx, IR, Inst);
                      false -> ok
                  end,
@@ -789,6 +798,12 @@ body_of(#fn{body = {lazy, Raw}, idx = Idx}, #inst{id = Id} = Inst) ->
     end;
 body_of(#fn{body = IR}, _Inst) ->
     IR.
+
+%% Whether what this process lowers for the instance may be published: an
+%% instance of the module the cache holds, not one built to be captured.
+publishable(#inst{shared_ir = undefined}) -> false;
+publishable(#inst{leases = L}) when L =/= undefined -> false;
+publishable(#inst{}) -> true.
 
 %% Whether two or more processes take bodies from this instance. Each counts
 %% itself on its first miss, which is the only time this touches the counter;
@@ -813,20 +828,21 @@ shared(#inst{version = V, id = Id}) ->
 %% element says whether this process lowered it itself.
 take(Raw, _Idx, #inst{shared_ir = undefined} = Inst, _Shared) ->
     {lower(Raw, Inst), true};
-take(Raw, Idx, Inst, Shared) ->
-    case published(Inst, Idx, Shared) of
+take(Raw, Idx, Inst, _Shared) ->
+    case published(Inst, Idx) of
         {ok, IR} -> {IR, false};
         error -> {lower(Raw, Inst), true}
     end.
 
 %% The destroy-time set first, then each generation in order, up to the first
 %% one nobody published yet: generations are taken in order, so none is
-%% published after an absent one, short of a publish racing an eviction.
-published(#inst{shared_ir = Key} = Inst, Idx, Shared) ->
+%% published after an absent one, short of a publish racing an eviction. Any
+%% instance of the module looks in the generations, whoever published them: a
+%% lone process publishes as it goes too.
+published(#inst{shared_ir = Key} = Inst, Idx) ->
     case persistent_term:get(Key, undefined) of
         #{Idx := IR} -> {ok, IR};
-        _ when Shared -> generation(Inst, Idx, 1);
-        _ -> error
+        _ -> generation(Inst, Idx, 1)
     end.
 
 generation(_Inst, _Idx, N) when N > ?SHARED_IR_GENERATIONS ->
@@ -868,14 +884,18 @@ pend(Idx, IR, #inst{id = Id} = Inst) ->
 seed(#inst{id = Id} = Inst, Except) ->
     lists:foldl(
       fun(I, #pend{bodies = Bs, bytes = B} = P) ->
-              case published(Inst, I, true) of
+              case published(Inst, I) of
                   {ok, Lit} ->
                       put({wasm_ir, Id, I}, Lit),
                       P;
                   error ->
-                      IR = get({wasm_ir, Id, I}),
-                      P#pend{bodies = [{I, IR} | Bs],
-                             bytes = B + erlang:external_size(IR)}
+                      case get({wasm_ir, Id, I}) of
+                          undefined ->
+                              P;
+                          IR ->
+                              P#pend{bodies = [{I, IR} | Bs],
+                                     bytes = B + erlang:external_size(IR)}
+                      end
               end
       end, #pend{}, [I || I <- ir_keys(Id), I =/= Except]).
 
@@ -908,7 +928,7 @@ publish_bodies(#pend{bodies = Bs0} = P, #inst{id = Id} = Inst) ->
 
 %% A body somebody published since this process lowered it.
 taken(Inst, Id, I) ->
-    case published(Inst, I, true) of
+    case published(Inst, I) of
         {ok, Lit} -> put({wasm_ir, Id, I}, Lit), true;
         error -> false
     end.
@@ -937,6 +957,45 @@ adopt(#inst{id = Id, shared_ir = ?SHARED_IR_KEY(Hash, Fuse)}, N, Bs, P) ->
             G = persistent_term:get(Key),
             _ = [put({wasm_ir, Id, I}, maps:get(I, G)) || {I, _} <- Bs],
             P
+    end.
+
+-doc """
+Let go of the bodies this process lowered for functions that now run compiled
+in this instance.
+
+`wasm_jit` calls it the first time this process caches its entry into the
+instance's compiled code, once per process and slot. From then on those
+functions run as generated code and their lowered bodies are only weight: on a
+long-lived guest that is the only user of its instance, they stay on its heap
+and every collection copies them. A function that runs interpreted again, as
+when a compiled entry answers `{error, _}` and the call falls back, misses here
+and is lowered again, so this costs speed in that rare case and never
+correctness. The record of what ran, `executed/1`, is kept, and so is what this
+process has not published yet, less the bodies it let go of.
+""".
+-spec drop_compiled(#inst{}, [non_neg_integer()]) -> ok.
+drop_compiled(#inst{id = Id}, Idxs) ->
+    case [I || I <- Idxs, erase({wasm_ir, Id, I}) =/= undefined] of
+        [] ->
+            ok;
+        Gone ->
+            Was = case get({wasm_ir_dropped, Id}) of
+                      undefined -> #{};
+                      D -> D
+                  end,
+            put({wasm_ir_dropped, Id}, maps:merge(Was, maps:from_keys(Gone, []))),
+            case get({wasm_ir_pend, Id}) of
+                #pend{bodies = [_ | _] = Bs} = P ->
+                    Set = maps:from_keys(Gone, []),
+                    Keep = [B || {I, _} = B <- Bs, not is_map_key(I, Set)],
+                    _ = put({wasm_ir_pend, Id},
+                            P#pend{bodies = Keep,
+                                   bytes = lists:sum([erlang:external_size(IR)
+                                                      || {_, IR} <- Keep])}),
+                    ok;
+                _ ->
+                    ok
+            end
     end.
 
 %% Lowering reads the fusion decision from the process dictionary, and nested
@@ -2094,49 +2153,92 @@ forget(Id) ->
     forget_ir(Id).
 
 -doc """
-What this instance lowered, for `wasm:destroy/1` to publish before the release
-erases it: `{Key, #{Idx => IR}}`, or `none`.
+What this instance lowered and nobody published yet, for `wasm:destroy/1` to
+publish before the release erases it: `{Key, #{Idx => IR}}` for the first
+set, `{generation, #{Idx => IR}}` for a later one, or `none`.
 
-Once per module, fuse setting and node: a key already there means somebody
-published, and replacing it would start the global scan a new key does not.
-So what a later instance reaches beyond the first set is lowered per
-instance, as it always was. The first set is the one a request reaches, and
-it is stable from one request to the next.
+The first set is published once per module, fuse setting and node: a key
+already there means somebody published, and replacing it would start the
+global scan a new key does not. It is the one a request reaches, and it is
+stable from one request to the next. What a later instance reaches beyond it
+becomes a generation of its own, once it is past `?SHARED_IR_FLOOR_BYTES`,
+which `publish_generation/2` publishes; under the floor it stays this
+process's, as it always did.
 
 Not from an instance built to be captured. That one ran initialisation, not a
 request, and publishing what it lowered would take the slot the request's set
 belongs in: a worker destroys its capture instance before its first request.
 
-Nor from an instance that more than one process took bodies from. What they
-lowered is in its generations already, and this set stays what one request
-reaches.
+An instance that more than one process took bodies from adds no first set:
+what they lowered is in its generations, and that set stays what one request
+reaches. Never a body a set or a generation holds already, which this process
+may have published itself as it went, nor one it let go of.
 """.
 -spec unshared_ir(#inst{}) ->
-          none | {{wasm_ir_shared, binary(), term()}, map()}.
+          none | {{wasm_ir_shared, binary(), term()}, map()}
+          | {generation, map()}.
 unshared_ir(#inst{shared_ir = undefined}) ->
     none;
 unshared_ir(#inst{leases = L}) when L =/= undefined ->
     none;
-unshared_ir(#inst{shared_ir = Key, id = Id, version = V}) ->
-    %% A shared instance's bodies are in its generations already, and the
-    %% destroy-time set stays what one request reaches.
-    case atomics:get(V, ?IX_TAKERS) >= 2 orelse ir_keys(Id) of
-        true -> none;
-        [] -> none;
-        Idxs ->
+unshared_ir(#inst{shared_ir = Key, id = Id, version = V} = Inst) ->
+    %% What this process holds that no set or generation has yet: not a body
+    %% it let go of, nor one it took or published itself as it went.
+    Missing = [{I, IR} || I <- lists:usort(ir_keys(Id)),
+                          IR <- [get({wasm_ir, Id, I})],
+                          IR =/= undefined,
+                          published(Inst, I) =:= error],
+    Shared = atomics:get(V, ?IX_TAKERS) >= 2,
+    case Missing of
+        [] ->
+            none;
+        _ when not Shared ->
             case persistent_term:get(Key, undefined) of
+                undefined -> {Key, maps:from_list(Missing)};
+                _Published -> later(Missing)
+            end;
+        _ ->
+            later(Missing)
+    end.
+
+%% After the first set, what a destroy adds is a generation, and only past the
+%% floor, as a process publishing as it goes does: many short requests each
+%% reaching a few more bodies would otherwise use the module's generations up
+%% on crumbs.
+later(Missing) ->
+    case lists:sum([erlang:external_size(IR) || {_, IR} <- Missing])
+             >= ?SHARED_IR_FLOOR_BYTES of
+        true -> {generation, maps:from_list(Missing)};
+        false -> none
+    end.
+
+-doc """
+Publish what `unshared_ir/1` answered as a generation, from the destroying
+process: the next free one, under the cap, taken back if the module was
+evicted meanwhile, as a process publishing as it goes does.
+""".
+-spec publish_generation(#inst{}, map()) -> ok.
+publish_generation(#inst{shared_ir = ?SHARED_IR_KEY(Hash, Fuse)} = Inst, Batch) ->
+    try claim(Inst, 1, Batch) of
+        stop ->
+            ok;
+        N ->
+            case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
                 undefined ->
-                    {Key, maps:from_list([{I, get({wasm_ir, Id, I})}
-                                          || I <- Idxs])};
-                _Published ->
-                    none
+                    _ = persistent_term:erase(?SHARED_IR_GEN_KEY(Hash, Fuse, N)),
+                    ok;
+                _ ->
+                    ok
             end
+    catch
+        _:_ -> ok
     end.
 
 forget_ir(Id) ->
     _ = [erase({wasm_ir, Id, Idx}) || Idx <- ir_keys(Id)],
     erase({wasm_ir_keys, Id}),
     erase({wasm_ir_pend, Id}),
+    erase({wasm_ir_dropped, Id}),
     ok.
 
 -doc """

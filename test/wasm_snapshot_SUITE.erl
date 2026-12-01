@@ -16,6 +16,7 @@ testing the artifact rather than the mechanism.
 
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("kernel/include/file.hrl").
 -include("wasm.hrl").
 -include("wasm_snapshot_budget.hrl").
 -include("wasm_exec.hrl").
@@ -73,6 +74,9 @@ all() ->
      a_zeroed_gap_between_runs_stays_zero,
      a_global_holding_a_host_term_refuses_the_capture,
      an_image_survives_a_file,
+     an_image_file_is_its_owners_alone,
+     an_image_survives_its_own_bytes,
+     two_nodes_saving_one_path_never_share_a_temporary,
      a_corrupt_image_is_refused,
      a_truncated_image_is_refused,
      an_image_for_another_module_is_refused,
@@ -92,7 +96,16 @@ all() ->
      a_set_cap_is_the_one_reported,
      a_cap_that_is_not_a_size_falls_back,
      a_raised_cap_takes_effect_at_the_next_store,
-     a_lowered_cap_does_not_shrink_the_directory].
+     a_lowered_cap_does_not_shrink_the_directory,
+     an_image_goes_to_the_storage_the_setting_names,
+     a_deleted_key_is_a_miss,
+     none_keeps_nothing,
+     a_malformed_storage_setting_falls_back_with_one_warning,
+     a_storage_that_raises_is_a_miss_and_said_once,
+     the_suites_keep_nothing,
+     the_default_directory_is_private,
+     a_default_directory_others_can_read_is_refused,
+     an_image_in_a_directory_you_name_is_private].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -1143,6 +1156,84 @@ a_global_holding_a_host_term_refuses_the_capture(_Config) ->
 image_file(Config) ->
     filename:join(?config(priv_dir, Config), "image.img").
 
+%% An image can hold what the guest read while it initialised, so only this
+%% node's user may read the file. Fail-first: the file took the umask's mode,
+%% readable by everyone under the usual 022.
+an_image_file_is_its_owners_alone(Config) ->
+    Path = image_file(Config),
+    Handle = fixture(reactor),
+    Init = init(Handle, #{}),
+    {ok, Image} = wasm:snapshot(Init, #{}),
+    ok = wasm:save_snapshot(Image, Path),
+    {ok, #file_info{mode = Mode}} = file:read_file_info(Path),
+    ?assertEqual(8#600, Mode band 8#777),
+    ok = wasm:release(Image),
+    ok = wasm:destroy(Init).
+
+%% The bytes a storage of one's own keeps: what `encode_snapshot/1' gives,
+%% `decode_snapshot/2' takes back for the module the caller names, as a file
+%% would be; another module's handle is refused by name. Fail-first: neither
+%% function existed.
+an_image_survives_its_own_bytes(_Config) ->
+    Handle = fixture(reactor),
+    Init = init(Handle, #{}),
+    {ok, Image} = wasm:snapshot(Init, #{version => ~"v1"}),
+    Live = wasm:call(Init, ~"handle", []),
+    {ok, Bin} = wasm:encode_snapshot(Image),
+    ok = wasm:release(Image),
+    ok = wasm:destroy(Init),
+    {ok, Read} = wasm:decode_snapshot(Bin, Handle),
+    ?assertEqual(~"v1", maps:get(version, wasm:snapshot_info(Read))),
+    Opts = #{snapshotable => true, snapshot_hooks => #{}},
+    {ok, R} = wasm:restore(Read, #{}, Opts),
+    ?assertEqual(Live, wasm:call(R, ~"handle", [])),
+    ok = wasm:destroy(R),
+    ok = wasm:release(Read),
+    ?assertMatch({error, #{kind := snapshot_wrong_module}},
+                 wasm:decode_snapshot(Bin, fixture(started))),
+    ?assertMatch({error, _}, wasm:decode_snapshot(<<"not an image">>, Handle)).
+
+%% Two nodes keeping images in one directory, as two releases sharing the
+%% default one do, save to the same path at the same time, many times: every
+%% save lands, what is left is a whole image, and no temporary is left behind.
+%% This passed before the exclusive writer too: two fresh nodes draw
+%% `unique_integer/1' from different offsets, so the old names rarely met. The
+%% case that shows a taken name is never written into is
+%% `wasm_file_cache_SUITE:a_temporary_another_writer_holds_is_never_written'.
+two_nodes_saving_one_path_never_share_a_temporary(Config) ->
+    Dir = filename:join(?config(priv_dir, Config), "shared"),
+    ok = filelib:ensure_path(Dir),
+    Path = filename:join(Dir, "image.img"),
+    Peers = [begin
+                 {ok, P, _} = peer:start_link(
+                                #{connection => standard_io,
+                                  args => ["-pa" | code:get_path()]}),
+                 P
+             end || _ <- [1, 2]],
+    try
+        Self = self(),
+        [spawn_link(fun() ->
+                            Self ! {saved, P, peer:call(P, ?MODULE, save_many,
+                                                        [Path, 300], 120000)}
+                    end) || P <- Peers],
+        Failed = [receive {saved, P, F} -> F after 150000 -> ct:fail(slow) end
+                  || P <- Peers],
+        ?assertEqual([[], []], Failed),
+        ?assertMatch({ok, _}, wasm:load_snapshot(Path, fixture(reactor))),
+        ?assertEqual([], filelib:wildcard(filename:join(Dir, "*.tmp")))
+    after
+        [peer:stop(P) || P <- Peers]
+    end.
+
+%% In a peer: capture the reactor's image, then save it `N' times to `Path',
+%% answering every save that did not answer `ok'.
+save_many(Path, N) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    Init = init(fixture(reactor), #{}),
+    {ok, Image} = wasm:snapshot(Init, #{}),
+    [R || R <- [wasm:save_snapshot(Image, Path) || _ <- lists:seq(1, N)],
+          R =/= ok].
+
 %% The whole point, in one case: capture here, restore from a file, and get
 %% what the live image gave. Twice, because an image read once must serve every
 %% request after it.
@@ -1376,14 +1467,27 @@ written_to(_Config, Path) ->
 
 %%% ------------------------------------------------ the directory is bounded ---
 
+%% Files in `Dir', capped at `Max'. The suite runs with no storage
+%% (`test/sys.config'), so the case names the file storage itself and puts
+%% back what was there.
 with_store(Dir, Max, F) ->
     ok = filelib:ensure_path(Dir),
-    application:set_env(wasm, snapshot_dir, Dir),
-    application:set_env(wasm, max_snapshot_dir_bytes, Max),
+    with_env(snapshot_storage, {wasm_snapshot_storage_file, #{}}, fun() ->
+        with_env(snapshot_dir, Dir, fun() ->
+            with_env(max_snapshot_dir_bytes, Max, F)
+        end)
+    end).
+
+%% `F' with one setting changed, and the setting as it was afterwards.
+with_env(Key, Value, F) ->
+    Old = application:get_env(wasm, Key),
+    ok = application:set_env(wasm, Key, Value),
     try F()
     after
-        application:unset_env(wasm, snapshot_dir),
-        application:unset_env(wasm, max_snapshot_dir_bytes)
+        case Old of
+            {ok, V} -> application:set_env(wasm, Key, V);
+            undefined -> application:unset_env(wasm, Key)
+        end
     end.
 
 images(Dir) -> filelib:wildcard(filename:join(Dir, "*.img")).
@@ -1512,6 +1616,194 @@ a_lowered_cap_does_not_shrink_the_directory(Config) ->
         ok = wasm_snapshot_store:purge(),
         ?assertEqual([], images(Dir))
     end).
+
+%%% ------------------------------------------------------------ the storage ---
+%%
+%% The store files through the `snapshot_storage' setting. The cases above use
+%% the default, files in `snapshot_dir'; these name the storage.
+
+with_storage(Storage, F) ->
+    with_env(snapshot_storage, Storage, F).
+
+%% The key `file_one/2' files under.
+key_for(Handle, Key) ->
+    wasm_snapshot_store:key(hash_of(Handle), ~"v1", Key,
+                            wasm_snapshot_file:image_abi()).
+
+%% A backend of your own is called with its options, and what it answers is
+%% what a lookup reads back, checked against the module before it is used.
+an_image_goes_to_the_storage_the_setting_names(_Config) ->
+    Handle = fixture(reactor),
+    T = recording_image_store:new(),
+    with_storage({recording_image_store, #{table => T}}, fun() ->
+        Key = key_for(Handle, ~"s"),
+        ?assertEqual(miss, wasm_snapshot_store:lookup(Key, Handle)),
+        file_one(Handle, ~"s"),
+        ?assertEqual([Key], recording_image_store:images(T)),
+        {ok, Image} = wasm_snapshot_store:lookup(Key, Handle),
+        ?assertEqual(Handle, wasm_snapshot:module_of(Image)),
+        ok = wasm:release(Image),
+        ?assertMatch([{get, miss}, {put, ok}, {get, {ok, _}}],
+                     recording_image_store:calls(T))
+    end).
+
+%% `delete/1' forgets one key and leaves the others, in a backend of your own
+%% and in files.
+a_deleted_key_is_a_miss(Config) ->
+    Handle = fixture(reactor),
+    Gone = key_for(Handle, ~"gone"),
+    Kept = key_for(Handle, ~"kept"),
+    Check = fun() ->
+                file_one(Handle, ~"gone"),
+                file_one(Handle, ~"kept"),
+                ok = wasm_snapshot_store:delete(Gone),
+                ?assertEqual(miss, wasm_snapshot_store:lookup(Gone, Handle)),
+                {ok, Image} = wasm_snapshot_store:lookup(Kept, Handle),
+                ok = wasm:release(Image)
+            end,
+    T = recording_image_store:new(),
+    with_storage({recording_image_store, #{table => T}}, Check),
+    ?assertEqual([Kept], recording_image_store:images(T)),
+    Dir = filename:join(?config(priv_dir, Config), "deleted"),
+    with_store(Dir, 1 bsl 40, Check),
+    ?assertMatch([_], images(Dir)).
+
+%% `none' keeps nothing, even with a directory named.
+none_keeps_nothing(Config) ->
+    Dir = filename:join(?config(priv_dir, Config), "none"),
+    Handle = fixture(reactor),
+    with_store(Dir, 1 bsl 40, fun() ->
+        with_storage(none, fun() ->
+            file_one(Handle, ~"n"),
+            ?assertEqual([], images(Dir)),
+            ?assertEqual(miss, wasm_snapshot_store:lookup(key_for(Handle, ~"n"),
+                                                          Handle))
+        end)
+    end).
+
+%% A setting of another shape answers the default, files in `snapshot_dir',
+%% and is said once rather than at every store. The value is the case's own,
+%% since each distinct one is said once per node.
+a_malformed_storage_setting_falls_back_with_one_warning(Config) ->
+    Dir = filename:join(?config(priv_dir, Config), "malformed"),
+    Handle = fixture(reactor),
+    Bad = {erlang:unique_integer([positive]), files},
+    Said = listening(fun() ->
+        with_store(Dir, 1 bsl 40, fun() ->
+            with_storage(Bad, fun() ->
+                ?assertEqual({wasm_snapshot_storage_file, #{}},
+                             wasm_snapshot_store:storage()),
+                [file_one(Handle, K) || K <- [~"m1", ~"m2"]]
+            end)
+        end)
+    end),
+    ?assertEqual(2, length(images(Dir))),
+    ?assertMatch([_],
+                 [L || L <- Said, binary:match(L, ~"setting") =/= nomatch]).
+
+%% A backend that raises is a miss, a store that answers `ok' anyway, and one
+%% line per callback however many calls fail.
+a_storage_that_raises_is_a_miss_and_said_once(_Config) ->
+    Handle = fixture(reactor),
+    T = recording_image_store:new(),
+    Said = listening(fun() ->
+        with_storage({recording_image_store, #{table => T, raise => true}},
+                     fun() ->
+            [file_one(Handle, K) || K <- [~"r1", ~"r2"]],
+            [?assertEqual(miss, wasm_snapshot_store:lookup(key_for(Handle, K),
+                                                           Handle))
+             || K <- [~"r1", ~"r2"]],
+            ok = wasm_snapshot_store:delete(key_for(Handle, ~"r1")),
+            ok = wasm_snapshot_store:purge()
+        end)
+    end),
+    ?assertEqual([], recording_image_store:calls(T)),
+    Raised = [L || L <- Said, binary:match(L, ~"storage_down") =/= nomatch],
+    ?assertEqual(4, length(Raised)).
+
+%%% ------------------------------------------------- the default directory ---
+%%
+%% With nothing set, images are files in this user's cache. Each case runs in
+%% an emulator of its own whose cache is under the case's directory, so that
+%% the default is the one in force and nothing reaches a real cache.
+
+%% `test/sys.config' turns storage off for every suite. Without it, any case
+%% that starts a worker would file its image in the cache of whoever runs it.
+the_suites_keep_nothing(_Config) ->
+    ?assertEqual(none, wasm_snapshot_store:storage()).
+
+%% Made where nobody else can read it, each file its owner's alone, and read
+%% back by the next lookup.
+the_default_directory_is_private(Config) ->
+    Home = filename:join(?config(priv_dir, Config), "home-private"),
+    {Dir, DirMode, FileModes, Found} =
+        fresh_vm:call(Home, ?MODULE, file_by_default, [none]),
+    ?assert(lists:prefix(Home, Dir)),
+    ?assertEqual(8#700, DirMode),
+    ?assertEqual([8#600], FileModes),
+    ?assertEqual(found, Found).
+
+%% A default directory that already exists and that others can read or write
+%% is not used: nothing is written there and every lookup misses.
+a_default_directory_others_can_read_is_refused(Config) ->
+    [begin
+         Home = filename:join(?config(priv_dir, Config),
+                              "home-" ++ integer_to_list(Mode, 8)),
+         {Dir, DirMode, FileModes, Found} =
+             fresh_vm:call(Home, ?MODULE, file_by_default, [Mode]),
+         ?assert(lists:prefix(Home, Dir)),
+         ?assertEqual({Mode, [], miss}, {DirMode, FileModes, Found})
+     end || Mode <- [8#755, 8#777]].
+
+%% A directory you name may be readable by others, as the code cache's may,
+%% but each image in it is still its owner's alone.
+an_image_in_a_directory_you_name_is_private(Config) ->
+    Dir = filename:join(?config(priv_dir, Config), "named"),
+    ok = filelib:ensure_path(Dir),
+    ok = file:change_mode(Dir, 8#755),
+    with_store(Dir, 1 bsl 40, fun() -> file_one(fixture(reactor), ~"o") end),
+    ?assertEqual([8#600], [mode(F) || F <- images(Dir)]).
+
+%% In the emulator `fresh_vm' started: make the default directory first with
+%% `Mode' unless it is `none', file one image with nothing set, and say where
+%% it went, the modes of the directory and of each file in it, and whether a
+%% lookup reads it back.
+file_by_default(Mode) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    Dir = wasm_snapshot_store:dir(),
+    case Mode of
+        none -> ok;
+        _ -> ok = filelib:ensure_path(Dir), ok = file:change_mode(Dir, Mode)
+    end,
+    Handle = fixture(reactor),
+    file_one(Handle, ~"default"),
+    Found = case wasm_snapshot_store:lookup(key_for(Handle, ~"default"),
+                                            Handle) of
+                {ok, Image} -> ok = wasm:release(Image), found;
+                miss -> miss
+            end,
+    {Dir, mode(Dir), [mode(F) || F <- images(Dir)], Found}.
+
+mode(Path) ->
+    {ok, #file_info{mode = M}} = file:read_file_info(Path),
+    M band 8#777.
+
+%% What `F' had logged, as lines, through a handler of this suite's.
+listening(F) ->
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{to => self()}}),
+    try F() after logger:remove_handler(?MODULE) end,
+    said([]).
+
+said(Acc) ->
+    receive {said, Line} -> said([Line | Acc])
+    after 0 -> lists:reverse(Acc)
+    end.
+
+log(#{msg := {Format, Args}}, #{config := #{to := Pid}})
+  when is_list(Format), is_list(Args) ->
+    Pid ! {said, iolist_to_binary(io_lib:format(Format, Args))};
+log(_Event, _Handler) ->
+    ok.
 
 %% An image is decoded with `binary_to_existing_atom/2`, which is right: a file
 %% must not be able to mint an atom. But "existing" is a property of the

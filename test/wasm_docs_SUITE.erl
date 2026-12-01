@@ -529,7 +529,10 @@ scratch(Name) ->
 %%% ------------------------------------------------------------- running ---
 
 %% One peer node per page, working directory at the repository root, the
-%% application started, and one evaluator for the whole page.
+%% application started, and one evaluator for the whole page. A peer reads no
+%% `test/sys.config', so it is told to keep no snapshot images: the examples
+%% start CPython and QuickJS workers, which would otherwise file their images
+%% in the cache of whoever runs the suite.
 run_page(Root, Page, Blocks) ->
     Runs = [B || B <- Blocks, runs(B)],
     %% Block by block: a page whose reactor example has no fixture here still
@@ -556,6 +559,8 @@ run_blocks(Root, Page, Runs) ->
                                       args => Paths}),
     try
         ok = peer:call(Peer, file, set_cwd, [Root]),
+        ok = peer:call(Peer, application, set_env,
+                       [wasm, snapshot_storage, none]),
         {ok, _} = peer:call(Peer, application, ensure_all_started, [wasm]),
         Eval = peer:call(Peer, wasm_docs_eval, start, []),
         Fails = run_each(Peer, Eval, Page, Runs, []),

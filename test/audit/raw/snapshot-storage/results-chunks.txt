@@ -1,0 +1,16 @@
+# start 13:22  up 5 days, 21:26, 4 users, load averages: 0.96 0.85 0.95
+# primed /Users/benoitc/bench-storage/images-main 2 images
+# primed /Users/benoitc/Library/Caches/erlang_wasm/images 3 images
+# N0 13:23  up 5 days, 21:26, 4 users, load averages: 0.96 0.85 0.95
+N0   py_reactor   first  ab 1.003 ba 1.022   x 744.2 ms  y 757.0 ms
+N0   py_reactor   second ab 1.000 ba 0.999   x 11.3 ms  y 11.3 ms
+# G1 13:23  up 5 days, 21:26, 4 users, load averages: 2.50 1.21 1.08
+G1   py_reactor   first  ab 1.002 ba 1.026   x 752.4 ms  y 762.7 ms
+G1   py_reactor   second ab 1.424 ba 1.463   x 11.3 ms  y 16.2 ms
+# G2 13:23  up 5 days, 21:26, 4 users, load averages: 2.33 1.27 1.10
+G2   qjs_reactor  first  ab 1.005 ba 1.001   x 152.2 ms  y 152.8 ms
+G2   qjs_reactor  second ab 0.978 ba 0.989   x 0.7 ms  y 0.7 ms
+R1 base digest real_us 10993 empty_us 10829
+R1 change digest real_us 16108 empty_us 11008
+# end 13:23  up 5 days, 21:27, 4 users, load averages: 2.28 1.29 1.11
+done

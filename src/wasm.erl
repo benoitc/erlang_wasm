@@ -34,7 +34,7 @@ are in this order in the file.
 | globals, exports and pins | keeping a reference alive outside the runtime | `pin/2`, `release/2`, `release_all/1` |
 | destroy | releasing an instance's claims | `destroy/1`, `do_destroy/1`, `share_ir/1` |
 | snapshots | capturing and restoring an image, and holding one | `snapshot/1`, `snapshot/2`, `restore/3`, `acquire/1`, `release/1`, `snapshot_info/1` |
-| snapshot files | images on disk | `save_snapshot/2`, `load_snapshot/2` |
+| snapshot files | images on disk, or as bytes for a storage of yours | `save_snapshot/2`, `load_snapshot/2`, `encode_snapshot/1`, `decode_snapshot/2` |
 | compiled code ahead of time | a unit file built now and loaded at boot | `precompile/2`, `preload/1`, `preload_app/1` |
 | extern and export types | an export in the form another module imports | `extern/2` |
 | extern and export types | a function export's type, without instantiating | `func_type_of/2`, `func_types_of/1` |
@@ -89,6 +89,7 @@ as an atom for the module bytes, raises as any Erlang function does;
 -export([pin/2, release/2, release_all/1]).
 -export([snapshot/1, snapshot/2, restore/3, snapshot_info/1]).
 -export([save_snapshot/2, load_snapshot/2]).
+-export([encode_snapshot/1, decode_snapshot/2]).
 -export([precompile/2, preload/1, preload_app/1]).
 -export([acquire/1, release/1]).
 -export([read_memory/3, write_memory/3, memory_size/1]).
@@ -1268,10 +1269,11 @@ Write an image to a file, so a later node need not run `init()` again.
 ok = wasm:save_snapshot(Image, "/var/cache/wasm/py.img").
 ```
 
-Written to a temporary name and renamed, so a reader never sees a half-written
-file. That is BEAM-crash durability and not host-crash durability: there is no
-`fsync`, and a machine that loses power mid-write leaves no file, which is a
-miss.
+Written to a temporary file created for this write alone and renamed, so a
+reader never sees a half-written file, and readable by this node's user only
+(mode `0600`), since an image holds what the guest read. That is BEAM-crash
+durability and not host-crash durability: there is no `fsync`, and a machine
+that loses power mid-write leaves no file, which is a miss.
 
 **The directory is as trusted as your release.** The same words
 `wasm_code_cache` uses, and here they carry more weight: an image is not code
@@ -1282,11 +1284,35 @@ containment rather than authentication.
 """.
 -spec save_snapshot(snapshot(), file:filename_all()) -> ok | {error, wasm_error:error()}.
 save_snapshot(Snapshot, Path) ->
-    Parts = wasm_snapshot:to_parts(Snapshot),
-    case save_encode(Parts) of
+    case encode_snapshot(Snapshot) of
         {error, _} = E -> E;
         {ok, Bin}      -> save_write(Bin, Path)
     end.
+
+-doc """
+The bytes `save_snapshot/2` would write, for a storage of your own.
+
+```erlang
+{ok, Bin} = wasm:encode_snapshot(Image),
+{ok, Image2} = wasm:decode_snapshot(Bin, Handle).
+```
+
+Checked as a save is, on the ceilings and representability rules a load
+enforces, so the runtime never hands out bytes it would then refuse to read.
+""".
+-spec encode_snapshot(snapshot()) ->
+          {ok, binary()} | {error, wasm_error:error()}.
+encode_snapshot(Snapshot) ->
+    save_encode(wasm_snapshot:to_parts(Snapshot)).
+
+-doc """
+An image from the bytes `encode_snapshot/1` gave, for a module the caller
+names, checked as `load_snapshot/2` checks a file.
+""".
+-spec decode_snapshot(binary(), module_()) ->
+          {ok, snapshot()} | {error, wasm_error:error()}.
+decode_snapshot(Bin, Handle) when is_binary(Bin) ->
+    with_module(Handle, fun(_H, M) -> from_file(Bin, Handle, M) end).
 
 %% Validate before writing, on the same ceilings and the same representability
 %% rules `load_snapshot/2' enforces, so the runtime never files an image it
@@ -1302,19 +1328,14 @@ save_encode(Parts) ->
     end.
 
 save_write(Bin, Path) ->
-    Tmp = [Path, ".", integer_to_list(erlang:unique_integer([positive])), ".tmp"],
-    case file:write_file(Tmp, Bin) of
+    case wasm_file_cache:write_atomic(Path, Bin) of
         ok ->
-            case file:rename(Tmp, Path) of
-                ok -> ok;
-                {error, Why} ->
-                    _ = file:delete(Tmp),
-                    {error, err(invalid, snapshot_not_written,
-                                ~"the image could not be renamed into place",
-                                #{reason => Why})}
-            end;
-        {error, Why} ->
-            _ = file:delete(Tmp),
+            ok;
+        {error, {rename, Why}} ->
+            {error, err(invalid, snapshot_not_written,
+                        ~"the image could not be renamed into place",
+                        #{reason => Why})};
+        {error, {write, Why}} ->
             {error, err(invalid, snapshot_not_written,
                         ~"the image could not be written", #{reason => Why})}
     end.
@@ -1345,7 +1366,7 @@ load_snapshot(Path, Handle) ->
             {error, err(invalid, snapshot_not_read, ~"the image could not be read",
                         #{reason => Why})};
         {ok, Bin} ->
-            with_module(Handle, fun(_H, M) -> from_file(Bin, Handle, M) end)
+            decode_snapshot(Bin, Handle)
     end.
 
 from_file(Bin, Handle, M) ->

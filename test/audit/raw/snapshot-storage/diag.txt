@@ -1,0 +1,9 @@
+# start 13:02  up 5 days, 21:06, 4 users, load averages: 2.22 1.57 1.28
+# D1 13:04  up 5 days, 21:07, 4 users, load averages: 1.87 1.58 1.30
+D1   py_reactor   first  ab 1.016 ba 0.983   x 714.3 ms  y 714.4 ms
+D1   py_reactor   second ab 1.008 ba 0.996   x 11.1 ms  y 11.1 ms
+# D2 13:04  up 5 days, 21:07, 4 users, load averages: 1.64 1.54 1.30
+D2   py_reactor   first  ab 0.987 ba 1.025   x 714.7 ms  y 714.6 ms
+D2   py_reactor   second ab 3.037 ba 3.073   x 11.1 ms  y 33.9 ms
+# end 13:04  up 5 days, 21:08, 4 users, load averages: 1.60 1.54 1.30
+done

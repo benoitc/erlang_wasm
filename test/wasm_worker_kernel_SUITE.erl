@@ -36,6 +36,10 @@ all() ->
      a_runner_heap_floor_is_resolved_and_reported,
      the_shipped_defaults_follow_the_tier,
      stopping_the_reaper_stops_its_journal_writers,
+     the_cpython_key_follows_its_library,
+     a_cpython_library_it_cannot_read_gives_no_key,
+     a_cpython_artifact_that_fails_leaves_nothing_behind,
+     a_second_vm_starts_from_the_first_ones_file,
      {group, typed}, {group, command}, {group, script_v1},
      {group, script_v1_channel}, {group, reactor}, {group, reactor_ahead},
      {group, wrappers}, {group, pool}, {group, reactor_pooled},
@@ -126,6 +130,8 @@ snapshot_cases() ->
      a_validate_that_refuses_fails_the_start,
      a_worker_starts_from_a_filed_image,
      a_worker_ignores_an_image_it_cannot_read,
+     a_worker_starts_from_the_storage_it_is_given,
+     a_storage_that_raises_never_fails_a_worker,
      a_runner_gets_the_heap_floor_it_was_given,
      an_unset_floor_leaves_the_runner_the_system_default,
      a_floor_with_no_room_under_the_ceiling_still_answers,
@@ -150,6 +156,15 @@ init_per_testcase(a_runner_heap_floor_is_resolved_and_reported, Config) ->
     Config;
 init_per_testcase(the_shipped_defaults_follow_the_tier, Config) ->
     Config;
+init_per_testcase(the_cpython_key_follows_its_library, Config) ->
+    Config;
+init_per_testcase(a_cpython_library_it_cannot_read_gives_no_key, Config) ->
+    Config;
+init_per_testcase(a_cpython_artifact_that_fails_leaves_nothing_behind,
+                  Config) ->
+    Config;
+init_per_testcase(a_second_vm_starts_from_the_first_ones_file, Config) ->
+    Config;
 init_per_testcase(stopping_the_reaper_stops_its_journal_writers = TC, Config) ->
     start_case(TC, [{adapter, fake_typed_adapter} | Config]);
 init_per_testcase(TC, Config) ->
@@ -168,6 +183,15 @@ end_per_testcase(every_setting_is_documented, _Config) ->
 end_per_testcase(a_runner_heap_floor_is_resolved_and_reported, _Config) ->
     ok;
 end_per_testcase(the_shipped_defaults_follow_the_tier, _Config) ->
+    ok;
+end_per_testcase(the_cpython_key_follows_its_library, _Config) ->
+    ok;
+end_per_testcase(a_cpython_library_it_cannot_read_gives_no_key, _Config) ->
+    ok;
+end_per_testcase(a_cpython_artifact_that_fails_leaves_nothing_behind,
+                 _Config) ->
+    ok;
+end_per_testcase(a_second_vm_starts_from_the_first_ones_file, _Config) ->
     ok;
 end_per_testcase(_TC, Config) ->
     try wasm_script_worker:stop(?config(worker, Config)) catch _:_ -> ok end,
@@ -678,6 +702,163 @@ a_worker_ignores_an_image_it_cannot_read(Config) ->
         ?assertEqual(Before + 1, fake_reactor_adapter:captures()),
         ok = wasm_script_worker:stop(W2)
     end).
+
+%% The same through a backend of your own, and this time the read is seen
+%% rather than inferred: the first worker's image is gone from memory before
+%% the second starts, so the second can only have it from the storage, and the
+%% storage says it answered.
+a_worker_starts_from_the_storage_it_is_given(Config) ->
+    T = recording_image_store:new(),
+    with_storage({recording_image_store, #{table => T}}, fun() ->
+        Own = own(),
+        Start = maps:get(start, ctx(Config)),
+        ok = fake_reactor_adapter:reset_captures(),
+        {ok, W1} = Start(Own),
+        First = wasm_script_worker:run(W1, #{}),
+        Image = worker_image(W1),
+        ok = wasm_script_worker:stop(W1),
+        ok = gone(Image),
+        ?assertMatch([_], recording_image_store:images(T)),
+        {ok, W2} = Start(Own),
+        ?assertEqual(First, wasm_script_worker:run(W2, #{})),
+        ?assertEqual(1, fake_reactor_adapter:captures()),
+        ?assertMatch([{get, miss}, {put, ok}, {get, {ok, _}}],
+                     recording_image_store:calls(T)),
+        ok = wasm_script_worker:stop(W2)
+    end).
+
+%% Storage that raises on every call costs a capture per start and a line in
+%% the log, and nothing else: both workers start and answer.
+a_storage_that_raises_never_fails_a_worker(Config) ->
+    T = recording_image_store:new(),
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{to => self()}}),
+    try
+        with_storage({recording_image_store, #{table => T, raise => true}},
+                     fun() ->
+            Own = own(),
+            Start = maps:get(start, ctx(Config)),
+            ok = fake_reactor_adapter:reset_captures(),
+            {ok, W1} = Start(Own),
+            First = wasm_script_worker:run(W1, #{}),
+            Image = worker_image(W1),
+            ok = wasm_script_worker:stop(W1),
+            ok = gone(Image),
+            {ok, W2} = Start(Own),
+            ?assertEqual(First, wasm_script_worker:run(W2, #{})),
+            ?assertEqual(2, fake_reactor_adapter:captures()),
+            ok = wasm_script_worker:stop(W2)
+        end)
+    after
+        logger:remove_handler(?MODULE)
+    end,
+    ?assert(said(<<"snapshot storage">>)).
+
+%% What restarting a node does: the first emulator captures and files, and a
+%% second one, which never saw the image in memory, starts from the file and
+%% captures nothing.
+a_second_vm_starts_from_the_first_ones_file(Config) ->
+    Dir = fresh_dir(Config, "two-vms"),
+    Home = fresh_dir(Config, "two-vms-home"),
+    [{First, 1}, {Second, 0}] =
+        [fresh_vm:call(Home, ?MODULE, worker_in_this_vm, [Dir])
+         || _ <- [1, 2]],
+    ?assertMatch({ok, _}, First),
+    ?assertEqual(First, Second),
+    ?assertMatch([_], filelib:wildcard(filename:join(Dir, "*.img"))).
+
+%% In the emulator `fresh_vm' started: a worker over files in `Dir', asked
+%% once and stopped, and how many captures that took.
+worker_in_this_vm(Dir) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    ok = application:set_env(wasm, snapshot_storage,
+                             {wasm_snapshot_storage_file, #{dir => Dir}}),
+    ok = fake_reactor_adapter:reset_captures(),
+    {ok, W} = wasm_script_worker:start_link(fake_reactor_adapter,
+                                            #{root => scratch}),
+    Answer = wasm_script_worker:run(W, #{}),
+    ok = wasm_script_worker:stop(W),
+    {Answer, fake_reactor_adapter:captures()}.
+
+%%% ------------------------------------------------ the CPython image key ---
+%%
+%% `init()' imports from the standard library, so a CPython image is of the
+%% library as much as of the interpreter, and the worker files it under a key
+%% that covers the adapter's compatibility key. These read that key where the
+%% adapter builds it, at capture and at every request, without running CPython:
+%% the key does not depend on which module the artifact loads, so a small one
+%% stands in for the interpreter.
+
+%% Another byte, another file: another key. The same tree read twice: the same
+%% key, or no image would ever be found again. And the key a request restores
+%% with is the one the image was captured with, or every restore is refused.
+the_cpython_key_follows_its_library(Config) ->
+    Lib = fresh_dir(Config, "pylib"),
+    ok = put_lib(Lib, [{"os.py", ~"import sys\n"},
+                       {"encodings/utf_8.py", ~"codec = 1\n"}]),
+    K1 = cpython_key(Lib),
+    ?assertNotEqual(undefined, K1),
+    ?assertEqual(K1, cpython_key(Lib)),
+    ok = put_lib(Lib, [{"encodings/utf_8.py", ~"codec = 2\n"}]),
+    K2 = cpython_key(Lib),
+    ?assertNotEqual(K1, K2),
+    ok = put_lib(Lib, [{"json/__init__.py", ~""}]),
+    ?assertNotEqual(K2, cpython_key(Lib)).
+
+%% A library with a file the node cannot read has no key, and an image without
+%% a key is never filed.
+a_cpython_library_it_cannot_read_gives_no_key(Config) ->
+    Lib = fresh_dir(Config, "pylib-unreadable"),
+    ok = put_lib(Lib, [{"os.py", ~"import sys\n"}, {"secret.py", ~"x = 1\n"}]),
+    Secret = filename:join(Lib, "secret.py"),
+    ok = file:change_mode(Secret, 8#000),
+    try
+        case file:read_file(Secret) of
+            {ok, _} ->
+                {skip, "this user reads a file of mode 000"};
+            {error, _} ->
+                ?assertEqual(undefined, cpython_key(Lib)),
+                ?assertEqual(undefined,
+                             wasm_snapshot_store:key(<<0:256>>, ~"v",
+                                                     cpython_key(Lib), 1))
+        end
+    after
+        file:change_mode(Secret, 8#600)
+    end.
+
+%% The digest runs beside the module load, in processes of its own. A load
+%% that fails stops it, and no answer from it reaches the caller's mailbox
+%% afterwards, where a worker would read it as a message of its own.
+a_cpython_artifact_that_fails_leaves_nothing_behind(Config) ->
+    Lib = fresh_dir(Config, "pylib-failed"),
+    ok = put_lib(Lib, [{"m" ++ integer_to_list(I) ++ ".py", ~"x = 1\n"}
+                       || I <- lists:seq(1, 64)]),
+    Missing = filename:join(Lib, "no-such-interpreter.wasm"),
+    ?assertMatch({error, _},
+                 wasm_python:artifact(#{path => Missing, lib => Lib})),
+    timer:sleep(200),
+    ?assertEqual({messages, []}, process_info(self(), messages)).
+
+put_lib(Lib, Files) ->
+    lists:foreach(fun({Rel, Bytes}) ->
+                      Path = filename:join(Lib, Rel),
+                      ok = filelib:ensure_dir(Path),
+                      ok = file:write_file(Path, Bytes)
+                  end, Files).
+
+%% The compatibility key of a CPython worker over `Lib', as its capture sees
+%% it, after checking that a request's import set carries the same one.
+cpython_key(Lib) ->
+    Path = filename:join([wasm_spec_runner:fixtures_dir(), "snapshot",
+                          "reactor.wasm"]),
+    {ok, A} = wasm_python:artifact(#{path => Path, lib => Lib}),
+    #{imports := #{compatibility_key := Key}} =
+        wasm_python:snapshot_capability(A),
+    Env = #{mounts => #{ro => #{host_dir => Lib}},
+            channels => #{stdout => none, stderr => none, result => none},
+            stage => fun(_, _, _) -> ok end},
+    {ok, #{imports := #{compatibility_key := Key}}, _} =
+        wasm_python:prepare(#{}, A, Env),
+    Key.
 
 %%% ------------------------------------------------- one image for a pool ---
 %%
@@ -1412,12 +1593,27 @@ said(What) ->
         false
     end.
 
+%% Files in `Dir'. The suite runs with no storage (`test/sys.config'), so the
+%% case names the file storage itself and puts back what was there.
 with_store(Dir, F) ->
     ok = filelib:ensure_path(Dir),
-    application:set_env(wasm, snapshot_dir, Dir),
+    with_storage({wasm_snapshot_storage_file, #{}}, fun() ->
+        with_env(snapshot_dir, Dir, F)
+    end).
+
+with_storage(Storage, F) ->
+    with_env(snapshot_storage, Storage, F).
+
+%% `F' with one setting changed, and the setting as it was afterwards.
+with_env(Key, Value, F) ->
+    Old = application:get_env(wasm, Key),
+    ok = application:set_env(wasm, Key, Value),
     try F()
     after
-        application:unset_env(wasm, snapshot_dir)
+        case Old of
+            {ok, V} -> application:set_env(wasm, Key, V);
+            undefined -> application:unset_env(wasm, Key)
+        end
     end.
 
 %%% ------------------------------------------------------------- settings ---
@@ -1445,6 +1641,7 @@ settings() ->
          root, compiled,
          %% Node-wide, and each one turns something substantial on or off.
          max_snapshot_bytes, max_snapshot_dir_bytes, snapshot_dir,
+         snapshot_storage,
          code_cache_dir, scratch_roots, reaper_options, worker_timeout].
 
 %% Quoted as code, so a setting is documented by being named and not by being

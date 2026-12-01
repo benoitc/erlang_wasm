@@ -66,8 +66,9 @@ these:
   a format you list in `encodings`, and a native engine then parses that
   file: list none for a guest you do not trust. `max_tensor_bytes` (16 MiB
   by default) bounds the tensors the host holds. See [wasi-nn](wasi-nn.md).
-- **Trusted directories.** `snapshot_dir` and `code_cache_dir` writable only
-  by the node's user; see
+- **Trusted directories.** `snapshot_dir`, or the storage
+  `snapshot_storage` names, and `code_cache_dir` writable only by the node's
+  user; see
   [Snapshot images are trusted the same way](#snapshot-images-are-trusted-the-same-way)
   and the section before it. A unit file you preload is code as well; see
   [A unit file is code you ship](#a-unit-file-is-code-you-ship).
@@ -389,12 +390,19 @@ runs interpreted.
 
 ## Snapshot images are trusted the same way
 
-`snapshot_dir` holds saved images of started guests. An image is not code for
-the node, but a restored image is a guest's whole starting state: its memory,
-globals and tables. Its file is checksummed, which detects damage, not a
-writer who puts a well-formed image there. Anyone who can write into
-`snapshot_dir` can choose the state every restored guest starts from. Make it
-writable only by the node's user, as you do `code_cache_dir`.
+Workers keep saved images of started guests: by default as files in your
+user's cache, in `snapshot_dir` if you name one, or in the storage
+`snapshot_storage` names. An image is not code for the node, but a restored
+image is a guest's whole starting state: its memory, globals and tables. Its
+bytes are checksummed, which detects damage, not a writer who puts a
+well-formed image there. Anyone who can write the storage can choose the state
+every restored guest starts from. A directory must be writable only by the
+node's user, as `code_cache_dir` must, or the runtime does not use it.
+
+An image also holds what the guest read while it started, configuration
+included, so the default directory must be readable by nobody else either,
+and every image file is readable by its owner only. A storage of your own
+holds the same bytes: protect it as you would the configuration itself.
 
 ## Reporting
 

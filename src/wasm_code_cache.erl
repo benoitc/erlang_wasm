@@ -112,7 +112,6 @@ digest is what turns damage from a crash into a miss.
 %% to. Read here, written only inside that server.
 -define(PATHS, wasm_code_cache_paths).
 
--define(UID, {?MODULE, uid}).
 -define(MAX_BYTES, 512 * 1024 * 1024).
 
 -doc """
@@ -281,7 +280,7 @@ resolve_1(Dir, Create) ->
 %% `refused' for this call and **records nothing**. The work may still be in
 %% flight and the next call will find the row.
 judge(Dir, no_create) ->
-    case check(Dir) of
+    case wasm_file_cache:dir_verdict(Dir, #{rule => shared, create => none}) of
         {ok, _} = Ok -> Ok;
         _            -> refused
     end;
@@ -294,186 +293,20 @@ judge(Dir, create) ->
     end.
 
 initialise(Dir) ->
-    Verdict = create_then_check(Dir),
+    Verdict = wasm_file_cache:dir_verdict(Dir, #{rule => shared,
+                                                 create => leaf}),
     ok = say(Dir, Verdict),
     Verdict.
 
-create_then_check(Dir) ->
-    case file:read_link_info(Dir, [{time, posix}]) of
-        {error, enoent} -> create(Dir);
-        _               -> check(Dir)
-    end.
-
-%% The leaf only. `filelib:ensure_path/1', which this used to call, makes a
-%% whole missing chain, and every directory it invents is one this code would
-%% then have to secure with a umask window of its own. A missing ancestor is a
-%% refusal instead, and the guide says so.
-create(Dir) ->
-    case check_ancestors(filename:dirname(Dir)) of
-        {refused, _} = R ->
-            R;
-        ok ->
-            case file:make_dir(Dir) of
-                %% Somebody else won the race. Theirs is as good as ours: fall
-                %% through and judge what is there.
-                {error, eexist} -> check(Dir);
-                {error, Why}    -> {refused, {cannot_create, Why}};
-                ok              -> secure(Dir)
-            end
-    end.
-
-secure(Dir) ->
-    _ = file:change_mode(Dir, 8#700),
-    %% `make_dir/1' respects the umask, so this directory existed at whatever
-    %% the umask allowed until the line above. Anyone who could write in that
-    %% window could have left something in it, so a directory we have just made
-    %% and find non-empty is not ours to trust.
-    case file:list_dir(Dir) of
-        {ok, []} -> check(Dir);
-        {ok, _}  -> {refused, created_but_not_empty};
-        {error, Why} -> {refused, {cannot_list, Why}}
-    end.
-
-%%% ------------------------------------------------------------ the checks ---
-
-check(Dir) ->
-    case os:type() of
-        %% uid and Unix mode bits are what every rule here is written in. On a
-        %% system that has neither there is nothing to check, so there is
-        %% nothing to trust.
-        {unix, _} -> check_unix(Dir);
-        Other     -> {refused, {not_posix, Other}}
-    end.
-
-check_unix(Dir) ->
-    case shape(Dir) of
-        {refused, _} = R -> R;
-        ok               -> check_leaf(Dir)
-    end.
-
-%% The cache directory itself, which is held to more than its ancestors are:
-%% they may belong to root, this one may not. Root owning the directory a node
-%% writes its artifacts into means something else can put artifacts there.
-check_leaf(Dir) ->
-    case stat(Dir) of
-        {refused, _} = R ->
-            R;
-        {ok, Info} ->
-            case leaf_ok(Info, uid()) of
-                false -> {refused, {leaf, Dir}};
-                true  -> check_above(Dir)
-            end
-    end.
-
-check_above(Dir) ->
-    case check_ancestors(filename:dirname(Dir)) of
-        {refused, _} = R -> R;
-        ok               -> {ok, Dir}
-    end.
-
-%% The path itself, before a single stat: absolute, and spelled only one way.
-%% A relative path means something different after `file:set_cwd/1', and a dot
-%% component would let `/srv/c' and `/srv/./c' be judged separately and
-%% recorded twice.
-shape(Dir) ->
-    case filename:pathtype(Dir) of
-        absolute ->
-            case [C || C <- filename:split(Dir), C =:= "." orelse C =:= ".."] of
-                [] -> ok;
-                _  -> {refused, dot_component}
-            end;
-        _ ->
-            {refused, not_absolute}
-    end.
-
-%% Up to the root. An ancestor owned by somebody else can rename what is under
-%% it however tight the leaf's own mode is, so ownership is checked the whole
-%% way and not only at the end.
-check_ancestors(Dir) ->
-    case stat(Dir) of
-        {refused, _} = R ->
-            R;
-        {ok, Info} ->
-            case ancestor_ok(Info, uid()) of
-                false -> {refused, {ancestor, Dir}};
-                true ->
-                    case filename:dirname(Dir) of
-                        Dir  -> ok;              %% the root answers itself
-                        Up   -> check_ancestors(Up)
-                    end
-            end
-    end.
-
-stat(Dir) ->
-    case file:read_link_info(Dir, [{time, posix}]) of
-        {ok, Info}   -> {ok, Info};
-        {error, Why} -> {refused, {cannot_stat, Dir, Why}}
-    end.
-
--doc """
-Whether one directory on the path is one this node may trust, and whether the
-last one may hold the cache.
-
-Pure, and exported in the test profile only, so the policy can be asserted
-without building a filesystem or holding a privilege. Both halves matter:
-`leaf_ok/2` is what the cache directory itself must satisfy, `ancestor_ok/2`
-what everything above it must, and the difference is ownership -- an ancestor
-may belong to root, the leaf may not.
-""".
+%% The directory policy, `wasm_file_cache:dir_verdict/2`, shared with the
+%% snapshot store; here for the suite only.
+-ifdef(TEST).
 -spec leaf_ok(#file_info{}, non_neg_integer()) -> boolean().
-leaf_ok(#file_info{type = directory, mode = Mode, uid = Uid}, Me) ->
-    Mode band 8#022 =:= 0 andalso Uid =:= Me;
-leaf_ok(_Info, _Me) ->
-    false.
+leaf_ok(Info, Me) -> wasm_file_cache:leaf_ok(Info, Me, shared).
 
 -spec ancestor_ok(#file_info{}, non_neg_integer()) -> boolean().
-ancestor_ok(#file_info{type = directory, mode = Mode, uid = Uid}, Me) ->
-    Mode band 8#022 =:= 0 andalso (Uid =:= Me orelse Uid =:= 0);
-ancestor_ok(_Info, _Me) ->
-    false.
-
-%%% -------------------------------------------------------------- the uid ---
-
-%% This node's effective uid, which Erlang exposes nowhere directly.
-%%
-%% A probe, then, and the shape of it is the point: `file:read_file_info/1`
-%% takes an **open descriptor** as well as a name, so the answer comes from the
-%% file this process holds rather than from whatever the name refers to by the
-%% time the stat runs. Opened `exclusive' so it is ours or nothing.
-uid() ->
-    case persistent_term:get(?UID, undefined) of
-        undefined ->
-            Uid = probe_uid(),
-            persistent_term:put(?UID, Uid),
-            Uid;
-        Uid ->
-            Uid
-    end.
-
-probe_uid() ->
-    Path = filename:join(tmp_dir(), "wasm-uid-" ++
-                             integer_to_list(erlang:unique_integer([positive]))),
-    case file:open(Path, [exclusive, raw, write, binary]) of
-        {ok, Fd} ->
-            try
-                case file:read_file_info(Fd, [{time, posix}]) of
-                    {ok, #file_info{uid = Uid}} -> Uid;
-                    {error, _}                  -> unknown
-                end
-            after
-                _ = file:close(Fd),
-                _ = file:delete(Path)
-            end;
-        {error, _} ->
-            unknown
-    end.
-
-tmp_dir() ->
-    case os:getenv("TMPDIR") of
-        false -> "/tmp";
-        ""    -> "/tmp";
-        D     -> D
-    end.
+ancestor_ok(Info, Me) -> wasm_file_cache:ancestor_ok(Info, Me).
+-endif.
 
 %%% ------------------------------------------------------------- the words ---
 

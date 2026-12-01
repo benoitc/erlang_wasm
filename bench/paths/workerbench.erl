@@ -75,8 +75,9 @@ worker *start* and two starts in one emulator would share a module cache. That
 one is measured with one emulator per arm, alternating, which is not
 self-controlling; `test/audit/PERF.md` says what makes it readable anyway.
 
-Images are filed into the scratch root, so every floor after the first reads
-one rather than capturing. Without that CPython would spend ninety seconds a
+Images are filed in `_build/workerbench/images`, so every floor after the
+first reads one rather than capturing. Not under the scratch root in `/tmp`:
+a snapshot directory others can write is refused. Without that CPython would spend ninety seconds a
 floor on work this mode is not about.
 """.
 
@@ -269,7 +270,7 @@ floors(Adapter, Config, N, Floors) ->
     %% Images are filed, because the floors differ only in what a *request*
     %% costs and every worker here captures the same one. Without it CPython
     %% would pay ninety seconds per floor to measure something else.
-    Images = Root ++ "/images",
+    Images = filename:absname("_build/workerbench/images"),
     ok = filelib:ensure_path(Images),
     application:set_env(wasm, snapshot_dir, Images),
     {ok, _} = wasm_worker_reaper:start_link(#{scratch => Root}),
@@ -399,7 +400,7 @@ throughput(Adapter, Config, N, Floor, Counts) ->
     Root = "/tmp/workerbench_root",
     _ = os:cmd("rm -rf " ++ Root),
     ok = filelib:ensure_path(Root),
-    Images = Root ++ "/images",
+    Images = filename:absname("_build/workerbench/images"),
     ok = filelib:ensure_path(Images),
     application:set_env(wasm, snapshot_dir, Images),
     {ok, _} = wasm_worker_reaper:start_link(#{scratch => Root}),
@@ -505,7 +506,7 @@ tier(Adapter, N, Floor) ->
     Root = "/tmp/workerbench_root",
     _ = os:cmd("rm -rf " ++ Root),
     ok = filelib:ensure_path(Root),
-    Images = Root ++ "/images",
+    Images = filename:absname("_build/workerbench/images"),
     ok = filelib:ensure_path(Images),
     application:set_env(wasm, snapshot_dir, Images),
     {ok, _} = wasm_worker_reaper:start_link(#{scratch => Root}),
@@ -718,7 +719,7 @@ steady(Adapter, Arm, N, Floor) ->
     Root = "/tmp/workerbench_root",
     _ = os:cmd("rm -rf " ++ Root),
     ok = filelib:ensure_path(Root),
-    Images = Root ++ "/images",
+    Images = filename:absname("_build/workerbench/images"),
     ok = filelib:ensure_path(Images),
     application:set_env(wasm, snapshot_dir, Images),
     {ok, _} = wasm_worker_reaper:start_link(#{scratch => Root}),

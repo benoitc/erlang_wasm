@@ -165,6 +165,11 @@ Notes:
   module-level state of one request never reaches the next.
 - **You give two paths.** The module needs its standard library next to it,
   and `lib` is where you give that path. The build script produces both.
+- **The image is kept between restarts**, in your user's cache by default,
+  so the next start takes about a second; see [Keep images across
+  restarts](snapshots.md#keep-images-across-restarts). It is filed under what
+  `lib` holds, so after you rebuild the library at the same path the next
+  start captures again instead of restoring an image of the old one.
 - **The hash seed is in the image.** It is chosen once, during initialisation,
   and every request that restores the image shares it. You cannot choose a new
   seed later: string hashes are already cached with the old one. To change it,

@@ -11,9 +11,10 @@ names, so a worker's next start reads its image instead of capturing it.
 
 The storage is a `wasm_snapshot_storage` backend: `{Module, Opts}`, or `none`
 to keep nothing. It is read on every call, so a change counts from the next
-one. Unset, it is `wasm_snapshot_storage_file`, files in the directory
-`snapshot_dir` names, and nothing is kept when that is unset too. A setting of
-another shape warns once and answers the default.
+one. Unset, it is `wasm_snapshot_storage_file`: files in the directory
+`snapshot_dir` names, or, with that unset too, in a directory of this user's
+cache that nobody else can read. A setting of another shape warns once and
+answers the default.
 
 Every failure of a lookup is a miss, a store always answers `ok`, and a
 backend that raises or answers another shape is caught, logged once, and
@@ -60,7 +61,7 @@ storage() ->
 
 -doc """
 Where the file storage keeps images, or `undefined` when images are not kept
-in files.
+in files or the directory named cannot be a path.
 """.
 -spec dir() -> undefined | file:filename().
 dir() ->

@@ -6,6 +6,15 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
+## Unreleased
+
+**Snapshot images.**
+
+| what changed | what to change |
+| --- | --- |
+| workers keep their images between restarts by default, as files in `images` under your user's cache directory, `filename:basedir(user_cache, "erlang_wasm")`. They used to keep nothing unless `snapshot_dir` was set | nothing, to start faster after a restart; set `snapshot_storage` to `none` to keep nothing, as before |
+| a `snapshot_dir` you set is checked before it is used, as `code_cache_dir` is: it must be owned by the node's user and writable by nobody else, and so must every directory above it. One that fails is not used, with one warning, and workers capture. It used to be created as needed and used whatever its permissions, so a directory under `/tmp`, which everyone can write, worked | name a directory only the node's user can write, such as one under its home |
+
 ## 0.15.0
 
 **Components.**

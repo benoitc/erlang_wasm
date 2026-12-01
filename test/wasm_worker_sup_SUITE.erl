@@ -474,16 +474,21 @@ with_peer(Env, Fun) ->
 
 %% A peer node with `Env' set for `wasm' before it starts and the repository
 %% root as its working directory, since the fixtures are named relative to it.
+%% A peer reads no `test/sys.config', so it is given its one setting here:
+%% without it a worker in the peer files its image in the cache of whoever runs
+%% the suite.
 start_peer(Env) ->
     Paths = lists:append([["-pa", D] || D <- code:get_path()]),
     {ok, Peer, _} = peer:start_link(#{connection => standard_io,
                                       args => Paths}),
     ok = peer:call(Peer, file, set_cwd, [root()]),
     _ = [ok = peer:call(Peer, application, set_env, [wasm, K, V])
-         || K := V <- Env],
+         || K := V <- test_env(Env)],
     {ok, _} = peer:call(Peer, application, ensure_all_started, [wasm]),
     H = peer:call(Peer, ?MODULE, holder, []),
     {Peer, {Peer, H}}.
+
+test_env(Env) -> maps:merge(#{snapshot_storage => none}, Env).
 
 %% Starts `wasm' in a throwaway peer with `Env', and answers what the start
 %% answered.
@@ -494,7 +499,7 @@ boot(Env) ->
     try
         ok = peer:call(Peer, file, set_cwd, [root()]),
         _ = [ok = peer:call(Peer, application, set_env, [wasm, K, V])
-             || K := V <- Env],
+             || K := V <- test_env(Env)],
         peer:call(Peer, application, ensure_all_started, [wasm])
     after
         quiet(fun() -> peer:stop(Peer) end)

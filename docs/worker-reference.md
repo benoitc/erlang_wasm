@@ -99,8 +99,8 @@ later. This is better than a leak you cannot see.
 ## Node-wide
 
 The other settings of the `wasm` application environment, such as
-`worker_timeout`, `snapshot_dir` and its limits, `code_cache_dir` and
-`page_limit`, are in
+`worker_timeout`, `snapshot_storage`, `snapshot_dir` and its limits,
+`code_cache_dir` and `page_limit`, are in
 [Configuration](configuration.md#the-application-environment), each with its
 default and the page that explains it.
 

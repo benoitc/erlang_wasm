@@ -12236,3 +12236,50 @@ build with `-scheduler=none` unless the guest starts goroutines; TinyGo
 refuses to build a `go` statement then, with "attempted to start a goroutine
 without a scheduler". Raw files: `test/audit/raw/tinygo-scheduler/`
 (`tgbench.erl`, `run.sh`, `results.txt`, `profile.txt`).
+
+## Snapshot images in a storage you choose (2026-12-01)
+
+**The question.** Workers now keep their images by default, through a
+storage behaviour, and a CPython image's key covers a digest of the standard
+library (`wasm_python:lib_digest/1`). Does a worker start from a stored image
+cost more than it did from `snapshot_dir`?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, load under 2.5. `base`
+is `main` (`a8afd3d`) with `snapshot_dir` set, `null` a second copy of it, and
+`change` this branch with nothing set, so the default directory. All three
+built with the file NIF: a tree built with `WASM_NIF=off` does not capture
+CPython at all (`the runtime did not come up`). One fresh emulator per run
+(`storebench.erl`), six pairs per ordering, the ratio of medians within an
+ordering, gates written first (`gates.md`) and not changed after.
+
+| run | N0 null | G1 CPython start, gate 1.03 | G2 QuickJS start, gate 1.03 | R1 digest | R2 second start |
+| --- | --- | --- | --- | ---: | --- |
+| digest read in line | 0.999 / 0.976 | **1.073 / 1.050, fails** | 1.004 / 0.999 | 28 ms | 11.1 to 40.1 ms |
+| digest beside the module load | 0.974 / 0.988 | **1.015 / 1.038, fails** | 1.000 / 1.001 | 21 ms | 11.2 to 33.5 ms |
+| beside, and read in chunks of 16 files a process | 1.003 / 1.022 | 1.002 / 1.026, passes | 1.005 / 1.001 | 5 ms | 11.3 to 16.2 ms |
+| the same, answers sent as messages: as shipped | 0.987 / 0.987 | 1.027 / 1.012, passes | 0.997 / 1.013 | 5 ms | 11.7 to 16.5 ms |
+
+Ratios are `ab / ba`. A CPython start from a stored image is about 0.7 s
+(715 ms in the first run, 774 ms in the last: the box moved between runs, so
+compare within a row only), QuickJS about 0.13 to 0.15 s, against 85 s for a
+CPython capture.
+
+**Where the first failure came from.** The digest alone: with it replaced by a
+constant, the start was 714.3 against 714.4 ms (1.016 / 0.983,
+`diag.txt`). Base is bimodal, its starts clustering near 694 and 714 ms in
+those runs, so a median of six moves by about 2.5% with the cluster it lands
+in; comparing like clusters, the second row cost about 10 ms. The digest then
+took 23 ms read by one process, 9 ms of it walking the tree and the rest one
+file read at a time (`dig.erl`), while the module load it ran beside took
+675 ms on a fresh node (`split.erl`), so the digest did not simply hide behind
+it. Reading each directory in chunks of 16 files, each chunk in a process of
+its own, brought it to 5 ms.
+
+**What is left.** A second worker started on a node that holds the image and
+has loaded the module pays the digest once more, 16 ms against 11, since the
+artifact is loaded per worker and the digest goes with it. QuickJS has no
+digest and its start does not move, so the storage dispatch and the private
+default directory cost nothing measurable. Raw files:
+`test/audit/raw/snapshot-storage/` (`gates.md`, `gates.py`, `storebench.erl`,
+`results-first.txt`, `diag.txt`, `results-overlap.txt`, `results-chunks.txt`,
+`results.txt` for the code as shipped, and the runs as JSON).

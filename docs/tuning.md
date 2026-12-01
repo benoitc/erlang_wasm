@@ -135,7 +135,7 @@ wasm_script_worker:start_link(my_adapter, #{root => scratch,
 
 Use it for a guest that takes a long time to start: it took a CPython start
 from about 92 s to 17 s. It applies only when a capture really happens, not
-to a worker that loads its image from `snapshot_dir`. No shipped adapter sets
+to a worker that reads its image from storage. No shipped adapter sets
 one, because it needs a larger `max_heap_words` too, as [Python](python.md)
 shows.
 
@@ -215,8 +215,9 @@ tier](compiled-tier.md)).
 
 ## When the start is slow, not the request
 
-- `snapshot_dir` stores an initialized image on disk. It takes a CPython
-  worker start from 104 s to about 1 s. See [Snapshots](snapshots.md).
+- A worker keeps its initialized image, in your user's cache by default. It
+  takes a CPython worker start from 104 s to about 1 s. See
+  [Snapshots](snapshots.md#keep-images-across-restarts).
 - `code_cache_dir` keeps generated code across restarts. See [the compiled
   tier](compiled-tier.md).
 

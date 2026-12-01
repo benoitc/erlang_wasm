@@ -101,7 +101,11 @@ all() ->
      a_deleted_key_is_a_miss,
      none_keeps_nothing,
      a_malformed_storage_setting_falls_back_with_one_warning,
-     a_storage_that_raises_is_a_miss_and_said_once].
+     a_storage_that_raises_is_a_miss_and_said_once,
+     the_suites_keep_nothing,
+     the_default_directory_is_private,
+     a_default_directory_others_can_read_is_refused,
+     an_image_in_a_directory_you_name_is_private].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -1463,14 +1467,27 @@ written_to(_Config, Path) ->
 
 %%% ------------------------------------------------ the directory is bounded ---
 
+%% Files in `Dir', capped at `Max'. The suite runs with no storage
+%% (`test/sys.config'), so the case names the file storage itself and puts
+%% back what was there.
 with_store(Dir, Max, F) ->
     ok = filelib:ensure_path(Dir),
-    application:set_env(wasm, snapshot_dir, Dir),
-    application:set_env(wasm, max_snapshot_dir_bytes, Max),
+    with_env(snapshot_storage, {wasm_snapshot_storage_file, #{}}, fun() ->
+        with_env(snapshot_dir, Dir, fun() ->
+            with_env(max_snapshot_dir_bytes, Max, F)
+        end)
+    end).
+
+%% `F' with one setting changed, and the setting as it was afterwards.
+with_env(Key, Value, F) ->
+    Old = application:get_env(wasm, Key),
+    ok = application:set_env(wasm, Key, Value),
     try F()
     after
-        application:unset_env(wasm, snapshot_dir),
-        application:unset_env(wasm, max_snapshot_dir_bytes)
+        case Old of
+            {ok, V} -> application:set_env(wasm, Key, V);
+            undefined -> application:unset_env(wasm, Key)
+        end
     end.
 
 images(Dir) -> filelib:wildcard(filename:join(Dir, "*.img")).
@@ -1606,8 +1623,7 @@ a_lowered_cap_does_not_shrink_the_directory(Config) ->
 %% the default, files in `snapshot_dir'; these name the storage.
 
 with_storage(Storage, F) ->
-    application:set_env(wasm, snapshot_storage, Storage),
-    try F() after application:unset_env(wasm, snapshot_storage) end.
+    with_env(snapshot_storage, Storage, F).
 
 %% The key `file_one/2' files under.
 key_for(Handle, Key) ->
@@ -1704,6 +1720,73 @@ a_storage_that_raises_is_a_miss_and_said_once(_Config) ->
     ?assertEqual([], recording_image_store:calls(T)),
     Raised = [L || L <- Said, binary:match(L, ~"storage_down") =/= nomatch],
     ?assertEqual(4, length(Raised)).
+
+%%% ------------------------------------------------- the default directory ---
+%%
+%% With nothing set, images are files in this user's cache. Each case runs in
+%% an emulator of its own whose cache is under the case's directory, so that
+%% the default is the one in force and nothing reaches a real cache.
+
+%% `test/sys.config' turns storage off for every suite. Without it, any case
+%% that starts a worker would file its image in the cache of whoever runs it.
+the_suites_keep_nothing(_Config) ->
+    ?assertEqual(none, wasm_snapshot_store:storage()).
+
+%% Made where nobody else can read it, each file its owner's alone, and read
+%% back by the next lookup.
+the_default_directory_is_private(Config) ->
+    Home = filename:join(?config(priv_dir, Config), "home-private"),
+    {Dir, DirMode, FileModes, Found} =
+        fresh_vm:call(Home, ?MODULE, file_by_default, [none]),
+    ?assert(lists:prefix(Home, Dir)),
+    ?assertEqual(8#700, DirMode),
+    ?assertEqual([8#600], FileModes),
+    ?assertEqual(found, Found).
+
+%% A default directory that already exists and that others can read or write
+%% is not used: nothing is written there and every lookup misses.
+a_default_directory_others_can_read_is_refused(Config) ->
+    [begin
+         Home = filename:join(?config(priv_dir, Config),
+                              "home-" ++ integer_to_list(Mode, 8)),
+         {Dir, DirMode, FileModes, Found} =
+             fresh_vm:call(Home, ?MODULE, file_by_default, [Mode]),
+         ?assert(lists:prefix(Home, Dir)),
+         ?assertEqual({Mode, [], miss}, {DirMode, FileModes, Found})
+     end || Mode <- [8#755, 8#777]].
+
+%% A directory you name may be readable by others, as the code cache's may,
+%% but each image in it is still its owner's alone.
+an_image_in_a_directory_you_name_is_private(Config) ->
+    Dir = filename:join(?config(priv_dir, Config), "named"),
+    ok = filelib:ensure_path(Dir),
+    ok = file:change_mode(Dir, 8#755),
+    with_store(Dir, 1 bsl 40, fun() -> file_one(fixture(reactor), ~"o") end),
+    ?assertEqual([8#600], [mode(F) || F <- images(Dir)]).
+
+%% In the emulator `fresh_vm' started: make the default directory first with
+%% `Mode' unless it is `none', file one image with nothing set, and say where
+%% it went, the modes of the directory and of each file in it, and whether a
+%% lookup reads it back.
+file_by_default(Mode) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    Dir = wasm_snapshot_store:dir(),
+    case Mode of
+        none -> ok;
+        _ -> ok = filelib:ensure_path(Dir), ok = file:change_mode(Dir, Mode)
+    end,
+    Handle = fixture(reactor),
+    file_one(Handle, ~"default"),
+    Found = case wasm_snapshot_store:lookup(key_for(Handle, ~"default"),
+                                            Handle) of
+                {ok, Image} -> ok = wasm:release(Image), found;
+                miss -> miss
+            end,
+    {Dir, mode(Dir), [mode(F) || F <- images(Dir)], Found}.
+
+mode(Path) ->
+    {ok, #file_info{mode = M}} = file:read_file_info(Path),
+    M band 8#777.
 
 %% What `F' had logged, as lines, through a handler of this suite's.
 listening(F) ->

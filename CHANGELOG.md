@@ -4,6 +4,23 @@
 
 ### Changes
 
+- **New: workers keep their snapshot images by default, and you choose
+  where.** A worker's image of a started guest was kept between restarts only
+  when `snapshot_dir` was set. It is now kept by default, as files in a
+  directory under your user's cache that nobody else can read, so a CPython
+  worker restarts in about a second instead of a hundred. Set
+  `snapshot_storage` to `none` to keep nothing, or to a module of your own to
+  keep images in a database or an object store. A `snapshot_dir` you set must
+  now be writable only by the node's user, or it is not used.
+- **Fixed: a CPython worker could restore an image of an older standard
+  library.** Its image was filed under the adapter's version alone, so a
+  library rebuilt at the same path restored the image of the old one. What the
+  library holds is now part of the key, and the first start after you upgrade
+  captures once.
+- **Fixed: image files were readable by every user, and two nodes saving to
+  one directory could write the same temporary file.** An image can hold what
+  the guest read while it started. Image files are now readable by their owner
+  only, and every save writes a temporary file of its own.
 - **New: a host for `wasi:config/store`.** A component that reads its
   configuration through `wasi:config` loads now: give the values with the
   `config` option of `wasi_preview2:command/1`, `run_command/3` or

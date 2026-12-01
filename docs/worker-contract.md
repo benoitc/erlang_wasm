@@ -226,8 +226,8 @@ Notes:
   kernel runs the capture in a separate process and kills it at the
   deadline: a guest whose `init()` never returns costs one timeout, not a
   `start_link/2` that never returns. It limits the capture and nothing
-  before it: loading the artifact and looking for the image in
-  `snapshot_dir` have no time limit. Raise it for a runtime that needs
+  before it: loading the artifact and looking for the image in storage
+  have no time limit. Raise it for a runtime that needs
   longer: CPython takes about ninety seconds.
 
   <!-- check: modules my_adapter -->

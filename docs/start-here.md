@@ -124,7 +124,7 @@ exports so that the runtime can use it. These are supported too:
 | `wasm_worker_adapter` | teaches the worker kernel another language; check it with the test kit `wasm_adapter_conformance` | [Writing an adapter](worker-contract.md) |
 | `wasi_http_transport` | sends the outbound HTTP requests of a component | [HTTP](http.md) |
 | `wasi_nn`, a release candidate | runs the models a component asks for through `wasi:nn` | [wasi-nn](wasi-nn.md) |
-| `wasm_snapshot_storage` | keeps snapshot images between restarts somewhere other than the default directory; the default is `wasm_snapshot_storage_file` | [Snapshots](snapshots.md) |
+| `wasm_snapshot_storage` | keeps snapshot images between restarts somewhere other than the default directory; the default is `wasm_snapshot_storage_file` | [Snapshots](snapshots.md#keep-images-in-a-storage-of-your-own) |
 
 A few internal modules have one or two functions that a guide documents.
 Those functions are supported; the rest of the module is not:
@@ -136,7 +136,7 @@ Those functions are supported; the rest of the module is not:
 | `wasm_async:host_read/3`, `host_sink/2` | reading a stream that a component returns | [Components](components.md) |
 | `wasm_memory:new/1` | a shared memory for threads | [Features and conformance](features.md) |
 | `wasi_fs:backend/0` | which file backend you got | [WASI preview 1](wasi.md) |
-| `wasm_snapshot_store:purge/0` | emptying the snapshot directory | [Snapshots](snapshots.md) |
+| `wasm_snapshot_store:purge/0` | emptying the snapshot storage | [Snapshots](snapshots.md) |
 | `wasm_code_cache:purge/0` | emptying the compiled code directory | [The compiled tier](compiled-tier.md) |
 
 Everything else is **internal**. The site lists those modules under groups

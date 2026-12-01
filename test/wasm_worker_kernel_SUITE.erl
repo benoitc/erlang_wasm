@@ -39,6 +39,7 @@ all() ->
      the_cpython_key_follows_its_library,
      a_cpython_library_it_cannot_read_gives_no_key,
      a_cpython_artifact_that_fails_leaves_nothing_behind,
+     a_second_vm_starts_from_the_first_ones_file,
      {group, typed}, {group, command}, {group, script_v1},
      {group, script_v1_channel}, {group, reactor}, {group, reactor_ahead},
      {group, wrappers}, {group, pool}, {group, reactor_pooled},
@@ -162,6 +163,8 @@ init_per_testcase(a_cpython_library_it_cannot_read_gives_no_key, Config) ->
 init_per_testcase(a_cpython_artifact_that_fails_leaves_nothing_behind,
                   Config) ->
     Config;
+init_per_testcase(a_second_vm_starts_from_the_first_ones_file, Config) ->
+    Config;
 init_per_testcase(stopping_the_reaper_stops_its_journal_writers = TC, Config) ->
     start_case(TC, [{adapter, fake_typed_adapter} | Config]);
 init_per_testcase(TC, Config) ->
@@ -187,6 +190,8 @@ end_per_testcase(a_cpython_library_it_cannot_read_gives_no_key, _Config) ->
     ok;
 end_per_testcase(a_cpython_artifact_that_fails_leaves_nothing_behind,
                  _Config) ->
+    ok;
+end_per_testcase(a_second_vm_starts_from_the_first_ones_file, _Config) ->
     ok;
 end_per_testcase(_TC, Config) ->
     try wasm_script_worker:stop(?config(worker, Config)) catch _:_ -> ok end,
@@ -747,6 +752,32 @@ a_storage_that_raises_never_fails_a_worker(Config) ->
         logger:remove_handler(?MODULE)
     end,
     ?assert(said(<<"snapshot storage">>)).
+
+%% What restarting a node does: the first emulator captures and files, and a
+%% second one, which never saw the image in memory, starts from the file and
+%% captures nothing.
+a_second_vm_starts_from_the_first_ones_file(Config) ->
+    Dir = fresh_dir(Config, "two-vms"),
+    Home = fresh_dir(Config, "two-vms-home"),
+    [{First, 1}, {Second, 0}] =
+        [fresh_vm:call(Home, ?MODULE, worker_in_this_vm, [Dir])
+         || _ <- [1, 2]],
+    ?assertMatch({ok, _}, First),
+    ?assertEqual(First, Second),
+    ?assertMatch([_], filelib:wildcard(filename:join(Dir, "*.img"))).
+
+%% In the emulator `fresh_vm' started: a worker over files in `Dir', asked
+%% once and stopped, and how many captures that took.
+worker_in_this_vm(Dir) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    ok = application:set_env(wasm, snapshot_storage,
+                             {wasm_snapshot_storage_file, #{dir => Dir}}),
+    ok = fake_reactor_adapter:reset_captures(),
+    {ok, W} = wasm_script_worker:start_link(fake_reactor_adapter,
+                                            #{root => scratch}),
+    Answer = wasm_script_worker:run(W, #{}),
+    ok = wasm_script_worker:stop(W),
+    {Answer, fake_reactor_adapter:captures()}.
 
 %%% ------------------------------------------------ the CPython image key ---
 %%
@@ -1562,17 +1593,28 @@ said(What) ->
         false
     end.
 
+%% Files in `Dir'. The suite runs with no storage (`test/sys.config'), so the
+%% case names the file storage itself and puts back what was there.
 with_store(Dir, F) ->
     ok = filelib:ensure_path(Dir),
-    application:set_env(wasm, snapshot_dir, Dir),
-    try F()
-    after
-        application:unset_env(wasm, snapshot_dir)
-    end.
+    with_storage({wasm_snapshot_storage_file, #{}}, fun() ->
+        with_env(snapshot_dir, Dir, F)
+    end).
 
 with_storage(Storage, F) ->
-    application:set_env(wasm, snapshot_storage, Storage),
-    try F() after application:unset_env(wasm, snapshot_storage) end.
+    with_env(snapshot_storage, Storage, F).
+
+%% `F' with one setting changed, and the setting as it was afterwards.
+with_env(Key, Value, F) ->
+    Old = application:get_env(wasm, Key),
+    ok = application:set_env(wasm, Key, Value),
+    try F()
+    after
+        case Old of
+            {ok, V} -> application:set_env(wasm, Key, V);
+            undefined -> application:unset_env(wasm, Key)
+        end
+    end.
 
 %%% ------------------------------------------------------------- settings ---
 
@@ -1599,6 +1641,7 @@ settings() ->
          root, compiled,
          %% Node-wide, and each one turns something substantial on or off.
          max_snapshot_bytes, max_snapshot_dir_bytes, snapshot_dir,
+         snapshot_storage,
          code_cache_dir, scratch_roots, reaper_options, worker_timeout].
 
 %% Quoted as code, so a setting is documented by being named and not by being

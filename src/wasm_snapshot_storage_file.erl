@@ -9,22 +9,25 @@ directory, one file per key, bounded by total size.
                              #{dir => "/var/cache/wasm/images"}}}]}].
 ```
 
-The directory is `dir` in the options, else the `snapshot_dir` setting. With
-neither, nothing is kept. Files are written to a temporary file created for
-that write alone and renamed (`wasm_file_cache:write_atomic/2`), readable by
-this node's user only; past `max_snapshot_dir_bytes` (512 MiB), or `max_bytes`
-in the options, the least recently used go first, at a store and at no other
-time.
+The directory is `dir` in the options, else the `snapshot_dir` setting, else
+`images` in this user's cache directory,
+`filename:basedir(user_cache, "erlang_wasm")`. Files are written to a
+temporary file created for that write alone and renamed
+(`wasm_file_cache:write_atomic/2`), readable by this node's user only; past
+`max_snapshot_dir_bytes` (512 MiB), or `max_bytes` in the options, the least
+recently used go first, at a store and at no other time.
 
 ## Which directory it trusts
 
 A directory is judged once per node before anything is read from it or written
 to it (`wasm_file_cache:dir_verdict/2`): a missing level is made, `0700`; the
 directory must be owned by this node's user and writable by nobody else, and
-so must every directory above it, up to one owned by root. A directory that
-fails is not used, with one warning naming the reason, and every lookup is a
-miss. **It is still as trusted as your release**: anyone who can write it can
-choose what a restored instance believes.
+so must every directory above it, up to one owned by root. The default
+directory is held to more: nobody else may even read it, because an image can
+hold what a guest read while it initialised, configuration included. A
+directory that fails is not used, with one warning naming the reason, and
+every lookup is a miss. **It is still as trusted as your release**: anyone who
+can write it can choose what a restored instance believes.
 """.
 
 -behaviour(wasm_snapshot_storage).
@@ -102,15 +105,32 @@ purge(Opts) ->
             end
     end.
 
--doc "The directory these options name, absolute, or `undefined`.".
+-doc """
+The directory these options name, absolute: `dir`, else the `snapshot_dir`
+setting, else the default. `undefined` for a value that cannot be a path.
+""".
 -spec dir(map()) -> file:filename() | undefined.
 dir(Opts) ->
+    case where(Opts) of
+        {Dir, _Rule} -> Dir;
+        undefined -> undefined
+    end.
+
+%% The directory and the rule it is held to. One you name is held to the code
+%% cache's rule; the default, chosen for you, to the private one.
+where(Opts) ->
     Setting = application:get_env(wasm, snapshot_dir, undefined),
     case maps:get(dir, Opts, Setting) of
-        undefined -> undefined;
+        undefined ->
+            {filename:join(filename:basedir(user_cache, "erlang_wasm"),
+                           "images"), private};
         D when is_list(D); is_binary(D) ->
-            filename:absname(unicode:characters_to_list(D));
-        _ -> undefined
+            case unicode:characters_to_list(D) of
+                L when is_list(L) -> {filename:absname(L), shared};
+                _ -> undefined
+            end;
+        _ ->
+            undefined
     end.
 
 -doc """
@@ -141,9 +161,9 @@ warn_once(Bad) ->
 %%% ----------------------------------------------------------- the verdict ---
 
 usable(Opts) ->
-    case dir(Opts) of
+    case where(Opts) of
         undefined -> refused;
-        Dir -> verdict(Dir, shared)
+        {Dir, Rule} -> verdict(Dir, Rule)
     end.
 
 %% Once per directory and rule, worked out inside `wasm_code_slots' so that two
@@ -166,7 +186,7 @@ judge(Key, Dir, Rule) ->
     Init = fun() ->
                    V = wasm_file_cache:dir_verdict(Dir, #{rule => Rule,
                                                           create => chain}),
-                   ok = say(Dir, V),
+                   ok = say(Dir, Rule, V),
                    V
            end,
     try wasm_code_slots:cache_verdict(Key, Init) of
@@ -176,14 +196,18 @@ judge(Key, Dir, Rule) ->
         _:_ -> refused
     end.
 
-say(_Dir, {ok, _}) ->
+say(_Dir, _Rule, {ok, _}) ->
     ok;
-say(Dir, {refused, Why}) ->
+say(Dir, Rule, {refused, Why}) ->
     logger:warning("wasm: snapshot directory ~ts is not usable (~p); images "
                    "are not kept. It must be an absolute path owned by this "
-                   "node's user, writable by nobody else, as must every "
-                   "directory above it, and nothing on the path a symlink.",
-                   [Dir, Why]).
+                   "node's user, ~ts by nobody else, every directory above it "
+                   "writable by nobody else, and nothing on the path a "
+                   "symlink.",
+                   [Dir, Why, case Rule of
+                                  private -> "readable";
+                                  shared -> "writable"
+                              end]).
 
 path(Dir, Key) ->
     filename:join(Dir, binary_to_list(binary:encode_hex(Key)) ++ ?SUFFIX).

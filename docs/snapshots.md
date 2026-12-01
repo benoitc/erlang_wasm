@@ -161,21 +161,42 @@ same protection `restore/3` has, from the other side. A file that does not
 match is refused by name; the names are in [When a file is
 refused](#when-a-file-is-refused).
 
+If you move images yourself, `wasm:encode_snapshot/1` and
+`wasm:decode_snapshot/2` give and read the same bytes without a file, with the
+same checks.
+
 Loading puts the file's runs into 64 KiB pages once, and packs its tables
 while it decodes them. This takes about 21 ms for a started CPython and 1.0 ms
 for QuickJS (`test/audit/PERF.md`, "One image for a pool"). Every restore
 after that shares them.
 
-A worker can keep its image in a directory for you. Set it, and a worker reads
-its image from there instead of capturing:
+A worker keeps its image for you. When it starts again, on this node or after
+a restart, it reads the image instead of capturing. A CPython worker starts in
+**under a second** from a stored image, against a hundred seconds when it
+captures, and the file is 2.7 MB. The other numbers are in
+`test/audit/PERF.md`.
+
+By default the images are files in `images` under your user's cache directory,
+`filename:basedir(user_cache, "erlang_wasm")`. To keep them somewhere else,
+name a directory:
 
 ```erlang
 application:set_env(wasm, snapshot_dir, "/var/cache/wasm/images").
 ```
 
-It is off unless you set it. A CPython worker starts in **under a second** from
-a file, against a hundred seconds when it captures, and the file is 2.7 MB.
-The other numbers are in `test/audit/PERF.md`.
+To keep nothing, turn the storage off:
+
+```erlang
+application:set_env(wasm, snapshot_storage, none).
+```
+
+The runtime checks the directory before it uses it. A directory you name must
+be owned by the node's user and writable by nobody else, and so must every
+directory above it. The default directory must also be readable by nobody
+else, because an image can hold what a guest read while it started,
+configuration included; the runtime makes it that way. A directory that fails
+is not used: the node says why once, and every worker captures. Each image
+file is readable by its owner only, wherever it is.
 
 The directory has a size limit. When it is full, the oldest files are removed
 first:
@@ -206,6 +227,53 @@ choose what a restored instance believes. Every field is checked when it is
 read, a table slot can only name a function the module has, and the
 decompressed size is limited by the module, not by the file. These checks
 contain damage; they do not prove who wrote the file.
+
+## Keep images in a storage of your own
+
+Files on one node's disk are the default. To keep images in a database or an
+object store, so that nodes share them or a new machine starts warm, write a
+module with the `wasm_snapshot_storage` behaviour and name it in the
+`snapshot_storage` setting, with the options it takes:
+
+<!-- check: modules my_image_store -->
+```erlang
+%% sys.config
+[{wasm, [{snapshot_storage, {my_image_store, #{table => images}}}]}].
+```
+
+A storage sees keys and bytes, nothing else. It has four callbacks, and each
+gets the options last:
+
+- `get(Key, Opts)` answers `{ok, Bytes}` or `miss`.
+- `put(Key, Bytes, Opts)` keeps the bytes, replacing what the key held, and
+  answers `ok` or `{error, Why}`.
+- `delete(Key, Opts)` forgets the key.
+- `purge(Opts)` forgets every key.
+
+This one keeps them in an ETS table, which is enough for a test:
+
+<!-- check: modules my_image_store -->
+```erlang
+-module(my_image_store).
+-behaviour(wasm_snapshot_storage).
+-export([get/2, put/3, delete/2, purge/1]).
+
+get(Key, #{table := T}) ->
+    case ets:lookup(T, Key) of
+        [{Key, Bytes}] -> {ok, Bytes};
+        [] -> miss
+    end.
+
+put(Key, Bytes, #{table := T}) -> true = ets:insert(T, {Key, Bytes}), ok.
+delete(Key, #{table := T}) -> true = ets:delete(T, Key), ok.
+purge(#{table := T}) -> true = ets:delete_all_objects(T), ok.
+```
+
+A callback that raises, or answers another shape, counts as a miss or a
+failed store, and the node says so once: a worker never fails because its
+storage did. The runtime checks every byte it reads back against the module
+before it uses any, so a storage is trusted exactly as much as a directory:
+whoever can write it can choose what a restored guest believes.
 
 ## Declare what your imports hold
 
@@ -362,8 +430,8 @@ only the non-zero runs of those pages, compressed.
 
 The owner process lives as long as some process holds the image. The keeper
 keeps the image's pages charged until the last memory restored from it is
-freed. When `snapshot_dir` is set, a worker does the file part for you,
-through `wasm_snapshot_store`.
+freed. A worker does the file part for you, through `wasm_snapshot_store` and
+the storage the `snapshot_storage` setting names.
 
 ### What a capture refuses
 

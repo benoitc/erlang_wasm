@@ -1,0 +1,534 @@
+[
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 698790,
+  "second_us": 11107
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 85469202,
+  "second_us": 43542
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 213158,
+  "second_us": 676
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 214544,
+  "second_us": 775
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 716742,
+  "second_us": 11130
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 716700,
+  "second_us": 11077
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 716463,
+  "second_us": 11014
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 719236,
+  "second_us": 11164
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 719676,
+  "second_us": 11057
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 718084,
+  "second_us": 11097
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 718297,
+  "second_us": 11025
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 716943,
+  "second_us": 11157
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 718344,
+  "second_us": 11047
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 694540,
+  "second_us": 10990
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 720452,
+  "second_us": 11039
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 720465,
+  "second_us": 11073
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 697808,
+  "second_us": 11061
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 718550,
+  "second_us": 11051
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 717902,
+  "second_us": 11168
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 700412,
+  "second_us": 11054
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 697065,
+  "second_us": 11028
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 697873,
+  "second_us": 11064
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 701400,
+  "second_us": 11014
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 721821,
+  "second_us": 11198
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 696075,
+  "second_us": 11097
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 719492,
+  "second_us": 11192
+ },
+ {
+  "build": "null",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 716555,
+  "second_us": 11098
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 715661,
+  "second_us": 10995
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 701235,
+  "second_us": 11124
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 751015,
+  "second_us": 40131
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 694769,
+  "second_us": 11151
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 753314,
+  "second_us": 39975
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 750109,
+  "second_us": 11200
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 731784,
+  "second_us": 40273
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 718789,
+  "second_us": 11116
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 753326,
+  "second_us": 39839
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 697918,
+  "second_us": 11107
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 750840,
+  "second_us": 40226
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 697218,
+  "second_us": 11232
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 735316,
+  "second_us": 40170
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 754600,
+  "second_us": 40019
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 695510,
+  "second_us": 11167
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 751662,
+  "second_us": 40188
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 715030,
+  "second_us": 11121
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 750961,
+  "second_us": 39769
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 722020,
+  "second_us": 11124
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 750876,
+  "second_us": 39659
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 717300,
+  "second_us": 11088
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 751803,
+  "second_us": 40185
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 714848,
+  "second_us": 11109
+ },
+ {
+  "build": "change",
+  "adapter": "py_reactor",
+  "setting": "default",
+  "first_us": 733020,
+  "second_us": 40069
+ },
+ {
+  "build": "base",
+  "adapter": "py_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 716347,
+  "second_us": 11042
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 132816,
+  "second_us": 643
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 133458,
+  "second_us": 740
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 132358,
+  "second_us": 652
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 133785,
+  "second_us": 668
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 133042,
+  "second_us": 669
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 135517,
+  "second_us": 654
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 135103,
+  "second_us": 649
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 132670,
+  "second_us": 666
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 132504,
+  "second_us": 670
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 133508,
+  "second_us": 684
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 142895,
+  "second_us": 676
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 132927,
+  "second_us": 643
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 133329,
+  "second_us": 653
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 132837,
+  "second_us": 683
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 132801,
+  "second_us": 692
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 132606,
+  "second_us": 671
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 134434,
+  "second_us": 653
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 133242,
+  "second_us": 667
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 131284,
+  "second_us": 658
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 133686,
+  "second_us": 1045
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 138365,
+  "second_us": 677
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 133046,
+  "second_us": 647
+ },
+ {
+  "build": "change",
+  "adapter": "qjs_reactor",
+  "setting": "default",
+  "first_us": 132476,
+  "second_us": 665
+ },
+ {
+  "build": "base",
+  "adapter": "qjs_reactor",
+  "setting": "dir:/Users/benoitc/bench-storage/images-main",
+  "first_us": 133469,
+  "second_us": 674
+ }
+]

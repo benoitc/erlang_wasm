@@ -123,15 +123,23 @@
 -record(global, {type :: #globaltype{},
                  init :: [instr()]}).            % constant expression
 
-%% A body is decoded instructions until the validator has seen it, and
-%% `{validated, [annotated()]}` afterwards. The two are not interchangeable and
-%% the tag is what says so: only one of them carries the operand-stack heights,
-%% and only one of them has been type-checked. See
-%% `wasm_validate_code:function/3` for the annotation, and `strip/1` for the
-%% way back.
+%% A body takes one of four forms, and the tag says which:
+%%
+%%   [instr()]                     decoded, or from text, not validated
+%%   {validated, [annotated()]}    validated, each instruction with its height
+%%   {decoded, binary(), [instr()]}
+%%                                 decoded from bytes, in a module of more
+%%                                 than 256 functions: the expression's bytes,
+%%                                 and what they decode to until validation
+%%   {code, binary()}              validated, in such a module: the
+%%                                 expression's bytes, nothing decoded kept
+%%
+%% Only the validated forms have been type-checked. `wasm_validate:body/1'
+%% answers the instructions of any of them, and
+%% `wasm_validate_code:function/3' the annotated body, from any of them.
 -record(func, {type   :: typeidx(),
                locals = [] :: [valtype()],       % expanded, not run-length
-               body   = [] :: [instr()] | {validated, [annotated()]}}).
+               body   = [] :: body()}).
 
 %% Element segment. `mode' covers all eight binary-format variants.
 -record(elem, {type :: reftype(),
@@ -213,6 +221,10 @@
 %% Instructions are bare atoms when they carry no immediate and tuples
 %% otherwise. Mixed atom/tuple dispatch compiles to an efficient jump table.
 -type instr() :: atom() | tuple().
+-type body() :: [instr()]
+              | {validated, [annotated()]}
+              | {decoded, binary(), [instr()]}
+              | {code, binary()}.
 
 %% An instruction with the operand-stack height the validator entered it at.
 %% The four instructions that contain a body carry their frame's base as well,

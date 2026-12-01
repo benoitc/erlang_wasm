@@ -108,7 +108,7 @@ as an atom for the module bytes, raises as any Erlang function does;
 %% each of them as a reference to something private.
 -export_type([typeidx/0, funcidx/0, tableidx/0, memidx/0,
               valtype/0, reftype/0, heaptype/0, numtype/0, vectype/0,
-              mut/0, externtype/0, instr/0, annotated/0]).
+              mut/0, externtype/0, instr/0, annotated/0, body/0]).
 
 -doc "A module: compiled inline, or a handle to a cached one.".
 -nominal module_() :: #module{} | wasm_module_cache:handle().

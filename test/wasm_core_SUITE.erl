@@ -13,6 +13,7 @@
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("wasm/include/wasm.hrl").
 -include_lib("wasm/include/wasm_exec.hrl").
+-include_lib("wasm/include/wasm_validate.hrl").
 -include_lib("wasm/include/wasm_memory.hrl").
 
 -define(NEEDS_QJS, [the_bounds_cover_the_real_modules,
@@ -920,7 +921,8 @@ shape(Parts) ->
     %% A continuation carries the frame's locals plus whatever operands are live
     %% across its boundary, so its arity is bounded by params plus locals plus
     %% the operand height the validator already recorded.
-    Heights = [height(B) || #func{body = B} <- M#module.funcs],
+    Ctx = wasm_validate:context(M),
+    Heights = [height(annotation(Ctx, F)) || F <- M#module.funcs],
     Arity = lists:max([0 | [A + H
                             || {F, H} <- lists:zip(by_index(Fns), Heights),
                                A <- [F#fn.nparams + length(F#fn.defaults)]]]),
@@ -931,6 +933,13 @@ shape(Parts) ->
 %% ones, so line them up by index rather than assuming an offset.
 by_index(Fns) ->
     [F || {_, F} <- lists:sort([{F#fn.idx, F} || F <- Fns])].
+
+%% A function's annotated body. A large module decoded from bytes keeps the
+%% bytes and not the heights, and validating the body again gives them.
+annotation(_Ctx, #func{body = {validated, Ann}}) -> Ann;
+annotation(Ctx, #func{type = T} = F) ->
+    FT = (element(T + 1, Ctx#ctx.types))#subtype.body,
+    wasm_validate_code:function(Ctx, FT, F).
 
 height({validated, Ann}) -> height(Ann);
 height(L) when is_list(L) -> lists:max([0 | [height(I) || I <- L]]);

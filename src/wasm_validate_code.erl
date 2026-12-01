@@ -60,6 +60,11 @@ four-stage recipe.
 -doc """
 Validate one function body against its declared type, and return it annotated.
 
+A body may be in any form `#func{}` allows: one kept as bytes is decoded
+first. That is also how the heights of a large module's body are had, since
+the module keeps the bytes and not the annotation: validate that one body
+again.
+
 The validator already knows the operand-stack height at every instruction: it
 is `#vs.nopds`, and the abstract stack machine cannot work without it. It used
 to be computed and thrown away. It is returned instead, because a compiler that
@@ -96,8 +101,14 @@ Validating a module that is already validated has to mean the same thing as
 validating it once, and `wasm:validate/1` is public. Stripping first makes
 re-validation idempotent instead of annotating the annotations.
 """.
--spec strip([tuple() | atom()] | {validated, [tuple()]}) -> [tuple() | atom()].
+-spec strip(body()) -> [tuple() | atom()].
 strip({validated, Ann}) -> unann_all(Ann);
+%% Bytes kept beside the instructions until validation, or instead of them
+%% after it: the instructions are what the bytes decode to.
+strip({decoded, _Bytes, Is}) -> Is;
+strip({code, Bytes}) ->
+    {Is, <<>>} = wasm_decode_code:expr(Bytes),
+    Is;
 %% A body that was never validated carries no annotation and is already what
 %% this returns. Deciding that from the tag rather than from the shape of each
 %% instruction is the whole point: `{local_get, 1}` and `{Height, Instr}` are

@@ -53,6 +53,7 @@ restore twice. The bounds are still checked, because they trap.
 -include("wasm.hrl").
 -include("wasm_validate.hrl").
 -include("wasm_exec.hrl").
+-include("wasm_body.hrl").
 
 -export([new/2, new/3, exports/1, export_kind/2, func_type/2, global_type/2]).
 -export([params_of/2, value_matches/2]).
@@ -81,7 +82,6 @@ restore twice. The bounds are still checked, because they trap.
 
 %% Functions in a module, above which bodies are lowered on first call rather
 %% than at instantiation.
--define(LAZY_THRESHOLD, 256).
 
 %%% --------------------------------------------------------- instantiation ---
 
@@ -1068,6 +1068,10 @@ default_value({ref, _, _}) -> null.
 %% the type section, and `br' can slice the operand stack by counting alone.
 %% A peephole pass then fuses the most common adjacent sequences.
 ir({validated, Ann}, Ctx) -> ir(Ann, Ctx);
+%% A body kept as bytes is decoded here, on its first call, and only the
+%% lowered form is kept; see `#func{}'.
+ir({code, _Bytes} = Body, Ctx) -> ir(wasm_validate_code:strip(Body), Ctx);
+ir({decoded, _Bytes, Instrs}, Ctx) -> ir(Instrs, Ctx);
 ir(Instrs, Ctx) ->
     Lowered = [ir_instr(unann(I), Ctx) || I <- Instrs],
     case get(wasm_no_fuse) of

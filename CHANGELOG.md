@@ -43,6 +43,13 @@
   `wasm:load/1`, from a decoded or hand-made module record, looked the same
   to the compiled tier, so the second one compiled could run the first one's
   code. Such a module now always runs interpreted.
+- **Faster: a large module takes a fraction of the memory it took.** A
+  module of more than 256 functions decoded from bytes now keeps its function
+  bodies as their bytes, instead of a tree of terms about thirty times their
+  size, and decodes each body on its first call. That is what `wasm:load/1` puts in the module cache, so loading takes
+  less time and the cache holds more. Code that reads `#func.body` through
+  `wasm.hrl` reads a new form; `docs/upgrading.md` says what to call
+  instead.
 - **Fixed: loading more modules than the node's literal area holds aborted
   the node.** Cached modules live in the literal area, 1 GiB unless the node
   is started with `+MIscs`, and the cache allowed 2 GiB, so a node loading

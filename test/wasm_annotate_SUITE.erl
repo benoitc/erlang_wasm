@@ -20,6 +20,7 @@ function of the real fixtures, and unreachable code asserted explicitly.
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("wasm/include/wasm.hrl").
 -include_lib("wasm/include/wasm_exec.hrl").
+-include_lib("wasm/include/wasm_validate.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1,
          init_per_testcase/2, end_per_testcase/2]).
@@ -76,6 +77,13 @@ validated(Wat) ->
     {ok, Parsed} = wasm_wat:module(Wat),
     {ok, M} = wasm_validate:module(Parsed),
     M.
+
+%% A function's annotated body. A large module decoded from bytes keeps the
+%% bytes and not the heights, and validating the body again gives them.
+annotation(_Ctx, #func{body = {validated, Ann}}) -> Ann;
+annotation(Ctx, #func{type = T} = F) ->
+    FT = (element(T + 1, Ctx#ctx.types))#subtype.body,
+    wasm_validate_code:function(Ctx, FT, F).
 
 %% The annotated body of the Nth defined function, tag removed.
 body(M, N) ->
@@ -179,9 +187,10 @@ real_modules_hold_the_invariants_throughout(_) ->
             fixture(["lang", "qjs.wasm"])],
     [begin
          Funcs = M#module.funcs,
+         Ctx = wasm_validate:context(M),
          ?assert(length(Funcs) > 0),
          [begin
-              {validated, Ann} = F#func.body,
+              Ann = annotation(Ctx, F),
               check_invariants(Ann),
               check_frames(Ann)
           end || F <- Funcs]
@@ -199,13 +208,13 @@ lazily_lowered_functions_inherit_the_annotation(_) ->
             random => strong,
             stdout => fun(_) -> ok end, stderr => fun(_) -> ok end},
     {ok, I} = wasm:instantiate(M, wasi_preview1:imports(Cfg)),
-    %% Deferred bodies are the validated tuple, unchanged, waiting to be
-    %% lowered.
+    %% Deferred bodies are the module's own, unchanged, waiting to be
+    %% lowered: a module this large keeps the bytes alone.
     Lazy = [F || F <- tuple_to_list(I#inst.funcs),
                  is_record(F, fn),
                  element(1, F#fn.body) =:= lazy],
     ?assert(length(Lazy) > 256),
-    [?assertMatch({lazy, {validated, _}}, F#fn.body) || F <- Lazy],
+    [?assertMatch({lazy, {code, _}}, F#fn.body) || F <- Lazy],
 
     %% Lowering one has to strip the annotation, not carry it into the
     %% interpreter, and has to do it at every depth. Sampled across the module

@@ -48,10 +48,17 @@ as the release, in the same words `wasm_code_cache` uses.
 -export([encode/1, decode/2, limits/0, representable/2]).
 -export([own_atoms/0]).
 -export([format_version/0, image_abi/0]).
+%% The pieces another file format is made of: the frame, one image's body,
+%% and the value encoding. `wasm_component_image_file' is that format.
+-export([frame/3, unframe/4, part_body/1, decode_part/3]).
+-export([encode_value/1, decode_value/4]).
 
 -type limits() :: #{stored := pos_integer(), inflated := pos_integer(),
                     depth := pos_integer(), nodes := pos_integer()}.
--export_type([limits/0]).
+%% Where a decoded name may come from: any atom this node already has, or only
+%% the names a table lists, by their bytes.
+-type atoms() :: existing | #{binary() => atom()}.
+-export_type([limits/0, atoms/0]).
 
 %% Operator ceilings, generous for a real image (a started CPython is ~2.7 MB
 %% stored / ~42 MB inflated) and tight against abuse. Bytes, then decode depth
@@ -137,11 +144,30 @@ own_atoms() ->
 
 -spec encode(parts()) -> binary().
 encode(Parts) ->
-    Body = body(Parts),
+    frame(<<?MAGIC>>, ?IMAGE_ABI, body(Parts)).
+
+-doc """
+`Body` in the frame every image file has: `Magic` (eight bytes), the format,
+`Abi`, the payload's length and digest, then the payload, compressed above
+4 KiB.
+""".
+-spec frame(<<_:64>>, pos_integer(), iodata()) -> binary().
+frame(Magic, Abi, Body0) ->
+    Body = iolist_to_binary(Body0),
     {Codec, Stored} = compress(Body),
     Payload = <<Codec, (byte_size(Body)):32, Stored/binary>>,
-    <<?MAGIC, ?FORMAT:16, ?IMAGE_ABI:32, (byte_size(Payload)):32,
+    <<Magic/binary, ?FORMAT:16, Abi:32, (byte_size(Payload)):32,
       (crypto:hash(sha256, Payload))/binary, Payload/binary>>.
+
+-doc "One image's body, as `encode/1` frames it.".
+-spec part_body(parts()) -> binary().
+part_body(Parts) ->
+    body(Parts).
+
+-doc "A value as an image holds it.".
+-spec encode_value(term()) -> binary().
+encode_value(V) ->
+    term(V).
 
 compress(Body) when byte_size(Body) > ?COMPRESS_ABOVE ->
     %% Level 1. A started CPython is 88.5% zero even after the runs are taken
@@ -208,20 +234,41 @@ its own reads and does not deliver.
 """.
 -spec decode(binary(), limits()) ->
           {ok, parts()} | {error, wasm_error:error()}.
-decode(<<?MAGIC, Format:16, _Abi:32, _/binary>>, _Lim) when Format =/= ?FORMAT ->
+decode(Bin, Lim) ->
+    case unframe(Bin, <<?MAGIC>>, ?IMAGE_ABI, Lim) of
+        {ok, Body} ->
+            case decode_part(Body, Lim, existing) of
+                {ok, Parts, _Lim} -> {ok, Parts};
+                {error, _} = E -> E
+            end;
+        {error, _} = E ->
+            E
+    end.
+
+-doc """
+The body inside a frame `frame/3` wrote with `Magic` and `Abi`, checked: the
+format, the ABI, the stored and inflated sizes against `Lim`, the length and
+the digest, before a byte of it is decompressed.
+""".
+-spec unframe(binary(), <<_:64>>, pos_integer(), limits()) ->
+          {ok, binary()} | {error, wasm_error:error()}.
+unframe(<<Magic:8/binary, Format:16, _Abi:32, _/binary>>, Magic, _Abi0, _Lim)
+  when Format =/= ?FORMAT ->
     refuse(snapshot_format_unknown, ~"this image was written by another format",
            #{found => Format, expected => ?FORMAT});
-decode(<<?MAGIC, ?FORMAT:16, Abi:32, _/binary>>, _Lim) when Abi =/= ?IMAGE_ABI ->
+unframe(<<Magic:8/binary, ?FORMAT:16, Abi:32, _/binary>>, Magic, Want, _Lim)
+  when Abi =/= Want ->
     refuse(snapshot_abi_mismatch, ~"this image was written by another runtime",
-           #{found => Abi, expected => ?IMAGE_ABI});
-decode(<<?MAGIC, ?FORMAT:16, ?IMAGE_ABI:32, Len:32, _Digest:32/binary,
-         _Rest/binary>>, #{stored := Stored}) when Len > Stored ->
+           #{found => Abi, expected => Want});
+unframe(<<Magic:8/binary, ?FORMAT:16, _Abi:32, Len:32, _Digest:32/binary,
+          _Rest/binary>>, Magic, _Want, #{stored := Stored})
+  when Len > Stored ->
     %% The stored payload is refused before it is read, on an operator ceiling
     %% rather than a length the file itself supplies.
     refuse(snapshot_too_large, ~"the image's stored payload exceeds the ceiling",
            #{claimed => Len, allowed => Stored});
-decode(<<?MAGIC, ?FORMAT:16, ?IMAGE_ABI:32, Len:32, Digest:32/binary,
-         Rest/binary>>, Lim) ->
+unframe(<<Magic:8/binary, ?FORMAT:16, _Abi:32, Len:32, Digest:32/binary,
+          Rest/binary>>, Magic, _Want, Lim) ->
     %% The length is checked before the payload is taken, so a truncated file
     %% is a refusal rather than a short digest over whatever arrived.
     case byte_size(Rest) of
@@ -229,7 +276,7 @@ decode(<<?MAGIC, ?FORMAT:16, ?IMAGE_ABI:32, Len:32, Digest:32/binary,
         Got -> refuse(snapshot_truncated, ~"the image is not its stated length",
                       #{expected => Len, got => Got})
     end;
-decode(_Other, _Lim) ->
+unframe(_Other, _Magic, _Want, _Lim) ->
     refuse(snapshot_not_an_image, ~"this is not a snapshot image", #{}).
 
 digest(Digest, Payload, Lim) ->
@@ -239,12 +286,9 @@ digest(Digest, Payload, Lim) ->
                          #{})
     end.
 
-payload(<<Codec, Raw:32, Stored/binary>>, #{inflated := Max} = Lim)
+payload(<<Codec, Raw:32, Stored/binary>>, #{inflated := Max})
   when Raw =< Max ->
-    case inflate(Codec, Stored, Raw) of
-        {ok, Body}     -> sections(Body, #{}, Lim);
-        {error, _} = E -> E
-    end;
+    inflate(Codec, Stored, Raw);
 payload(<<_Codec, Raw:32, _/binary>>, #{inflated := Max}) ->
     %% Refused **before** allocating, on the operator's inflated ceiling.
     refuse(snapshot_too_large, ~"the image's inflated size exceeds the ceiling",
@@ -288,24 +332,47 @@ stream_inflate({finished, Out}, _Z, Raw, Acc, _N) ->
                         #{expected => Raw})
     end.
 
+-doc """
+One image's body, as `part_body/1` gave it, with names taken as `Atoms` says.
+Answers `Lim` with what is left of its node budget, so that several bodies in
+one file share one budget.
+""".
+-spec decode_part(binary(), limits(), atoms()) ->
+          {ok, parts(), limits()} | {error, wasm_error:error()}.
+decode_part(Body, Lim, Atoms) ->
+    sections(Body, #{}, Lim, Atoms).
+
+-doc """
+One value, with `Depth` levels of nesting and `Budget` nodes allowed and names
+taken as `Atoms` says. Answers the bytes after it and the budget left.
+""".
+-spec decode_value(binary(), integer(), integer(), atoms()) ->
+          {ok, term(), binary(), integer()} | {error, wasm_error:error()}.
+decode_value(Bin, Depth, Budget, Atoms) ->
+    unterm(Bin, Depth, Budget, Atoms).
+
 %% `Lim` carries the decode depth ceiling and the remaining node budget, which
 %% is spent **across all sections** so a wide value anywhere cannot exhaust the
 %% heap regardless of how the bytes are split into sections.
-sections(<<>>, Acc, _Lim) ->
-    complete(Acc);
-sections(<<Tag, Len:32, Rest/binary>>, Acc, Lim) when byte_size(Rest) >= Len ->
+sections(<<>>, Acc, Lim, _Atoms) ->
+    case complete(Acc) of
+        {ok, Parts} -> {ok, Parts, Lim};
+        {error, _} = E -> E
+    end;
+sections(<<Tag, Len:32, Rest/binary>>, Acc, Lim, Atoms)
+  when byte_size(Rest) >= Len ->
     <<Data:Len/binary, Tail/binary>> = Rest,
-    case section(Tag, Data, Acc, Lim) of
-        {ok, Acc2, Lim2} -> sections(Tail, Acc2, Lim2);
+    case section(Tag, Data, Acc, Lim, Atoms) of
+        {ok, Acc2, Lim2} -> sections(Tail, Acc2, Lim2, Atoms);
         {error, _} = E   -> E
     end;
-sections(_Other, _Acc, _Lim) ->
+sections(_Other, _Acc, _Lim, _Atoms) ->
     refuse(snapshot_corrupt, ~"a section runs past the end of the image", #{}).
 
 %% A section whose key is already set is a duplicate: the image was built by
 %% hand to have two of something, and taking the second silently would let it
 %% smuggle a value past whatever validated the first.
-section(Tag, Bin, Acc, Lim) ->
+section(Tag, Bin, Acc, Lim, Atoms) ->
     case key_for(Tag) of
         {unknown, _} = U ->
             refuse(snapshot_corrupt, ~"the image has an unknown section",
@@ -316,7 +383,7 @@ section(Tag, Bin, Acc, Lim) ->
                     refuse(snapshot_corrupt, ~"the image has a duplicate section",
                            #{section => Tag});
                 false ->
-                    section_value(Tag, Key, Bin, Acc, Lim)
+                    section_value(Tag, Key, Bin, Acc, Lim, Atoms)
             end
     end.
 
@@ -331,15 +398,15 @@ key_for(?S_DROPPED) -> dropped;
 key_for(?S_HOOKS)   -> hooks;
 key_for(Tag)        -> {unknown, Tag}.
 
-section_value(?S_HASH, hash, <<Hash:32/binary>>, Acc, Lim) ->
+section_value(?S_HASH, hash, <<Hash:32/binary>>, Acc, Lim, _Atoms) ->
     {ok, Acc#{hash => Hash}, Lim};
-section_value(?S_HASH, hash, _Other, _Acc, _Lim) ->
+section_value(?S_HASH, hash, _Other, _Acc, _Lim, _Atoms) ->
     refuse(snapshot_corrupt, ~"the module hash is not 32 bytes", #{});
 %% The version is raw section bytes, so it is a binary by construction.
-section_value(?S_VERSION, version, Bin, Acc, Lim) ->
+section_value(?S_VERSION, version, Bin, Acc, Lim, _Atoms) ->
     {ok, Acc#{version => Bin}, Lim};
-section_value(Tag, Key, Bin, Acc, #{depth := D, nodes := N} = Lim) ->
-    case value(Tag, Bin, D, N) of
+section_value(Tag, Key, Bin, Acc, #{depth := D, nodes := N} = Lim, Atoms) ->
+    case value(Tag, Bin, D, N, Atoms) of
         {ok, V, <<>>, N2} -> {ok, Acc#{Key => V}, Lim#{nodes := N2}};
         {ok, _V, _R, _N2} -> refuse(snapshot_corrupt,
                                     ~"a section has trailing bytes",
@@ -348,8 +415,8 @@ section_value(Tag, Key, Bin, Acc, #{depth := D, nodes := N} = Lim) ->
     end.
 
 %% The tables section packs as it decodes; every other section is a plain value.
-value(?S_TABLES, Bin, D, N) -> untables(Bin, D, N);
-value(_Tag, Bin, D, N)      -> unterm(Bin, D, N).
+value(?S_TABLES, Bin, D, N, Atoms) -> untables(Bin, D, N, Atoms);
+value(_Tag, Bin, D, N, Atoms)      -> unterm(Bin, D, N, Atoms).
 
 complete(Acc) ->
     Want = [hash, version, key, shape, globals, tables, mems, dropped, hooks],
@@ -381,34 +448,45 @@ mems_shaped(_Acc) ->
 %% nodes remain: a small but deeply nested term cannot exhaust the stack, and a
 %% shallow but very wide collection cannot exhaust the heap, even though both
 %% fit under the inflated-bytes ceiling.
-unterm(_Bin, Depth, _Budget) when Depth =< 0 ->
+unterm(_Bin, Depth, _Budget, _Atoms) when Depth =< 0 ->
     refuse(snapshot_too_deep, ~"the image nests deeper than allowed", #{});
-unterm(_Bin, _Depth, Budget) when Budget =< 0 ->
+unterm(_Bin, _Depth, Budget, _Atoms) when Budget =< 0 ->
     refuse(snapshot_too_many_nodes, ~"the image decodes to more nodes than allowed",
            #{});
-unterm(<<0, U:64, R/binary>>, _D, Budget) -> {ok, unzigzag(U), R, Budget - 1};
-unterm(<<1, F:64/float, R/binary>>, _D, Budget) -> {ok, F, R, Budget - 1};
-unterm(<<2, L:32, B:L/binary, R/binary>>, _D, Budget) -> {ok, B, R, Budget - 1};
-unterm(<<3, L:16, N:L/binary, R/binary>>, _D, Budget) ->
-    %% **Existing only.** A name this node has never seen is refused rather
-    %% than interned: the atom table is node-wide and never reclaimed, and a
-    %% file in a directory is exactly where a guest-shaped name would be
-    %% planted.
-    %%
-    %% `own_atoms/0' below is why "existing" is not a lottery for the names the
-    %% runtime itself writes.
-    try {ok, binary_to_existing_atom(N, utf8), R, Budget - 1}
-    catch error:badarg ->
-        refuse(snapshot_unknown_atom, unknown_atom_msg(), #{name => N})
+unterm(<<0, U:64, R/binary>>, _D, Budget, _Atoms) ->
+    {ok, unzigzag(U), R, Budget - 1};
+unterm(<<1, F:64/float, R/binary>>, _D, Budget, _Atoms) ->
+    {ok, F, R, Budget - 1};
+unterm(<<2, L:32, B:L/binary, R/binary>>, _D, Budget, _Atoms) ->
+    {ok, B, R, Budget - 1};
+unterm(<<3, L:16, N:L/binary, R/binary>>, _D, Budget, Atoms) ->
+    case name(N, Atoms) of
+        {ok, A} -> {ok, A, R, Budget - 1};
+        error -> refuse(snapshot_unknown_atom, unknown_atom_msg(), #{name => N})
     end;
-unterm(<<4, N:32, R/binary>>, D, Budget) ->
-    collect(N, R, [], fun(Vs) -> Vs end, D - 1, Budget - 1);
-unterm(<<5, N:32, R/binary>>, D, Budget) ->
-    collect(N, R, [], fun list_to_tuple/1, D - 1, Budget - 1);
-unterm(<<6, N:32, R/binary>>, D, Budget) ->
-    collect(N * 2, R, [], fun pairs/1, D - 1, Budget - 1);
-unterm(_Other, _D, _Budget) ->
+unterm(<<4, N:32, R/binary>>, D, Budget, Atoms) ->
+    collect(N, R, [], fun(Vs) -> Vs end, D - 1, Budget - 1, Atoms);
+unterm(<<5, N:32, R/binary>>, D, Budget, Atoms) ->
+    collect(N, R, [], fun list_to_tuple/1, D - 1, Budget - 1, Atoms);
+unterm(<<6, N:32, R/binary>>, D, Budget, Atoms) ->
+    collect(N * 2, R, [], fun pairs/1, D - 1, Budget - 1, Atoms);
+unterm(_Other, _D, _Budget, _Atoms) ->
     refuse(snapshot_corrupt, no_encoding_msg(), #{}).
+
+%% **Existing only, or only the table's.** A name this node has never seen is
+%% refused rather than interned: the atom table is node-wide and never
+%% reclaimed, and a file in a directory is exactly where a guest-shaped name
+%% would be planted. A table goes further and refuses a name that exists but is
+%% not one this format writes.
+%%
+%% `own_atoms/0' below is why "existing" is not a lottery for the names the
+%% runtime itself writes.
+name(N, existing) ->
+    try {ok, binary_to_existing_atom(N, utf8)}
+    catch error:badarg -> error
+    end;
+name(N, Table) when is_map(Table) ->
+    maps:find(N, Table).
 
 %% **Tables are packed as they are read.** A funcref table on disk is a list
 %% of `null' and `{funcref, self, F}', and decoding it as terms built that
@@ -425,33 +503,38 @@ unterm(_Other, _D, _Budget) ->
 %% decoded by `unterm/3' from its first byte, so its value and every refusal
 %% are exactly what they were. The packed path spends the node budget the term
 %% path would: one for the list, one for a `null', four for a funcref tuple.
-untables(<<4, N:32, R/binary>>, D, Budget) when D > 0, Budget > 0 ->
-    untables(N, R, [], D - 1, Budget - 1);
-untables(Bin, D, Budget) ->
-    unterm(Bin, D, Budget).
+%% The packed path matches `null', `funcref' and `self' by their bytes, and a
+%% table of names refuses no packed table only because those three are in every
+%% table a caller gives.
+untables(<<4, N:32, R/binary>>, D, Budget, Atoms) when D > 0, Budget > 0 ->
+    untables(N, R, [], D - 1, Budget - 1, Atoms);
+untables(Bin, D, Budget, Atoms) ->
+    unterm(Bin, D, Budget, Atoms).
 
-untables(_N, _R, _Acc, _D, Budget) when Budget =< 0 ->
+untables(_N, _R, _Acc, _D, Budget, _Atoms) when Budget =< 0 ->
     refuse(snapshot_too_many_nodes,
            ~"the image decodes to more nodes than allowed", #{});
-untables(0, R, Acc, _D, Budget) ->
+untables(0, R, Acc, _D, Budget, _Atoms) ->
     {ok, lists:reverse(Acc), R, Budget};
-untables(N, R, Acc, D, Budget) ->
-    case untable(R, D, Budget) of
-        {ok, T, R2, Budget2} -> untables(N - 1, R2, [T | Acc], D, Budget2);
-        {error, _} = E       -> E
+untables(N, R, Acc, D, Budget, Atoms) ->
+    case untable(R, D, Budget, Atoms) of
+        {ok, T, R2, Budget2} ->
+            untables(N - 1, R2, [T | Acc], D, Budget2, Atoms);
+        {error, _} = E ->
+            E
     end.
 
 %% A table nests three deep (the list, a tuple, its fields), so the packed path
 %% needs that much depth. It stops where the budget runs out, as the term path
 %% does, and leaves the refusal to it; a table that ends with the budget at
 %% zero is refused by `untables/5', as the term path's list refuses it.
-untable(<<4, N:32, R/binary>> = Bin, D, Budget) when D >= 3 ->
+untable(<<4, N:32, R/binary>> = Bin, D, Budget, Atoms) when D >= 3 ->
     case packed(R, N, <<>>, Budget - 1) of
         {ok, _Packed, _R2, _Budget2} = Ok -> Ok;
-        declined                          -> unterm(Bin, D, Budget)
+        declined                          -> unterm(Bin, D, Budget, Atoms)
     end;
-untable(Bin, D, Budget) ->
-    unterm(Bin, D, Budget).
+untable(Bin, D, Budget, Atoms) ->
+    unterm(Bin, D, Budget, Atoms).
 
 %% The bytes first, so the match carries from one entry to the next without a
 %% sub-binary each.
@@ -477,15 +560,17 @@ unknown_atom_msg() ->
 no_encoding_msg() ->
     <<"the image holds a value this format has no encoding for">>.
 
-collect(_N, _R, _Acc, _Done, _D, Budget) when Budget =< 0 ->
+collect(_N, _R, _Acc, _Done, _D, Budget, _Atoms) when Budget =< 0 ->
     refuse(snapshot_too_many_nodes, ~"the image decodes to more nodes than allowed",
            #{});
-collect(0, R, Acc, Done, _D, Budget) ->
+collect(0, R, Acc, Done, _D, Budget, _Atoms) ->
     {ok, Done(lists:reverse(Acc)), R, Budget};
-collect(N, R, Acc, Done, D, Budget) ->
-    case unterm(R, D, Budget) of
-        {ok, V, R2, Budget2} -> collect(N - 1, R2, [V | Acc], Done, D, Budget2);
-        {error, _} = E       -> E
+collect(N, R, Acc, Done, D, Budget, Atoms) ->
+    case unterm(R, D, Budget, Atoms) of
+        {ok, V, R2, Budget2} ->
+            collect(N - 1, R2, [V | Acc], Done, D, Budget2, Atoms);
+        {error, _} = E ->
+            E
     end.
 
 pairs(Vs) -> maps:from_list(pairs_(Vs)).

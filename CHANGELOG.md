@@ -43,6 +43,12 @@
   `wasm:load/1`, from a decoded or hand-made module record, looked the same
   to the compiled tier, so the second one compiled could run the first one's
   code. Such a module now always runs interpreted.
+- **Fixed: loading more modules than the node's literal area holds aborted
+  the node.** Cached modules live in the literal area, 1 GiB unless the node
+  is started with `+MIscs`, and the cache allowed 2 GiB, so a node loading
+  large modules wrote a crash dump and stopped. The cache now holds at most
+  half of that area and refuses a load that would not fit with
+  `module_cache_full`. Start the node with a larger `+MIscs` to cache more.
 - **Fixed: an image file whose globals or tables are not its module's
   failed only when restored.** Such a file, which only a hand-made or
   damaged one can be, loaded, and its restore failed with `internal`. It is

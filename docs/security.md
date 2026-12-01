@@ -176,6 +176,13 @@ cache holds reach it, `wasm:load/1` of a new module is refused with
 times its input size once decoded: CPython 3.12 is 26 MB of input and 182 MB
 in the cache.
 
+The cache also stays inside the node's literal area, where `persistent_term`
+keeps what it holds. That area is 1 GiB unless you start the node with
+`+MIscs <MB>`, and a node whose literal area fills up aborts. So the cache
+holds at most half of it, whatever `max_resident_module_bytes` says, and a
+load that would not fit is refused with `{module_cache_full, Max}` instead.
+Start the node with a larger `+MIscs` to cache more.
+
 `max_rec_groups` limits a table whose rows can never be removed. A type id is
 compared by `ref.eq` and when imports are matched. If a row were removed, two
 different types could become the same for a module that still uses them. A

@@ -944,7 +944,11 @@ publish_bodies(#pend{bodies = Bs0} = P, #inst{id = Id} = Inst) ->
             Done;
         _ ->
             Mine = P#pend.mine + P#pend.bytes,
-            try claim(Inst, P#pend.next, maps:from_list(Bs)) of
+            %% Not when the literal area cannot take it, which would abort the
+            %% node; see `wasm_literal_area'.
+            try wasm_literal_area:fits(P#pend.bytes) andalso
+                    claim(Inst, P#pend.next, maps:from_list(Bs)) of
+                false -> Done#pend{stop = true};
                 stop -> Done#pend{stop = true};
                 N -> adopt(Inst, N, Bs, Done#pend{mine = Mine, next = N + 1})
             catch

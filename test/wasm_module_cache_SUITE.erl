@@ -53,6 +53,7 @@ all() ->
      a_publish_racing_an_eviction_leaves_nothing,
      claims_name_what_a_process_holds_and_hand_over,
      a_module_past_the_size_limit_is_refused_before_any_work,
+     a_load_the_literal_area_cannot_hold_is_refused,
      the_cache_refuses_a_load_past_its_byte_budget,
      a_loaded_module_validates_by_its_handle].
 
@@ -120,6 +121,61 @@ the_cache_refuses_a_load_past_its_byte_budget(Config) ->
         application:unset_env(wasm, max_resident_module_bytes),
         ok = restart_cache()
     end.
+
+%% A cached module lives in the literal area, which `persistent_term' shares
+%% with every loaded module's literals and is 1 GiB unless `+MIscs' says
+%% otherwise. When it is full the BEAM aborts the node, so a load the area
+%% cannot hold has to be refused before its `put'. A node with a 160 MiB area
+%% loads modules of about 30 MB each until one is refused, and is still up.
+%% Fail-first: the cache's own budget is 2 GiB, so the node aborted.
+a_load_the_literal_area_cannot_hold_is_refused(_Config) ->
+    Paths = lists:append([["-pa", D] || D <- code:get_path()]),
+    {ok, Peer, _} = peer:start_link(#{connection => standard_io,
+                                      args => ["+MIscs", "160" | Paths]}),
+    try
+        ok = peer:call(Peer, application, set_env,
+                       [wasm, snapshot_storage, none]),
+        {ok, _} = peer:call(Peer, application, ensure_all_started, [wasm]),
+        {Loaded, Refused} = peer:call(Peer, ?MODULE, load_until_refused, [20],
+                                      600000),
+        ct:log("loaded ~b, then ~p", [Loaded, Refused]),
+        ?assert(Loaded >= 1),
+        ?assertMatch({module_cache_full, _}, Refused),
+        ?assertEqual(pong, peer:call(Peer, ?MODULE, ping, []))
+    after
+        try peer:stop(Peer) catch _:_ -> ok end
+    end.
+
+ping() -> pong.
+
+%% Distinct modules of 200 functions, each 2,000 `i32.const' and `drop'
+%% pairs: about 1.2 MB of wasm and about 30 MB held. At or under the size up to
+%% which a module keeps its bodies as terms, so this holds whatever a larger
+%% module keeps.
+load_until_refused(Max) ->
+    load_until_refused(1, Max).
+
+load_until_refused(N, Max) when N > Max ->
+    {Max, none};
+load_until_refused(N, Max) ->
+    case wasm:load(heavy_module(N)) of
+        {ok, _} -> load_until_refused(N + 1, Max);
+        {error, Reason} -> {N - 1, Reason}
+    end.
+
+heavy_module(Seed) ->
+    Body = iolist_to_binary([<<0>>,
+                             [[<<16#41>>, wasm_leb128:encode_s32(Seed), <<16#1A>>]
+                              || _ <- lists:seq(1, 2000)],
+                             <<16#0B>>]),
+    Code = [wasm_leb128:encode_u32(byte_size(Body)), Body],
+    NFuncs = 200,
+    Sections = [{1, [<<1, 16#60, 0, 0>>]},
+                {3, [wasm_leb128:encode_u32(NFuncs), lists:duplicate(NFuncs, <<0>>)]},
+                {10, [wasm_leb128:encode_u32(NFuncs), lists:duplicate(NFuncs, Code)]}],
+    iolist_to_binary([<<"\0asm", 1:32/little>>,
+                      [[Id, wasm_leb128:encode_u32(iolist_size(B)), B]
+                       || {Id, B} <- Sections]]).
 
 restart_cache() ->
     Old = whereis(wasm_module_cache),

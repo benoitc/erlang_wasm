@@ -272,6 +272,12 @@ change lowering, the module cache, or how processes share an instance.
 - A larger module is lowered one body at a time, the first time a process
   calls it (`wasm_instance:body_of/2`). The body is kept in that process's
   dictionary, because reading it there copies nothing.
+- Until then, a larger module decoded from bytes holds each body as its
+  bytes alone (`#func{}` in `wasm.hrl`), not as instruction terms about
+  thirty times that size. The first call lowers the body straight from its
+  bytes, in one pass, in `wasm_instance`: each instruction becomes its
+  lowered form as it is read, so the decoded body is never built.
+  `wasm_body_SUITE` checks both forms answer the same.
 - Several processes can call one instance, as a kernel's tasks or a
   component's threads do. If the module came from `wasm:load/1`, then once a
   second process takes a body, what they lower is published in

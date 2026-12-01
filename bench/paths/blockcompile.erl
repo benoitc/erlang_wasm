@@ -104,7 +104,7 @@ until_compiled(I, T0) ->
         undefined ->
             Waited = erlang:convert_time_unit(erlang:monotonic_time() - T0,
                                               native, second),
-            Waited < 120 orelse erlang:error(not_compiled),
+            Waited < 30 orelse erlang:error(not_compiled),
             erlang:yield(),
             until_compiled(I, T0);
         _ ->

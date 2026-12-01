@@ -91,7 +91,7 @@ The banners divide the file in this order.
 -export([import_fun/2, exports/1, hold/1, source/1, describe/1, check/2,
          custom_sections/1]).
 -export([snapshot/2, restore/3, acquire/1, release/1]).
--export([instantiation_paths/2]).
+-export([instantiation_paths/2, image_paths/1]).
 -export([encode_snapshot/1, decode_snapshot/2, save_snapshot/2,
          load_snapshot/2]).
 -export([host_new/2, host_new/3, host_get/1, host_update/2, host_drop/1, host_live/0]).
@@ -1305,6 +1305,19 @@ paths_of(#{composed := true} = Decoded, Imports) ->
     end;
 paths_of(Decoded, Imports) ->
     {ok, path(maps:get(simple, entry_path(Decoded, Imports)))}.
+
+-doc """
+The paths an image's cores were built on, in the shape `instantiation_paths/2`
+answers, so the two can be compared.
+""".
+-spec image_paths(image()) -> paths().
+image_paths(#{component_image := ?MODULE, tree := Tree}) ->
+    tree_paths(Tree).
+
+tree_paths({composed, _R, Trees}) ->
+    maps:map(fun(_N, T) -> tree_paths(T) end, Trees);
+tree_paths({component, #{path := Path}, _Parts, _Guest}) ->
+    Path.
 
 %% The module index of each core a path builds, in the order it builds them,
 %% which is the order an image's parts are in: the entry core alone, or each

@@ -45,7 +45,12 @@ all() ->
      a_load_gives_back_every_claim_it_takes,
      an_image_for_another_component_or_shape_is_refused,
      what_a_file_cannot_say_is_never_stored,
-     a_damaged_file_restores_or_is_refused_by_name].
+     a_damaged_file_restores_or_is_refused_by_name,
+     a_worker_restarts_from_the_component_image_it_filed,
+     a_stale_image_is_replaced_before_any_request,
+     one_child_of_a_composition_changes_path,
+     a_refused_restore_keeps_the_image,
+     what_initialisation_read_is_in_the_key].
 
 %% Every load of an image loads each of its cores again, and the cases here
 %% load hundreds: past the cache's default of 50 a second, which has its own
@@ -628,6 +633,180 @@ named(#{kind := internal}) -> internal;
 named(#{kind := Kind}) -> Kind;
 named({Kind, _}) when is_atom(Kind) -> Kind;
 named(_) -> internal.
+
+%%% ------------------------------------------------------------ workers ---
+%%
+%% Workers file component images through the storage and read them back. The
+%% storage here records every call it answers.
+
+%% The first worker captures and files; once its image has gone from memory, a
+%% second reads it from the storage and captures nothing. Its second request
+%% is served from the image it holds, not from the storage again.
+a_worker_restarts_from_the_component_image_it_filed(_Config) ->
+    with_recording(fun(T) ->
+        Opts = worker_opts(#{}),
+        ok = fake_component_image_adapter:reset_captures(),
+        {ok, W1} = start(Opts),
+        ?assertEqual({ok, #{value => 140}}, wasm_script_worker:run(W1, #{})),
+        ok = stop_and_forget(W1),
+        ?assertMatch([_], recording_image_store:images(T)),
+        {ok, W2} = start(Opts),
+        [?assertEqual({ok, #{value => 140}}, wasm_script_worker:run(W2, #{}))
+         || _ <- [1, 2]],
+        ?assertEqual(1, fake_component_image_adapter:captures()),
+        ?assertMatch([{get, miss}, {put, ok}, {get, {ok, _}}],
+                     recording_image_store:calls(T)),
+        ok = wasm_script_worker:stop(W2)
+    end).
+
+%% The first worker's capture bindings build the linked path. The second's,
+%% under the same key, build the single one: the image its storage holds would
+%% still restore for requests that choose the linked path, and is stale. It is
+%% deleted and replaced, once, before any request.
+a_stale_image_is_replaced_before_any_request(_Config) ->
+    with_recording(fun(T) ->
+        {ok, W1} = start(worker_opts(#{capture => logs})),
+        ok = stop_and_forget(W1),
+        ok = fake_component_image_adapter:reset_captures(),
+        {ok, W2} = start(worker_opts(#{capture => base})),
+        ?assertEqual(single, wasm_component:image_paths(worker_image(W2))),
+        ?assertEqual(1, fake_component_image_adapter:captures()),
+        ?assertMatch([{get, miss}, {put, ok}, {get, {ok, _}}, {delete, ok},
+                      {put, ok}],
+                     recording_image_store:calls(T)),
+        ?assertMatch([_], recording_image_store:images(T)),
+        ok = wasm_script_worker:stop(W2)
+    end).
+
+%% Of `composedpaths'' two components, only the second's capture bindings
+%% change: they now give it its `base'. The trees differ in that child alone,
+%% and the image is replaced once.
+one_child_of_a_composition_changes_path(_Config) ->
+    with_recording(fun(T) ->
+        Opts = fun(Bases) ->
+                       #{root => scratch, fixture => "composedpaths",
+                         capture => {bases, Bases}, request => {bases, Bases},
+                         init => [~"init-a", ~"init-b"], invoke => ~"value-b",
+                         case_tag => erlang:unique_integer([positive])}
+               end,
+        {ok, W1} = start(Opts([])),
+        ?assertEqual(#{1 => linked, 2 => linked},
+                     wasm_component:image_paths(worker_image(W1))),
+        ok = stop_and_forget(W1),
+        ok = fake_component_image_adapter:reset_captures(),
+        {ok, W2} = start(Opts([~"b"])),
+        ?assertEqual(#{1 => linked, 2 => single},
+                     wasm_component:image_paths(worker_image(W2))),
+        ?assertEqual({ok, #{value => 57}}, wasm_script_worker:run(W2, #{})),
+        ?assertEqual(1, fake_component_image_adapter:captures()),
+        ?assertEqual(1, length([D || {delete, _} = D
+                                         <- recording_image_store:calls(T)])),
+        ok = wasm_script_worker:stop(W2)
+    end).
+
+%% A request whose restore is refused gets its error, and the image stays:
+%% nothing is deleted, nothing is captured, and the next request with the
+%% right imports is served from it. Bindings that choose another path, a
+%% missing grant, and no `host_remake' for an image that keeps stdio.
+a_refused_restore_keeps_the_image(_Config) ->
+    Cases = [{worker_opts(#{}), #{bindings => base}, #{},
+              snapshot_wrong_shape},
+             {#{root => scratch, fixture => "configget",
+                capture => {config, #{~"hello" => ~"a"}},
+                request => {config, #{~"hello" => ~"a"}}, invoke => ~"present",
+                case_tag => erlang:unique_integer([positive])},
+              #{bindings => stdio}, #{}, unresolved_import},
+             {#{root => scratch, fixture => "stdioinit", capture => stdio,
+                request => stdio, init => [~"init"], invoke => ~"out",
+                case_tag => erlang:unique_integer([positive])},
+              #{}, #{remake => true}, host_remake_missing}],
+    with_recording(fun(T) ->
+        [begin
+             {ok, W} = start(Opts),
+             Before = recording_image_store:calls(T),
+             ok = fake_component_image_adapter:reset_captures(),
+             {error, E} = wasm_script_worker:run(W, Refused),
+             ?assertEqual(Why, cause(E)),
+             ?assertMatch({ok, #{value := _}},
+                          wasm_script_worker:run(W, Right)),
+             ?assertEqual(0, fake_component_image_adapter:captures()),
+             ?assertEqual(Before, recording_image_store:calls(T)),
+             ok = wasm_script_worker:stop(W)
+         end || {Opts, Refused, Right, Why} <- Cases],
+        ?assertEqual(3, length(recording_image_store:images(T)))
+    end).
+
+%% `configget''s `init' reads `hello' and keeps it: the image holds what the
+%% grant gave. With the grant's digest in the key, two grants file two images,
+%% each restoring what its own grant gave. Without a key nothing is filed.
+what_initialisation_read_is_in_the_key(_Config) ->
+    with_recording(fun(T) ->
+        Opts = fun(Value, Key) ->
+                       Grant = #{~"hello" => Value},
+                       #{root => scratch, fixture => "configget",
+                         capture => {config, Grant}, request => {config, Grant},
+                         init => [~"init"], invoke => ~"retained", key => Key}
+               end,
+        Kept = fun(O) ->
+                       {ok, W} = start(O),
+                       try wasm_script_worker:run(W, #{})
+                       after ok = stop_and_forget(W)
+                       end
+               end,
+        ?assertEqual({ok, #{value => 1}}, Kept(Opts(~"a", grant))),
+        ?assertEqual({ok, #{value => 4}}, Kept(Opts(~"abcd", grant))),
+        ?assertEqual(2, length(recording_image_store:images(T))),
+        ok = fake_component_image_adapter:reset_captures(),
+        ?assertEqual({ok, #{value => 1}}, Kept(Opts(~"a", grant))),
+        ?assertEqual({ok, #{value => 4}}, Kept(Opts(~"abcd", grant))),
+        ?assertEqual(0, fake_component_image_adapter:captures()),
+        Calls = recording_image_store:calls(T),
+        ?assertEqual({ok, #{value => 1}}, Kept(Opts(~"a", undefined))),
+        ?assertEqual(Calls, recording_image_store:calls(T))
+    end).
+
+%% The runtime's reason inside a worker's error: a refusal's kind, or the
+%% tuple's tag of one instantiation answers with.
+cause(#{ctx := #{error := Inner}}) -> cause(Inner);
+cause(#{kind := Kind}) -> Kind;
+cause({Kind, _}) when is_atom(Kind) -> Kind.
+
+with_recording(F) ->
+    T = recording_image_store:new(),
+    ok = application:set_env(wasm, snapshot_storage,
+                             {recording_image_store, #{table => T}}),
+    try F(T)
+    after application:set_env(wasm, snapshot_storage, none)
+    end.
+
+%% `choosepath' captured after `init' and `keep', and a request that reads
+%% through its table, with options of the case's own.
+worker_opts(More) ->
+    maps:merge(#{root => scratch, fixture => "choosepath", capture => logs,
+                 request => logs, init => [~"init", ~"keep"],
+                 invoke => ~"via-table",
+                 case_tag => erlang:unique_integer([positive])}, More).
+
+start(Opts) ->
+    wasm_script_worker:start_link(fake_component_image_adapter, Opts).
+
+%% Stopped, and its image gone from memory, so the next start can only have
+%% it from the storage.
+stop_and_forget(W) ->
+    #{owner := Owner} = worker_image(W),
+    ok = wasm_script_worker:stop(W),
+    gone(Owner, 200).
+
+gone(Owner, 0) -> ct:fail({still_held, wasm_snapshot_owner:holders(Owner)});
+gone(Owner, N) ->
+    case wasm_snapshot_owner:holders(Owner) of
+        gone -> ok;
+        _ -> timer:sleep(10), gone(Owner, N - 1)
+    end.
+
+%% The image a worker holds, read from its state by position, as
+%% `wasm_worker_kernel_SUITE' reads it.
+worker_image(W) -> element(10, sys:get_state(W)).
 
 %%% ------------------------------------------------------------ helpers ---
 

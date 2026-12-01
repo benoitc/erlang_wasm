@@ -78,6 +78,10 @@ the old secret. Rotation means recapturing, which is one `init()`.
          snapshot_capability/1, defaults/1]).
 -export([limits/0]).
 
+-include_lib("kernel/include/file.hrl").
+
+%% Library files read by one process when the library's digest is worked out.
+-define(LIB_CHUNK, 16).
 -define(DEFAULT_SOURCE, ~"def main(context):\n    return context\n").
 %% 2: the reactor imports `worker.context` and `worker.context_size`, so an
 %% image of the first one cannot be restored with this adapter's bindings.
@@ -174,7 +178,21 @@ load(Path, Lib) ->
             read(Path, Lib)
     end.
 
+%% The library's digest reads every file in it, 5 ms for CPython's on the Mac
+%% mini, and loading the interpreter on a node that has not loaded it yet takes
+%% 675 ms. Side by side, a start waits for the longer of the two only
+%% (`test/audit/PERF.md', "Snapshot images in a storage you choose").
 read(Path, Lib) ->
+    Digest = key_beside(Lib),
+    case read_module(Path) of
+        {ok, Module} ->
+            {ok, #{module => Module, lib => Lib, key => await(Digest)}};
+        {error, _} = E ->
+            ok = abandon_key(Digest),
+            E
+    end.
+
+read_module(Path) ->
     case file:read_file(Path) of
         {error, Why} ->
             {error, wasm_worker_error:adapter(
@@ -184,10 +202,19 @@ read(Path, Lib) ->
             %% `wasm:load/1', never `wasm:compile/1': a snapshot needs the cache
             %% handle as its provenance, and an inline module has none.
             case wasm:load(Bytes) of
-                {ok, Module} -> {ok, #{module => Module, lib => Lib}};
+                {ok, Module} -> {ok, Module};
                 {error, E}   -> {error, wasm_worker_error:runtime(E)}
             end
     end.
+
+%% The key, worked out in a process of its own that dies with this one.
+key_beside(Lib) ->
+    beside(fun() -> lib_key(Lib) end, undefined).
+
+abandon_key({Pid, Mon, Tag, _Failed}) ->
+    true = erlang:demonitor(Mon, [flush]),
+    true = exit(Pid, kill),
+    receive {Tag, _} -> ok after 0 -> ok end.
 
 requirements(Request, Artifact) when is_map(Request) ->
     Context = wasm_script_v1:encode_context(maps:get(context, Request, #{})),
@@ -231,7 +258,7 @@ prepare(Request, #{module := M, lib := Lib} = Artifact, Env) ->
                %% `_initialize' and `init' are in the image, so a request is
                %% one call.
                #{mode => reactor, module => M,
-                 imports => imports(Lib, Env, Context),
+                 imports => imports(Lib, key(Artifact), Env, Context),
                  invoke => [{call, Export, []}]}
            end,
     case mode(Request, Artifact) of
@@ -247,7 +274,7 @@ prepare(Request, #{module := M, lib := Lib} = Artifact, Env) ->
             end
     end.
 
-imports(Lib, Env, Context) ->
+imports(Lib, Key, Env, Context) ->
     #{mounts := Mounts, channels := Chans} = Env,
     #{host_dir := Dir} = maps:get(ro, Mounts),
     Sink = fun(Which) ->
@@ -255,7 +282,7 @@ imports(Lib, Env, Context) ->
                fun(Data) -> wasm_script_worker:channel_write(C, Data) end
            end,
     import_set(wasi(Dir, Lib, Sink(stdout), Sink(stderr)),
-               maps:get(result, Chans), Context).
+               maps:get(result, Chans), Context, Key).
 
 %% Two directories and nothing else: the request's own, and the standard
 %% library the interpreter is useless without. No network, because an absent
@@ -270,13 +297,13 @@ wasi(Dir, Lib, Out, Err) ->
 
 %% Every import module needs a hook or the capture is refused: silence means
 %% no. `worker' holds nothing on the guest side and says so.
-import_set(Wasi, Result, Context) ->
+import_set(Wasi, Result, Context, Key) ->
     #{bindings => maps:merge(Wasi#{{~"worker", ~"result"} => result_import(Result)},
                              context_imports(Context)),
       snapshot_hooks => #{~"wasi_snapshot_preview1" =>
                               wasi_preview1:snapshot_hook(),
                           ~"worker" => stateless},
-      compatibility_key => ?VERSION}.
+      compatibility_key => Key}.
 
 %% The context, served to the guest per request: its size, then the bytes into
 %% the buffer the guest sized. Answers how many bytes it wrote, and -1 for a
@@ -327,13 +354,13 @@ work directory, the standard library, and stdio going nowhere. Whatever
 `init()` touches is in the image every request restores, so the less it touches
 the less is shared.
 """.
-snapshot_capability(#{module := M, lib := Lib} = Artifact) ->
+snapshot_capability(#{module := M} = Artifact) ->
     Base = [{call, ~"_initialize", []}, {call, ~"init", []}],
     case maps:get(entry, Artifact, undefined) of
         undefined ->
             #{version => ?VERSION,
               module => M,
-              imports => init_imports(init_dir(), Lib),
+              imports => init_imports(init_dir(), Artifact),
               %% `_initialize' is the reactor's own libc setup and runs first;
               %% `init' is ours, and it is where the tens of seconds go.
               init => Base,
@@ -345,15 +372,120 @@ snapshot_capability(#{module := M, lib := Lib} = Artifact) ->
             Hash = binary:encode_hex(crypto:hash(sha256, Entry), lowercase),
             #{version => <<?VERSION/binary, "+entry-", Hash/binary>>,
               module => M,
-              imports => init_imports(entry_dir(Hash, Entry), Lib),
+              imports => init_imports(entry_dir(Hash, Entry), Artifact),
               init => Base ++ [{call, ~"handle", []}],
               validate => fun validate_entry/1,
               post_restore => fun post_restore/2}
     end.
 
-init_imports(Dir, Lib) ->
+init_imports(Dir, #{lib := Lib} = Artifact) ->
     Quiet = fun(_) -> ok end,
-    import_set(wasi(Dir, Lib, Quiet, Quiet), undefined, ~"null").
+    import_set(wasi(Dir, Lib, Quiet, Quiet), undefined, ~"null", key(Artifact)).
+
+%% The compatibility key, which the image key covers: this adapter's version
+%% and what the standard library holds. `init()' imports from the library, so
+%% the image is of the library as much as of the interpreter, and an image of
+%% one library must never be restored over another found at the same path.
+%% `undefined' when the library could not be read whole, and an image without
+%% a key is never filed.
+key(#{key := Key}) ->
+    Key.
+
+lib_key(Lib) ->
+    case lib_digest(Lib) of
+        undefined -> undefined;
+        Digest -> {?VERSION, Digest}
+    end.
+
+%% Every file under `Lib': its path, size and SHA-256, in path order, as one
+%% digest. Read once, when the artifact loads, and `raw', off the file server,
+%% since it is one stat and one read per file of a tree of hundreds. A symlink
+%% counts as its target's name, and anything that is not a directory, a file
+%% or a link adds nothing, since the interpreter cannot import it.
+lib_digest(Lib) ->
+    case lib_entries(Lib, []) of
+        {ok, Entries} ->
+            crypto:hash(sha256, term_to_binary(lists:sort(Entries)));
+        unreadable ->
+            undefined
+    end.
+
+%% One directory, its names read in chunks, each chunk in a process of its own
+%% that walks any subdirectory it meets the same way. One process reading the
+%% 567 files of CPython's library took 23 ms on the Mac mini, most of it
+%% waiting on one file at a time.
+lib_entries(Lib, Rel) ->
+    case file:list_dir(filename:join([Lib | Rel])) of
+        {ok, Names} ->
+            gather([beside(fun() ->
+                               combine([lib_entry(Lib, Rel ++ [N]) || N <- C])
+                           end, unreadable)
+                    || C <- chunks(Names, ?LIB_CHUNK)]);
+        {error, _} ->
+            unreadable
+    end.
+
+lib_entry(Lib, Rel) ->
+    Path = filename:join([Lib | Rel]),
+    Name = unicode:characters_to_binary(filename:join(Rel)),
+    case file:read_link_info(Path, [raw]) of
+        {ok, #file_info{type = directory}} ->
+            lib_entries(Lib, Rel);
+        {ok, #file_info{type = regular, size = Size}} ->
+            case file:read_file(Path, [raw]) of
+                {ok, Bin} -> {ok, [{Name, Size, crypto:hash(sha256, Bin)}]};
+                {error, _} -> unreadable
+            end;
+        {ok, #file_info{type = symlink}} ->
+            case file:read_link_all(Path) of
+                {ok, Target} -> {ok, [{Name, link, Target}]};
+                {error, _} -> unreadable
+            end;
+        {ok, #file_info{}} ->
+            {ok, []};
+        {error, _} ->
+            unreadable
+    end.
+
+%% `F' in a process of its own that dies with this one. What it answers comes
+%% back as a message; `Failed' if it raises or dies first.
+beside(F, Failed) ->
+    Owner = self(),
+    Tag = make_ref(),
+    {Pid, Mon} = spawn_monitor(
+                   fun() ->
+                       ok = wasm_lifetime:bind(Owner),
+                       Owner ! {Tag, try F() catch _:_ -> Failed end}
+                   end),
+    {Pid, Mon, Tag, Failed}.
+
+await({Pid, Mon, Tag, Failed}) ->
+    receive
+        {Tag, R} ->
+            true = erlang:demonitor(Mon, [flush]),
+            R;
+        {'DOWN', Mon, process, Pid, _} ->
+            Failed
+    end.
+
+%% Every chunk's answer, waited for even after one is unreadable, so that
+%% nothing is left behind in this process's mailbox.
+gather(Spawned) ->
+    combine([await(B) || B <- Spawned]).
+
+combine(Rs) ->
+    case lists:member(unreadable, Rs) of
+        true -> unreadable;
+        false -> {ok, lists:append([Es || {ok, Es} <- Rs])}
+    end.
+
+chunks([], _N) ->
+    [];
+chunks(L, N) when length(L) =< N ->
+    [L];
+chunks(L, N) ->
+    {C, Rest} = lists:split(N, L),
+    [C | chunks(Rest, N)].
 
 %% An empty directory, so the preopen exists and holds nothing. `init()' opens
 %% no file under it, and a descriptor left open would refuse the capture.

@@ -36,6 +36,9 @@ all() ->
      a_runner_heap_floor_is_resolved_and_reported,
      the_shipped_defaults_follow_the_tier,
      stopping_the_reaper_stops_its_journal_writers,
+     the_cpython_key_follows_its_library,
+     a_cpython_library_it_cannot_read_gives_no_key,
+     a_cpython_artifact_that_fails_leaves_nothing_behind,
      {group, typed}, {group, command}, {group, script_v1},
      {group, script_v1_channel}, {group, reactor}, {group, reactor_ahead},
      {group, wrappers}, {group, pool}, {group, reactor_pooled},
@@ -152,6 +155,13 @@ init_per_testcase(a_runner_heap_floor_is_resolved_and_reported, Config) ->
     Config;
 init_per_testcase(the_shipped_defaults_follow_the_tier, Config) ->
     Config;
+init_per_testcase(the_cpython_key_follows_its_library, Config) ->
+    Config;
+init_per_testcase(a_cpython_library_it_cannot_read_gives_no_key, Config) ->
+    Config;
+init_per_testcase(a_cpython_artifact_that_fails_leaves_nothing_behind,
+                  Config) ->
+    Config;
 init_per_testcase(stopping_the_reaper_stops_its_journal_writers = TC, Config) ->
     start_case(TC, [{adapter, fake_typed_adapter} | Config]);
 init_per_testcase(TC, Config) ->
@@ -170,6 +180,13 @@ end_per_testcase(every_setting_is_documented, _Config) ->
 end_per_testcase(a_runner_heap_floor_is_resolved_and_reported, _Config) ->
     ok;
 end_per_testcase(the_shipped_defaults_follow_the_tier, _Config) ->
+    ok;
+end_per_testcase(the_cpython_key_follows_its_library, _Config) ->
+    ok;
+end_per_testcase(a_cpython_library_it_cannot_read_gives_no_key, _Config) ->
+    ok;
+end_per_testcase(a_cpython_artifact_that_fails_leaves_nothing_behind,
+                 _Config) ->
     ok;
 end_per_testcase(_TC, Config) ->
     try wasm_script_worker:stop(?config(worker, Config)) catch _:_ -> ok end,
@@ -730,6 +747,87 @@ a_storage_that_raises_never_fails_a_worker(Config) ->
         logger:remove_handler(?MODULE)
     end,
     ?assert(said(<<"snapshot storage">>)).
+
+%%% ------------------------------------------------ the CPython image key ---
+%%
+%% `init()' imports from the standard library, so a CPython image is of the
+%% library as much as of the interpreter, and the worker files it under a key
+%% that covers the adapter's compatibility key. These read that key where the
+%% adapter builds it, at capture and at every request, without running CPython:
+%% the key does not depend on which module the artifact loads, so a small one
+%% stands in for the interpreter.
+
+%% Another byte, another file: another key. The same tree read twice: the same
+%% key, or no image would ever be found again. And the key a request restores
+%% with is the one the image was captured with, or every restore is refused.
+the_cpython_key_follows_its_library(Config) ->
+    Lib = fresh_dir(Config, "pylib"),
+    ok = put_lib(Lib, [{"os.py", ~"import sys\n"},
+                       {"encodings/utf_8.py", ~"codec = 1\n"}]),
+    K1 = cpython_key(Lib),
+    ?assertNotEqual(undefined, K1),
+    ?assertEqual(K1, cpython_key(Lib)),
+    ok = put_lib(Lib, [{"encodings/utf_8.py", ~"codec = 2\n"}]),
+    K2 = cpython_key(Lib),
+    ?assertNotEqual(K1, K2),
+    ok = put_lib(Lib, [{"json/__init__.py", ~""}]),
+    ?assertNotEqual(K2, cpython_key(Lib)).
+
+%% A library with a file the node cannot read has no key, and an image without
+%% a key is never filed.
+a_cpython_library_it_cannot_read_gives_no_key(Config) ->
+    Lib = fresh_dir(Config, "pylib-unreadable"),
+    ok = put_lib(Lib, [{"os.py", ~"import sys\n"}, {"secret.py", ~"x = 1\n"}]),
+    Secret = filename:join(Lib, "secret.py"),
+    ok = file:change_mode(Secret, 8#000),
+    try
+        case file:read_file(Secret) of
+            {ok, _} ->
+                {skip, "this user reads a file of mode 000"};
+            {error, _} ->
+                ?assertEqual(undefined, cpython_key(Lib)),
+                ?assertEqual(undefined,
+                             wasm_snapshot_store:key(<<0:256>>, ~"v",
+                                                     cpython_key(Lib), 1))
+        end
+    after
+        file:change_mode(Secret, 8#600)
+    end.
+
+%% The digest runs beside the module load, in processes of its own. A load
+%% that fails stops it, and no answer from it reaches the caller's mailbox
+%% afterwards, where a worker would read it as a message of its own.
+a_cpython_artifact_that_fails_leaves_nothing_behind(Config) ->
+    Lib = fresh_dir(Config, "pylib-failed"),
+    ok = put_lib(Lib, [{"m" ++ integer_to_list(I) ++ ".py", ~"x = 1\n"}
+                       || I <- lists:seq(1, 64)]),
+    Missing = filename:join(Lib, "no-such-interpreter.wasm"),
+    ?assertMatch({error, _},
+                 wasm_python:artifact(#{path => Missing, lib => Lib})),
+    timer:sleep(200),
+    ?assertEqual({messages, []}, process_info(self(), messages)).
+
+put_lib(Lib, Files) ->
+    lists:foreach(fun({Rel, Bytes}) ->
+                      Path = filename:join(Lib, Rel),
+                      ok = filelib:ensure_dir(Path),
+                      ok = file:write_file(Path, Bytes)
+                  end, Files).
+
+%% The compatibility key of a CPython worker over `Lib', as its capture sees
+%% it, after checking that a request's import set carries the same one.
+cpython_key(Lib) ->
+    Path = filename:join([wasm_spec_runner:fixtures_dir(), "snapshot",
+                          "reactor.wasm"]),
+    {ok, A} = wasm_python:artifact(#{path => Path, lib => Lib}),
+    #{imports := #{compatibility_key := Key}} =
+        wasm_python:snapshot_capability(A),
+    Env = #{mounts => #{ro => #{host_dir => Lib}},
+            channels => #{stdout => none, stderr => none, result => none},
+            stage => fun(_, _, _) -> ok end},
+    {ok, #{imports := #{compatibility_key := Key}}, _} =
+        wasm_python:prepare(#{}, A, Env),
+    Key.
 
 %%% ------------------------------------------------- one image for a pool ---
 %%

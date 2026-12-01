@@ -114,7 +114,58 @@ clang --target=wasm32 -O2 -nostdlib -Wl,--no-entry -Wl,--export-dynamic \
 `scripts/build-native-fixture.sh` does this. It is enough for code that only
 computes over linear memory.
 
-## Give the guest a memory that cannot grow
+## Build with TinyGo
+
+TinyGo builds a component for WASI 0.2 directly. Write each export with
+`//go:wasmexport`, describe them in a WIT world, and build against it:
+
+```sh
+tinygo build -target=wasip2 -scheduler=none \
+    --wit-package ./wit --wit-world calculator -o calculator.wasm .
+```
+
+`test/fixtures/tinygo/` is a complete example, and
+`scripts/build-tinygo-fixture.sh` builds it with TinyGo 0.44.0. TinyGo sets
+up its runtime in `_initialize`, which the component runs when it is
+instantiated.
+
+**Choose the scheduler.** By default TinyGo includes a goroutine scheduler,
+and each call to an export starts a goroutine and runs the scheduler until it
+is done: about 300,000 steps of the interpreter on every call, none of them
+in your code. In this runtime that costs a call about 4.1 ms interpreted and
+0.8 ms compiled,
+where the same export built with `-scheduler=none` takes under half a
+microsecond, and a new instance takes 8.5 ms instead of 0.2 ms
+(`test/audit/PERF.md`, "TinyGo's scheduler on every call"). Build with
+`-scheduler=none` unless your guest starts goroutines; if it does, TinyGo
+refuses to build it with "attempted to start a goroutine without a
+scheduler", so you cannot get this wrong silently. A guest that needs
+goroutines keeps the default and should run compiled.
+
+## Build with Go
+
+Go 1.24 and later build a reactor for `wasip1` with exports written as
+`//go:wasmexport`. A WIT world and wasmtime's preview 1 reactor adapter make
+it a component:
+
+```sh
+GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o core.wasm .
+wasm-tools component embed wit --world calculator core.wasm -o embedded.wasm
+wasm-tools component new embedded.wasm \
+    --adapt wasi_snapshot_preview1=wasi_snapshot_preview1.reactor.wasm \
+    -o calculator.wasm
+```
+
+`test/fixtures/go/` is a complete example, with exports written by hand, and
+`scripts/build-go-fixture.sh` builds it with Go 1.27.3 and the adapter of
+wasmtime 48.0.1, committed in `test/fixtures/component/`. Go sets up its
+runtime in `_initialize`, which the component runs when it is instantiated.
+The component holds Go's whole runtime, about 1.9 MB for two functions.
+
+`wit-bindgen go` generates the exports for richer types than integers, but
+its output imports a Go module from the network, and this project does not
+check it.
+
 
 Compiled code reaches a guest's memory faster when that memory can never
 grow. Compiled code remembers the last two blocks of 64 KiB it used, and an

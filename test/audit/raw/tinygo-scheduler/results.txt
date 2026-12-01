@@ -1,0 +1,15 @@
+round=1 load=0.69 RESULT file=default.wasm mode=interp instantiate_us=8442 call_us=4132.140 compiled=0
+round=1 load=0.69 RESULT file=default.wasm mode=compiled instantiate_us=8486 call_us=804.600 compiled=61
+round=1 load=0.70 RESULT file=none.wasm mode=interp instantiate_us=195 call_us=0.420 compiled=0
+round=2 load=0.70 RESULT file=default.wasm mode=interp instantiate_us=8398 call_us=4135.580 compiled=0
+round=2 load=0.70 RESULT file=default.wasm mode=compiled instantiate_us=8498 call_us=809.060 compiled=61
+round=2 load=0.70 RESULT file=none.wasm mode=interp instantiate_us=188 call_us=0.460 compiled=0
+round=3 load=0.70 RESULT file=default.wasm mode=interp instantiate_us=8487 call_us=4165.860 compiled=0
+round=3 load=0.70 RESULT file=default.wasm mode=compiled instantiate_us=8757 call_us=804.420 compiled=61
+round=3 load=0.71 RESULT file=none.wasm mode=interp instantiate_us=184 call_us=0.460 compiled=0
+round=4 load=0.71 RESULT file=default.wasm mode=interp instantiate_us=8634 call_us=4182.400 compiled=0
+round=4 load=0.71 RESULT file=default.wasm mode=compiled instantiate_us=8546 call_us=805.320 compiled=61
+round=4 load=0.72 RESULT file=none.wasm mode=interp instantiate_us=188 call_us=0.460 compiled=0
+round=5 load=0.72 RESULT file=default.wasm mode=interp instantiate_us=8674 call_us=4144.400 compiled=0
+round=5 load=0.77 RESULT file=default.wasm mode=compiled instantiate_us=8570 call_us=805.980 compiled=61
+round=5 load=0.78 RESULT file=none.wasm mode=interp instantiate_us=187 call_us=0.460 compiled=0

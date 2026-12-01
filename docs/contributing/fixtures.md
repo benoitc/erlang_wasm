@@ -34,6 +34,7 @@ a run without the fixture proves nothing about what it covers.
 | `test/fixtures/snapshot/` | committed | `scripts/build-snapshot-fixtures.py` | `wasm_snapshot_SUITE`, `wasm_worker_kernel_SUITE`, `wasm_shared_pages_SUITE` | committed | used as committed |
 | `test/fixtures/rust/` | committed | `scripts/build-rust-fixture.sh` | `wasm_rust_SUITE`, and `wasm_docs_SUITE` through the pages that run it | committed | used as committed |
 | `test/fixtures/tinygo/` | committed | `scripts/build-tinygo-fixture.sh`, with TinyGo 0.44.0 and `wasm-tools` | `wasm_tinygo_SUITE` | committed | used as committed |
+| `test/fixtures/go/calculator.component.wasm` | built | `scripts/build-go-fixture.sh`, with Go 1.27.3, `wasm-tools` and the committed preview 1 reactor adapter | `wasm_go_SUITE` | the adapter by its checksum, in the script | built by Integration |
 | `test/fixtures/plugin/` | committed | `scripts/build-plugin-fixture.sh` | `wasm_examples_SUITE`, `wasm_core_SUITE`, `wasm_annotate_SUITE` | committed | used as committed |
 | `test/fixtures/native/` | committed | `scripts/build-native-fixture.sh`, with a clang that targets wasm32 | `wasm_native_SUITE` | committed | used as committed |
 | `test/fixtures/seeds/` | committed | no script: toolchain output kept as it is | `wasm_prop_SUITE`, `wasm_bench_SUITE`, `wasm_jit_bounds_SUITE`, `wasm_jit_lifetime_SUITE`, `wasm_module_cache_SUITE`, `wasm_annotate_SUITE` | committed | used as committed |

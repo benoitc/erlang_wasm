@@ -39,6 +39,10 @@ priv/*.dSYM/
 # wasi_conformance_SUITE skips with that message when it is absent.
 /wasi-testsuite
 
+# The Go fixture: 1.9 MB of Go runtime, built by scripts/build-go-fixture.sh
+# in CI's Integration job rather than committed.
+test/fixtures/go/calculator.component.wasm
+
 # wasmtime p2 interop fixtures (built on demand, not vendored)
 test/fixtures/wasmtime-p2/
 test/fixtures/wasmtime-p2-serve/

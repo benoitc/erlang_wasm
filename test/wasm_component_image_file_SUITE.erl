@@ -38,13 +38,35 @@ all() ->
      a_composition_has_a_path_for_each_component,
      a_restore_on_another_path_is_refused_by_name,
      a_restore_missing_a_grant_names_the_import,
-     a_core_that_is_not_its_parts_module_is_refused].
+     a_core_that_is_not_its_parts_module_is_refused,
+     every_image_reads_back_and_restores_as_captured,
+     a_second_vm_restores_what_the_first_saved,
+     two_resource_types_keep_their_types,
+     a_load_gives_back_every_claim_it_takes,
+     an_image_for_another_component_or_shape_is_refused,
+     what_a_file_cannot_say_is_never_stored,
+     a_damaged_file_restores_or_is_refused_by_name].
 
+%% Every load of an image loads each of its cores again, and the cases here
+%% load hundreds: past the cache's default of 50 a second, which has its own
+%% test (`wasm_wasi2_serve_SUITE'). The cache reads it when it starts, and
+%% loading the application would reset it, so it is loaded first, as
+%% `wasm_component_worker_SUITE' does.
 init_per_suite(Config) ->
+    _ = application:load(wasm),
+    Old = application:get_env(wasm, max_module_loads_per_second),
+    _ = application:stop(wasm),
+    ok = application:set_env(wasm, max_module_loads_per_second, 1000000),
     {ok, _} = application:ensure_all_started(wasm),
-    Config.
+    [{load_rate, Old} | Config].
 
-end_per_suite(_Config) ->
+end_per_suite(Config) ->
+    ok = application:stop(wasm),
+    case ?config(load_rate, Config) of
+        {ok, V} -> application:set_env(wasm, max_module_loads_per_second, V);
+        undefined -> application:unset_env(wasm, max_module_loads_per_second)
+    end,
+    {ok, _} = application:ensure_all_started(wasm),
     ok.
 
 %%% -------------------------------------------------------------- parts ---
@@ -332,7 +354,372 @@ a_core_that_is_not_its_parts_module_is_refused(_Config) ->
     ?assertEqual(Tables, live_instance_tables()),
     ok = wasm_component:release(Image).
 
+%%% --------------------------------------------------- images in files ---
+%%
+%% Each image read back four ways: from a file, from the bytes, against a
+%% prepared component, and from a storage. Restored, it answers what the image
+%% it was written from answers.
+
+every_image_reads_back_and_restores_as_captured(Config) ->
+    {Dir1, Dir2} = dirs(Config),
+    ok = file:write_file(filename:join(Dir2, "here"), ~"2"),
+    [begin
+         {Image, Imports, Opts, Check} = Case(),
+         Bin = fixture(Name),
+         [begin
+              {ok, Read} = through(Way, Image, Bin, Config),
+              {ok, R} = wasm_component:restore(Read, Imports, Opts),
+              try Check(R, Read) after destroy(R) end,
+              ok = wasm_component:release(Read)
+          end || Way <- [file, bytes, prepared, storage]],
+         ok = wasm_component:release(Image)
+     end || {Name, Case} <- cases(Dir1, Dir2)].
+
+%% What each fixture is captured after, what it is restored with, and what
+%% the restored instance answers.
+cases(Dir1, Dir2) ->
+    Answers = fun(Pairs) ->
+                      fun(R, _Image) ->
+                              [?assertEqual({ok, V}, u32(R, E))
+                               || {E, V} <- Pairs]
+                      end
+              end,
+    Plain = fun(Name, Calls, Pairs) ->
+                    {Name, fun() -> {snap(Name, #{}, Calls), #{}, #{},
+                                     Answers(Pairs)}
+                           end}
+            end,
+    Pre = fun(Dir) -> #{preopens => [{~"/data", Dir, true}]} end,
+    [Plain("statecore", [~"bump", ~"bump"], [{~"bump", 3}]),
+     Plain("twocore", [], [{~"run", 42}]),
+     Plain("forwardref", [~"setup"],
+           [{~"via-table", 7}, {~"via-global", 7}, {~"count", 2}]),
+     Plain("resinit", [~"init"], [{~"held-rep", 20}]),
+     Plain("composed", [], [{~"run", 42}]),
+     {"composedfunc",
+      fun() ->
+              {snap("composedfunc", #{}, []), #{}, #{},
+               fun(R, _) ->
+                       ?assertEqual({ok, 42}, wasm_component:call(
+                                                R, ~"run", {[u32], u32}, [21]))
+               end}
+      end},
+     {"choosepath",
+      fun() ->
+              {choose(logs(), true), logs(), #{},
+               Answers([{~"via-table", 140}])}
+      end},
+     {"realupper",
+      fun() ->
+              O1 = wasi(o1, e1, ~"init"),
+              I = snap("realupper", wasi_preview2:command(O1), [],
+                       wasi_hooks()),
+              O2 = wasi(o2, e2, ~"hello"),
+              {I, wasi_preview2:command(O2),
+               #{host_remake => wasi_preview2:host_remake(O2)},
+               fun(R, _) ->
+                       ?assertEqual({ok, {ok, undefined}},
+                                    wasm_component:call(
+                                      R, ~"wasi:cli/run@0.2.0#run",
+                                      {[], {result, none, none}}, [])),
+                       ?assertEqual(~"HELLO", receive {o2, Out} -> Out
+                                              after 5000 -> none
+                                              end)
+               end}
+      end},
+     {"stdioinit",
+      fun() ->
+              I = preopen_image(Dir1),
+              {I, wasi_preview2:command(Pre(Dir2)),
+               #{host_remake => wasi_preview2:host_remake(Pre(Dir2))},
+               fun(_R, #{counters := #{host := Host}}) ->
+                       [H] = [H || {H, fs_dir, {preopen, ~"/data"}} <- Host],
+                       {ok, {fs_dir, {Root, true}}} =
+                           wasm_component:host_get(H),
+                       ?assertMatch({ok, _}, wasi_fs:stat(Root, ~"here"))
+               end}
+      end}].
+
+%% An image of `forwardref' saved by one emulator is restored by another,
+%% which never had it in memory.
+a_second_vm_restores_what_the_first_saved(Config) ->
+    Path = filename:join(?config(priv_dir, Config), "forwardref.cimg"),
+    Home = filename:join(?config(priv_dir, Config), "vm-home"),
+    ok = fresh_vm:call(Home, ?MODULE, save_in_this_vm, [Path]),
+    ?assertEqual({ok, 7}, fresh_vm:call(Home, ?MODULE, restore_in_this_vm,
+                                        [Path])).
+
+save_in_this_vm(Path) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    Image = snap("forwardref", #{}, [~"setup"]),
+    ok = wasm_component:save_snapshot(Image, Path).
+
+restore_in_this_vm(Path) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    {ok, Image} = wasm_component:load_snapshot(Path, fixture("forwardref")),
+    {ok, R} = wasm_component:restore(Image, #{}, #{}),
+    u32(R, ~"via-table").
+
+%% Read back through a file, a handle of each type still has its type: a
+%% representation is read only as the type the handle was made with.
+two_resource_types_keep_their_types(Config) ->
+    Image = snap("tworesinit", #{}, [~"init"]),
+    {ok, Read} = through(file, Image, fixture("tworesinit"), Config),
+    {ok, R} = wasm_component:restore(Read, #{}, #{}),
+    {ok, A} = u32(R, ~"held-a"),
+    {ok, B} = u32(R, ~"held-b"),
+    Rep = fun(F, H) -> wasm_component:call(R, F, {[u32], u32}, [H]) end,
+    ?assertEqual({ok, 10}, Rep(~"rep-a", A)),
+    ?assertEqual({ok, 20}, Rep(~"rep-b", B)),
+    ?assertMatch({error, _}, Rep(~"rep-a", B)),
+    ?assertMatch({error, _}, Rep(~"rep-b", A)),
+    ok = wasm_component:destroy(R),
+    [ok = wasm_component:release(I) || I <- [Read, Image]].
+
+%% The claims this process holds, the same before a load and after the image
+%% is released: for a load that worked, for one refused at a later part, and
+%% for `samecore', whose one core is loaded twice.
+a_load_gives_back_every_claim_it_takes(_Config) ->
+    [begin
+         Image = snap(Name, #{}, []),
+         {ok, Bin} = wasm_component:encode_snapshot(Image),
+         Before = claims(),
+         {ok, Read} = wasm_component:decode_snapshot(Bin, fixture(Name)),
+         ok = wasm_component:release(Read),
+         ?assertEqual(Before, claims()),
+         Late = with_contents_of(Bin, fun(C) -> late_part_refused(C) end),
+         ?assertMatch({error, #{kind := snapshot_corrupt}},
+                      wasm_component:decode_snapshot(Late, fixture(Name))),
+         ?assertEqual(Before, claims()),
+         ok = wasm_component:release(Image)
+     end || Name <- ["samecore", "twocore", "forwardref"]].
+
+late_part_refused(#{tree := {component, P, G, Parts}} = C) ->
+    Last = lists:last(Parts),
+    C#{tree := {component, P, G,
+                lists:droplast(Parts)
+                ++ [Last#{dropped := {#{99 => true}, #{}}}]}}.
+
+an_image_for_another_component_or_shape_is_refused(_Config) ->
+    Image = snap("forwardref", #{}, [~"setup"]),
+    {ok, Bin} = wasm_component:encode_snapshot(Image),
+    Fwd = fixture("forwardref"),
+    ?assertMatch({error, #{kind := snapshot_wrong_module}},
+                 wasm_component:decode_snapshot(Bin, fixture("twocore"))),
+    Tampered =
+        [{snapshot_wrong_module,
+          fun(#{tree := {component, P, G, [A, B]}} = C) ->
+                  C#{tree := {component, P, G, [B, A]}}
+          end},
+         {snapshot_wrong_shape,
+          fun(#{tree := {component, P, G, [A, _]}} = C) ->
+                  C#{tree := {component, P, G, [A]}}
+          end},
+         {snapshot_wrong_shape,
+          fun(#{tree := {component, _P, G, Ps}} = C) ->
+                  C#{tree := {component, single, G, Ps}}
+          end},
+         {snapshot_wrong_shape,
+          fun(#{tree := T} = C) -> C#{tree := {composed, #{0 => T}}} end},
+         {snapshot_invalid_value,
+          fun(#{tree := {component, P, {_Next, Es}, Ps}} = C) ->
+                  C#{tree := {component, P, {9, [{3, 5, 0} | Es]}, Ps}}
+          end}],
+    [?assertMatch({error, #{kind := Kind}},
+                  wasm_component:decode_snapshot(with_contents_of(Bin, Edit),
+                                                 Fwd))
+     || {Kind, Edit} <- Tampered],
+    ok = wasm_component:release(Image).
+
+%% A file that could not be read back is never written: not by
+%% `save_snapshot/2', and not by the storage a worker files through.
+what_a_file_cannot_say_is_never_stored(Config) ->
+    Bad = [snap("statecore", #{}, [], #{compatibility_key => {~"k", exit}}),
+           snap("statecore", #{}, [], #{},
+                #{snapshotable => true, my_option => 1}),
+           host_origin_image()],
+    T = recording_image_store:new(),
+    Path = filename:join(?config(priv_dir, Config), "never.cimg"),
+    [begin
+         ?assertMatch({error, #{kind := snapshot_not_representable}},
+                      wasm_component:save_snapshot(Image, Path)),
+         ?assertNot(filelib:is_file(Path)),
+         application:set_env(wasm, snapshot_storage,
+                             {recording_image_store, #{table => T}}),
+         try ok = wasm_snapshot_store:store(~"key", Image, undefined)
+         after application:set_env(wasm, snapshot_storage, none)
+         end,
+         ok = wasm_component:release(Image)
+     end || Image <- Bad],
+    ?assertEqual([], recording_image_store:calls(T)).
+
+%% `stdioinit' with its preopen made before the capture, so the image keeps a
+%% host entry for it.
+preopen_image(Dir) ->
+    Pre = [{~"/data", Dir, true}],
+    {ok, I} = wasm_component:instantiate(
+                fixture("stdioinit"), wasi_preview2:command(#{preopens => Pre}),
+                ?SNAP),
+    [{_H, ~"/data"}] = wasi_p2_filesystem:get_directories(Pre),
+    {ok, Image} = wasm_component:snapshot(I, wasi_hooks()),
+    ok = destroy(I),
+    Image.
+
+%% A host entry made with an origin only its own host can make again.
+host_origin_image() ->
+    {ok, I} = wasm_component:instantiate(fixture("statecore"), #{}, ?SNAP),
+    _ = wasm_component:host_new(thing, state, {embedder, ~"x"}),
+    {ok, Image} = wasm_component:snapshot(I, #{}),
+    ok = wasm_component:destroy(I),
+    Image.
+
+%% Every length short of the whole file, and bytes flipped, half of them
+%% behind a digest made right again: each is an image that restores, or a
+%% refusal that names its reason. Atoms, claims and the snapshot budget end
+%% where they began.
+a_damaged_file_restores_or_is_refused_by_name(_Config) ->
+    Image = snap("forwardref", #{}, [~"setup"]),
+    {ok, Bin} = wasm_component:encode_snapshot(Image),
+    ok = wasm_component:release(Image),
+    Fwd = fixture("forwardref"),
+    rand:seed(exsss, {7, 11, 13}),
+    Atoms = erlang:system_info(atom_count),
+    Claims = claims(),
+    Charged = wasm_snapshot_owner:charged(),
+    Cut = [binary:part(Bin, 0, N)
+           || N <- lists:usort([rand:uniform(byte_size(Bin)) - 1
+                                || _ <- lists:seq(1, 300)])],
+    Raw = [flip(Bin, rand:uniform(byte_size(Bin)) - 1)
+           || _ <- lists:seq(1, 400)],
+    Body = body_of(Bin),
+    Behind = [reframe(flip(Body, rand:uniform(byte_size(Body)) - 1))
+              || _ <- lists:seq(1, 400)],
+    Outcomes = [outcome(wasm_component:decode_snapshot(B, Fwd))
+                || B <- Cut ++ Raw ++ Behind],
+    ?assertEqual([], [O || O <- Outcomes, O =:= internal]),
+    ?assert(lists:member(restored, Outcomes)),
+    ?assertEqual(Atoms, erlang:system_info(atom_count)),
+    ?assertEqual(Claims, claims()),
+    ?assertEqual(Charged, wasm_snapshot_owner:charged()).
+
+%% Restored in a process of its own, as a worker restores in its runner: a
+%% restore claims each core it builds for the process that restores it.
+outcome({ok, Image}) ->
+    R = in_process(fun() ->
+                           case wasm_component:restore(Image, #{}, #{}) of
+                               {ok, I} ->
+                                   ok = wasm_component:destroy(I),
+                                   restored;
+                               {error, E} -> named(E)
+                           end
+                   end),
+    ok = wasm_component:release(Image),
+    R;
+outcome({error, E}) ->
+    named(E).
+
+in_process(F) ->
+    {Pid, Mon} = spawn_monitor(fun() -> exit({done, F()}) end),
+    receive {'DOWN', Mon, process, Pid, {done, R}} -> R;
+            {'DOWN', Mon, process, Pid, _} -> internal
+    end.
+
+named(#{kind := internal}) -> internal;
+named(#{kind := Kind}) -> Kind;
+named({Kind, _}) when is_atom(Kind) -> Kind;
+named(_) -> internal.
+
 %%% ------------------------------------------------------------ helpers ---
+
+%% An image read back one of four ways.
+through(file, Image, Bin, Config) ->
+    Path = filename:join(?config(priv_dir, Config),
+                         "image-" ++ integer_to_list(
+                                      erlang:unique_integer([positive]))),
+    ok = wasm_component:save_snapshot(Image, Path),
+    wasm_component:load_snapshot(Path, Bin);
+through(bytes, Image, Bin, _Config) ->
+    {ok, Enc} = wasm_component:encode_snapshot(Image),
+    wasm_component:decode_snapshot(Enc, Bin);
+through(prepared, Image, Bin, _Config) ->
+    {ok, Enc} = wasm_component:encode_snapshot(Image),
+    {ok, Prepared} = wasm_component:prepare(Bin),
+    wasm_component:decode_snapshot(Enc, Prepared);
+through(storage, Image, Bin, _Config) ->
+    T = recording_image_store:new(),
+    application:set_env(wasm, snapshot_storage,
+                        {recording_image_store, #{table => T}}),
+    try
+        Key = crypto:hash(sha256, term_to_binary(make_ref())),
+        ok = wasm_snapshot_store:store(Key, Image, undefined),
+        wasm_snapshot_store:lookup(Key, Bin)
+    after
+        application:set_env(wasm, snapshot_storage, none)
+    end.
+
+%% `Name' instantiated with `Imports', each export in `Calls' called once,
+%% and captured with `Opts'.
+snap(Name, Imports, Calls) ->
+    snap(Name, Imports, Calls, #{}).
+
+snap(Name, Imports, Calls, Opts) ->
+    snap(Name, Imports, Calls, Opts, ?SNAP).
+
+snap(Name, Imports, Calls, Opts, InstOpts) ->
+    {ok, I} = wasm_component:instantiate(fixture(Name), Imports, InstOpts),
+    [{ok, _} = wasm_component:call(I, C, sig(C), []) || C <- Calls],
+    {ok, Image} = wasm_component:snapshot(I, Opts),
+    ok = wasm_component:destroy(I, fun wasi_preview2:close_resource/1),
+    Image.
+
+%% The exports these fixtures are set up with answer nothing; the others a
+%% number.
+sig(C) when C =:= ~"setup"; C =:= ~"init" -> {[], none};
+sig(_C) -> {[], u32}.
+
+u32(I, Name) -> wasm_component:call(I, Name, {[], u32}, []).
+
+destroy(R) -> wasm_component:destroy(R, fun wasi_preview2:close_resource/1).
+
+wasi(Out, Err, Stdin) ->
+    Self = self(),
+    #{stdin => Stdin, stdout => fun(B) -> Self ! {Out, B}, ok end,
+      stderr => fun(B) -> Self ! {Err, B}, ok end}.
+
+wasi_hooks() -> #{snapshot_hooks => wasi_preview2:snapshot_hooks()}.
+
+dirs(Config) ->
+    Base = ?config(priv_dir, Config),
+    Dir1 = filename:join(Base, "one"),
+    Dir2 = filename:join(Base, "two"),
+    ok = filelib:ensure_path(Dir1),
+    ok = filelib:ensure_path(Dir2),
+    {list_to_binary(Dir1), list_to_binary(Dir2)}.
+
+claims() ->
+    {ok, C} = wasm_module_cache:claims(self()),
+    lists:sort(C).
+
+%% `Bin' with its contents edited by `Edit' and written again.
+with_contents_of(Bin, Edit) ->
+    {ok, Lim} = wasm_snapshot_file:limits(),
+    {ok, C} = wasm_component_image_file:decode(Bin, Lim),
+    {ok, New} = wasm_component_image_file:encode(Edit(C)),
+    New.
+
+body_of(Bin) ->
+    {ok, Lim} = wasm_snapshot_file:limits(),
+    {ok, Body} = wasm_snapshot_file:unframe(
+                   Bin, ~"WASMCIM\0", wasm_component_image_file:abi(), Lim),
+    Body.
+
+reframe(Body) ->
+    wasm_snapshot_file:frame(~"WASMCIM\0", wasm_component_image_file:abi(),
+                             Body).
+
+flip(Bin, At) ->
+    <<Pre:At/binary, B, Post/binary>> = Bin,
+    <<Pre/binary, (B bxor (1 bsl rand:uniform(8) - 1)), Post/binary>>.
 
 logs() ->
     #{{~"test:choose/log", ~"log"} =>

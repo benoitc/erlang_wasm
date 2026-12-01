@@ -725,10 +725,14 @@ capture_and_file(Key, Cap, Budget) ->
 %% A component is keyed by the hash of its own bytes, which no core module's
 %% hash is, and by its version and key, so two initialisations of the same
 %% bytes never share.
+%% Its file holds core parts and a component's own fields, so both ABIs are in
+%% its key: two releases that share a storage never trade an image across a
+%% change to either.
 image_key(Bin, #{runtime := component, version := Version}, ImportSet) when is_binary(Bin) ->
     wasm_snapshot_store:key(crypto:hash(sha256, Bin), Version,
                             maps:get(compatibility_key, ImportSet, undefined),
-                            wasm_snapshot_file:image_abi());
+                            {wasm_snapshot_file:image_abi(),
+                             wasm_component_image_file:abi()});
 image_key({wasm_module, Hash}, #{version := Version}, ImportSet) ->
     wasm_snapshot_store:key(Hash, Version,
                             maps:get(compatibility_key, ImportSet, undefined),

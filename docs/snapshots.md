@@ -542,9 +542,13 @@ or with another number of parts than its path builds, is
 `snapshot_wrong_shape`; a file written under another component image ABI is
 `snapshot_abi_mismatch`; and a resource of a type the component does not
 define is `snapshot_invalid_value`. A save of what a file cannot hold is
-refused with `snapshot_not_representable`. A table that decodes to neither a list of entries nor whole 32-bit
-words is `snapshot_corrupt`. A table that names a function the module does
-not have is `snapshot_invalid_value`.
+refused with `snapshot_not_representable`.
+
+A table that decodes to neither a list of entries nor whole 32-bit words is
+`snapshot_corrupt`. A table that names a function the module does not have
+is `snapshot_invalid_value`. A file with more or fewer globals or tables than
+the module defines, or a table smaller than its minimum or larger than its
+maximum, is `snapshot_wrong_shape`.
 
 A file's memories are checked against the module before any page is built:
 there must be as many as the module defines, each within its declared limits,

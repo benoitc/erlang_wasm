@@ -1,0 +1,9 @@
+# start 19:19  up 6 days,  3:22, 4 users, load averages: 1.16 0.91 0.97
+# N0 19:19  up 6 days,  3:22, 4 users, load averages: 1.16 0.91 0.97
+N0  ab 1.006 ba 0.990   x 10.77 ms  y 10.79 ms
+# G1 19:19  up 6 days,  3:22, 4 users, load averages: 1.33 0.97 0.99
+G1  ab 1.004 ba 1.001   x 10.79 ms  y 10.78 ms
+# G2 19:19  up 6 days,  3:23, 4 users, load averages: 1.23 0.97 0.99
+G2  ab 0.997 ba 0.975   x 0.58 ms  y 0.57 ms
+# end 19:19  up 6 days,  3:23, 4 users, load averages: 1.61 1.05 1.02
+done

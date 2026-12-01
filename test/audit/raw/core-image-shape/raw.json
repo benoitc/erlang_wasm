@@ -1,0 +1,362 @@
+[
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10688
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10887
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10763
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10730
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10736
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10771
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10696
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10921
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10721
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10748
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 11020
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10815
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10815
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10932
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10707
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10772
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10770
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10770
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10897
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10869
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10697
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10931
+ },
+ {
+  "build": "null",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10978
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 11033
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10669
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 11051
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10787
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10762
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10736
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 11012
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10703
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10702
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10790
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10757
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10695
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10640
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10922
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10783
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10795
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10815
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10714
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10794
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10926
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10902
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10726
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10725
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10828
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/py.img",
+  "core_us": 10836
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 578
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 572
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 596
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 552
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 554
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 568
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 594
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 564
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 558
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 575
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 566
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 577
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 559
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 549
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 573
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 606
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 582
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 592
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 573
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 604
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 571
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 581
+ },
+ {
+  "build": "change",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 511
+ },
+ {
+  "build": "base",
+  "image": "/Users/benoitc/bench-shape/img/qjs.img",
+  "core_us": 549
+ }
+]

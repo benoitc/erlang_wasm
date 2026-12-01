@@ -126,6 +126,8 @@ snapshot_cases() ->
      a_validate_that_refuses_fails_the_start,
      a_worker_starts_from_a_filed_image,
      a_worker_ignores_an_image_it_cannot_read,
+     a_worker_starts_from_the_storage_it_is_given,
+     a_storage_that_raises_never_fails_a_worker,
      a_runner_gets_the_heap_floor_it_was_given,
      an_unset_floor_leaves_the_runner_the_system_default,
      a_floor_with_no_room_under_the_ceiling_still_answers,
@@ -678,6 +680,56 @@ a_worker_ignores_an_image_it_cannot_read(Config) ->
         ?assertEqual(Before + 1, fake_reactor_adapter:captures()),
         ok = wasm_script_worker:stop(W2)
     end).
+
+%% The same through a backend of your own, and this time the read is seen
+%% rather than inferred: the first worker's image is gone from memory before
+%% the second starts, so the second can only have it from the storage, and the
+%% storage says it answered.
+a_worker_starts_from_the_storage_it_is_given(Config) ->
+    T = recording_image_store:new(),
+    with_storage({recording_image_store, #{table => T}}, fun() ->
+        Own = own(),
+        Start = maps:get(start, ctx(Config)),
+        ok = fake_reactor_adapter:reset_captures(),
+        {ok, W1} = Start(Own),
+        First = wasm_script_worker:run(W1, #{}),
+        Image = worker_image(W1),
+        ok = wasm_script_worker:stop(W1),
+        ok = gone(Image),
+        ?assertMatch([_], recording_image_store:images(T)),
+        {ok, W2} = Start(Own),
+        ?assertEqual(First, wasm_script_worker:run(W2, #{})),
+        ?assertEqual(1, fake_reactor_adapter:captures()),
+        ?assertMatch([{get, miss}, {put, ok}, {get, {ok, _}}],
+                     recording_image_store:calls(T)),
+        ok = wasm_script_worker:stop(W2)
+    end).
+
+%% Storage that raises on every call costs a capture per start and a line in
+%% the log, and nothing else: both workers start and answer.
+a_storage_that_raises_never_fails_a_worker(Config) ->
+    T = recording_image_store:new(),
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{to => self()}}),
+    try
+        with_storage({recording_image_store, #{table => T, raise => true}},
+                     fun() ->
+            Own = own(),
+            Start = maps:get(start, ctx(Config)),
+            ok = fake_reactor_adapter:reset_captures(),
+            {ok, W1} = Start(Own),
+            First = wasm_script_worker:run(W1, #{}),
+            Image = worker_image(W1),
+            ok = wasm_script_worker:stop(W1),
+            ok = gone(Image),
+            {ok, W2} = Start(Own),
+            ?assertEqual(First, wasm_script_worker:run(W2, #{})),
+            ?assertEqual(2, fake_reactor_adapter:captures()),
+            ok = wasm_script_worker:stop(W2)
+        end)
+    after
+        logger:remove_handler(?MODULE)
+    end,
+    ?assert(said(<<"snapshot storage">>)).
 
 %%% ------------------------------------------------- one image for a pool ---
 %%
@@ -1419,6 +1471,10 @@ with_store(Dir, F) ->
     after
         application:unset_env(wasm, snapshot_dir)
     end.
+
+with_storage(Storage, F) ->
+    application:set_env(wasm, snapshot_storage, Storage),
+    try F() after application:unset_env(wasm, snapshot_storage) end.
 
 %%% ------------------------------------------------------------- settings ---
 

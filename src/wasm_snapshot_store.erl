@@ -1,23 +1,27 @@
 -module(wasm_snapshot_store).
 -moduledoc """
-A directory of snapshot images, keyed by what makes one valid.
-
-Shaped on `wasm_code_cache`, which is the existing precedent for a build
-artifact kept on disk and looked up by identity: a flat directory named by app
-env, absent meaning off, one file per key, write to a temporary name and
-rename, and a total size past which the oldest go. The policy itself is
-`wasm_file_cache`, shared with that module.
+Snapshot images kept by key, in the storage the `snapshot_storage` setting
+names, so a worker's next start reads its image instead of capturing it.
 
 ```erlang
-application:set_env(wasm, snapshot_dir, "/var/cache/wasm/images").
+%% sys.config
+[{wasm, [{snapshot_storage, {wasm_snapshot_storage_file,
+                             #{dir => "/var/cache/wasm/images"}}}]}].
 ```
 
-Off unless that is set, and **the directory is as trusted as your release**.
-That is the same concession `wasm_code_cache` makes, and it carries further
-here: a cache entry is code, which a release already trusts, while an image is
-guest state laid into a live runtime. What bounds the damage is that every
-field is validated on the way in and a table slot may name only a function the
-module has, which is containment rather than authentication.
+The storage is a `wasm_snapshot_storage` backend: `{Module, Opts}`, or `none`
+to keep nothing. It is read on every call, so a change counts from the next
+one. Unset, it is `wasm_snapshot_storage_file`, files in the directory
+`snapshot_dir` names, and nothing is kept when that is unset too. A setting of
+another shape warns once and answers the default.
+
+Every failure of a lookup is a miss, a store always answers `ok`, and a
+backend that raises or answers another shape is caught, logged once, and
+counted as a miss or a failed store. A worker never fails because its storage
+did. The bytes a backend holds are checked against the module before any is
+used (`wasm:decode_snapshot/2`), and **the storage is as trusted as your
+release**: anyone who can write it can choose what a restored instance
+believes. The checks contain that; they do not authenticate the writer.
 
 ## What the key covers, and the one thing it deliberately does not
 
@@ -36,24 +40,36 @@ genuinely specific to an emulator, while an image is bytes, integers and
 indices, and one that would not load on another machine could not be moved.
 """.
 
--export([dir/0, key/4, lookup/2, store/3, purge/0, max_bytes/0]).
+-export([dir/0, key/4, lookup/2, store/3, delete/1, purge/0, max_bytes/0]).
+-export([storage/0]).
 
--define(SUFFIX, ".img").
+-define(DEFAULT, {wasm_snapshot_storage_file, #{}}).
+-define(WARNED, {?MODULE, warned}).
 
-%% The same number `wasm_code_cache` uses. A **file** here is 35 KB for Lua and
-%% 2.7 MB for CPython, a 77x spread, which is why this one is a setting and that
-%% one is not: the right size depends entirely on the guest.
-%%
-%% Note which of an image's three sizes this bounds. It is the file, not the
-%% 7.4 MB a started CPython retains in memory (`max_snapshot_bytes`) and not the
-%% 41.9 MB of address space it covers (`max_memory_pages`). `docs/snapshots.md`
-%% has the three side by side.
--define(MAX_BYTES, 512 * 1024 * 1024).
--define(WARNED, {?MODULE, warned_bad_max}).
+-doc """
+The storage in force: `{Module, Opts}`, or `none`. A setting of another shape
+answers the default and warns once.
+""".
+-spec storage() -> none | {module(), term()}.
+storage() ->
+    case application:get_env(wasm, snapshot_storage, ?DEFAULT) of
+        none -> none;
+        {Mod, _Opts} = S when is_atom(Mod) -> S;
+        Bad -> warn_once({setting, Bad}, Bad), ?DEFAULT
+    end.
 
--doc "Where images live, or `undefined`, which means the store is off.".
+-doc """
+Where the file storage keeps images, or `undefined` when images are not kept
+in files.
+""".
 -spec dir() -> undefined | file:filename().
-dir() -> application:get_env(wasm, snapshot_dir, undefined).
+dir() ->
+    case storage() of
+        {wasm_snapshot_storage_file, Opts} when is_map(Opts) ->
+            wasm_snapshot_storage_file:dir(Opts);
+        _ ->
+            undefined
+    end.
 
 -doc """
 The key an image is filed under.
@@ -70,29 +86,28 @@ key(Hash, Version, CompatKey, Abi) ->
 -doc """
 The image filed under this key, for a module the caller names.
 
-**Every failure is a miss.** A corrupt file, one written by another build, one
-naming another module: none of them is an error, because the caller's answer to
-all of them is the same and it is to capture instead. `wasm_code_cache` states
-that contract for its own reads; this one keeps it.
+**Every failure is a miss.** No storage, no entry, bytes that do not decode,
+bytes from another build or for another module: none of them is an error,
+because the caller's answer to all of them is the same and it is to capture
+instead.
 """.
 -spec lookup(binary() | undefined, wasm:module_()) ->
           {ok, wasm:snapshot()} | miss.
 lookup(undefined, _Handle) ->
     miss;
 lookup(Key, Handle) ->
-    case dir() of
-        undefined -> miss;
-        Dir       -> read(path(Dir, Key), Handle)
-    end.
-
-read(Path, Handle) ->
-    case wasm:load_snapshot(Path, Handle) of
-        {ok, Image} ->
-            %% Least-recently-used rather than least-recently-written, which
-            %% is what makes the size cap evict the right thing.
-            ok = wasm_file_cache:touch(Path),
-            {ok, Image};
-        {error, _} ->
+    case call(get, [Key]) of
+        {ok, Bin} when is_binary(Bin) ->
+            case wasm:decode_snapshot(Bin, Handle) of
+                {ok, Image} -> {ok, Image};
+                {error, _} -> miss
+            end;
+        miss ->
+            miss;
+        {failed, _} ->
+            miss;
+        Other ->
+            warn_once({answer, get, storage()}, Other),
             miss
     end.
 
@@ -100,31 +115,33 @@ read(Path, Handle) ->
 File an image, or do nothing.
 
 Answers `ok` whatever happens, because a store that failed is a miss next time
-and there is nothing a caller could usefully do about it. An unwritable
-directory should not fail a worker that has a perfectly good image in memory.
+and there is nothing a caller could usefully do about it. Storage that refuses
+should not fail a worker that has a perfectly good image in memory.
 """.
 -spec store(binary() | undefined, wasm:snapshot(), term()) -> ok.
 store(undefined, _Image, _Meta) ->
     ok;
 store(Key, Image, _Meta) ->
-    case dir() of
-        undefined ->
+    case storage() of
+        none ->
             ok;
-        Dir ->
-            _ = filelib:ensure_path(Dir),
-            Path = path(Dir, Key),
-            _ = wasm:save_snapshot(Image, Path),
-            %% **Here and nowhere else.** The directory only grows on a store,
-            %% so that is the only moment it can need shrinking; there is no
-            %% sweeper and a node that files nothing never evicts. The image
-            %% just written is kept whatever its age, or a cap smaller than one
-            %% image would file it and delete it in the same breath.
-            ok = wasm_file_cache:sweep_and_evict(Dir, ?SUFFIX, max_bytes(), Path),
-            ok
+        _ ->
+            case wasm:encode_snapshot(Image) of
+                {ok, Bin} -> _ = call(put, [Key, Bin]), ok;
+                {error, _} -> ok
+            end
     end.
 
+-doc "Forget the image filed under this key, if there is one.".
+-spec delete(binary() | undefined) -> ok.
+delete(undefined) ->
+    ok;
+delete(Key) ->
+    _ = call(delete, [Key]),
+    ok.
+
 -doc """
-Remove every image, and every half-written one.
+Forget every image.
 
 For tests, and for a release that wants a clean start -- and for an operator
 who has just lowered `max_snapshot_dir_bytes` and wants the directory to shrink
@@ -132,42 +149,47 @@ now rather than at the next store.
 """.
 -spec purge() -> ok.
 purge() ->
-    case dir() of
-        undefined -> ok;
-        Dir       -> wasm_file_cache:purge(Dir, ?SUFFIX)
-    end.
+    _ = call(purge, []),
+    ok.
 
 -doc """
-The cap in force, in bytes.
-
-Resolved on **every store** through `application:get_env/3`, so a change is in
-force from the next one and there is nothing cached to invalidate at boot. It
-is reported rather than left implicit because a setting nobody can read back is
-a setting nobody can tell is being used. `wasm_jit`'s `resolve_max_heap_words`
-and `wasm_jit:compile_limits/0` exist for the same reason.
-
-A value that cannot be a size -- negative, a float, an atom -- answers the
-default and warns once. Taking it literally would mean a cap of `0` deleting
-every image on the next store.
+The file storage's size cap in force, in bytes, read on every store. A value
+that cannot be a size answers the default and warns once.
 """.
 -spec max_bytes() -> non_neg_integer().
 max_bytes() ->
-    case application:get_env(wasm, max_snapshot_dir_bytes, ?MAX_BYTES) of
-        N when is_integer(N), N >= 0 -> N;
-        Bad -> warn_once(Bad), ?MAX_BYTES
+    case storage() of
+        {wasm_snapshot_storage_file, Opts} when is_map(Opts) ->
+            wasm_snapshot_storage_file:max_bytes(Opts);
+        _ ->
+            wasm_snapshot_storage_file:max_bytes(#{})
     end.
 
-%% Once per node, because this is read on every store and a bad value would
-%% otherwise fill a log with the same line.
-warn_once(Bad) ->
-    case persistent_term:get(?WARNED, false) of
+%% One callback of the storage in force, with its own `Opts' last. Whatever it
+%% raises is caught: a cache is an optimisation, and its failure is the caller's
+%% miss, never its crash.
+call(Fun, Args) ->
+    case storage() of
+        none ->
+            miss;
+        {Mod, Opts} = S ->
+            try apply(Mod, Fun, Args ++ [Opts])
+            catch
+                Class:Reason ->
+                    warn_once({raised, Fun, S}, {Class, Reason}),
+                    {failed, Reason}
+            end
+    end.
+
+%% Once per kind of complaint, storage setting and node: storage that fails on
+%% every call would otherwise fill a log with the same line, and a setting
+%% changed to another that fails is said again.
+warn_once(What, Detail) ->
+    Key = {?WARNED, What},
+    case persistent_term:get(Key, false) of
         true ->
             ok;
         false ->
-            persistent_term:put(?WARNED, true),
-            logger:warning("wasm: max_snapshot_dir_bytes is ~p, which is not a "
-                           "byte count; using ~p", [Bad, ?MAX_BYTES])
+            persistent_term:put(Key, true),
+            logger:warning("wasm: snapshot storage: ~p: ~p", [What, Detail])
     end.
-
-path(Dir, Key) ->
-    filename:join(Dir, binary_to_list(binary:encode_hex(Key)) ++ ?SUFFIX).

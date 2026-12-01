@@ -124,6 +124,7 @@ exports so that the runtime can use it. These are supported too:
 | `wasm_worker_adapter` | teaches the worker kernel another language; check it with the test kit `wasm_adapter_conformance` | [Writing an adapter](worker-contract.md) |
 | `wasi_http_transport` | sends the outbound HTTP requests of a component | [HTTP](http.md) |
 | `wasi_nn`, a release candidate | runs the models a component asks for through `wasi:nn` | [wasi-nn](wasi-nn.md) |
+| `wasm_snapshot_storage` | keeps snapshot images between restarts somewhere other than the default directory; the default is `wasm_snapshot_storage_file` | [Snapshots](snapshots.md) |
 
 A few internal modules have one or two functions that a guide documents.
 Those functions are supported; the rest of the module is not:

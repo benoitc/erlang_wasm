@@ -96,7 +96,12 @@ all() ->
      a_set_cap_is_the_one_reported,
      a_cap_that_is_not_a_size_falls_back,
      a_raised_cap_takes_effect_at_the_next_store,
-     a_lowered_cap_does_not_shrink_the_directory].
+     a_lowered_cap_does_not_shrink_the_directory,
+     an_image_goes_to_the_storage_the_setting_names,
+     a_deleted_key_is_a_miss,
+     none_keeps_nothing,
+     a_malformed_storage_setting_falls_back_with_one_warning,
+     a_storage_that_raises_is_a_miss_and_said_once].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -1594,6 +1599,128 @@ a_lowered_cap_does_not_shrink_the_directory(Config) ->
         ok = wasm_snapshot_store:purge(),
         ?assertEqual([], images(Dir))
     end).
+
+%%% ------------------------------------------------------------ the storage ---
+%%
+%% The store files through the `snapshot_storage' setting. The cases above use
+%% the default, files in `snapshot_dir'; these name the storage.
+
+with_storage(Storage, F) ->
+    application:set_env(wasm, snapshot_storage, Storage),
+    try F() after application:unset_env(wasm, snapshot_storage) end.
+
+%% The key `file_one/2' files under.
+key_for(Handle, Key) ->
+    wasm_snapshot_store:key(hash_of(Handle), ~"v1", Key,
+                            wasm_snapshot_file:image_abi()).
+
+%% A backend of your own is called with its options, and what it answers is
+%% what a lookup reads back, checked against the module before it is used.
+an_image_goes_to_the_storage_the_setting_names(_Config) ->
+    Handle = fixture(reactor),
+    T = recording_image_store:new(),
+    with_storage({recording_image_store, #{table => T}}, fun() ->
+        Key = key_for(Handle, ~"s"),
+        ?assertEqual(miss, wasm_snapshot_store:lookup(Key, Handle)),
+        file_one(Handle, ~"s"),
+        ?assertEqual([Key], recording_image_store:images(T)),
+        {ok, Image} = wasm_snapshot_store:lookup(Key, Handle),
+        ?assertEqual(Handle, wasm_snapshot:module_of(Image)),
+        ok = wasm:release(Image),
+        ?assertMatch([{get, miss}, {put, ok}, {get, {ok, _}}],
+                     recording_image_store:calls(T))
+    end).
+
+%% `delete/1' forgets one key and leaves the others, in a backend of your own
+%% and in files.
+a_deleted_key_is_a_miss(Config) ->
+    Handle = fixture(reactor),
+    Gone = key_for(Handle, ~"gone"),
+    Kept = key_for(Handle, ~"kept"),
+    Check = fun() ->
+                file_one(Handle, ~"gone"),
+                file_one(Handle, ~"kept"),
+                ok = wasm_snapshot_store:delete(Gone),
+                ?assertEqual(miss, wasm_snapshot_store:lookup(Gone, Handle)),
+                {ok, Image} = wasm_snapshot_store:lookup(Kept, Handle),
+                ok = wasm:release(Image)
+            end,
+    T = recording_image_store:new(),
+    with_storage({recording_image_store, #{table => T}}, Check),
+    ?assertEqual([Kept], recording_image_store:images(T)),
+    Dir = filename:join(?config(priv_dir, Config), "deleted"),
+    with_store(Dir, 1 bsl 40, Check),
+    ?assertMatch([_], images(Dir)).
+
+%% `none' keeps nothing, even with a directory named.
+none_keeps_nothing(Config) ->
+    Dir = filename:join(?config(priv_dir, Config), "none"),
+    Handle = fixture(reactor),
+    with_store(Dir, 1 bsl 40, fun() ->
+        with_storage(none, fun() ->
+            file_one(Handle, ~"n"),
+            ?assertEqual([], images(Dir)),
+            ?assertEqual(miss, wasm_snapshot_store:lookup(key_for(Handle, ~"n"),
+                                                          Handle))
+        end)
+    end).
+
+%% A setting of another shape answers the default, files in `snapshot_dir',
+%% and is said once rather than at every store. The value is the case's own,
+%% since each distinct one is said once per node.
+a_malformed_storage_setting_falls_back_with_one_warning(Config) ->
+    Dir = filename:join(?config(priv_dir, Config), "malformed"),
+    Handle = fixture(reactor),
+    Bad = {erlang:unique_integer([positive]), files},
+    Said = listening(fun() ->
+        with_store(Dir, 1 bsl 40, fun() ->
+            with_storage(Bad, fun() ->
+                ?assertEqual({wasm_snapshot_storage_file, #{}},
+                             wasm_snapshot_store:storage()),
+                [file_one(Handle, K) || K <- [~"m1", ~"m2"]]
+            end)
+        end)
+    end),
+    ?assertEqual(2, length(images(Dir))),
+    ?assertMatch([_],
+                 [L || L <- Said, binary:match(L, ~"setting") =/= nomatch]).
+
+%% A backend that raises is a miss, a store that answers `ok' anyway, and one
+%% line per callback however many calls fail.
+a_storage_that_raises_is_a_miss_and_said_once(_Config) ->
+    Handle = fixture(reactor),
+    T = recording_image_store:new(),
+    Said = listening(fun() ->
+        with_storage({recording_image_store, #{table => T, raise => true}},
+                     fun() ->
+            [file_one(Handle, K) || K <- [~"r1", ~"r2"]],
+            [?assertEqual(miss, wasm_snapshot_store:lookup(key_for(Handle, K),
+                                                           Handle))
+             || K <- [~"r1", ~"r2"]],
+            ok = wasm_snapshot_store:delete(key_for(Handle, ~"r1")),
+            ok = wasm_snapshot_store:purge()
+        end)
+    end),
+    ?assertEqual([], recording_image_store:calls(T)),
+    Raised = [L || L <- Said, binary:match(L, ~"storage_down") =/= nomatch],
+    ?assertEqual(4, length(Raised)).
+
+%% What `F' had logged, as lines, through a handler of this suite's.
+listening(F) ->
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{to => self()}}),
+    try F() after logger:remove_handler(?MODULE) end,
+    said([]).
+
+said(Acc) ->
+    receive {said, Line} -> said([Line | Acc])
+    after 0 -> lists:reverse(Acc)
+    end.
+
+log(#{msg := {Format, Args}}, #{config := #{to := Pid}})
+  when is_list(Format), is_list(Args) ->
+    Pid ! {said, iolist_to_binary(io_lib:format(Format, Args))};
+log(_Event, _Handler) ->
+    ok.
 
 %% An image is decoded with `binary_to_existing_atom/2`, which is right: a file
 %% must not be able to mint an atom. But "existing" is a property of the

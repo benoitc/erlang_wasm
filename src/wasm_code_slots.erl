@@ -722,7 +722,7 @@ Nothing it can do is allowed to take this server down: any exception from
 `Init` is caught and becomes a refusal, because a cache is an optimisation and
 a stat that answered `eacces` must not restart the JIT subtree.
 """.
--spec cache_verdict(file:filename(), fun(() -> term())) -> term().
+-spec cache_verdict(term(), fun(() -> term())) -> term().
 cache_verdict(Path, Init) ->
     gen_server:call(?MODULE, {cache_verdict, Path, Init}, ?VERDICT_TIMEOUT).
 

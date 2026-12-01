@@ -70,11 +70,13 @@ The banners divide the file in this order.
 | `%%% decode` | `decode/1`: the section walk, the core modules and the export names |
 | `%%% prepare` | `prepare/1`, `source/1`, and `derive/3`, what instantiation reads from the bytes alone |
 | `%%% describe` | `describe/1`, and `composed_exports/1` for a composed component; `custom_sections/1` |
-| `%%% instantiate` | `instantiate/3`; `instantiate_valid/4` picks the single-core path or `link_in/3`, which hands linked cores to `wasm_component_link` |
+| `%%% instantiate` | `instantiate/3`; `instantiate_valid/4` builds on the path `entry_path/2` picks, the single core or `link_in/3`, which hands linked cores to `wasm_component_link` |
 | `%%% composition` | a component with no top-level core: `instantiate_composed/3` folds `compose_step/2` over its graph |
 | `%%% bridges between components` | one nested component calling another, sync (`bridge/3`) or async (`bridge_async/3`), and how a handle crosses (`to_provider/3`, `from_provider/4`) |
 | `%%% drops and the entry core` | `drop_fun/1`, which reads `resource_closer` and `resource_predrop`; `start/6`, which builds the single core |
-| `%%% snapshots` | `snapshot/2`, `acquire/1`, `release/1`, `restore/3` |
+| `%%% build paths` | `instantiation_paths/2` and `image_paths/1`, from names alone; `build_order/2`, the cores a path builds in the order it builds them |
+| `%%% snapshots` | `snapshot/2`, `acquire/1`, `release/1`, `restore/3`, and the restore's checks that the imports build what the image holds (`path_kept/3`, `restore_core/6`) |
+| `%%% images in files` | `encode_snapshot/1`, `decode_snapshot/2`, `save_snapshot/2`, `load_snapshot/2`: an image to and from `wasm_component_image_file`'s form, and the load's checks against the component |
 | `%%% destroy and calls` | `destroy/1`, `destroy/2`, `exports/1`, `call/4`, `check/2` |
 | `%%% host boundary` | checking and translating handles on a call: `handle_sig/4`, `lower_handles/3`, `lift_handles/3`, `with_loans/2` |
 | `%%% async calls` | `call_async/5`, `start_async/5`, `pump/2`, and the callback loop, `drive/5` |
@@ -1257,7 +1259,7 @@ start(Loader, Core, Imports, Limits0, Exports, Extra) ->
             E
     end.
 
-%%% ------------------------------------------------------ build paths ---
+%%% ----------------------------------------------------------- build paths ---
 
 -doc """
 What `instantiate/3` would build `Component` on with `Imports`: `single` when
@@ -1558,6 +1560,255 @@ built_tree({component, R, Parts, Guest}, Img) ->
 snapshot_refused(Kind, Msg, Ctx) ->
     {error, #{class => invalid, kind => Kind, msg => Msg, ctx => Ctx}}.
 
+-doc """
+Keep a component image alive past the process that captured it, as
+`wasm:acquire/1` does for a core image.
+""".
+-spec acquire(image()) -> ok | {error, term()}.
+acquire(#{component_image := ?MODULE, owner := Owner}) ->
+    case wasm_snapshot_owner:acquire(Owner, self()) of
+        ok -> ok;
+        gone -> snapshot_refused(snapshot_invalidated, ~"this image has been released", #{})
+    end.
+
+-doc "Stop holding a component image.".
+-spec release(image()) -> ok.
+release(#{component_image := ?MODULE, owner := Owner}) ->
+    wasm_snapshot_owner:release(Owner, self()).
+
+-doc """
+A component instance at the point an image was captured: the same link,
+replayed over `Imports` given for this instance, each core laid from its part
+of the image instead of instantiated, so no start function runs and nothing
+is initialised again. A composition is replayed the same way, each nested
+component restored in its place and its bridges built again.
+
+`Opts` as `instantiate/3`, plus:
+
+- `compatibility_key`: must match the image's.
+- `host_remake`: the fun that makes again, from its origin, each host entry
+  the image kept, such as `wasi_preview2:host_remake/1` gives. Needed only
+  when the image keeps any.
+""".
+-spec restore(image(), #{{binary(), binary()} => term()}, map()) ->
+          {ok, instance()} | {error, term()}.
+restore(#{component_image := ?MODULE, owner := Owner, key := Key} = Image, Imports, Opts) ->
+    case {wasm_snapshot_owner:holders(Owner), maps:get(compatibility_key, Opts, undefined)} of
+        {gone, _} ->
+            snapshot_refused(snapshot_invalidated, ~"this image has been released", #{});
+        {_, Key} ->
+            wasm_error:capture(
+              fun() -> restore_1(Image, Imports, maps:without([compatibility_key], Opts)) end);
+        {_, Other} ->
+            snapshot_refused(snapshot_incompatible,
+                             ~"the compatibility key does not match the image",
+                             #{expected => Key, got => Other})
+    end.
+
+restore_1(#{tree := Tree, counters := Counters}, Imports, Opts) ->
+    Remake = maps:get(host_remake, Opts, undefined),
+    case restore_tree(Tree, Imports, maps:without([host_remake], Opts)) of
+        {ok, Inst} ->
+            ok = raise_counters(Counters),
+            case remake_host(maps:get(host, Counters), Remake) of
+                ok -> {ok, Inst};
+                {error, _} = E -> ok = destroy(Inst), E
+            end;
+        {error, _} = E ->
+            E
+    end.
+
+%% A composition replays its graph, each nested component restored from its
+%% own tree where the graph instantiates it.
+restore_tree({composed, #{decoded := Decoded, opts := ROpts}, Trees}, Imports, Opts) ->
+    SubBuild = fun(N, _Bytes, Bridged, O) ->
+                       restore_tree(maps:get(N, Trees), Bridged, O)
+               end,
+    Opts1 = (maps:merge(maps:without([snapshotable], ROpts), Opts))#{sub_builder => SubBuild},
+    case instantiate_composed(Decoded, Imports, Opts1) of
+        {ok, Inst} -> {ok, Inst};
+        {error, _} = E -> E
+    end;
+restore_tree({component, #{} = R, Parts, Guest}, Imports, Opts) ->
+    case path_kept(R, Imports, length(Parts)) of
+        ok -> restore_component(R, Parts, Guest, Imports, Opts);
+        {error, _} = E -> E
+    end.
+
+restore_component(#{decoded := Decoded, opts := ROpts}, Parts, Guest, Imports,
+                  Opts) ->
+    Laid = make_ref(),
+    Parts1 = list_to_tuple(Parts),
+    Builder = fun(N, Mod, ImportMap, Limits) ->
+                      restore_core(Parts1, Mod, ImportMap, Limits, N, Laid)
+              end,
+    Opts1 = (maps:merge(maps:without([snapshotable], ROpts), Opts))#{core_builder => Builder},
+    Pre = maps:get(pre, Decoded, #{}),
+    Prepared = {prepared, #{bin => <<>>, decoded => maps:remove(pre, Decoded), pre => Pre}},
+    try
+        case instantiate(Prepared, Imports, Opts1) of
+            {ok, Inst} ->
+                laid_every_part(Inst, get({?MODULE, Laid}), Parts1, Guest);
+            {error, _} = E ->
+                E
+        end
+    after
+        erase({?MODULE, Laid})
+    end.
+
+%% Every part laid on a core, or the image does not describe what was built.
+laid_every_part(Inst, Restored, Parts, Guest) ->
+    case Restored of
+        #{} when map_size(Restored) =:= tuple_size(Parts) ->
+            ok = wasm_resources:restore(maps:get(res_id, Inst), Guest),
+            lay_later(Inst, Restored);
+        _ ->
+            ok = destroy(Inst),
+            wrong_shape(<<"the instance built fewer cores than the image has "
+                          "parts">>,
+                        #{parts => tuple_size(Parts)})
+    end.
+
+%% The parts were captured on one path, and a restore whose imports would build
+%% the component on the other cannot lay them. When the imports leave an entry
+%% import that neither the host nor a sibling core answers, the restore fails as
+%% instantiating with them fails: on that import, by name.
+path_kept(#{decoded := Decoded, path := Path}, Imports, NParts) ->
+    #{simple := Simple, leftovers := Leftovers} = entry_path(Decoded, Imports),
+    case {Path, path(Simple)} of
+        {Same, Same} ->
+            case build_order(Decoded, Path) of
+                {ok, Order} when length(Order) =:= NParts -> ok;
+                {ok, Order} ->
+                    wrong_shape(<<"the component builds another number of "
+                                  "cores than the image has parts">>,
+                                #{parts => NParts, cores => length(Order)});
+                {error, _} = E -> E
+            end;
+        {single, linked} ->
+            unresolved_or_wrong_path(Decoded, Leftovers);
+        {linked, single} ->
+            wrong_path(linked, single)
+    end.
+
+unresolved_or_wrong_path(Decoded, Leftovers) ->
+    case graph(Decoded) of
+        {ok, Graph} ->
+            Insts = list_to_tuple([I || {core_instance, I} <- Graph]),
+            Entry = maps:get(entry_idx, Decoded, 0),
+            Args = case [A || {instantiate, M, A} <- tuple_to_list(Insts),
+                              M =:= Entry] of
+                       [A | _] -> A;
+                       [] -> []
+                   end,
+            Sibling = fun(NS) ->
+                              case lists:keyfind(NS, 1, Args) of
+                                  {NS, I} when I < tuple_size(Insts) ->
+                                      element(1, element(I + 1, Insts))
+                                          =:= instantiate;
+                                  _ -> false
+                              end
+                      end,
+            case [K || {NS, _} = K <- Leftovers, not Sibling(NS)] of
+                [K | _] -> {error, {unresolved_import, K}};
+                [] -> wrong_path(single, linked)
+            end;
+        {error, _} = E ->
+            E
+    end.
+
+wrong_path(Image, Imports) ->
+    wrong_shape(<<"these imports build the component on another path "
+                  "than the image was captured on">>,
+                #{image => Image, imports => Imports}).
+
+wrong_shape(Msg, Ctx) ->
+    snapshot_refused(snapshot_wrong_shape, Msg, Ctx).
+
+%% The references to later cores, now that every core exists.
+lay_later(Inst, Restored) ->
+    Cores = maps:from_list([{N, C} || {N, {C, _}} <- maps:to_list(Restored)]),
+    case wasm_error:capture(
+           fun() ->
+                   [ok = wasm_snapshot:lay_siblings(C, P, Cores)
+                    || {C, P} <- maps:values(Restored)],
+                   ok
+           end) of
+        ok -> {ok, maps:remove(recipe, Inst)};
+        {error, _} = E -> ok = destroy(Inst), E
+    end.
+
+%% No counter of this process left below the captured one.
+raise_counters(#{host_next := HostNext, async_next := AsyncNext}) ->
+    put(?HOST_NEXT, max(host_next(), HostNext)),
+    wasm_async:raise_handle_counter(AsyncNext).
+
+%% Each host entry the image kept, made again by this instance's host from
+%% its origin, under the handle the guest holds.
+remake_host([], _Remake) ->
+    ok;
+remake_host([_ | _], undefined) ->
+    snapshot_refused(host_remake_missing,
+                     ~"the image keeps host resources and no host_remake was given", #{});
+remake_host([{H, Tag, Origin} | Rest], Remake) ->
+    case Remake(Origin) of
+        {ok, Tag, State} ->
+            put(?HOST, maps:put(H, {Tag, State}, host_table())),
+            put(?HOST_ORIGIN(H), {Origin, State}),
+            remake_host(Rest, Remake);
+        {error, Kind} ->
+            snapshot_refused(Kind, ~"a host resource could not be made again",
+                             #{origin => Origin})
+    end.
+
+%% One core laid from its part: the module the link loaded, the imports it
+%% built. What it could not lay yet (a reference to a later core) is kept.
+restore_core(Parts, _Mod, _ImportMap, _Limits, N, _Laid)
+  when N >= tuple_size(Parts) ->
+    wrong_shape(~"the instance builds more cores than the image has parts",
+                #{parts => tuple_size(Parts)});
+restore_core(Parts, Mod, ImportMap, Limits, N, Laid) ->
+    Part = element(N + 1, Parts),
+    case part_module(Part, Mod) of
+        {error, _} = E -> E;
+        {ok, M} ->
+            case wasm_snapshot:restore_part(Part, M, ImportMap, Limits) of
+                {ok, Inst, Pending} ->
+                    Restored = case get({?MODULE, Laid}) of undefined -> #{}; R -> R end,
+                    put({?MODULE, Laid}, Restored#{N => {Inst, Pending}}),
+                    {ok, Inst};
+                {error, E, Inst} ->
+                    ok = wasm:destroy(Inst),
+                    {error, E};
+                {error, _} = E ->
+                    E
+            end
+    end.
+
+%% The module a core was built from, if it is the one its part was captured
+%% from: a restore whose link builds another core in this place would lay one
+%% core's state over another's layout. A restore builds through the module
+%% cache, as its capture did, so the core comes as a handle.
+part_module(Part, {wasm_module, _} = Mod) ->
+    case wasm_snapshot:module_of(Part) of
+        Mod -> module_record(Mod);
+        _ -> snapshot_refused(snapshot_wrong_module,
+                              <<"a core is not the module its part was "
+                                "captured from">>,
+                              #{})
+    end;
+part_module(_Part, Mod) ->
+    module_record(Mod).
+
+module_record({wasm_module, _} = Handle) ->
+    case wasm_module_cache:get(Handle) of
+        {ok, M} -> {ok, M};
+        {error, not_loaded} ->
+            snapshot_refused(module_not_loaded, ~"module is not loaded", #{handle => Handle})
+    end;
+module_record(M) ->
+    {ok, M}.
+
 %%% ----------------------------------------------------- images in files ---
 
 -doc """
@@ -1816,255 +2067,6 @@ nested_step({comp_instantiate, CI, _}, {Comps, NI, M}) ->
     {Comps, NI + 1, M#{NI => maps:get(CI, Comps)}};
 nested_step(_Item, Acc) ->
     Acc.
-
--doc """
-Keep a component image alive past the process that captured it, as
-`wasm:acquire/1` does for a core image.
-""".
--spec acquire(image()) -> ok | {error, term()}.
-acquire(#{component_image := ?MODULE, owner := Owner}) ->
-    case wasm_snapshot_owner:acquire(Owner, self()) of
-        ok -> ok;
-        gone -> snapshot_refused(snapshot_invalidated, ~"this image has been released", #{})
-    end.
-
--doc "Stop holding a component image.".
--spec release(image()) -> ok.
-release(#{component_image := ?MODULE, owner := Owner}) ->
-    wasm_snapshot_owner:release(Owner, self()).
-
--doc """
-A component instance at the point an image was captured: the same link,
-replayed over `Imports` given for this instance, each core laid from its part
-of the image instead of instantiated, so no start function runs and nothing
-is initialised again. A composition is replayed the same way, each nested
-component restored in its place and its bridges built again.
-
-`Opts` as `instantiate/3`, plus:
-
-- `compatibility_key`: must match the image's.
-- `host_remake`: the fun that makes again, from its origin, each host entry
-  the image kept, such as `wasi_preview2:host_remake/1` gives. Needed only
-  when the image keeps any.
-""".
--spec restore(image(), #{{binary(), binary()} => term()}, map()) ->
-          {ok, instance()} | {error, term()}.
-restore(#{component_image := ?MODULE, owner := Owner, key := Key} = Image, Imports, Opts) ->
-    case {wasm_snapshot_owner:holders(Owner), maps:get(compatibility_key, Opts, undefined)} of
-        {gone, _} ->
-            snapshot_refused(snapshot_invalidated, ~"this image has been released", #{});
-        {_, Key} ->
-            wasm_error:capture(
-              fun() -> restore_1(Image, Imports, maps:without([compatibility_key], Opts)) end);
-        {_, Other} ->
-            snapshot_refused(snapshot_incompatible,
-                             ~"the compatibility key does not match the image",
-                             #{expected => Key, got => Other})
-    end.
-
-restore_1(#{tree := Tree, counters := Counters}, Imports, Opts) ->
-    Remake = maps:get(host_remake, Opts, undefined),
-    case restore_tree(Tree, Imports, maps:without([host_remake], Opts)) of
-        {ok, Inst} ->
-            ok = raise_counters(Counters),
-            case remake_host(maps:get(host, Counters), Remake) of
-                ok -> {ok, Inst};
-                {error, _} = E -> ok = destroy(Inst), E
-            end;
-        {error, _} = E ->
-            E
-    end.
-
-%% A composition replays its graph, each nested component restored from its
-%% own tree where the graph instantiates it.
-restore_tree({composed, #{decoded := Decoded, opts := ROpts}, Trees}, Imports, Opts) ->
-    SubBuild = fun(N, _Bytes, Bridged, O) ->
-                       restore_tree(maps:get(N, Trees), Bridged, O)
-               end,
-    Opts1 = (maps:merge(maps:without([snapshotable], ROpts), Opts))#{sub_builder => SubBuild},
-    case instantiate_composed(Decoded, Imports, Opts1) of
-        {ok, Inst} -> {ok, Inst};
-        {error, _} = E -> E
-    end;
-restore_tree({component, #{} = R, Parts, Guest}, Imports, Opts) ->
-    case path_kept(R, Imports, length(Parts)) of
-        ok -> restore_component(R, Parts, Guest, Imports, Opts);
-        {error, _} = E -> E
-    end.
-
-restore_component(#{decoded := Decoded, opts := ROpts}, Parts, Guest, Imports,
-                  Opts) ->
-    Laid = make_ref(),
-    Parts1 = list_to_tuple(Parts),
-    Builder = fun(N, Mod, ImportMap, Limits) ->
-                      restore_core(Parts1, Mod, ImportMap, Limits, N, Laid)
-              end,
-    Opts1 = (maps:merge(maps:without([snapshotable], ROpts), Opts))#{core_builder => Builder},
-    Pre = maps:get(pre, Decoded, #{}),
-    Prepared = {prepared, #{bin => <<>>, decoded => maps:remove(pre, Decoded), pre => Pre}},
-    try
-        case instantiate(Prepared, Imports, Opts1) of
-            {ok, Inst} ->
-                laid_every_part(Inst, get({?MODULE, Laid}), Parts1, Guest);
-            {error, _} = E ->
-                E
-        end
-    after
-        erase({?MODULE, Laid})
-    end.
-
-%% Every part laid on a core, or the image does not describe what was built.
-laid_every_part(Inst, Restored, Parts, Guest) ->
-    case Restored of
-        #{} when map_size(Restored) =:= tuple_size(Parts) ->
-            ok = wasm_resources:restore(maps:get(res_id, Inst), Guest),
-            lay_later(Inst, Restored);
-        _ ->
-            ok = destroy(Inst),
-            wrong_shape(<<"the instance built fewer cores than the image has "
-                          "parts">>,
-                        #{parts => tuple_size(Parts)})
-    end.
-
-%% The parts were captured on one path, and a restore whose imports would build
-%% the component on the other cannot lay them. When the imports leave an entry
-%% import that neither the host nor a sibling core answers, the restore fails as
-%% instantiating with them fails: on that import, by name.
-path_kept(#{decoded := Decoded, path := Path}, Imports, NParts) ->
-    #{simple := Simple, leftovers := Leftovers} = entry_path(Decoded, Imports),
-    case {Path, path(Simple)} of
-        {Same, Same} ->
-            case build_order(Decoded, Path) of
-                {ok, Order} when length(Order) =:= NParts -> ok;
-                {ok, Order} ->
-                    wrong_shape(<<"the component builds another number of "
-                                  "cores than the image has parts">>,
-                                #{parts => NParts, cores => length(Order)});
-                {error, _} = E -> E
-            end;
-        {single, linked} ->
-            unresolved_or_wrong_path(Decoded, Leftovers);
-        {linked, single} ->
-            wrong_path(linked, single)
-    end.
-
-unresolved_or_wrong_path(Decoded, Leftovers) ->
-    case graph(Decoded) of
-        {ok, Graph} ->
-            Insts = list_to_tuple([I || {core_instance, I} <- Graph]),
-            Entry = maps:get(entry_idx, Decoded, 0),
-            Args = case [A || {instantiate, M, A} <- tuple_to_list(Insts),
-                              M =:= Entry] of
-                       [A | _] -> A;
-                       [] -> []
-                   end,
-            Sibling = fun(NS) ->
-                              case lists:keyfind(NS, 1, Args) of
-                                  {NS, I} when I < tuple_size(Insts) ->
-                                      element(1, element(I + 1, Insts))
-                                          =:= instantiate;
-                                  _ -> false
-                              end
-                      end,
-            case [K || {NS, _} = K <- Leftovers, not Sibling(NS)] of
-                [K | _] -> {error, {unresolved_import, K}};
-                [] -> wrong_path(single, linked)
-            end;
-        {error, _} = E ->
-            E
-    end.
-
-wrong_path(Image, Imports) ->
-    wrong_shape(<<"these imports build the component on another path "
-                  "than the image was captured on">>,
-                #{image => Image, imports => Imports}).
-
-wrong_shape(Msg, Ctx) ->
-    snapshot_refused(snapshot_wrong_shape, Msg, Ctx).
-
-%% The references to later cores, now that every core exists.
-lay_later(Inst, Restored) ->
-    Cores = maps:from_list([{N, C} || {N, {C, _}} <- maps:to_list(Restored)]),
-    case wasm_error:capture(
-           fun() ->
-                   [ok = wasm_snapshot:lay_siblings(C, P, Cores)
-                    || {C, P} <- maps:values(Restored)],
-                   ok
-           end) of
-        ok -> {ok, maps:remove(recipe, Inst)};
-        {error, _} = E -> ok = destroy(Inst), E
-    end.
-
-%% No counter of this process left below the captured one.
-raise_counters(#{host_next := HostNext, async_next := AsyncNext}) ->
-    put(?HOST_NEXT, max(host_next(), HostNext)),
-    wasm_async:raise_handle_counter(AsyncNext).
-
-%% Each host entry the image kept, made again by this instance's host from
-%% its origin, under the handle the guest holds.
-remake_host([], _Remake) ->
-    ok;
-remake_host([_ | _], undefined) ->
-    snapshot_refused(host_remake_missing,
-                     ~"the image keeps host resources and no host_remake was given", #{});
-remake_host([{H, Tag, Origin} | Rest], Remake) ->
-    case Remake(Origin) of
-        {ok, Tag, State} ->
-            put(?HOST, maps:put(H, {Tag, State}, host_table())),
-            put(?HOST_ORIGIN(H), {Origin, State}),
-            remake_host(Rest, Remake);
-        {error, Kind} ->
-            snapshot_refused(Kind, ~"a host resource could not be made again",
-                             #{origin => Origin})
-    end.
-
-%% One core laid from its part: the module the link loaded, the imports it
-%% built. What it could not lay yet (a reference to a later core) is kept.
-restore_core(Parts, _Mod, _ImportMap, _Limits, N, _Laid)
-  when N >= tuple_size(Parts) ->
-    wrong_shape(~"the instance builds more cores than the image has parts",
-                #{parts => tuple_size(Parts)});
-restore_core(Parts, Mod, ImportMap, Limits, N, Laid) ->
-    Part = element(N + 1, Parts),
-    case part_module(Part, Mod) of
-        {error, _} = E -> E;
-        {ok, M} ->
-            case wasm_snapshot:restore_part(Part, M, ImportMap, Limits) of
-                {ok, Inst, Pending} ->
-                    Restored = case get({?MODULE, Laid}) of undefined -> #{}; R -> R end,
-                    put({?MODULE, Laid}, Restored#{N => {Inst, Pending}}),
-                    {ok, Inst};
-                {error, E, Inst} ->
-                    ok = wasm:destroy(Inst),
-                    {error, E};
-                {error, _} = E ->
-                    E
-            end
-    end.
-
-%% The module a core was built from, if it is the one its part was captured
-%% from: a restore whose link builds another core in this place would lay one
-%% core's state over another's layout. A restore builds through the module
-%% cache, as its capture did, so the core comes as a handle.
-part_module(Part, {wasm_module, _} = Mod) ->
-    case wasm_snapshot:module_of(Part) of
-        Mod -> module_record(Mod);
-        _ -> snapshot_refused(snapshot_wrong_module,
-                              <<"a core is not the module its part was "
-                                "captured from">>,
-                              #{})
-    end;
-part_module(_Part, Mod) ->
-    module_record(Mod).
-
-module_record({wasm_module, _} = Handle) ->
-    case wasm_module_cache:get(Handle) of
-        {ok, M} -> {ok, M};
-        {error, not_loaded} ->
-            snapshot_refused(module_not_loaded, ~"module is not loaded", #{handle => Handle})
-    end;
-module_record(M) ->
-    {ok, M}.
 
 %%% ----------------------------------------------------- destroy and calls ---
 

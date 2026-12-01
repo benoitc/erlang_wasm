@@ -12326,3 +12326,29 @@ is the emulator and the worker starting; the saving is a component whose
 initialisation is long. Raw files: `test/audit/raw/component-images/`
 (`gates.md`, `gates.py`, `loadbench.erl`, `results-load27.txt`,
 `results-load31.txt`, `results.txt` for the third run, and the runs as JSON).
+
+## The shape of a core image, checked when it is read (2026-12-01)
+
+**The question.** Reading a core image now checks that its globals and tables
+are as many as the module defines and each table within its limits, the
+check a component part already had. Does reading a core image cost more?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. `base` is `main`
+(`e0ed91a`, 0.17.0), `null` a second copy of it, `change` this branch
+(`51c837c`); all built with the file NIF, and only `change`'s
+`wasm_snapshot.beam` lacks `part_shape_ok`. #203's `loadbench.erl` and images,
+unchanged: one fresh emulator per run reads the same file nine times with
+`wasm:load_snapshot/2`, its value the median; six runs per ordering, the ratio
+of medians within an ordering, gates written first (`gates.md`). Every section
+started under load 2.5.
+
+| gate | measure | ab / ba | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| N0 | CPython image, null against base | 1.006 / 0.990 | 10.77 ms | 10.79 ms | readable |
+| G1 | CPython image, 2.7 MB | 1.004 / 1.001 | 10.79 ms | 10.78 ms | **at most 1.03, passes** |
+| G2 | QuickJS image, 102 KB | 0.997 / 0.975 | 0.58 ms | 0.57 ms | **at most 1.03, passes** |
+
+**What it says.** The check costs nothing that a read can show: it counts two
+short lists and reads each table's size, beside a decode of megabytes. Raw
+files: `test/audit/raw/core-image-shape/` (`gates.md`, `gates.py`,
+`loadbench.erl`, `results.txt`, `raw.json`).

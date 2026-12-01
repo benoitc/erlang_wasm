@@ -81,6 +81,7 @@ moved, because even with all three a refusal still interprets.
 """.
 
 -export([entry/3, after_call/2, counts/0, reset_counts/0, await/2, release/1]).
+-export([crossing/8]).
 -export([diagnostics/0, normalize_reason/1, shard_count/2, shards/1]).
 -export([compile_limits/0, max_heap_words/0, compile_budget_heap_words/0]).
 -export([reentered/0, ensure_counts/0]).
@@ -397,6 +398,116 @@ maybe_adopt(Inst, Limits, Entry) ->
                 true  -> put(?ASK, true), Entry;
                 false -> Entry
             end
+    end.
+
+-doc """
+Run a call that crossed into another instance, in that instance's compiled
+code if it has some for the function.
+
+`wasm_exec` calls this from both crossings, the interpreter's `call_indirect`
+into another instance and generated code's, once it has found nothing about
+the invocation that rules compiled code out: the callee compiles, the
+invocation is not metered, and its depth limit `MaxDepth` is the callee's own.
+`Interp` is the interpreter, `wasm_exec:call/5`, for everything this does not
+enter.
+
+**At the caller's depth.** `Depth` is the depth the crossing is made from, and
+generated code counts its frames down from `MaxDepth - Depth`, so a recursion
+that goes from one instance to another and back is bounded where it is
+interpreted. A crossing made at the limit is refused here, as `enter_top/3` in
+the interpreter refuses it, because a compiled function that calls nothing
+would otherwise never look.
+
+**Adopting, not asking.** A callee with no slot adopts its module if somebody
+already compiled it, as an outermost call does, and otherwise interprets. It
+never sets the outermost call's ask, which belongs to the instance that call
+started in.
+
+An entry from here counts as `entered` in `counts/0`, as an outermost one
+does.
+""".
+-spec crossing(#inst{}, #mut{}, non_neg_integer(), [term()], map(),
+               non_neg_integer(), non_neg_integer(), fun()) ->
+          {ok, [term()], #mut{}}.
+crossing(FInst, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
+    case element(F + 1, FInst#inst.funcs) of
+        #fn{} ->
+            case crossing_slot(FInst, Opts) of
+                undefined -> Interp(FInst, FMut, F, Args, Opts);
+                Slot -> cross_into(FInst, Slot, FMut, F, Args, Opts, Depth,
+                                   MaxDepth, Interp)
+            end;
+        #hostfn{} ->
+            Interp(FInst, FMut, F, Args, Opts)
+    end.
+
+%% The callee's slot, adopting a resident module for it on the way. Residency
+%% is one `ets:select` and is read first, so the manager round trip in
+%% `compile/4` is paid only when there is something to adopt.
+crossing_slot(FInst, Opts) ->
+    case wasm_instance:code_slot(FInst) of
+        undefined ->
+            case wasm_code_slots:resident_module(key(FInst)) of
+                {ok, _Mod} ->
+                    case compile(FInst, Opts, [], adopt) of
+                        {ok, Slot} -> Slot;
+                        _ -> undefined
+                    end;
+                error ->
+                    undefined
+            end;
+        Slot ->
+            Slot
+    end.
+
+%% Leased as an outermost entry leases, by content hash or by generation, and
+%% released after the interpreter has run whatever the unit did not hold:
+%% that interpreter reaches the unit's other functions through the same lease.
+cross_into(FInst, Slot, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
+    Depth >= MaxDepth andalso
+        wasm_error:exhaustion(call_stack_exhausted, #{depth => Depth}),
+    Mod = wasm_code_slots:slot_module(Slot),
+    case wasm_instance:identity(FInst) of
+        {sha256, Hash} ->
+            {Ref, SIdx} = wasm_code_slots:lease_ref(Mod),
+            case wasm_code_slots:lease_at(Ref, SIdx) of
+                stale ->
+                    Interp(FInst, FMut, F, Args, Opts);
+                ok ->
+                    try cross_invoke(Mod, Hash, FInst, FMut, F, Args, Opts,
+                                     Depth, Interp)
+                    after
+                        wasm_code_slots:release_at(Ref, SIdx)
+                    end
+            end;
+        _ ->
+            case wasm_code_slots:lease_call(Mod, key(FInst)) of
+                stale ->
+                    Interp(FInst, FMut, F, Args, Opts);
+                {ok, Gen} ->
+                    try cross_invoke(Mod, stamp(FInst, Gen), FInst, FMut, F,
+                                     Args, Opts, Depth, Interp)
+                    after
+                        wasm_code_slots:release_call(Mod)
+                    end
+            end
+    end.
+
+%% What `hashed_entry` and `generational_entry` do with an outermost call, at
+%% the crossing's depth rather than zero.
+cross_invoke(Mod, Stamp, FInst, FMut, F, Args, Opts, Depth, Interp) ->
+    try Mod:invoke(FInst, FMut, F, Args, Depth, Stamp) of
+        {error, not_compiled} ->
+            Interp(FInst, FMut, F, Args, Opts#{code_module => {Mod, Stamp}});
+        {error, stale} ->
+            Interp(FInst, FMut, F, Args, Opts);
+        Result ->
+            counters:add(hot(), ?HOT_ENTERED, 1),
+            Result
+    catch
+        Class:Reason:St ->
+            counters:add(hot(), ?HOT_ENTERED, 1),
+            erlang:raise(Class, Reason, St)
     end.
 
 -doc """

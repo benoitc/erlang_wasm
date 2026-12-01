@@ -176,10 +176,12 @@ the opcode-space modules `wasm_encode_simd`, `wasm_encode_gc` and
 modules are split exactly as the decoder's are, so that each reads against its
 decoder line for line.
 
-**The tier, three modules.** Two edges, one function each. `wasm_core` calls
+**The tier, three modules.** Two edges. `wasm_core` calls
 `wasm_exec:load_spec/1` and `store_spec/1` at generation time, so that the
 interpreted and generated paths cannot describe a load differently.
-`wasm_exec` calls `wasm_jit:reentered/0` on the way back into generated code.
+`wasm_exec` calls `wasm_jit` on the way into generated code:
+`reentered/0` when an interpreted function calls a compiled one, and
+`crossing/8` when a call crosses into another instance that compiles.
 
 **The facade, the cache and the snapshot owner, three modules.**
 `wasm_module_cache` calls `wasm:compile/2` when a module is not in the cache.

@@ -4,6 +4,13 @@
 
 ### Changes
 
+- **Faster: a call into another instance runs its compiled code.** A
+  function reached through a table from another instance, such as a block a
+  guest's own JIT made and placed in the guest's table, always ran
+  interpreted, even when its module was compiled, and so did a call back into
+  the caller. Such a call now runs the callee's compiled code at the caller's
+  depth, unless the call is metered or the callee's `max_depth` is not the
+  caller's. `wasm_jit:counts()` counts it as `entered`.
 - **Fixed: an image file whose globals or tables are not its module's
   failed only when restored.** Such a file, which only a hand-made or
   damaged one can be, loaded, and its restore failed with `internal`. It is

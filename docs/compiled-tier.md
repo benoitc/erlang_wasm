@@ -57,7 +57,8 @@ wasm_jit:counts().
 
 - `compiled`: functions compiled, and `cached`: compiles answered from the
   code cache on disk.
-- `entered`: outermost calls that ran compiled code.
+- `entered`: calls that ran compiled code from outside it: an outermost call,
+  or a call from another instance through a table.
 - `reentered`: calls from an interpreted function into a compiled one. A
   partly compiled module enters compiled code at each such call, not only at
   the outermost one.

@@ -35,8 +35,9 @@ all() ->
 %%   instruction decoder call each other. The format's own recursion.
 %% - the tier: `wasm_core' reads `wasm_exec:load_spec/1' and `store_spec/1' at
 %%   generation time, so the interpreted and generated paths cannot describe a
-%%   load differently, and `wasm_exec' calls `wasm_jit:reentered/0' on the way
-%%   back in. Two edges, one function each.
+%%   load differently, and `wasm_exec' calls `wasm_jit' on the way into
+%%   generated code: `reentered/0' from an interpreted caller and `crossing/8'
+%%   from another instance. Two edges.
 %% - the facade: `wasm_module_cache' calls `wasm:compile/2' on a miss, and
 %%   `wasm_snapshot_owner' holds an image's claim on its module, which means
 %%   calling the cache. A claim is given back by the process holding it, so

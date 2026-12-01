@@ -48,6 +48,9 @@ all() ->
      a_per_call_max_depth_is_honoured_by_a_compiled_module,
      a_crossing_does_not_roll_back_host_calls,
      cross_instance_recursion_is_bounded,
+     a_call_into_another_instance_enters_its_compiled_code,
+     a_compiled_crossing_keeps_max_depth,
+     a_crossing_adopts_a_preloaded_unit,
      a_crossing_without_a_budget_starts_where_it_is_told,
      a_fresh_instance_adopts_resident_code_on_its_first_call,
      a_group_writable_cache_directory_is_refused,
@@ -906,6 +909,159 @@ cross_instance_recursion_is_bounded(_) ->
         _ = erlang:trace_pattern({wasm_exec, indirect_out, 9}, false,
                                  [call_count])
     end.
+
+%% A call into another instance enters that instance's compiled code, and a
+%% call back does too. Before, every crossing interpreted the callee, whatever
+%% it had compiled: a(6) entered generated code once, for A's own entry.
+a_call_into_another_instance_enters_its_compiled_code(_) ->
+    {IA, IB} = compiled_pair(#{}, #{}),
+    try
+        %% a(6) -> b(5) -> a(4) ... -> a(0): A's own entry and six crossings,
+        %% each into compiled code.
+        ?assertEqual({{ok, [6]}, 7}, counting_entries(IA, ~"a", [6], #{})),
+        ?assertEqual({{ok, [6]}, 7}, counting_entries(IB, ~"b", [6], #{})),
+        %% Metered: compiled code charges no fuel, so the crossings interpret
+        %% as the outermost entry does.
+        ?assertEqual({{ok, [6]}, 0},
+                     counting_entries(IA, ~"a", [6], #{fuel => 1000000}))
+    after
+        ok = wasm:destroy(IB), ok = wasm:destroy(IA)
+    end,
+    %% A callee whose depth limit is not the call's interprets, since its
+    %% generated code would count against its own. The calls back into A, whose
+    %% limit is the call's, are still compiled: a(4) is A's entry, b(3)
+    %% interpreted, a(2) compiled, b(1) interpreted, a(0) compiled.
+    {JA, JB} = compiled_pair(#{max_depth => 8}, #{max_depth => 64}),
+    try
+        ?assertEqual({{ok, [4]}, 3}, counting_entries(JA, ~"a", [4], #{}))
+    after
+        ok = wasm:destroy(JB), ok = wasm:destroy(JA)
+    end,
+    %% The same answers with nothing compiled.
+    {KA, KB} = linked_pair(#{}),
+    try
+        ?assertEqual({ok, [6]}, wasm:call(KA, ~"a", [6]))
+    after
+        ok = wasm:destroy(KB), ok = wasm:destroy(KA)
+    end.
+
+%% Both sides compiled, the recursion through the table is bounded where the
+%% interpreted one is: depth 7 returns and depth 8 traps under a limit of 8.
+%% And an interpreted caller that is already at the limit cannot enter a
+%% compiled function that makes no call: the crossing checks the depth before
+%% entering, as `enter_top/3' and `do_call/4' do, so each depth answers what it
+%% answers with the callee interpreted.
+a_compiled_crossing_keeps_max_depth(_) ->
+    {IA, IB} = compiled_pair(#{max_depth => 8}, #{max_depth => 8}),
+    try
+        ?assertMatch({{ok, [7]}, 8}, counting_entries(IA, ~"a", [7], #{})),
+        ?assertMatch({error, #{kind := call_stack_exhausted}},
+                     wasm:call(IA, ~"a", [8]))
+    after
+        ok = wasm:destroy(IB), ok = wasm:destroy(IA)
+    end,
+    Leaf = fun(LeafOpts) ->
+                   {ok, A} = wasm:instantiate(build(deep_caller_wat()), #{},
+                                              #{max_depth => 8}),
+                   {ok, T} = wasm:extern(A, ~"t"),
+                   {ok, B} = wasm:instantiate(build(leaf_wat()),
+                                              #{{~"env", ~"t"} => T},
+                                              LeafOpts#{link => A}),
+                   {ok, [1]} = wasm:call(B, ~"l", []),
+                   try
+                       [case wasm:call(A, ~"r", [N]) of
+                            {ok, V} -> {N, ok, V};
+                            {error, #{kind := K}} -> {N, K}
+                        end || N <- lists:seq(4, 9)]
+                   after
+                       ok = wasm:destroy(B), ok = wasm:destroy(A)
+                   end
+           end,
+    Interpreted = Leaf(#{max_depth => 8}),
+    ?assertEqual([{4, ok, [1]}, {5, ok, [1]}, {6, ok, [1]},
+                  {7, call_stack_exhausted}, {8, call_stack_exhausted},
+                  {9, call_stack_exhausted}], Interpreted),
+    %% r(4), r(5) and r(6) reach the leaf, compiled; r(7) is at the limit when
+    %% it crosses.
+    E0 = entered(),
+    Compiled = Leaf((depth_opts())#{max_depth => 8}),
+    ?assertEqual(3, entered() - E0),
+    ?assertEqual(Interpreted, Compiled).
+
+%% A unit preloaded for a module is adopted by the first call that crosses
+%% into an instance of it, which before only an outermost call did.
+a_crossing_adopts_a_preloaded_unit(_) ->
+    {ok, HB} = wasm:load({wat, cross_wat(b)}),
+    {ok, Unit, _} = wasm:precompile(HB, #{}),
+    ok = wasm_jit:preload_unit(Unit, self()),
+    {ok, IA} = wasm:instantiate(build(cross_wat(a)), #{}, #{}),
+    {ok, T} = wasm:extern(IA, ~"t"),
+    {ok, IB} = wasm:instantiate(HB, #{{~"env", ~"t"} => T},
+                                #{compile => true, link => IA}),
+    try
+        undefined = wasm_instance:code_slot(IB),
+        %% A interprets; b(5), b(3) and b(1) enter B's unit.
+        ?assertEqual({{ok, [6]}, 3}, counting_entries(IA, ~"a", [6], #{})),
+        ?assertNotEqual(undefined, wasm_instance:code_slot(IB))
+    after
+        ok = wasm:destroy(IB), ok = wasm:destroy(IA)
+    end.
+
+%% A call's answer, and how many times it entered generated code.
+counting_entries(Inst, Name, Args, Opts) ->
+    E0 = entered(),
+    R = wasm:call(Inst, Name, Args, Opts),
+    {R, entered() - E0}.
+
+entered() -> map_get(entered, wasm_jit:counts()).
+
+%% `a` and `b` of `cross_wat/1`, each compiled by one outermost call of its
+%% own on this process before the pair is handed back.
+compiled_pair(OptsA, OptsB) ->
+    Sync = #{compile => true, compile_after => 1, compile_sync => true,
+             compile_shards => 1},
+    {ok, IA} = wasm:instantiate(build(cross_wat(a)), #{}, maps:merge(Sync, OptsA)),
+    {ok, T} = wasm:extern(IA, ~"t"),
+    {ok, IB} = wasm:instantiate(build(cross_wat(b)), #{{~"env", ~"t"} => T},
+                                (maps:merge(Sync, OptsB))#{link => IA}),
+    {ok, [0]} = wasm:call(IA, ~"a", [0]),
+    {ok, [0]} = wasm:call(IB, ~"b", [0]),
+    true = wasm_instance:code_slot(IA) =/= undefined,
+    true = wasm_instance:code_slot(IB) =/= undefined,
+    {IA, IB}.
+
+%% `peer_wat/1` with `b` exported, so it can be compiled by a call of its own.
+cross_wat(a) ->
+    peer_wat(0);
+cross_wat(b) ->
+    ~"(module
+        (type $ii (func (param i32) (result i32)))
+        (import \"env\" \"t\" (table $t 2 funcref))
+        (elem (table $t) (i32.const 0) func $b)
+        (func $b (export \"b\") (param i32) (result i32)
+          local.get 0 i32.eqz
+          if (result i32) i32.const 0
+          else local.get 0 i32.const 1 i32.sub i32.const 1
+               call_indirect (type $ii) i32.const 1 i32.add end))".
+
+%% `r(N)` recurses N times in its own instance, then calls slot 0 of the table
+%% it exports, which the other instance fills with a function that calls
+%% nothing.
+deep_caller_wat() ->
+    ~"(module
+        (type $v (func (result i32)))
+        (table (export \"t\") 1 funcref)
+        (func $r (export \"r\") (param i32) (result i32)
+          local.get 0 i32.eqz
+          if (result i32) i32.const 0 call_indirect (type $v)
+          else local.get 0 i32.const 1 i32.sub call $r end))".
+
+leaf_wat() ->
+    ~"(module
+        (type $v (func (result i32)))
+        (import \"env\" \"t\" (table $t 1 funcref))
+        (elem (table $t) (i32.const 0) func $l)
+        (func $l (export \"l\") (result i32) i32.const 1))".
 
 %% `a` in one instance and `b` in another, each calling the other through the
 %% table the first exports and the second imports.

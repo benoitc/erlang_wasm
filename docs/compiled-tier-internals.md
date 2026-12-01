@@ -479,6 +479,18 @@ outside the unit) and a target in another instance go to
 `wasm_exec:indirect_out/9`, which traps or calls exactly as the interpreter
 does.
 
+A target in another instance runs in that instance's compiled code when it has
+some, from generated code and from the interpreter alike:
+`wasm_exec:cross/6` hands the call to `wasm_jit:crossing/8`, which adopts a
+resident module for the callee if it has no slot yet, leases the slot and
+calls its `invoke/6` at the caller's depth, so a recursion that goes from one
+instance to the other and back is bounded where it is interpreted. The callee
+interprets when it does not compile, when the invocation is metered, or when
+its `max_depth` is not the invocation's, because its generated code counts
+against its own. The callers keep what the interpreted crossing does around
+it: the depth published for the callee, its state written back if the call
+changed it, and an exception that leaves it stored at its checkpoint.
+
 ## Bump the ABI when generated code changes shape
 
 `wasm_jit`'s `ABI` is part of every cache key, so a node never enters an

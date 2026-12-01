@@ -1,0 +1,12 @@
+// The world of the configget fixture, for wasm_wasi2_config_SUITE: it reads
+// one key that the suite grants and one that it does not, and says what
+// `wasi:config/store.get' answered for each. The interface, under deps/, is
+// wasmtime 48's copy of wasi:config 0.2.0-rc.1.
+package test:configget;
+
+world fixture {
+    import wasi:config/store@0.2.0-rc.1;
+
+    export present: func() -> u32;
+    export missing: func() -> u32;
+}

@@ -67,6 +67,7 @@ specification. What they cover, and what they do not, is in
 | `wasi:http`: outbound requests and serving an incoming-handler | complete |
 | WASI 0.3: cli, clocks, random, filesystem, sockets and `wasi:http`, beside 0.2 in one component ([WASI 0.3](wasi-0-3.md)) | complete |
 | `wasi:nn`: a component asks the host to run a model, through a backend you supply ([wasi-nn](wasi-nn.md)) | complete for the release candidate `0.2.0-rc-2024-10-28`; [what is not served](#wasi-nn) |
+| `wasi:config/store`: configuration values the embedder gives a component ([WASI 0.2](wasi-0-2.md#give-a-component-configuration-values)) | complete for `0.2.0-rc.1`, checked with wasmtime's own programs for it |
 | An async task that runs on after its call returns, and host imports that take or give a stream or future | complete |
 | Preparing a component once for many instances (`wasm_component:prepare/1`) | complete |
 | Snapshots of component instances, composed ones too, with WASI stdio and preopens made again per request ([snapshots](snapshots.md)) | complete, in memory only |

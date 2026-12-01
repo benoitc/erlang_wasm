@@ -49,6 +49,14 @@ wasm-tools component embed "$dir/reactorinit/reactorinit.wit" --world fixture \
 wasm-tools component new "$tmp/reactorinit.core.wasm" \
   -o "$dir/reactorinit.component.wasm"
 wasm-tools validate --features all "$dir/reactorinit.component.wasm"
+
+# The configget fixture: a core that imports wasi:config/store, against the
+# world in configget/wit, whose deps hold wasmtime 48's copy of the interface.
+wasm-tools component embed "$dir/configget/wit" --world fixture \
+  "$dir/configget/configget.wat" -o "$tmp/configget.core.wasm"
+wasm-tools component new "$tmp/configget.core.wasm" \
+  -o "$dir/configget.component.wasm"
+wasm-tools validate --features all "$dir/configget.component.wasm"
 rm -rf "$tmp"
 
 tag="$(sed -n 's/^tag="\(.*\)"$/\1/p' "$here/scripts/build-wasmtime-p2.sh")"

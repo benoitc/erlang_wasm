@@ -63,6 +63,7 @@ grant out, the component does not get that capability.
 | `http_tls` | `ssl` client options for `https` | verify against system CAs |
 | `http_max_body_bytes` | the largest HTTP body the host holds: a response an outbound request reads, and a body the guest writes | 8 MiB |
 | `nn` | `wasi:nn`: a backend and the model names the guest may load; see [wasi-nn](wasi-nn.md) | no `wasi:nn` |
+| `config` | `wasi:config/store`: the values the guest may read, as a map of UTF-8 binaries; see [below](#give-a-component-configuration-values) | no `wasi:config` |
 
 `args` is returned exactly as you pass it. Nothing is added in front.
 
@@ -172,6 +173,7 @@ application may not be started; with `instantiate/3`, leave `loader` out.
 | `wasi:http` types and `outgoing-handler` | `wasi_http:http/1` |
 | one `wasi:http/incoming-handler` request | `run_serve/3` |
 | `wasi:nn`, when the `nn` option is given | `wasi_nn:imports/1` |
+| `wasi:config/store`, when the `config` option is given | `wasi_config:imports/1` |
 
 `command/1` puts all of these in one import map, limited by the grants in its
 options. Pass that map to `wasm_component:instantiate/2` when you want to
@@ -190,6 +192,32 @@ else.
 `wasi:filesystem` and `wasi:http` are always present in `command/1`, so a
 component that imports them links with no mount and no network. It then sees
 no directories, and its HTTP requests are denied.
+
+## Give a component configuration values
+
+A component that imports `wasi:config/store` reads named values, such as an
+endpoint or a token, from the host rather than from its environment. Give
+the values with the `config` option:
+
+```erlang
+Opts = #{config => #{~"endpoint" => ~"https://api.example.com",
+                     ~"token" => Token}},
+{ok, #{exit_code := 0}} = wasi_preview2:run_command(Bin, <<>>, Opts).
+```
+
+`get` answers a key in the map, and `none` for any other key, so the guest
+reads nothing you did not give it. `get-all` answers every pair, sorted by
+key. Keys and values are UTF-8 binaries; any other term raises `badarg` when
+the imports are built, before the guest runs. Without the option, a
+component that imports `wasi:config/store` is refused when you instantiate
+it. The host serves `wasi:config@0.2.0-rc.1`, the version wasmtime 48 serves
+and Wassette's examples import, and answers no `error`: a value is in the
+map or it is not.
+
+`wasi_preview2:snapshot_hooks/0` declares the interface, so a component that
+imports it can be captured with the standard hooks. An instance restored from
+the image answers from the grant it is restored with; what the guest read
+before the capture is in its memory, and stays.
 
 ## Versioned imports
 

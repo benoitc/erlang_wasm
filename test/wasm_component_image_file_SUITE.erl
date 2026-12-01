@@ -26,7 +26,14 @@ all() ->
      a_sibling_mark_names_another_core_and_one_of_its_functions,
      a_part_has_its_modules_counts_of_globals_and_tables,
      a_part_drops_only_segments_its_module_has,
-     a_part_is_refused_for_another_module].
+     a_part_is_refused_for_another_module,
+     a_component_image_reads_back_as_it_was_written,
+     what_a_file_cannot_say_refuses_the_save,
+     a_name_outside_its_table_is_refused_and_mints_nothing,
+     a_file_with_a_section_wrong_is_refused,
+     a_value_or_handle_a_capture_could_not_give_is_refused,
+     a_file_from_another_abi_is_refused,
+     a_tree_past_the_depth_or_node_budget_is_refused].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -120,7 +127,186 @@ a_part_is_refused_for_another_module(_Config) ->
                        Mods, 1))
     end).
 
+%%% --------------------------------------------------------- the file ---
+
+a_component_image_reads_back_as_it_was_written(_Config) ->
+    with_contents(fun(C) ->
+        {ok, Bin} = wasm_component_image_file:encode(C),
+        {ok, Lim} = wasm_snapshot_file:limits(),
+        ?assertEqual({ok, kept(C)}, wasm_component_image_file:decode(Bin, Lim))
+    end).
+
+what_a_file_cannot_say_refuses_the_save(_Config) ->
+    with_contents(fun(#{opts := O, host := Host, key := _} = C) ->
+        Leaf = leaf(C),
+        {component, Path, {Next, Es}, [P | Ps]} = Leaf,
+        Bad = [C#{opts := O#{my_option => 1}},
+               C#{opts := O#{fuel => -1}},
+               C#{host := [{3, fs_dir, {embedder, x}} | Host]},
+               C#{host := [{3, input_stream, {stdio, stdout}} | Host]},
+               C#{key := {~"k", exit}},
+               C#{counters := #{host_next => 1 bsl 32, async_next => 0}},
+               with_leaf(C, {component, Path, {Next, [{1, {weird}, 0} | Es]},
+                             [P | Ps]}),
+               with_leaf(C, {component, Path, {Next, [{1, 0, 1 bsl 64} | Es]},
+                             [P | Ps]}),
+               with_leaf(C, {component, other, {Next, Es}, [P | Ps]}),
+               with_leaf(C, {component, Path, {Next, Es},
+                             [P#{globals := [exit]} | Ps]})],
+        [?assertMatch({error, #{kind := snapshot_not_representable}},
+                      wasm_component_image_file:encode(B))
+         || B <- Bad]
+    end).
+
+%% `exit' exists on every node but no table here lists it; `qqqz' exists on
+%% none. Each in place of the key's `null', four bytes for four, in a file
+%% framed again so its digest is right.
+a_name_outside_its_table_is_refused_and_mints_nothing(_Config) ->
+    with_contents(fun(C) ->
+        {ok, Bin} = wasm_component_image_file:encode(C#{key := {~"k", null}}),
+        Atoms = erlang:system_info(atom_count),
+        [begin
+             Planted = resection(Bin, fun(Ss) ->
+                                         [{T, binary:replace(B, ~"null", Name)}
+                                          || {T, B} <- Ss, T =:= 4]
+                                         ++ [S || {T, _} = S <- Ss, T =/= 4]
+                                     end),
+             ?assertMatch({error, #{kind := snapshot_unknown_atom}},
+                          decode(Planted))
+         end || Name <- [~"exit", ~"qqqz"]],
+        ?assertEqual(Atoms, erlang:system_info(atom_count))
+    end).
+
+a_file_with_a_section_wrong_is_refused(_Config) ->
+    with_contents(fun(C) ->
+        {ok, Bin} = wasm_component_image_file:encode(C),
+        Edits = [fun(Ss) -> Ss ++ [hd(Ss)] end,
+                 fun(Ss) -> Ss ++ [{99, <<>>}] end,
+                 fun(Ss) -> tl(Ss) end,
+                 fun(Ss) -> [{T, <<B/binary, 0>>} || {T, B} <- Ss] end],
+        [?assertMatch({error, #{kind := snapshot_corrupt}},
+                      decode(resection(Bin, E)))
+         || E <- Edits]
+    end).
+
+a_value_or_handle_a_capture_could_not_give_is_refused(_Config) ->
+    with_contents(fun(#{counters := #{host_next := HN}} = C) ->
+        {ok, Fuel0} =
+            wasm_component_image_file:encode(C#{opts := #{fuel => 1}}),
+        %% The option's value, a zigzag u64 after its code and tag, set to 0.
+        Fuel = resection(Fuel0, fun(Ss) ->
+                                    [{5, <<1:32, 1, 0, 0:64>>}
+                                     | [S || {T, _} = S <- Ss, T =/= 5]]
+                                end),
+        {component, Path, {Next, Es}, Ps} = leaf(C),
+        Past = fun(H) -> with_leaf(C, {component, Path,
+                                       {Next, [{H, 0, 1} | Es]}, Ps})
+               end,
+        {ok, Guest} = wasm_component_image_file:encode(Past(1)),
+        GuestPast = resection(Guest, fun(Ss) -> bump_next(Ss, Next) end),
+        Stderr = {HN - 1, output_stream, {stdio, stderr}},
+        {ok, HostOk} = wasm_component_image_file:encode(C#{host := [Stderr]}),
+        HostPast = resection(HostOk, fun(Ss) ->
+                                         [{6, <<(HN - 1):32, 0:32>>}
+                                          | [S || {T, _} = S <- Ss, T =/= 6]]
+                                     end),
+        [?assertMatch({error, #{kind := snapshot_invalid_value}}, decode(B))
+         || B <- [Fuel, GuestPast, HostPast]]
+    end).
+
+a_file_from_another_abi_is_refused(_Config) ->
+    with_contents(fun(C) ->
+        {ok, Bin} = wasm_component_image_file:encode(C),
+        Core = resection(Bin, fun(Ss) ->
+                                  [{1, <<999:32>>}
+                                   | [S || {T, _} = S <- Ss, T =/= 1]]
+                              end),
+        {ok, Lim} = wasm_snapshot_file:limits(),
+        {ok, Body} = wasm_snapshot_file:unframe(
+                       Bin, ~"WASMCIM\0", wasm_component_image_file:abi(), Lim),
+        Other = wasm_snapshot_file:frame(
+                  ~"WASMCIM\0", wasm_component_image_file:abi() + 1, Body),
+        [?assertMatch({error, #{kind := snapshot_abi_mismatch}}, decode(B))
+         || B <- [Core, Other]],
+        %% A core image file is not a component image file.
+        ?assertMatch({error, #{kind := snapshot_not_an_image}},
+                     decode(wasm_snapshot_file:frame(
+                              ~"WASMIMG\0", wasm_snapshot_file:image_abi(),
+                              Body)))
+    end).
+
+a_tree_past_the_depth_or_node_budget_is_refused(_Config) ->
+    with_contents(fun(C) ->
+        Deep = lists:foldl(fun(_, T) -> {composed, #{0 => T}} end,
+                           maps:get(tree, C), lists:seq(1, 70)),
+        {ok, DeepBin} = wasm_component_image_file:encode(C#{tree := Deep}),
+        ?assertMatch({error, #{kind := snapshot_too_deep}}, decode(DeepBin)),
+        {ok, Bin} = wasm_component_image_file:encode(C),
+        {ok, Lim} = wasm_snapshot_file:limits(),
+        ?assertMatch({error, #{kind := snapshot_too_many_nodes}},
+                     wasm_component_image_file:decode(Bin, Lim#{nodes := 20}))
+    end).
+
 %%% ------------------------------------------------------------ helpers ---
+
+%% What a file keeps of `forwardref' captured after its set-up: its parts, a
+%% guest table with each kind of resource type, two host entries, its options
+%% and its counters, under a composition of two children.
+with_contents(F) ->
+    with_parts(fun(Parts, _Mods) ->
+        Leaf = {component, linked,
+                {9, [{2, 0, -5}, {4, imported, 1 bsl 40}, {7, undefined, 0}]},
+                [wasm_snapshot:to_parts(P) || P <- Parts]},
+        F(#{component => crypto:hash(sha256, fixture("forwardref")),
+            version => ~"v1", key => {~"k", [1, 2.5, null]},
+            opts => #{fuel => infinity, timeout => 5000, compile => false,
+                      snapshotable => true, loader => load,
+                      snapshot_hooks => #{~"wasi:io/streams" => stateless},
+                      compatibility_key => {~"k", [1, 2.5, null]}},
+            counters => #{host_next => 5, async_next => 3},
+            host => [{1, output_stream, {stdio, stdout}},
+                     {3, fs_dir, {preopen, ~"/data"}}],
+            tree => {composed, #{1 => Leaf, 3 => Leaf}}})
+    end).
+
+%% The contents a file gives back: the options it keeps, and no others.
+kept(#{opts := O} = C) ->
+    C#{opts := maps:without([snapshotable, loader, snapshot_hooks,
+                             compatibility_key], O)}.
+
+leaf(#{tree := {composed, #{1 := Leaf}}}) -> Leaf.
+
+with_leaf(#{tree := {composed, Children}} = C, Leaf) ->
+    C#{tree := {composed, Children#{1 := Leaf}}}.
+
+decode(Bin) ->
+    {ok, Lim} = wasm_snapshot_file:limits(),
+    wasm_component_image_file:decode(Bin, Lim).
+
+%% `Bin' with its body's sections edited by `Edit' and framed again.
+resection(Bin, Edit) ->
+    {ok, Lim} = wasm_snapshot_file:limits(),
+    Abi = wasm_component_image_file:abi(),
+    {ok, Body} = wasm_snapshot_file:unframe(Bin, ~"WASMCIM\0", Abi, Lim),
+    New = iolist_to_binary([[<<T, (byte_size(B)):32>>, B]
+                            || {T, B} <- Edit(split(Body))]),
+    wasm_snapshot_file:frame(~"WASMCIM\0", Abi, New).
+
+split(<<>>) -> [];
+split(<<T, L:32, B:L/binary, Rest/binary>>) -> [{T, B} | split(Rest)].
+
+%% The tree's first component node, its next handle lowered to 1 so that every
+%% handle in it is past it.
+bump_next(Ss, Next) ->
+    [case T of
+         8 -> {8, lower_next(B, Next)};
+         _ -> S
+     end || {T, B} = S <- Ss].
+
+lower_next(B, Next) ->
+    [Pre, Post] = binary:split(B, <<1, 1, Next:32>>),
+    <<Pre/binary, 1, 1, 1:32, Post/binary>>.
+
 
 %% `forwardref' after its set-up, captured: its parts in build order, and the
 %% module of each, as a tuple in the same order.

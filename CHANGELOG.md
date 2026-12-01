@@ -16,6 +16,11 @@
   like one called directly, and `compile_after => 0` compiles a module of 256
   functions or fewer as soon as it is instantiated. Before, a module nothing
   called directly was never compiled.
+- **Fixed: a module that was never validated could run another module's
+  compiled code.** Every module built without `wasm:compile/1` or
+  `wasm:load/1`, from a decoded or hand-made module record, looked the same
+  to the compiled tier, so the second one compiled could run the first one's
+  code. Such a module now always runs interpreted.
 - **Fixed: an image file whose globals or tables are not its module's
   failed only when restored.** Such a file, which only a hand-made or
   damaged one can be, loaded, and its restore failed with `internal`. It is

@@ -185,6 +185,8 @@ moved, because even with all three a refusal still interprets.
 %% larger code is rebuilt and not loaded, as at 15.
 -define(ABI, 23).
 
+-define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
+
 -define(DEFAULT_AFTER, 32).
 
 %% Splitting a compile across units. The unit is what `compile:forms/2` is
@@ -268,6 +270,7 @@ does not use this pays one map lookup.
 -spec entry(#inst{}, map(), fun()) -> fun().
 entry(Inst, Limits, Entry) ->
     case maps:get(compile, Limits, false) andalso
+         identified(Inst) andalso
          maps:get(fuel, Limits, infinity) =:= infinity andalso
          %% A per-call `max_depth' does not reach generated code, which reads
          %% its ceiling from the instance, so an invocation that overrides it
@@ -301,6 +304,14 @@ after_call(Inst, Limits) ->
         undefined -> ok;
         true -> ask(Inst, Limits)
     end.
+
+%% Whether the tier may act for this instance at all: only for a module with
+%% an identity, which validation gives every module it passes. A module that
+%% skipped it, built from a decoded or hand-made `#module{}', has none, and its
+%% key `{undefined, ?ABI}' was the same for every such module, so one adopted
+%% another's compiled code and ran it for its own function indices. Generated
+%% code assumes a validated body besides, so such a module interprets.
+identified(Inst) -> ?IDENTIFIED(Inst).
 
 entry_1(Inst, Limits, Entry) ->
     case wasm_instance:code_slot(Inst) of
@@ -437,7 +448,7 @@ does.
           {ok, [term()], #mut{}}.
 crossing(FInst, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
     case element(F + 1, FInst#inst.funcs) of
-        #fn{} = Fn ->
+        #fn{} = Fn when FInst#inst.identity =/= undefined ->
             case crossing_slot(FInst, Fn, Opts) of
                 {slot, Slot} -> cross_into(FInst, Slot, FMut, F, Args, Opts,
                                            Depth, MaxDepth, Interp);
@@ -450,7 +461,7 @@ crossing(FInst, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
                     after held_ask(FInst, Opts)
                     end
             end;
-        #hostfn{} ->
+        _ ->
             Interp(FInst, FMut, F, Args, Opts)
     end.
 
@@ -508,7 +519,7 @@ calls interpret until it lands. A larger module keeps the meaning
 """.
 -spec instantiated(#inst{}) -> ok.
 instantiated(#inst{limits = L} = Inst) ->
-    case maps:get(compile, L, false) andalso
+    case maps:get(compile, L, false) andalso identified(Inst) andalso
          maps:get(compile_after, L, ?DEFAULT_AFTER) =:= 0 andalso
          maps:get(fuel, L, infinity) =:= infinity andalso
          whole(Inst) of
@@ -758,6 +769,8 @@ await(Inst, Timeout) ->
 
 await_1(Inst, Deadline) ->
     case wasm_instance:code_slot(Inst) of
+        undefined when not ?IDENTIFIED(Inst) ->
+            retry(Inst, Deadline);
         undefined ->
             %% The compilation was asked for by whichever instance went hot
             %% first, and it adopts the slot for itself. Every other instance of

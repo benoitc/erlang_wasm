@@ -55,6 +55,7 @@ all() ->
      a_crossing_asks_once_while_no_slot_is_free,
      a_large_module_is_never_asked_for_from_a_crossing,
      compile_after_zero_compiles_a_small_module_when_it_is_created,
+     a_module_without_an_identity_never_runs_compiled_code,
      a_crossing_without_a_budget_starts_where_it_is_told,
      a_fresh_instance_adopts_resident_code_on_its_first_call,
      a_group_writable_cache_directory_is_refused,
@@ -1107,6 +1108,54 @@ compile_after_zero_compiles_a_small_module_when_it_is_created(_) ->
     after
         ok = wasm:destroy(I)
     end.
+
+%% A module that never went through validation has no identity, and every
+%% such module had the same key in the tier: the second one adopted the
+%% first one's compiled code and ran it for its own function indices. Its
+%% outermost calls did, and since step 1 so did a call into it through a
+%% table. Such a module now always interprets; validation is what gives a
+%% module an identity, and generated code assumes a validated body.
+a_module_without_an_identity_never_runs_compiled_code(_) ->
+    Unvalidated = fun(N) ->
+                          {ok, M} = wasm_wat:module(iolist_to_binary(
+                              ["(module (type $v (func (result i32)))
+                                 (import \"env\" \"t\" (table 1 funcref))
+                                 (elem (i32.const 0) $f)
+                                 (func $f (export \"f\") (result i32) i32.const ",
+                               integer_to_list(N), "))"])),
+                          undefined = M#module.identity,
+                          M
+                  end,
+    {ok, IC} = wasm:instantiate(build(caller_wat()), #{}, #{}),
+    {ok, T} = wasm:extern(IC, ~"t"),
+    {ok, IA} = wasm:instantiate(Unvalidated(1), #{{~"env", ~"t"} => T},
+                                (sync_opts())#{link => IC}),
+    try
+        {ok, [1]} = wasm:call(IA, ~"f", []),
+        {ok, [1]} = wasm:call(IA, ~"f", []),
+        {ok, IB} = wasm:instantiate(Unvalidated(2), #{{~"env", ~"t"} => T},
+                                    (sync_opts())#{link => IC}),
+        try
+            %% Directly, twice: the second is where a compile would be used.
+            ?assertEqual({ok, [2]}, wasm:call(IB, ~"f", [])),
+            ?assertEqual({ok, [2]}, wasm:call(IB, ~"f", [])),
+            %% And through the table, which B's segment filled last.
+            ?assertEqual({ok, [2]}, wasm:call(IC, ~"call0", [])),
+            ?assertEqual(undefined, wasm_instance:code_slot(IA)),
+            ?assertEqual(undefined, wasm_instance:code_slot(IB))
+        after
+            ok = wasm:destroy(IB)
+        end
+    after
+        ok = wasm:destroy(IA), ok = wasm:destroy(IC)
+    end.
+
+%% A table of one slot and a function that calls it.
+caller_wat() ->
+    ~"(module (type $v (func (result i32)))
+        (table (export \"t\") 1 funcref)
+        (func (export \"call0\") (result i32)
+          i32.const 0 call_indirect (type $v)))".
 
 %% `cross_wat(b)' and 300 functions nothing calls: over the size above which
 %% an instance lowers its functions only when they first run.

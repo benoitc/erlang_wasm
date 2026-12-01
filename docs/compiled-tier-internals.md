@@ -107,6 +107,13 @@ such a counter. A caller that chose a slot just before it was refilled holds
 the old stamp, and the new unit refuses it. That check is part of the call
 itself, so no lease is needed for safety.
 
+A module's key is its identity and the ABI, and validation gives every module
+it passes an identity: the content hash for one loaded from bytes, a fresh
+reference otherwise. A module that never went through validation, a decoded
+or hand-made `#module{}` instantiated as it is, has none, so the tier leaves
+it alone and it interprets: such modules would otherwise share the key
+`{undefined, ABI}`, and one would run another's code.
+
 `wasm_code_slots` prefers a module's own slot, computed from its key, when that
 slot is free. A cached artifact names its slot in its BEAM file, so it can only
 be loaded into the slot it was built for; this preference is what lets the

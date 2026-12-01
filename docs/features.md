@@ -70,7 +70,7 @@ specification. What they cover, and what they do not, is in
 | `wasi:config/store`: configuration values the embedder gives a component ([WASI 0.2](wasi-0-2.md#give-a-component-configuration-values)) | complete for `0.2.0-rc.1`, checked with wasmtime's own programs for it |
 | An async task that runs on after its call returns, and host imports that take or give a stream or future | complete |
 | Preparing a component once for many instances (`wasm_component:prepare/1`) | complete |
-| Snapshots of component instances, composed ones too, with WASI stdio and preopens made again per request ([snapshots](snapshots.md)) | complete, in memory only |
+| Snapshots of component instances, composed ones too, with WASI stdio and preopens made again per request, kept in memory, in a file or in a storage of yours ([snapshots](snapshots.md#keep-a-component-image-in-a-file)) | complete |
 
 ## Not implemented
 

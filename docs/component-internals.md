@@ -98,10 +98,24 @@ The decision, with the private functions that make it:
 ```
 
 `on_entry` is computed once by `prepare/1` and read from the prepared
-component after that. The single-core and linked paths both end in
-`with_export_map`, which records the per-export tables `call/4` reads. On
-every path, `snapshotable => true` also keeps what the instance was built
-from (`with_recipe`), so a restore can take the same path again.
+component after that. `entry_path/2` makes the decision from names alone, so
+`instantiation_paths/2` can answer it without building anything. The
+single-core and linked paths both end in `with_export_map`, which records the
+per-export tables `call/4` reads. On every path, `snapshotable => true` also
+keeps what the instance was built from (`with_recipe`), the path included, so
+a restore can take the same path again and refuse one that does not.
+
+**A component image in a file** is `wasm_component_image_file`'s: the tree of
+recipes without their decoded components, each core's part as a core image
+file holds it, the guest's handle table, the host entries and the counters,
+every name from a table of its own. `decode_snapshot/2` rebuilds the tree
+against the caller's component: the nested components a composition
+instantiates, by the place each takes (`nested_components/1`), and for each
+component the cores its path builds, in build order (`build_order/2`), each
+loaded before any part is read (`wasm_snapshot:part_from_parts/5`). Build
+order is the order of `instantiate` items in the graph, the order the linker
+numbers cores; a synthetic instance of exports takes a core instance index
+but is not built, so the two numberings differ.
 
 ```text
   component bytes
@@ -689,6 +703,7 @@ freed once. `wasi_nn:close_resource/1` and the clause that calls it in
 | `wasm_component_wast_SUITE` | wasmtime's test scripts for the cooperative thread built-ins |
 | `wasm_component_coop_threads_SUITE` | what wasi-libc's cooperative threads need: sync lifts and lowers of async functions, context slots per thread and for `realloc`, a waiting thread, a thread's host calls |
 | `wasm_component_snapshot_SUITE` | `snapshot/2` and `restore/3` of a component, with one core and with linked cores |
+| `wasm_component_image_file_SUITE` | component images in files and storages: parts, the file format, paths, what a load refuses, and workers filing them |
 | `wasm_component_worker_SUITE` | a component through the worker kernel |
 | `wasm_recipe_SUITE` | the build plan, and one gated real build |
 
@@ -718,7 +733,8 @@ for s in wasm_component_SUITE \
          wasm_component_forward_SUITE \
          wasm_component_wast_SUITE \
          wasm_component_coop_threads_SUITE \
-         wasm_component_snapshot_SUITE; do
+         wasm_component_snapshot_SUITE \
+         wasm_component_image_file_SUITE; do
     rebar3 ct --suite="test/$s" || break
 done
 ```

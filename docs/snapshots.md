@@ -383,10 +383,52 @@ ok = wasm_component:destroy(R).
 The image keeps the component's own resources and its handle counters, so a
 handle the guest dropped before the capture is never given again. A composed
 component is captured too: each nested component restores where the
-composition instantiates it, and its bridges are built again. A component
-image lives in this node only; it cannot be saved to a file. What a component
+composition instantiates it, and its bridges are built again. What a component
 capture refuses is in [What a component capture
 refuses](#what-a-component-capture-refuses).
+
+### Keep a component image in a file
+
+Save a component image and load it again after a restart, as a core image:
+
+```erlang
+ok = wasm_component:save_snapshot(Image, Path),
+{ok, Image2} = wasm_component:load_snapshot(Path, Bin).
+```
+
+You pass the component, its bytes or what `wasm_component:prepare/1` gave; the
+file does not name it, and another component's file is refused.
+`encode_snapshot/1` and `decode_snapshot/2` give and read the same bytes
+without a file, and a worker files a component's image in the storage the
+`snapshot_storage` setting names, as it files a core image.
+
+Loading builds each core again through the module cache and checks the image
+against what this component builds before any page is laid:
+
+- **The path.** A component's imports decide whether its entry core alone is
+  built or every core is, through its link. The image records the path it was
+  captured on, and `wasm_component:instantiation_paths/2` tells you which a
+  set of imports chooses. A restore whose imports choose another path is
+  refused with `snapshot_wrong_shape`, and one missing an import with the
+  same `unresolved_import` instantiating would give.
+- **Each core.** The image holds one part per core, in the order the path
+  builds them; each part must be the module built in its place.
+- **Each value.** Every value is checked as a core file's are, a reference to
+  another core of the component included, and every resource type must be
+  one the component defines.
+
+A file holds only what it can say exactly. An image is refused at save, with
+`snapshot_not_representable`, when it holds an option a component image does
+not keep, a host entry whose origin is not a WASI stdio stream or preopen,
+or a compatibility key holding an atom.
+
+**A worker checks the path at lookup too.** A worker files the image under its
+adapter's key, and at its next start compares the paths of the image it finds
+with the ones its capture would choose now. An image of other paths is
+deleted and captured again, once, before any request; otherwise a request
+whose imports choose the old paths would be served state no capture can make
+any more. A request whose restore is refused gets its error, and the image
+stays for the next one.
 
 ## Reference
 

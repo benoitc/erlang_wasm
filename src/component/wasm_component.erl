@@ -50,6 +50,8 @@ through `wasm_async`.
 | free the instance | `destroy/1`, `destroy/2` |
 | capture an initialised instance, and start a new one from it | `snapshot/2`, `restore/3` |
 | keep an image alive past the process that captured it | `acquire/1`, `release/1` |
+| keep an image in a file, or as bytes for a storage of yours | `save_snapshot/2`, `load_snapshot/2`, `encode_snapshot/1`, `decode_snapshot/2` |
+| say which cores a set of imports builds, and which an image was built on | `instantiation_paths/2`, `image_paths/1` |
 | write a host import | `import_fun/2` |
 | keep host-side state behind a handle | `host_new/2`, `host_get/1`, `host_update/2`, `host_drop/1` |
 | a host entry an image can keep, because it says where it came from | `host_new/3` |

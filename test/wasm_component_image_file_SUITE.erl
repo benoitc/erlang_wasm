@@ -33,7 +33,12 @@ all() ->
      a_file_with_a_section_wrong_is_refused,
      a_value_or_handle_a_capture_could_not_give_is_refused,
      a_file_from_another_abi_is_refused,
-     a_tree_past_the_depth_or_node_budget_is_refused].
+     a_tree_past_the_depth_or_node_budget_is_refused,
+     the_imports_choose_the_path_and_the_image_keeps_it,
+     a_composition_has_a_path_for_each_component,
+     a_restore_on_another_path_is_refused_by_name,
+     a_restore_missing_a_grant_names_the_import,
+     a_core_that_is_not_its_parts_module_is_refused].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -247,7 +252,127 @@ a_tree_past_the_depth_or_node_budget_is_refused(_Config) ->
                      wasm_component_image_file:decode(Bin, Lim#{nodes := 20}))
     end).
 
+%%% ------------------------------------------------------------ paths ---
+%%
+%% `choosepath''s entry imports `base': the host may give it, and then the
+%% entry core alone is built, or a sibling core exports it, and every core is.
+
+the_imports_choose_the_path_and_the_image_keeps_it(_Config) ->
+    Bin = fixture("choosepath"),
+    ?assertEqual({ok, single}, wasm_component:instantiation_paths(Bin, base())),
+    ?assertEqual({ok, linked}, wasm_component:instantiation_paths(Bin, logs())),
+    [begin
+         Image = choose(Imports, false),
+         ?assertEqual({ok, image_paths(Image)},
+                      wasm_component:instantiation_paths(Bin, Imports)),
+         ok = wasm_component:release(Image)
+     end || Imports <- [base(), logs()]].
+
+%% Each nested component judged with the imports its siblings give it, and
+%% the paths a capture records: `composed' has one nested component,
+%% `composedfunc' two, built on different paths.
+a_composition_has_a_path_for_each_component(_Config) ->
+    ?assertEqual({ok, #{0 => single, 1 => linked}},
+                 wasm_component:instantiation_paths(fixture("composedfunc"),
+                                                    #{})),
+    [begin
+         Bin = fixture(Name),
+         {ok, Paths} = wasm_component:instantiation_paths(Bin, #{}),
+         ?assert(is_map(Paths) andalso map_size(Paths) >= 1),
+         {ok, I} = wasm_component:instantiate(Bin, #{}, ?SNAP),
+         {ok, Image} = wasm_component:snapshot(I, #{}),
+         ok = wasm_component:destroy(I),
+         ?assertEqual(Paths, image_paths(Image)),
+         ok = wasm_component:release(Image)
+     end || Name <- ["composed", "composedfunc"]].
+
+%% An image of the single path restored with imports that build every core,
+%% and the other way round: refused by name, before any core is laid. The
+%% same image restored on its own path answers what it kept.
+a_restore_on_another_path_is_refused_by_name(_Config) ->
+    Single = choose(base(), false),
+    Linked = choose(logs(), true),
+    ?assertEqual({ok, 47}, restored(Single, base(), ~"value")),
+    ?assertEqual({ok, 140}, restored(Linked, logs(), ~"via-table")),
+    ?assertMatch({error, #{kind := snapshot_wrong_shape}},
+                 wasm_component:restore(Single, logs(), #{})),
+    ?assertMatch({error, #{kind := snapshot_wrong_shape}},
+                 wasm_component:restore(Linked, base(), #{})),
+    [ok = wasm_component:release(I) || I <- [Single, Linked]].
+
+%% Without the grant `configget' cannot be instantiated, and is refused naming
+%% the import it lacks. A restore without it used to fail inside, as
+%% `internal'; it fails as instantiating does.
+a_restore_missing_a_grant_names_the_import(_Config) ->
+    Bin = fixture("configget"),
+    {ok, I} = wasm_component:instantiate(
+                Bin, wasi_preview2:command(#{config => #{~"hello" => ~"a"}}),
+                ?SNAP),
+    {ok, Image} = wasm_component:snapshot(
+                    I, #{snapshot_hooks => wasi_preview2:snapshot_hooks()}),
+    ok = wasm_component:destroy(I),
+    Without = wasi_preview2:command(#{}),
+    {error, Refused} = wasm_component:instantiate(Bin, Without),
+    ?assertMatch({unresolved_import, {~"wasi:config/store@0.2.0-rc.1", _}},
+                 Refused),
+    ?assertEqual({error, Refused}, wasm_component:restore(Image, Without, #{})),
+    ok = wasm_component:release(Image).
+
+%% A part laid on a core of another module, or an image with another number
+%% of parts than the path builds, is refused by name and leaves nothing.
+a_core_that_is_not_its_parts_module_is_refused(_Config) ->
+    Image = choose(logs(), true),
+    #{tree := {component, R, [A, B], G}} = Image,
+    Tables = live_instance_tables(),
+    [?assertMatch({error, #{kind := Kind}},
+                  wasm_component:restore(Image#{tree := Tree}, logs(), #{}))
+     || {Kind, Tree} <- [{snapshot_wrong_module, {component, R, [B, A], G}},
+                         {snapshot_wrong_shape, {component, R, [A], G}},
+                         {snapshot_wrong_shape, {component, R, [A, B, B], G}}]],
+    ?assertEqual(Tables, live_instance_tables()),
+    ok = wasm_component:release(Image).
+
 %%% ------------------------------------------------------------ helpers ---
+
+logs() ->
+    #{{~"test:choose/log", ~"log"} =>
+          wasm_component:import_fun({[u32], none}, fun([_]) -> ok end)}.
+
+base() ->
+    (logs())#{{~"test:choose/dep", ~"base"} => fun(_Ctx, []) -> {ok, [7]} end}.
+
+%% `choosepath' initialised with `Imports', with `base' in its table when
+%% `Keep', and captured.
+choose(Imports, Keep) ->
+    {ok, I} = wasm_component:instantiate(fixture("choosepath"), Imports, ?SNAP),
+    {ok, _} = wasm_component:call(I, ~"init", {[], none}, []),
+    Keep andalso
+        begin
+            {ok, _} = wasm_component:call(I, ~"keep", {[], none}, []),
+            true
+        end,
+    {ok, Image} = wasm_component:snapshot(
+                    I, #{snapshot_hooks => #{~"test:choose/log" => stateless,
+                                             ~"test:choose/dep" => stateless}}),
+    ok = wasm_component:destroy(I),
+    Image.
+
+restored(Image, Imports, Export) ->
+    {ok, R} = wasm_component:restore(Image, Imports, #{}),
+    try wasm_component:call(R, Export, {[], u32}, [])
+    after wasm_component:destroy(R)
+    end.
+
+%% The paths an image's recipes record.
+image_paths(#{tree := Tree}) -> tree_paths(Tree).
+
+tree_paths({composed, _R, Trees}) ->
+    maps:map(fun(_N, T) -> tree_paths(T) end, Trees);
+tree_paths({component, #{path := Path}, _Parts, _Guest}) -> Path.
+
+live_instance_tables() ->
+    length([T || T <- ets:all(), ets:info(T, name) =:= wasm_instance_store]).
+
 
 %% What a file keeps of `forwardref' captured after its set-up: its parts, a
 %% guest table with each kind of resource type, two host entries, its options

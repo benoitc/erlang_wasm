@@ -62,6 +62,7 @@ single most important sentence here.
 -export([to_parts/1, from_parts/3, logical_bytes/1]).
 %% One core of a component: its defined state only, sibling references kept.
 -export([capture_part/3, restore_part/4, lay_siblings/3]).
+-export([part_from_parts/5]).
 
 -include("wasm.hrl").
 -include("wasm_exec.hrl").
@@ -975,6 +976,115 @@ from_parts(#{hash := Hash} = P, {wasm_module, Want} = Handle, M) ->
                        ~"this image was captured from another module",
                        #{expected => Want, found => Hash})
     end.
+
+-doc """
+One core of a component from what a file held, bound to the module the caller
+resolved for it.
+
+`Handle` and `M` are this core's; `NodeModules` is the module of every core of
+its component, in the order the component builds them, and `Ordinal` this
+core's place in that order. Checked as `from_parts/3` checks an image, but for
+what a core of a component may hold and an instance on its own may not: it
+may import a memory, table or global from a sibling, so its imports are not
+refused, and a table slot or global may hold `{sibling, C, F}`, which must
+name another core of the same component and one of that core's functions.
+Its counts of globals and tables must be its module's, each table within
+its declared limits, and each dropped segment one the module has.
+""".
+-spec part_from_parts(wasm_snapshot_file:parts(), wasm_module_cache:handle(),
+                      #module{}, tuple(), non_neg_integer()) ->
+          {ok, snapshot()} | {error, wasm_error:error()}.
+part_from_parts(#{hash := Hash} = P, {wasm_module, Want} = Handle, M,
+                NodeModules, Ordinal) ->
+    case Hash of
+        Want ->
+            NFuncs = func_count(M),
+            P1 = in_range(P, NFuncs),
+            Sibling = fun(C, F) ->
+                              is_integer(C) andalso C >= 0
+                                  andalso C =/= Ordinal
+                                  andalso C < tuple_size(NodeModules)
+                                  andalso is_integer(F) andalso F >= 0
+                                  andalso F < func_count(
+                                                element(C + 1, NodeModules))
+                      end,
+            Checks = [fun() -> no_defined_shared_memory(M) end,
+                      fun() -> part_shape_ok(P1, M) end,
+                      fun() -> part_values_ok(P1, NFuncs, Sibling) end,
+                      fun() -> mems_ok(P1, M) end,
+                      fun() -> dropped_ok(P1, M) end],
+            case lists:foldl(fun(_C, {error, _} = E) -> E;
+                                (C, ok) -> C()
+                             end, ok, Checks) of
+                ok ->
+                    {ok, S} = built(P1, Handle, NFuncs),
+                    {ok, S#snapshot{imported = imported_counts(M)}};
+                {error, _} = E ->
+                    E
+            end;
+        _ ->
+            refuse(snapshot_wrong_module,
+                   ~"this part was captured from another module",
+                   #{expected => Want, found => Hash})
+    end.
+
+%% As many globals and tables as the module defines, each table no smaller
+%% than its minimum and no larger than its maximum, which a restore grows it
+%% to and could not grow it past.
+part_shape_ok(#{globals := Gs, tables := Ts}, #module{globals = MGs,
+                                                     tables = MTs})
+  when is_list(Gs), is_list(Ts), length(Gs) =:= length(MGs),
+       length(Ts) =:= length(MTs) ->
+    case lists:all(fun({T, #tabletype{limits = Limits}}) ->
+                           table_form_ok(T) andalso
+                               within(table_size(T), Limits)
+                   end, lists:zip(Ts, MTs)) of
+        true -> ok;
+        false -> part_wrong_shape()
+    end;
+part_shape_ok(_P, _M) ->
+    part_wrong_shape().
+
+within(Size, #limits{min = Min, max = Max}) ->
+    Size >= Min andalso (Max =:= undefined orelse Size =< Max).
+
+part_wrong_shape() ->
+    refuse(snapshot_wrong_shape,
+           ~"the part's globals or tables do not match its module", #{}).
+
+%% Every value one capture could have written for this core: what an image of
+%% an instance on its own may hold, or a sibling's function.
+part_values_ok(#{globals := Gs, tables := Ts}, NFuncs, Sibling) ->
+    Values = Gs ++ lists:append([T || T <- Ts, is_list(T)]),
+    case [V || V <- Values, not part_value_ok(V, NFuncs, Sibling)] of
+        [] -> ok;
+        [V | _] ->
+            refuse(snapshot_invalid_value,
+                   ~"the image holds a value that could not have been captured",
+                   #{shape => shape_of(V)})
+    end.
+
+part_value_ok({sibling, C, F}, _NFuncs, Sibling) -> Sibling(C, F);
+part_value_ok(V, NFuncs, _Sibling) -> restore_value_ok(V, NFuncs).
+
+%% A dropped set names segments by index, each `true'; one the module does not
+%% have is a file this node did not write.
+dropped_ok(#{dropped := {DE, DD}}, #module{elems = Es, datas = Ds})
+  when is_map(DE), is_map(DD) ->
+    case segments_ok(DE, length(Es)) andalso segments_ok(DD, length(Ds)) of
+        true -> ok;
+        false -> dropped_malformed()
+    end;
+dropped_ok(_P, _M) ->
+    dropped_malformed().
+
+segments_ok(Set, N) ->
+    lists:all(fun({I, true}) -> is_integer(I) andalso I >= 0 andalso I < N;
+                 (_) -> false
+              end, maps:to_list(Set)).
+
+dropped_malformed() ->
+    refuse(snapshot_corrupt, ~"the part's dropped segments are malformed", #{}).
 
 %% A table the file decoder packed (`wasm_snapshot_file:untables/3') names
 %% functions it could not range-check, since only the module knows how many

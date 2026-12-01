@@ -12467,3 +12467,98 @@ and loop gain on `main` but still lose to running without the JIT. Raw files:
 `test/audit/raw/jit-blocks/` (`stages-step2.txt`, `stagetable.erl`,
 `workloads-main.txt`, `workloads-step2.txt`, `ukjitab.erl`, `runs.sh`,
 `after-s2.sh`).
+
+## Continuations that carry only the locals they write (2026-12-02)
+
+**The question.** The section above found the OTP compiler to be the whole of
+a block's compile, close to linear in the generated Core. Counting that Core's
+nodes on the 5.6 KB block (53,519 of them) put most of it in the
+continuations: the generator makes each `block`, `loop` and `if` a local fun,
+and each took every local of the function as an argument, so its 220 applies
+averaged 49 arguments and its 77 funs 69 parameters. Step 3 passes a
+continuation only the locals its construct writes; the others are closed
+over. A function's locals are bounded by those it references rather than
+those it declares, and an `i64.shr_u` by a constant from 1 to 63 is no longer
+wrapped. Generated code changes shape, so the unit ABI moves from 22 to 23.
+Does a block's compile halve, and what does it cost compiled code?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. `base` is the branch
+before step 3 (`de5fb95`), `null` a second copy of it, `change` the branch
+with step 3 (`0736202`); all from `git archive`, built with the file NIF, and
+one `blockcompile.beam`, built from the change, for every arm. A fresh
+emulator per run, five runs per ordering, the ratio of medians within an
+ordering, gates written first (`gates-step3.md`); each section started under
+load 2.5, the runs between 1.0 and 2.6.
+
+| gate | measure | ab / ba | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| N0 | `blockcompile` fixture compile, null against base | 1.004 / 1.004 | 406.6 ms | 408.2 ms | readable |
+| G1 | the fixture's compile | 0.355 / 0.373 | 407.2 ms | 147.3 ms | **at most 0.5, passes** |
+| G2 | the compiled fixture's `f`, 20,000 calls | 0.522 / 0.525 | 64.13 ms | 33.55 ms | **at most 1.03, passes** |
+| G3 | QuickJS `realbench`, compiled | 0.937 / 0.937 | 152.95 ms | 143.25 ms | **at most 1.03, passes** |
+
+**R1, reported:** the 174 blocks of the step 2 capture, each compiled once on
+each build. Base compiles 162 of them, the change all 174: the 12 that held
+more locals than the generator took now compile.
+
+| workload | blocks both compile | base | change | ratio | median | largest | newly compiled |
+| --- | ---: | ---: | ---: | ---: | --- | --- | --- |
+| sha | 12 | 8.4 s | 4.8 s | 0.571 | 296 to 185 ms | 2.6 to 1.3 s | none |
+| sort | 78 | 67.6 s | 38.6 s | 0.570 | 356 to 224 ms | 5.1 to 3.1 s | 7, 7.0 s |
+| loop | 72 | 79.1 s | 43.9 s | 0.556 | 629 to 368 ms | 4.4 to 2.3 s | 5, 27.3 s |
+| all | 162 | 155.1 s | 87.3 s | 0.563 | | | 12, 34.3 s |
+
+The fixture's compile falls further than the real blocks' (0.36 against
+0.56). Two of loop's newly compiled blocks take 11.3 and 11.9 s.
+
+**R2, reported: end to end.** unkernel_beam's `jit-per-machine` (`ae777fc`)
+built against the change through `_checkouts`, its kernel unit made by the
+change's `wasm-units.escript` (329 functions, ABI 23); one `exec` of each
+workload after the boot, one fresh node each (`ukjitab.erl`):
+
+| workload | without the JIT, step 2 | JIT, step 2 | without the JIT, step 3 | JIT, step 3 | blocks the tier compiled |
+| --- | ---: | ---: | ---: | ---: | --- |
+| sha | 24.7 s | 7.5 s | 20.5 s | **6.7 s** | 12 of 12 |
+| sort | 60.8 s | 111.3 s | 51.2 s | 104.4 s | 85 of 85 |
+| loop | 41.4 s | 116.0 s | 34.3 s | 108.6 s | 77 of 77 |
+
+Without the JIT every workload is 16 to 17% faster: the kernel's own unit is
+generated code too. With it, sha runs 3.1 times faster than without; sort and
+loop still take 2.0 and 3.2 times as long.
+
+**Where sort and loop lose.** A third run of each with the JIT counts calls
+(`ukjitab main jit W count`; a count run compiles a few blocks fewer):
+
+| workload | blocks live at the end | crossings | into a slot | entered compiled code | interpreted calls | asks from a crossing |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| sha | 9 | 276,102 | 206,000 | 206,000 | 95,572 | 10 |
+| sort | 54 | 7,580,519 | 7,303,822 | 3,989,906 | 3,772,743 | 74 |
+| loop | 68 | 7,618,669 | 7,481,465 | 1,554,769 | 6,158,279 | 74 |
+
+In sha every crossing that finds its callee holding a slot enters compiled
+code. In sort 45% of those crossings still run interpreted, and in loop 79%.
+
+Which crossings those are, from a run of sha and loop on the development
+machine that splits them (`ukjitab_split.erl`, counts only, at load 9 to 17;
+`split-step3.txt`). The kernel is compiled with a content hash and kwemu's
+blocks without one, so the two lease their slots in different ways, and
+generated code that cannot run a function answers `not_compiled`, which hands
+the interpreter the slot's module:
+
+| workload | into a slot | leased as a block | invoked the kernel's unit | interpreted calls handed a slot's module |
+| --- | ---: | ---: | ---: | ---: |
+| sha | 217,962 | 217,962 | 0 | 27,415 |
+| loop | 7,502,412 | 7,502,412 | 0 | 99,431 |
+
+Every crossing goes from the kernel into a block; kwemu's blocks never call
+back into the kernel. The calls handed a slot's module, most of them into
+functions of the kernel its unit leaves out (it compiles 329 of 15,312), are
+far too few to account for loop's 5.9 million interpreted crossings even if
+all of them were crossings. So the crossings that found a slot and ran
+interpreted found it holding another module: their block had compiled, lost its slot to a
+later block, and interprets at every crossing from then on. There are 16
+slots and the kernel's unit holds one; sha keeps 9 blocks alive, sort 54 and
+loop 68. Raw files: `test/audit/raw/jit-blocks/` (`gates-step3.md`,
+`gates-step3.py`, `step3.sh`, `results-step3.txt`, `raw-step3.json`,
+`workloads-step3.txt`, `ukjitab.erl`, `ukjitab_split.erl`,
+`split-step3.txt`).

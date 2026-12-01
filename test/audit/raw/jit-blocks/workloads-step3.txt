@@ -1,0 +1,34 @@
+# nojit sha 23:57:40 23:57  up 6 days, 8 hrs, 4 users, load averages: 1.40 1.84 1.70
+# exit 0
+RESULT #{mode => "nojit",jit => #{},ms => 20458,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 114927},work => "sha"}
+# jit sha 23:58:04 23:58  up 6 days,  8:01, 4 users, load averages: 1.27 1.77 1.68
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 66169,live => 9,compiled => 12,freed => 3,compile_us => 13508},ms => 6739,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 12,entered => 209960,reentered => 113720},work => "sha"}
+# nojit sort 23:58:15 23:58  up 6 days,  8:01, 4 users, load averages: 1.30 1.76 1.68
+# exit 0
+RESULT #{mode => "nojit",jit => #{},ms => 51163,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 128512},work => "sort"}
+# jit sort 23:59:10 23:59  up 6 days,  8:02, 4 users, load averages: 1.24 1.66 1.65
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 595524,live => 55,compiled => 85,freed => 30,compile_us => 167370},ms => 104368,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 85,entered => 3941649,reentered => 142973},work => "sort"}
+# nojit loop 00:00:58  0:00  up 6 days,  8:04, 4 users, load averages: 2.20 1.92 1.75
+# exit 0
+RESULT #{mode => "nojit",jit => #{},ms => 34267,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 104276},work => "loop"}
+# jit loop 00:01:36  0:01  up 6 days,  8:04, 4 users, load averages: 1.96 1.89 1.75
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 685243,live => 68,compiled => 77,freed => 9,compile_us => 219152},ms => 108565,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 77,entered => 1733631,reentered => 109973},work => "loop"}
+# count sort 00:03:29  0:03  up 6 days,  8:06, 4 users, load averages: 2.36 2.15 1.87
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 551742,live => 54,compiled => 76,freed => 22,compile_us => 189159},ms => 105578,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 76,entered => 3989906,reentered => 163445},work => "sort"}
+COUNTS [{{wasm_jit,crossing,8},7580519},{{wasm_jit,cross_into,9},7303822},{{wasm_exec,call,5},3772743},{{wasm_jit,held_ask,2},74}]
+DIAG []
+# count loop 00:05:18  0:05  up 6 days,  8:08, 4 users, load averages: 2.02 2.06 1.86
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 669287,live => 68,compiled => 75,freed => 7,compile_us => 208477},ms => 114269,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 75,entered => 1554769,reentered => 109826},work => "loop"}
+COUNTS [{{wasm_jit,crossing,8},7618669},{{wasm_jit,cross_into,9},7481465},{{wasm_exec,call,5},6158279},{{wasm_jit,held_ask,2},74}]
+DIAG []
+# count sha 00:07:16  0:07  up 6 days,  8:10, 4 users, load averages: 1.66 1.97 1.85
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 73370,live => 9,compiled => 12,freed => 3,compile_us => 14694},ms => 4817,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 12,entered => 206000,reentered => 113034},work => "sha"}
+COUNTS [{{wasm_jit,crossing,8},276102},{{wasm_jit,cross_into,9},206000},{{wasm_exec,call,5},95572},{{wasm_jit,held_ask,2},10}]
+DIAG []
+# done 00:07:25

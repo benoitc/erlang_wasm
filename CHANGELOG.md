@@ -16,6 +16,14 @@
   like one called directly, and `compile_after => 0` compiles a module of 256
   functions or fewer as soon as it is instantiated. Before, a module nothing
   called directly was never compiled.
+- **Faster: compiling is quicker and compiled code runs faster.** The
+  compiled tier generates less code for each block, loop and branch, so a
+  small module compiles in a little over half the time (0.56 times as long
+  for the blocks a guest JIT makes), and the code it makes runs faster
+  (QuickJS 6%, a tight loop about twice as fast). A function that declares
+  many locals but uses few of them, which was left to the interpreter, now
+  compiles. Compiled code cached by an earlier version is compiled again, and
+  unit files built by an earlier version must be built again.
 - **Fixed: a module that was never validated could run another module's
   compiled code.** Every module built without `wasm:compile/1` or
   `wasm:load/1`, from a decoded or hand-made module record, looked the same

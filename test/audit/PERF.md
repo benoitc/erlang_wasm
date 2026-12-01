@@ -12389,3 +12389,81 @@ by name. A block a guest's JIT makes runs for microseconds per entry, so this
 is under 1% there; it is a cost worth caching away only if small callees turn
 out to matter. Raw files: `test/audit/raw/jit-blocks/` (`gates-step1.md`,
 `gates-step1.py`, `results-step1.txt`, `raw-step1.json`).
+
+## Where a guest JIT block's compile goes (2026-12-01)
+
+**The question.** unkernel_beam's kernel runs kwemu, an aarch64 emulator with a
+JIT of its own: for a hot block of guest code it hands the host a small wasm
+module (one function, `env.memory` and `env.table` imported), the host
+instantiates it and puts it in the kernel's table. With steps 1 and 2 of
+`jit-blocks` such a block is compiled by the tier and entered from the
+kernel's compiled code. A block's compile took about 0.7 s on 0.16, where
+kwemu expects milliseconds. Where does it go?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, the `jit-blocks` branch
+at step 2 (`c498348`) built with the file NIF. `bench/paths/blockcompile.erl`
+compiles one module once per fresh emulator, through the public path
+(`wasm:compile/1`, then `wasm:instantiate/3` with `compile => true,
+compile_after => 0, compile_quality => baseline`, then until the instance has
+its slot), after one untimed compile of another module. Each stage's call and
+return are traced with timestamps in every process. The modules are the 174
+blocks kwemu made in one run of each workload below on `main` (captured by
+tracing `wasm:compile/1`; not committed, being translations of a distribution's
+binaries), and `blockcompile`'s own fixture. 162 compiled; the other 12 hold
+more locals than the generator takes (`{limit, too_many_locals}` from
+`wasm_core:can_compile/2`) and stay interpreted. Load 1.4 to 1.5.
+
+| stage, summed over the 162 blocks | time | share |
+| --- | ---: | ---: |
+| `compile:forms/2`, the OTP compiler | 151.3 s | 98.6% |
+| `wasm_core:forms/10`, Core Erlang | 0.73 s | 0.5% |
+| `code:load_binary/3` | 0.61 s | 0.4% |
+| `wasm:compile/1`, decode and validation | 0.08 s | 0.1% |
+| `wasm_jit:unit/2`, lowering | 0.04 s | 0.0% |
+| instantiation, the claim, publishing, adopting | 0.06 s | 0.0% |
+| all of it | 153.4 s | |
+
+| workload | blocks | wasm | compile, summed | median | largest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| sha | 12 | 72 KB | 8.4 s | 0.28 s | 2.6 s |
+| sort | 78 | 510 KB | 67.1 s | 0.34 s | 5.0 s |
+| loop | 72 | 616 KB | 77.9 s | 0.56 s | 4.3 s |
+
+| block size | blocks | median Core nodes | median compile | per KB of wasm |
+| --- | ---: | ---: | ---: | ---: |
+| under 1 KB | 38 | 10,017 | 51 ms | 97 ms |
+| 1 to 2 KB | 22 | 21,002 | 158 ms | 116 ms |
+| 2 to 4 KB | 24 | 40,639 | 317 ms | 123 ms |
+| 4 to 8 KB | 29 | 80,410 | 680 ms | 135 ms |
+| 8 to 16 KB | 23 | 159,815 | 1,466 ms | 137 ms |
+| 16 to 64 KB | 26 | 266,560 | 2,901 ms | 131 ms |
+
+**What it says.** The OTP compiler is the whole cost, and it is close to
+linear in the generated code: about 130 ms per KB of wasm, about 9 us per Core
+node. The trace adds nothing a run can show (untraced over traced, 13
+modules: median 0.996). Compiled at `full` the 5.6 KB block takes 0.71 s
+against 0.47 s at `baseline`. No one pass of the compiler dominates (the
+OTP compiler's `time` option on that block, locally: `beam_ssa_pre_codegen`
+0.14 s, the two `beam_validator` passes 0.17 s, `beam_ssa_codegen` 0.09 s,
+`core_to_ssa` 0.08 s, `core_lint` 0.05 s). The generated code is what to cut:
+that block's one function is about 15,000 lines of Core, half of it 284
+four-clause cases that wrap a 64-bit result, a third of it the inline memory
+cache of its 88 loads and stores threaded through every branch.
+
+**End to end.** unkernel_beam's `jit-per-machine` branch (`ae777fc`) built
+against each tree through `_checkouts`, its kernel unit made by that tree's
+`wasm-units.escript`; one `exec` of each workload after the boot, one fresh
+node each (`ukjitab.erl`):
+
+| workload | without the JIT | JIT, `main` | JIT, steps 1 and 2 | blocks the tier compiled |
+| --- | ---: | ---: | ---: | --- |
+| `head -c 1048576 /dev/zero \| sha256sum` | 24.7 s | 28.6 s | **7.5 s** | 12 of 12 |
+| `seq 20000 \| sort -r \| tail -n 1` | 60.8 s | 184.5 s | 111.3 s | 78 of 85 |
+| shell `while` loop, 10,000 turns | 41.4 s | 123.7 s | 116.0 s | 74 of 78 |
+
+(The "without the JIT" column is the step 2 tree's; `main`'s was 23.8, 58.6
+and 40.0 s.) sha now runs 3.3 times faster with the JIT than without it. sort
+and loop gain on `main` but still lose to running without the JIT. Raw files:
+`test/audit/raw/jit-blocks/` (`stages-step2.txt`, `stagetable.erl`,
+`workloads-main.txt`, `workloads-step2.txt`, `ukjitab.erl`, `runs.sh`,
+`after-s2.sh`).

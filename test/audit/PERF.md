@@ -37,6 +37,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 
 - [`load/1` is 4.6x slower than `compile/1` on a large guest](#load1-is-46x-slower-than-compile1-on-a-large-guest)
 - [What a decoded module keeps of its input](#what-a-decoded-module-keeps-of-its-input)
+- [What a module's function bodies cost to hold (2026-12-01)](#what-a-modules-function-bodies-cost-to-hold-2026-12-01)
 
 **Compiled tier**
 
@@ -12681,3 +12682,73 @@ block without a slot yet. Raw files:
 `results-step4.txt`, `raw-step4.json`, `workloads-step4-base.txt`,
 `workloads-step4-change.txt`, `blockmem.erl`, `blockmem-main.txt`,
 `irwords.erl`, `irwords-main.txt`, `ukjitab.erl`).
+
+## What a module's function bodies cost to hold (2026-12-01)
+
+**The question.** A module keeps its code as Erlang terms at every stage: the
+decoded instructions, then the validated form with a stack height on every
+instruction, then each process's lowered bodies. What does that cost for a
+large module, in memory, in the module cache, and when loading,
+instantiating, calling a function the first time and serving requests? This
+is the record a change to how bodies are kept is held against.
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, `main` at `82edece`
+built with the file NIF, every run a fresh emulator, load under 2.5 at the
+start of each section. `bench/paths/modulesize.erl`'s modes, for
+`lua_reactor.wasm`, `qjs_reactor.wasm`, `python.wasm` and unkernel_beam's
+kernel; `workerbench`'s `steady` mode for requests, the harness of "Where a
+QuickJS request actually goes"; unkernel_beam `main` (`5266625`) on this
+build, its unit built by it. A size is `erts_debug:size_shared/1` plus the
+off-heap binaries the term refers to, each counted once; medians of ten runs
+unless a row says otherwise.
+
+| module | functions | file | code section | decoded bodies | validated bodies | module after `wasm:compile/1` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `lua_reactor` | 621 | 606 KB | 239 KB | 4.4 MB | 7.0 MB | 7.2 MB |
+| `qjs_reactor` | 1,178 | 1.35 MB | 912 KB | 16.0 MB | 25.8 MB | 26.1 MB |
+| `python` | 11,448 | 26.3 MB | 6.16 MB | 120.4 MB | 182.4 MB | 194.1 MB |
+| kernel | 15,312 | 12.7 MB | 6.98 MB | 127.0 MB | 210.4 MB | 218.3 MB |
+
+**A body takes about 18 times its bytes decoded and 30 validated.** The
+validated form wraps every instruction in a tuple with its height, which
+nothing reads after validation: lowering strips it.
+
+| module | `wasm:load/1` | `persistent_term` growth | instantiate from the handle | put the instance in `persistent_term` | and its growth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `lua_reactor` | 36.0 ms | 7.3 MB | 3.6 ms | 5.9 ms | 14.4 MB |
+| `qjs_reactor` | 127.8 ms | 26.5 MB | 3.8 ms | 21.5 ms | 52.4 MB |
+| `python` | 1,053 ms | 190.5 MB | 24.7 ms | 143 ms | 370.9 MB |
+| kernel | 1,468 ms | 217.8 MB | 16.1 ms | 180 ms | 429.6 MB |
+
+**The cache copies all of it, and a put of an instance copies it again.**
+The kernel's cached module is 218 MB of literals, and putting an instance of
+it in `persistent_term`, as unkernel_beam does, adds 430 MB and takes 180
+ms: the instance's functions refer to the cached bodies, and a put copies
+what it is given, literals included, without their sharing. With the literal
+area at its default 1 GiB, five CPython-sized modules fill it.
+
+| module | every function's first call, default heap | with a 1M-word heap floor |
+| --- | ---: | ---: |
+| `lua_reactor` | 6.3 ms | 3.6 ms |
+| `qjs_reactor` | 22.2 ms | 12.6 ms |
+| `python` | 136.0 ms | 75.8 ms |
+| kernel | 163.1 ms | 95.2 ms |
+
+**A first call lowers its body from the validated terms**, in about 5 to 11
+microseconds for a typical function at the default heap (`modulesize main
+first`: the module from the cache, the instance a literal, each function in a
+fresh process, medians of three). The floor shows what the collections in a
+fresh process add.
+
+| request | compiled | metered |
+| --- | ---: | ---: |
+| QuickJS (`workerbench steady qjs_reactor latency 200 200000`) | 4.09 ms | 9.89 ms |
+| CPython (`workerbench steady py_reactor latency 40 1000000`) | 8.44 ms | 18.98 ms |
+
+Medians of six runs each, the compiled arm after the tier has compiled the guest.
+
+**unkernel_beam boots to its prompt in 3.21 s** (median of five: 3.30, 3.21,
+3.19, 3.96, 3.19 s), on its `main` of `5266625`, one machine a node.
+
+Raw files: `test/audit/raw/compact-bodies/raw.json` and `raw-r1.json`, the
+rows whose build is `base`.

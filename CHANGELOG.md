@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
 
 Workers now keep their snapshot images between restarts by default, and a
 component's image can be kept too. A worker's image goes to a directory under

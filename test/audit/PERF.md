@@ -12352,3 +12352,40 @@ started under load 2.5.
 short lists and reads each table's size, beside a decode of megabytes. Raw
 files: `test/audit/raw/core-image-shape/` (`gates.md`, `gates.py`,
 `loadbench.erl`, `results.txt`, `raw.json`).
+
+## A call into another instance, entering its compiled code (2026-12-01)
+
+**The question.** Both crossings into another instance, the interpreter's
+`call_indirect` (`wasm_exec:foreign_call/5`) and generated code's
+(`wasm_exec:indirect_out/9`), now go through `wasm_exec:cross/6`, which
+enters the callee's compiled code when it has some. `run/3`, `branch/3` and
+`do_call/4` are unchanged. Does the interpreter get slower, does a crossing
+into a callee that does not compile pay for the new check, and what does
+entering a compiled callee cost?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. `base` is `main`
+(`82edece`), `null` a second copy of it, `change` the `jit-blocks` branch at
+step 1 (`e4a5c5e`); all from `git archive`, built with the file NIF, and only
+`change`'s `wasm_jit.beam` holds `cross_into`. A fresh emulator per run, five
+runs per ordering, the ratio of medians within an ordering, gates written
+first (`gates-step1.md`); each section started under load 2.5.
+`bench/paths/crossbench.erl` calls slot 0 of a table 100,000 times from a loop
+in one instance, slot 0 holding `inc(X) -> X + 1` of another.
+
+| gate | measure | ab / ba | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| N0 | QuickJS `realbench`, null against base | 0.997 / 0.982 | 9,914 ms | 9,850 ms | readable |
+| G1 | QuickJS `realbench`, interpreted | 0.992 / 1.009 | 9,976 ms | 9,930 ms | **at most 1.03, passes** |
+| G2a | `crossbench interp`, neither instance compiles | 0.997 / 1.021 | 24.08 ms | 24.15 ms | **at most 1.03, passes** |
+| G2b | `crossbench compiled`, the caller compiled, the callee not | 0.992 / 1.017 | 24.12 ms | 23.78 ms | **at most 1.03, passes** |
+
+**R1, reported:** on the change, the same loop with both instances compiled
+takes 31.86 ms against 23.68 ms with the callee interpreted, median of five:
+**1.345 times as long, 82 ns more per crossing.** For a callee whose whole
+body is one addition, entering its compiled code costs more than interpreting
+it: the crossing takes a call lease, reads the slot's row to check its
+generation (a module without a content hash), and calls the unit's `invoke/6`
+by name. A block a guest's JIT makes runs for microseconds per entry, so this
+is under 1% there; it is a cost worth caching away only if small callees turn
+out to matter. Raw files: `test/audit/raw/jit-blocks/` (`gates-step1.md`,
+`gates-step1.py`, `results-step1.txt`, `raw-step1.json`).

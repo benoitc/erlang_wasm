@@ -84,7 +84,7 @@ into one application.
 | `wasm_wait` | `memory.atomic.wait` and `memory.atomic.notify` | internal |
 | `wasm_lifetime` | makes a spawned process die with the process responsible for it | internal |
 | `wasm_module_cache` | compiled modules, cached node-wide and keyed by content hash | internal |
-| `wasm_file_cache` | a directory of files, bounded by total size, oldest first | internal |
+| `wasm_file_cache` | what both on-disk caches share: a directory bounded by total size, whether a directory can be trusted, and an atomic private write | internal |
 | `wasm_snapshot` | initialized runtime snapshots: an immutable copy of a started guest | internal |
 | `wasm_snapshot_owner` | one process per snapshot, holding what a term cannot hold | internal |
 | `wasm_snapshot_file` | the on-disk form of a snapshot | internal |

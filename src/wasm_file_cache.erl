@@ -1,11 +1,28 @@
 -module(wasm_file_cache).
 -moduledoc """
-A directory of files, bounded by total size, oldest first.
+What both on-disk caches share: a directory of files bounded by total size,
+the check that decides whether a directory can be trusted, and a write that
+no other writer can see half done.
 
-The policy behind both on-disk caches this runtime keeps: generated code in
-`wasm_code_cache` and snapshot images in `wasm_snapshot_store`. It was written
-once for the first and copied nowhere, which left the second growing without
-bound; it lives here now so there is one copy and one set of cases.
+The two caches are generated code in `wasm_code_cache` and snapshot images in
+`wasm_snapshot_storage_file`. Each of the three was written once for one of
+them and is here so there is one copy and one set of cases:
+
+- **The bound** (`sweep_and_evict/4`, `purge/2`, `touch/1`): the oldest files
+  go first once the directory is past its size. It was written for the code
+  cache and copied nowhere, which left the snapshot directory growing without
+  bound.
+- **The directory check** (`dir_verdict/2`): a directory is used only when it
+  is owned by this node's user and nobody else can write it, nor any
+  directory above it; under the `private` rule, which the default snapshot
+  directory is held to, nobody else may read it either. A missing level is
+  made `0700`.
+- **The write** (`write_atomic/2`): to a temporary file created for that
+  write alone, readable by its owner only, then renamed into place, so two
+  nodes writing one path never share a temporary and a reader never sees half
+  a file. `wasm:save_snapshot/2` writes through it too.
+
+## The bound
 
 Plain module code, called from whichever process is storing. No server, no
 lock, no timer. **Eviction happens on a store and nowhere else**: a directory
@@ -13,14 +30,14 @@ only grows when something is written to it, so that is the only moment it can
 need shrinking. A node that stores nothing never evicts, and a directory
 already over its cap stays over it until the next store.
 
-## What "oldest" means
+### What "oldest" means
 
 Least recently **used**, not least recently written, because a reader calls
 `touch/1` on a hit. That is the only thing separating the two, and it is worth
 knowing that without it eviction still looks correct: it stays under the cap,
 it just throws away the entries being used.
 
-## What it does when something goes wrong
+### What it does when something goes wrong
 
 Nothing raises and nothing is reported. An unreadable directory answers no
 entries and so evicts nothing. A failed delete is ignored, and `drop/3`

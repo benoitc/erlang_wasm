@@ -1233,9 +1233,9 @@ frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G)
 %% that changes with the guest's code, so every new shape of code compiled
 %% added tens of atoms that nothing bounded.
 %%
-%% Lifted here, a continuation takes the variables it reads from outside as
-%% its leading arguments, which is what the compiler's own lifting gave it,
-%% and its name is a pool name and an arity. A module holds up to
+%% Lifted here, a continuation takes the variables it reads from outside after
+%% its own arguments, as the compiler's own lifting gave them, so the code is
+%% the code the compiler made, and its name is a pool name and an arity. A module holds up to
 %% `?MAX_FRAMES' continuations of one arity; one past that takes the next
 %% arity up and is called with `[]' for each argument it does not read.
 lift(Defs) ->
@@ -1403,8 +1403,8 @@ lift_node(Node, Needs, Names, Top, Lifted) ->
             Id = lift_id(Node),
             [{_, F}] = cerl:letrec_defs(Node),
             {Name, Arity, Pad} = maps:get(Id, Names),
-            Params = [cerl:c_var(V) || V <- maps:get(Id, Needs)]
-                ++ cerl:fun_vars(F)
+            Params = cerl:fun_vars(F)
+                ++ [cerl:c_var(V) || V <- maps:get(Id, Needs)]
                 ++ [cerl:c_var(Top + P) || P <- lists:seq(1, Pad)],
             Def = {cerl:c_fname(Name, Arity), cerl:c_fun(Params, cerl:fun_body(F))},
             {cerl:letrec_body(Node), [Def | Lifted]};
@@ -1412,8 +1412,8 @@ lift_node(Node, Needs, Names, Top, Lifted) ->
             case lists:keyfind(call, 1, cerl:get_ann(Node)) of
                 {call, Id} ->
                     {Name, Arity, Pad} = maps:get(Id, Names),
-                    Args = [cerl:c_var(V) || V <- maps:get(Id, Needs)]
-                        ++ cerl:apply_args(Node)
+                    Args = cerl:apply_args(Node)
+                        ++ [cerl:c_var(V) || V <- maps:get(Id, Needs)]
                         ++ lists:duplicate(Pad, cerl:c_nil()),
                     {cerl:c_apply(cerl:c_fname(Name, Arity), Args), Lifted};
                 false ->

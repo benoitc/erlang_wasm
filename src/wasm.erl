@@ -421,7 +421,7 @@ instantiate(#module{} = M, Imports, Opts0) ->
                 ok ->
                     case wasm_instance:new(M, Imports, Opts) of
                         {error, _} = E -> E;
-                        {ok, Inst} -> run_start(M, Inst, Opts)
+                        {ok, Inst} -> started(run_start(M, Inst, Opts))
                     end
             end
     end.
@@ -531,6 +531,14 @@ defaults(script) ->
     #{compile => true, compile_quality => baseline, compile_after => 1};
 defaults(_) ->
     undefined.
+
+%% `compile_after => 0` asks for a small module's compile here, once it is
+%% started; see `wasm_jit:instantiated/1`.
+started({ok, Inst} = Started) ->
+    ok = wasm_jit:instantiated(Inst),
+    Started;
+started(Other) ->
+    Other.
 
 run_start(#module{start = undefined}, Inst, _Opts) ->
     {ok, Inst};

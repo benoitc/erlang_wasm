@@ -1,0 +1,19 @@
+# nojit sha 21:59:53 21:59  up 6 days,  6:03, 4 users, load averages: 1.47 1.50 1.49
+# exit 0
+RESULT #{mode => "nojit",jit => #{},ms => 24679,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 115897},work => "sha"}
+# jit sha 22:00:21 22:00  up 6 days,  6:03, 4 users, load averages: 1.47 1.50 1.49
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 67261,live => 9,compiled => 12,freed => 3,compile_us => 14403},ms => 7546,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 12,entered => 164672,reentered => 115463},work => "sha"}
+# nojit sort 22:00:34 22:00  up 6 days,  6:03, 4 users, load averages: 1.47 1.50 1.49
+# exit 0
+RESULT #{mode => "nojit",jit => #{},ms => 60815,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 129863},work => "sort"}
+# jit sort 22:01:38 22:01  up 6 days,  6:04, 4 users, load averages: 1.39 1.47 1.48
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 599668,live => 54,compiled => 85,freed => 31,compile_us => 191603},ms => 111329,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 78,entered => 4786152,reentered => 140356},work => "sort"}
+# nojit loop 22:03:34 22:03  up 6 days,  6:06, 4 users, load averages: 1.77 1.60 1.53
+# exit 0
+RESULT #{mode => "nojit",jit => #{},ms => 41385,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 105413},work => "loop"}
+# jit loop 22:04:20 22:04  up 6 days,  6:07, 4 users, load averages: 1.54 1.56 1.51
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 696691,live => 71,compiled => 78,freed => 7,compile_us => 202076},ms => 116006,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 74,entered => 1576808,reentered => 109995},work => "loop"}
+# done 22:06:20

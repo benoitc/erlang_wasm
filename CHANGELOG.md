@@ -4,6 +4,37 @@
 
 ### Changes
 
+- **Faster: a call into another instance runs its compiled code.** A
+  function reached through a table from another instance, such as a block a
+  guest's own JIT made and placed in the guest's table, always ran
+  interpreted, even when its module was compiled, and so did a call back into
+  the caller. Such a call now runs the callee's compiled code at the caller's
+  depth, unless the call is metered or the callee's `max_depth` is not the
+  caller's. `wasm_jit:counts()` counts it as `entered`.
+- **New: a module only called from another instance gets compiled.** Calls
+  through a table now count toward `compile_after`, so such a module compiles
+  like one called directly, and `compile_after => 0` compiles a module of 256
+  functions or fewer as soon as it is instantiated. Before, a module nothing
+  called directly was never compiled.
+- **Faster: compiling is quicker and compiled code runs faster.** The
+  compiled tier generates less code for each block, loop and branch, so a
+  small module compiles in a little over half the time (0.56 times as long
+  for the blocks a guest JIT makes), and the code it makes runs faster
+  (QuickJS 6%, a tight loop about twice as fast). A function that declares
+  many locals but uses few of them, which was left to the interpreter, now
+  compiles. Compiled code cached by an earlier version is compiled again, and
+  unit files built by an earlier version must be built again.
+- **Fixed: compiled code added atoms that depended on the guest's code.**
+  Each function the compiled tier compiled left behind atoms named after the
+  shape of its code, and a node never frees an atom. Compiling many different
+  modules, or a guest that keeps making code as a guest JIT does (about sixty
+  atoms for each block), grew the atom table without bound until the node
+  could stop. Compiled code now takes its names from a fixed set.
+- **Fixed: a module that was never validated could run another module's
+  compiled code.** Every module built without `wasm:compile/1` or
+  `wasm:load/1`, from a decoded or hand-made module record, looked the same
+  to the compiled tier, so the second one compiled could run the first one's
+  code. Such a module now always runs interpreted.
 - **Fixed: an image file whose globals or tables are not its module's
   failed only when restored.** Such a file, which only a hand-made or
   damaged one can be, loaded, and its restore failed with `internal`. It is

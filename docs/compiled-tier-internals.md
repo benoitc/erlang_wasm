@@ -107,6 +107,13 @@ such a counter. A caller that chose a slot just before it was refilled holds
 the old stamp, and the new unit refuses it. That check is part of the call
 itself, so no lease is needed for safety.
 
+A module's key is its identity and the ABI, and validation gives every module
+it passes an identity: the content hash for one loaded from bytes, a fresh
+reference otherwise. A module that never went through validation, a decoded
+or hand-made `#module{}` instantiated as it is, has none, so the tier leaves
+it alone and it interprets: such modules would otherwise share the key
+`{undefined, ABI}`, and one would run another's code.
+
 `wasm_code_slots` prefers a module's own slot, computed from its key, when that
 slot is free. A cached artifact names its slot in its BEAM file, so it can only
 be loaded into the slot it was built for; this preference is what lets the
@@ -368,6 +375,24 @@ exit takes exactly its results, gets no continuation function: its branches
 go straight to that exit. A function such as `fib`, which ends with an `if`,
 would otherwise make one extra local call on every invocation.
 
+Any other block, loop or `if` becomes a continuation function, and that
+function takes the locals the construct writes, nested constructs included,
+with the memory state and the construct's results. A local the construct does
+not write holds the same value at every exit as on the way in, so the
+continuation reads it from the enclosing scope, and is handed it as an
+argument only if it uses it. Taking every local instead made each join of a
+guest JIT's block, with 70 locals, pass 70 values, about a third of its
+generated code. For the same reason a function is refused when it reads or
+writes more locals than `?MAX_ARITY` allows, not when it declares more.
+
+The generator makes each continuation a function of the module itself, before
+the Erlang compiler runs, and names it with a frame name and its arity. Left
+to the compiler, a continuation is named after the function, its own arity and
+a counter, and every such name is an atom the node keeps: the guest's code
+decided them, so each new block a guest JIT made added about sixty atoms that
+nothing bounded. `wasm_core_SUITE` compiles code of many shapes and checks the
+atom count does not move.
+
 ## How compiled code holds an i32
 
 The interpreter holds an i32 *signed*, between -2^31 and 2^31 - 1. Wrapping a
@@ -479,6 +504,30 @@ outside the unit) and a target in another instance go to
 `wasm_exec:indirect_out/9`, which traps or calls exactly as the interpreter
 does.
 
+A target in another instance runs in that instance's compiled code when it has
+some, from generated code and from the interpreter alike:
+`wasm_exec`'s private `cross/6` hands the call to `wasm_jit:crossing/8`,
+which adopts a resident module for the callee if it has no slot yet, leases
+the slot and calls its `invoke/6` at the caller's depth, so a recursion that
+goes from one instance to the other and back is bounded where it is
+interpreted. The callee interprets when it does not compile, when the
+invocation is metered, or when its `max_depth` is not the invocation's,
+because its generated code counts against its own. The callers keep what the
+interpreted crossing does around it: the depth published for the callee, its
+state written back if the call changed it, and an exception that leaves it
+stored at its checkpoint.
+
+A callee with no slot and nothing resident to adopt is counted toward
+`compile_after` by `going_hot/3`, and asked for when the crossing returns,
+but only when it is small enough to compile whole: a function body still
+`{lazy, _}` means its module lowers on first run and records what ran per
+process, which a crossing sees only part of. The ask is `held_ask/2`, which is
+not given back when the compile finds no slot or nothing to do, as an outermost
+ask is: crossings come far more often than outermost calls, and a full pool
+would otherwise start a compiler on almost every one. `compile_after => 0`
+makes the same held ask from `wasm:instantiate/3`, through
+`wasm_jit:instantiated/1`.
+
 ## Bump the ABI when generated code changes shape
 
 `wasm_jit`'s `ABI` is part of every cache key, so a node never enters an
@@ -490,7 +539,10 @@ two-entry cache; 13 belonged to the deferred mmap prototype and is skipped.
 ABI 15 is the miss path out of line: an older artifact would still be right,
 and the number moved so that its larger code is rebuilt and not loaded. ABI
 16 is the call convention above and the unsigned i32: every function's
-arity, return shape and i32 representation changed.
+arity, return shape and i32 representation changed. ABI 23 is continuations
+taking only the locals their construct writes, lifted by the generator under
+pool names: an older artifact would still be right, and it is rebuilt for its
+larger code and for the atoms loading its names would make.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

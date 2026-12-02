@@ -1237,8 +1237,9 @@ indirect_out(Inst, Mut, TypeIdx, TableIdx, I, Args, Depth, Mod, Gen) ->
             %% a mixed tier did.
             try with_depth(Depth,
                            fun(Extra) ->
-                               call(FInst, FMut, F, Args,
-                                    maps:merge(FInst#inst.limits, Extra))
+                               cross(FInst, FMut, F, Args,
+                                     maps:merge(FInst#inst.limits, Extra),
+                                     Depth)
                            end) of
                 {ok, Results, FMut1} ->
                     ok = store_changed(FInst, FMut, FMut1),
@@ -2058,8 +2059,8 @@ foreign_call(FInst, F, Cont, Ctrl, St) ->
     %% and `uncaught/2` throws and nothing else. See `test/audit/PERF.md`.
     try with_depth(St#st.depth,
                    fun(Extra) ->
-                       wasm_exec:call(FInst, FMut, F, Args,
-                                      maps:merge(Limits, Extra))
+                       cross(FInst, FMut, F, Args, maps:merge(Limits, Extra),
+                             St#st.depth)
                    end) of
         {ok, Results, FMut1} ->
             ok = store_changed(FInst, FMut, FMut1),
@@ -2068,6 +2069,36 @@ foreign_call(FInst, F, Cont, Ctrl, St) ->
         throw:{wasm_exception, Exn} ->
             ok = left_callee(FInst, FMut),
             throw_exn(Exn, Ctrl, St#st{stack = Stack1})
+    end.
+
+%% The callee of a crossing, at `Depth`: its compiled code where it has some
+%% and nothing about this invocation rules it out, the interpreter otherwise.
+%%
+%% Ruled out as `wasm_jit:entry/3` rules out an outermost entry, read where
+%% `init_state/4` reads them: a callee that does not compile, a metered
+%% invocation, since compiled code charges no fuel, and a depth limit other
+%% than the callee's own, since its generated code counts against that one.
+%% The first is one map lookup, which is all a crossing into an instance that
+%% does not compile pays.
+cross(FInst, FMut, F, Args, Opts, Depth) ->
+    case maps:get(compile, FInst#inst.limits, false) of
+        true ->
+            {Fuel, MaxDepth} =
+                case get(?BUDGET) of
+                    undefined -> {maps:get(fuel, Opts, infinity),
+                                  maps:get(max_depth, Opts, 1024)};
+                    {Fu, _HC, _D, _Max, MD} -> {Fu, MD}
+                end,
+            Own = max_depth(FInst),
+            if
+                Fuel =:= infinity, MaxDepth =:= Own ->
+                    wasm_jit:crossing(FInst, FMut, F, Args, Opts, Depth,
+                                      MaxDepth, fun call/5);
+                true ->
+                    call(FInst, FMut, F, Args, Opts)
+            end;
+        _ ->
+            call(FInst, FMut, F, Args, Opts)
     end.
 
 %% Store a callee's state back only when the call changed it, as

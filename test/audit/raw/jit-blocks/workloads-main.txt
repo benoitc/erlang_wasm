@@ -1,0 +1,33 @@
+# unit: exit 0, -rw-r--r--  1 benoitc  staff  17525217 Dec  1 20:48 priv/unkernel.wasm.unit
+# nojit sha 20:48:25 20:48  up 6 days,  4:51, 4 users, load averages: 1.20 1.02 1.02
+# exit 0
+RESULT #{mode => "nojit",jit => #{},ms => 23769,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 115287},work => "sha"}
+# jit sha 20:48:53 20:48  up 6 days,  4:52, 4 users, load averages: 1.31 1.07 1.04
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 62837,live => 9,compiled => 13,freed => 4,compile_us => 9143},ms => 28585,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 123265},work => "sha"}
+# nojit sort 20:49:26 20:49  up 6 days,  4:52, 4 users, load averages: 1.19 1.06 1.03
+# exit 0
+RESULT #{mode => "nojit",jit => #{},ms => 58625,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 129274},work => "sort"}
+# jit sort 20:50:28 20:50  up 6 days,  4:53, 4 users, load averages: 1.35 1.12 1.06
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 589938,live => 55,compiled => 85,freed => 30,compile_us => 181129},ms => 184485,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 137688},work => "sort"}
+# nojit loop 20:53:36 20:53  up 6 days,  4:56, 4 users, load averages: 1.49 1.31 1.15
+# exit 0
+RESULT #{mode => "nojit",jit => #{},ms => 40011,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 105192},work => "loop"}
+# jit loop 20:54:21 20:54  up 6 days,  4:57, 4 users, load averages: 1.55 1.35 1.17
+# exit 0
+RESULT #{mode => "jit",jit => #{failed => 0,bytes => 657357,live => 70,compiled => 76,freed => 6,compile_us => 203376},ms => 123678,tier => #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 0,entered => 0,reentered => 110715},work => "loop"}
+# capture sha 20:56:28
+# exit 0 blocks        0
+# capture sort 20:57:02
+# exit 0 blocks        0
+# capture loop 21:00:09
+# capture sha 21:02:03
+# exit 0 blocks        0
+# done 21:02:15
+# exit 0 blocks       12
+# capture sort 21:02:37
+# exit 0 blocks       85
+# capture loop 21:05:46
+# exit 0 blocks       77
+# capture done 21:07:53

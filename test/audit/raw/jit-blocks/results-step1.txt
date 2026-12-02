@@ -1,0 +1,13 @@
+# start 21:07  up 6 days,  5:11, 4 users, load averages: 1.78 1.72 1.43
+# N0 21:07  up 6 days,  5:11, 4 users, load averages: 1.78 1.72 1.43
+N0   ab 0.997 ba 0.982   x 9914.20 ms  y 9850.35 ms
+# G1 21:18  up 6 days,  5:21, 4 users, load averages: 1.24 1.38 1.38
+G1   ab 0.992 ba 1.009   x 9976.10 ms  y 9930.20 ms
+# G2a 21:29  up 6 days,  5:32, 4 users, load averages: 1.44 1.32 1.33
+G2a  ab 0.997 ba 1.021   x 24.08 ms  y 24.15 ms
+# G2b 21:29  up 6 days,  5:32, 4 users, load averages: 1.40 1.31 1.33
+G2b  ab 0.992 ba 1.017   x 24.12 ms  y 23.78 ms
+# R1 21:29  up 6 days,  5:32, 4 users, load averages: 2.49 1.54 1.41
+R1   change: A compiled, B interpreted 23.68 ms; both compiled 31.86 ms; ratio 1.345
+# end 21:29  up 6 days,  5:32, 4 users, load averages: 2.45 1.55 1.42
+done

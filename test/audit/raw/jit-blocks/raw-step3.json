@@ -1,0 +1,2578 @@
+[
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 409472
+ },
+ {
+  "build": "null",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 406966
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 405906
+ },
+ {
+  "build": "null",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 435163
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 406669
+ },
+ {
+  "build": "null",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 408108
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 435685
+ },
+ {
+  "build": "null",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 409415
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 405998
+ },
+ {
+  "build": "null",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 406678
+ },
+ {
+  "build": "null",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 407341
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 406403
+ },
+ {
+  "build": "null",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 411562
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 406561
+ },
+ {
+  "build": "null",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 435186
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 405557
+ },
+ {
+  "build": "null",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 408337
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 435220
+ },
+ {
+  "build": "null",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 407670
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 409005
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 435390
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 144456
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 407091
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 144095
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 407414
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 142981
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 407392
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 152171
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 408445
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 150200
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 143265
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 406372
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 151600
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 406512
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 151488
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 405710
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 153136
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 408158
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 144227
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "untraced",
+  "total_us": 406803
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 64247
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 33484
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 63198
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 33311
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 64207
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 33423
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 63295
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 33752
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 64699
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 33625
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 33332
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 64141
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 33675
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 64613
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 33750
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 63146
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 33407
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 63892
+ },
+ {
+  "build": "change",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 35093
+ },
+ {
+  "build": "base",
+  "module": "fixture",
+  "mode": "run",
+  "run_us": 64120
+ },
+ {
+  "build": "base",
+  "bench": "qjs on",
+  "rounds_ms": [
+   150.9,
+   152.0,
+   152.1
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "change",
+  "bench": "qjs on",
+  "rounds_ms": [
+   142.8,
+   144.6,
+   141.7
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "base",
+  "bench": "qjs on",
+  "rounds_ms": [
+   158.5,
+   154.2,
+   153.7
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "change",
+  "bench": "qjs on",
+  "rounds_ms": [
+   142.8,
+   147.4,
+   143.1
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "base",
+  "bench": "qjs on",
+  "rounds_ms": [
+   152.7,
+   155.8,
+   152.0
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "change",
+  "bench": "qjs on",
+  "rounds_ms": [
+   144.2,
+   143.3,
+   143.5
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "base",
+  "bench": "qjs on",
+  "rounds_ms": [
+   154.8,
+   153.3,
+   152.1
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "change",
+  "bench": "qjs on",
+  "rounds_ms": [
+   143.5,
+   145.0,
+   142.3
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "base",
+  "bench": "qjs on",
+  "rounds_ms": [
+   155.7,
+   152.4,
+   152.0
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "change",
+  "bench": "qjs on",
+  "rounds_ms": [
+   142.5,
+   144.8,
+   142.5
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "change",
+  "bench": "qjs on",
+  "rounds_ms": [
+   141.4,
+   144.9,
+   143.4
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "base",
+  "bench": "qjs on",
+  "rounds_ms": [
+   154.4,
+   150.8,
+   151.6
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "change",
+  "bench": "qjs on",
+  "rounds_ms": [
+   144.5,
+   143.7,
+   143.9
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "base",
+  "bench": "qjs on",
+  "rounds_ms": [
+   153.9,
+   152.8,
+   150.9
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "change",
+  "bench": "qjs on",
+  "rounds_ms": [
+   141.5,
+   145.3,
+   145.9
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "base",
+  "bench": "qjs on",
+  "rounds_ms": [
+   157.4,
+   154.6,
+   152.1
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "change",
+  "bench": "qjs on",
+  "rounds_ms": [
+   142.9,
+   144.0,
+   142.6
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "base",
+  "bench": "qjs on",
+  "rounds_ms": [
+   153.4,
+   153.4,
+   151.2
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "change",
+  "bench": "qjs on",
+  "rounds_ms": [
+   142.9,
+   143.9,
+   142.3
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "base",
+  "bench": "qjs on",
+  "rounds_ms": [
+   152.2,
+   153.6,
+   153.1
+  ],
+  "counts": "    entered => 3,reentered => 0}"
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0000.wasm",
+  "mode": "untraced",
+  "total_us": 2659920
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0000.wasm",
+  "mode": "untraced",
+  "total_us": 1265266
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0001.wasm",
+  "mode": "untraced",
+  "total_us": 2347342
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0001.wasm",
+  "mode": "untraced",
+  "total_us": 1237664
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0002.wasm",
+  "mode": "untraced",
+  "total_us": 2031898
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0002.wasm",
+  "mode": "untraced",
+  "total_us": 1009355
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0003.wasm",
+  "mode": "untraced",
+  "total_us": 88506
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0003.wasm",
+  "mode": "untraced",
+  "total_us": 63621
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0004.wasm",
+  "mode": "untraced",
+  "total_us": 589476
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0004.wasm",
+  "mode": "untraced",
+  "total_us": 331822
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0005.wasm",
+  "mode": "untraced",
+  "total_us": 2851444
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0005.wasm",
+  "mode": "untraced",
+  "total_us": 1695896
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0006.wasm",
+  "mode": "untraced",
+  "total_us": 56363
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0006.wasm",
+  "mode": "untraced",
+  "total_us": 42761
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0007.wasm",
+  "mode": "untraced",
+  "total_us": 2880250
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0007.wasm",
+  "mode": "untraced",
+  "total_us": 1387483
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0008.wasm",
+  "mode": "untraced",
+  "total_us": 42933
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0008.wasm",
+  "mode": "untraced",
+  "total_us": 29532
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0009.wasm",
+  "mode": "untraced",
+  "total_us": 65970
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0009.wasm",
+  "mode": "untraced",
+  "total_us": 43700
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0010.wasm",
+  "mode": "untraced",
+  "total_us": 4430340
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0010.wasm",
+  "mode": "untraced",
+  "total_us": 2250153
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0011.wasm",
+  "mode": "untraced",
+  "total_us": 229693
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0011.wasm",
+  "mode": "untraced",
+  "total_us": 122346
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0012.wasm",
+  "mode": "untraced",
+  "total_us": 1011022
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0012.wasm",
+  "mode": "untraced",
+  "total_us": 584665
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0013.wasm",
+  "mode": "untraced",
+  "total_us": 30011
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0013.wasm",
+  "mode": "untraced",
+  "total_us": 22936
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0014.wasm",
+  "mode": "untraced",
+  "total_us": 27728
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0014.wasm",
+  "mode": "untraced",
+  "total_us": 22283
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0015.wasm",
+  "mode": "untraced",
+  "total_us": 4268853
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0015.wasm",
+  "mode": "untraced",
+  "total_us": 1802592
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0016.wasm",
+  "mode": "untraced",
+  "total_us": 3901599
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0016.wasm",
+  "mode": "untraced",
+  "total_us": 2329800
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0017.wasm",
+  "mode": "untraced",
+  "total_us": 1292372
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0018.wasm",
+  "mode": "untraced",
+  "total_us": 2992772
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0018.wasm",
+  "mode": "untraced",
+  "total_us": 1888981
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0019.wasm",
+  "mode": "untraced",
+  "total_us": 2634618
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0019.wasm",
+  "mode": "untraced",
+  "total_us": 1507276
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0020.wasm",
+  "mode": "untraced",
+  "total_us": 3173037
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0020.wasm",
+  "mode": "untraced",
+  "total_us": 1678155
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0021.wasm",
+  "mode": "untraced",
+  "total_us": 3253253
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0021.wasm",
+  "mode": "untraced",
+  "total_us": 1854135
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0022.wasm",
+  "mode": "untraced",
+  "total_us": 2771757
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0022.wasm",
+  "mode": "untraced",
+  "total_us": 1615836
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0023.wasm",
+  "mode": "untraced",
+  "total_us": 246488
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0023.wasm",
+  "mode": "untraced",
+  "total_us": 128351
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0024.wasm",
+  "mode": "untraced",
+  "total_us": 43722
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0024.wasm",
+  "mode": "untraced",
+  "total_us": 35519
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0025.wasm",
+  "mode": "untraced",
+  "total_us": 2067948
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0026.wasm",
+  "mode": "untraced",
+  "total_us": 2162955
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0026.wasm",
+  "mode": "untraced",
+  "total_us": 1209419
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0027.wasm",
+  "mode": "untraced",
+  "total_us": 1942987
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0027.wasm",
+  "mode": "untraced",
+  "total_us": 1082933
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0028.wasm",
+  "mode": "untraced",
+  "total_us": 1900880
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0028.wasm",
+  "mode": "untraced",
+  "total_us": 1090568
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0029.wasm",
+  "mode": "untraced",
+  "total_us": 260291
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0029.wasm",
+  "mode": "untraced",
+  "total_us": 152999
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0030.wasm",
+  "mode": "untraced",
+  "total_us": 747025
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0030.wasm",
+  "mode": "untraced",
+  "total_us": 399023
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0031.wasm",
+  "mode": "untraced",
+  "total_us": 2308181
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0031.wasm",
+  "mode": "untraced",
+  "total_us": 1162712
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0032.wasm",
+  "mode": "untraced",
+  "total_us": 59853
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0032.wasm",
+  "mode": "untraced",
+  "total_us": 41296
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0033.wasm",
+  "mode": "untraced",
+  "total_us": 11940946
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0034.wasm",
+  "mode": "untraced",
+  "total_us": 85546
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0034.wasm",
+  "mode": "untraced",
+  "total_us": 53787
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0035.wasm",
+  "mode": "untraced",
+  "total_us": 943671
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0035.wasm",
+  "mode": "untraced",
+  "total_us": 534233
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0036.wasm",
+  "mode": "untraced",
+  "total_us": 263658
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0036.wasm",
+  "mode": "untraced",
+  "total_us": 157671
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0037.wasm",
+  "mode": "untraced",
+  "total_us": 668057
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0037.wasm",
+  "mode": "untraced",
+  "total_us": 382193
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0038.wasm",
+  "mode": "untraced",
+  "total_us": 646986
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0039.wasm",
+  "mode": "untraced",
+  "total_us": 41589
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0039.wasm",
+  "mode": "untraced",
+  "total_us": 30012
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0040.wasm",
+  "mode": "untraced",
+  "total_us": 35251
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0040.wasm",
+  "mode": "untraced",
+  "total_us": 26742
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0041.wasm",
+  "mode": "untraced",
+  "total_us": 302799
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0041.wasm",
+  "mode": "untraced",
+  "total_us": 154891
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0042.wasm",
+  "mode": "untraced",
+  "total_us": 1657190
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0042.wasm",
+  "mode": "untraced",
+  "total_us": 947725
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0043.wasm",
+  "mode": "untraced",
+  "total_us": 718220
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0043.wasm",
+  "mode": "untraced",
+  "total_us": 408800
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0044.wasm",
+  "mode": "untraced",
+  "total_us": 147986
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0044.wasm",
+  "mode": "untraced",
+  "total_us": 88218
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0045.wasm",
+  "mode": "untraced",
+  "total_us": 1075999
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0045.wasm",
+  "mode": "untraced",
+  "total_us": 633537
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0046.wasm",
+  "mode": "untraced",
+  "total_us": 553551
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0046.wasm",
+  "mode": "untraced",
+  "total_us": 321126
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0047.wasm",
+  "mode": "untraced",
+  "total_us": 1626685
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0047.wasm",
+  "mode": "untraced",
+  "total_us": 965418
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0048.wasm",
+  "mode": "untraced",
+  "total_us": 50510
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0048.wasm",
+  "mode": "untraced",
+  "total_us": 39919
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0049.wasm",
+  "mode": "untraced",
+  "total_us": 118622
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0049.wasm",
+  "mode": "untraced",
+  "total_us": 71137
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0050.wasm",
+  "mode": "untraced",
+  "total_us": 3501152
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0050.wasm",
+  "mode": "untraced",
+  "total_us": 1990436
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0051.wasm",
+  "mode": "untraced",
+  "total_us": 1233373
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0051.wasm",
+  "mode": "untraced",
+  "total_us": 743980
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0052.wasm",
+  "mode": "untraced",
+  "total_us": 301898
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0052.wasm",
+  "mode": "untraced",
+  "total_us": 179917
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0053.wasm",
+  "mode": "untraced",
+  "total_us": 143603
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0053.wasm",
+  "mode": "untraced",
+  "total_us": 79812
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0054.wasm",
+  "mode": "untraced",
+  "total_us": 386931
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0054.wasm",
+  "mode": "untraced",
+  "total_us": 241111
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0055.wasm",
+  "mode": "untraced",
+  "total_us": 64758
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0055.wasm",
+  "mode": "untraced",
+  "total_us": 48418
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0056.wasm",
+  "mode": "untraced",
+  "total_us": 1524782
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0056.wasm",
+  "mode": "untraced",
+  "total_us": 945282
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0057.wasm",
+  "mode": "untraced",
+  "total_us": 519046
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0057.wasm",
+  "mode": "untraced",
+  "total_us": 337910
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0058.wasm",
+  "mode": "untraced",
+  "total_us": 735759
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0058.wasm",
+  "mode": "untraced",
+  "total_us": 464854
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0059.wasm",
+  "mode": "untraced",
+  "total_us": 1283537
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0059.wasm",
+  "mode": "untraced",
+  "total_us": 749824
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0060.wasm",
+  "mode": "untraced",
+  "total_us": 1058253
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0060.wasm",
+  "mode": "untraced",
+  "total_us": 702968
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0061.wasm",
+  "mode": "untraced",
+  "total_us": 44151
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0061.wasm",
+  "mode": "untraced",
+  "total_us": 35350
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0062.wasm",
+  "mode": "untraced",
+  "total_us": 704805
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0062.wasm",
+  "mode": "untraced",
+  "total_us": 424770
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0063.wasm",
+  "mode": "untraced",
+  "total_us": 32257
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0063.wasm",
+  "mode": "untraced",
+  "total_us": 18642
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0064.wasm",
+  "mode": "untraced",
+  "total_us": 89561
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0064.wasm",
+  "mode": "untraced",
+  "total_us": 46245
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0065.wasm",
+  "mode": "untraced",
+  "total_us": 416517
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0065.wasm",
+  "mode": "untraced",
+  "total_us": 255503
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0066.wasm",
+  "mode": "untraced",
+  "total_us": 2616898
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0066.wasm",
+  "mode": "untraced",
+  "total_us": 1303148
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0067.wasm",
+  "mode": "untraced",
+  "total_us": 675392
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0067.wasm",
+  "mode": "untraced",
+  "total_us": 438294
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0068.wasm",
+  "mode": "untraced",
+  "total_us": 941880
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0068.wasm",
+  "mode": "untraced",
+  "total_us": 521525
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0069.wasm",
+  "mode": "untraced",
+  "total_us": 386538
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0069.wasm",
+  "mode": "untraced",
+  "total_us": 230421
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0070.wasm",
+  "mode": "untraced",
+  "total_us": 278953
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0070.wasm",
+  "mode": "untraced",
+  "total_us": 165583
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0071.wasm",
+  "mode": "untraced",
+  "total_us": 27963
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0071.wasm",
+  "mode": "untraced",
+  "total_us": 21019
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0072.wasm",
+  "mode": "untraced",
+  "total_us": 539692
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0072.wasm",
+  "mode": "untraced",
+  "total_us": 353924
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0073.wasm",
+  "mode": "untraced",
+  "total_us": 1174415
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0073.wasm",
+  "mode": "untraced",
+  "total_us": 665343
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0074.wasm",
+  "mode": "untraced",
+  "total_us": 11328982
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0075.wasm",
+  "mode": "untraced",
+  "total_us": 53502
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0075.wasm",
+  "mode": "untraced",
+  "total_us": 38283
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0076.wasm",
+  "mode": "untraced",
+  "total_us": 47558
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-loop/block-0076.wasm",
+  "mode": "untraced",
+  "total_us": 36033
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0000.wasm",
+  "mode": "untraced",
+  "total_us": 465611
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0000.wasm",
+  "mode": "untraced",
+  "total_us": 258516
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0001.wasm",
+  "mode": "untraced",
+  "total_us": 2565994
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0001.wasm",
+  "mode": "untraced",
+  "total_us": 1280879
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0002.wasm",
+  "mode": "untraced",
+  "total_us": 1000350
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0002.wasm",
+  "mode": "untraced",
+  "total_us": 548988
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0003.wasm",
+  "mode": "untraced",
+  "total_us": 104824
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0003.wasm",
+  "mode": "untraced",
+  "total_us": 71799
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0004.wasm",
+  "mode": "untraced",
+  "total_us": 91211
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0004.wasm",
+  "mode": "untraced",
+  "total_us": 68614
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0005.wasm",
+  "mode": "untraced",
+  "total_us": 95640
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0005.wasm",
+  "mode": "untraced",
+  "total_us": 62336
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0006.wasm",
+  "mode": "untraced",
+  "total_us": 217810
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0006.wasm",
+  "mode": "untraced",
+  "total_us": 127766
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0007.wasm",
+  "mode": "untraced",
+  "total_us": 277156
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0007.wasm",
+  "mode": "untraced",
+  "total_us": 178634
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0008.wasm",
+  "mode": "untraced",
+  "total_us": 59487
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0008.wasm",
+  "mode": "untraced",
+  "total_us": 40499
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0009.wasm",
+  "mode": "untraced",
+  "total_us": 1297623
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0009.wasm",
+  "mode": "untraced",
+  "total_us": 765198
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0010.wasm",
+  "mode": "untraced",
+  "total_us": 314249
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0010.wasm",
+  "mode": "untraced",
+  "total_us": 192033
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0011.wasm",
+  "mode": "untraced",
+  "total_us": 1918077
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sha/block-0011.wasm",
+  "mode": "untraced",
+  "total_us": 1205837
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0000.wasm",
+  "mode": "untraced",
+  "total_us": 471550
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0000.wasm",
+  "mode": "untraced",
+  "total_us": 261830
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0001.wasm",
+  "mode": "untraced",
+  "total_us": 2576094
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0001.wasm",
+  "mode": "untraced",
+  "total_us": 1269973
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0002.wasm",
+  "mode": "untraced",
+  "total_us": 3452707
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0002.wasm",
+  "mode": "untraced",
+  "total_us": 1979334
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0003.wasm",
+  "mode": "untraced",
+  "total_us": 1891661
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0004.wasm",
+  "mode": "untraced",
+  "total_us": 694808
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0004.wasm",
+  "mode": "untraced",
+  "total_us": 452834
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0005.wasm",
+  "mode": "untraced",
+  "total_us": 596746
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0006.wasm",
+  "mode": "untraced",
+  "total_us": 1383561
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0006.wasm",
+  "mode": "untraced",
+  "total_us": 809331
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0007.wasm",
+  "mode": "untraced",
+  "total_us": 2804950
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0007.wasm",
+  "mode": "untraced",
+  "total_us": 1553072
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0008.wasm",
+  "mode": "untraced",
+  "total_us": 4169160
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0008.wasm",
+  "mode": "untraced",
+  "total_us": 2344779
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0009.wasm",
+  "mode": "untraced",
+  "total_us": 4303421
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0009.wasm",
+  "mode": "untraced",
+  "total_us": 2362131
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0010.wasm",
+  "mode": "untraced",
+  "total_us": 130034
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0010.wasm",
+  "mode": "untraced",
+  "total_us": 87012
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0011.wasm",
+  "mode": "untraced",
+  "total_us": 703086
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0011.wasm",
+  "mode": "untraced",
+  "total_us": 405731
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0012.wasm",
+  "mode": "untraced",
+  "total_us": 508550
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0012.wasm",
+  "mode": "untraced",
+  "total_us": 282837
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0013.wasm",
+  "mode": "untraced",
+  "total_us": 5050552
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0013.wasm",
+  "mode": "untraced",
+  "total_us": 3051890
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0014.wasm",
+  "mode": "untraced",
+  "total_us": 1500406
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0014.wasm",
+  "mode": "untraced",
+  "total_us": 923793
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0015.wasm",
+  "mode": "untraced",
+  "total_us": 828915
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0016.wasm",
+  "mode": "untraced",
+  "total_us": 1334010
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0016.wasm",
+  "mode": "untraced",
+  "total_us": 791207
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0017.wasm",
+  "mode": "untraced",
+  "total_us": 310429
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0017.wasm",
+  "mode": "untraced",
+  "total_us": 178633
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0018.wasm",
+  "mode": "untraced",
+  "total_us": 3024784
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0018.wasm",
+  "mode": "untraced",
+  "total_us": 2102150
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0019.wasm",
+  "mode": "untraced",
+  "total_us": 148514
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0019.wasm",
+  "mode": "untraced",
+  "total_us": 87055
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0020.wasm",
+  "mode": "untraced",
+  "total_us": 143614
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0020.wasm",
+  "mode": "untraced",
+  "total_us": 84957
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0021.wasm",
+  "mode": "untraced",
+  "total_us": 1169658
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0022.wasm",
+  "mode": "untraced",
+  "total_us": 70085
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0022.wasm",
+  "mode": "untraced",
+  "total_us": 52011
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0023.wasm",
+  "mode": "untraced",
+  "total_us": 51774
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0023.wasm",
+  "mode": "untraced",
+  "total_us": 42038
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0024.wasm",
+  "mode": "untraced",
+  "total_us": 1142789
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0025.wasm",
+  "mode": "untraced",
+  "total_us": 121913
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0025.wasm",
+  "mode": "untraced",
+  "total_us": 74870
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0026.wasm",
+  "mode": "untraced",
+  "total_us": 64921
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0026.wasm",
+  "mode": "untraced",
+  "total_us": 50169
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0027.wasm",
+  "mode": "untraced",
+  "total_us": 207733
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0027.wasm",
+  "mode": "untraced",
+  "total_us": 119448
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0028.wasm",
+  "mode": "untraced",
+  "total_us": 159272
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0028.wasm",
+  "mode": "untraced",
+  "total_us": 117108
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0029.wasm",
+  "mode": "untraced",
+  "total_us": 36546
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0029.wasm",
+  "mode": "untraced",
+  "total_us": 28155
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0030.wasm",
+  "mode": "untraced",
+  "total_us": 35720
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0030.wasm",
+  "mode": "untraced",
+  "total_us": 26531
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0031.wasm",
+  "mode": "untraced",
+  "total_us": 177508
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0031.wasm",
+  "mode": "untraced",
+  "total_us": 112270
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0032.wasm",
+  "mode": "untraced",
+  "total_us": 192130
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0033.wasm",
+  "mode": "untraced",
+  "total_us": 751520
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0033.wasm",
+  "mode": "untraced",
+  "total_us": 513261
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0034.wasm",
+  "mode": "untraced",
+  "total_us": 116931
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0034.wasm",
+  "mode": "untraced",
+  "total_us": 75417
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0035.wasm",
+  "mode": "untraced",
+  "total_us": 64268
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0035.wasm",
+  "mode": "untraced",
+  "total_us": 44898
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0036.wasm",
+  "mode": "untraced",
+  "total_us": 49644
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0036.wasm",
+  "mode": "untraced",
+  "total_us": 36600
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0037.wasm",
+  "mode": "untraced",
+  "total_us": 2760107
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0037.wasm",
+  "mode": "untraced",
+  "total_us": 1863091
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0038.wasm",
+  "mode": "untraced",
+  "total_us": 182164
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0038.wasm",
+  "mode": "untraced",
+  "total_us": 113480
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0039.wasm",
+  "mode": "untraced",
+  "total_us": 254613
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0039.wasm",
+  "mode": "untraced",
+  "total_us": 142806
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0040.wasm",
+  "mode": "untraced",
+  "total_us": 1467689
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0040.wasm",
+  "mode": "untraced",
+  "total_us": 613211
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0041.wasm",
+  "mode": "untraced",
+  "total_us": 2401382
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0041.wasm",
+  "mode": "untraced",
+  "total_us": 1423229
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0042.wasm",
+  "mode": "untraced",
+  "total_us": 57847
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0042.wasm",
+  "mode": "untraced",
+  "total_us": 46674
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0043.wasm",
+  "mode": "untraced",
+  "total_us": 113655
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0043.wasm",
+  "mode": "untraced",
+  "total_us": 71805
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0044.wasm",
+  "mode": "untraced",
+  "total_us": 37970
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0044.wasm",
+  "mode": "untraced",
+  "total_us": 27372
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0045.wasm",
+  "mode": "untraced",
+  "total_us": 296046
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0045.wasm",
+  "mode": "untraced",
+  "total_us": 183880
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0046.wasm",
+  "mode": "untraced",
+  "total_us": 155215
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0046.wasm",
+  "mode": "untraced",
+  "total_us": 101357
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0047.wasm",
+  "mode": "untraced",
+  "total_us": 208242
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0047.wasm",
+  "mode": "untraced",
+  "total_us": 131371
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0048.wasm",
+  "mode": "untraced",
+  "total_us": 142240
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0048.wasm",
+  "mode": "untraced",
+  "total_us": 83654
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0049.wasm",
+  "mode": "untraced",
+  "total_us": 305751
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0049.wasm",
+  "mode": "untraced",
+  "total_us": 187646
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0050.wasm",
+  "mode": "untraced",
+  "total_us": 235191
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0050.wasm",
+  "mode": "untraced",
+  "total_us": 149902
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0051.wasm",
+  "mode": "untraced",
+  "total_us": 345425
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0051.wasm",
+  "mode": "untraced",
+  "total_us": 205614
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0052.wasm",
+  "mode": "untraced",
+  "total_us": 1347258
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0052.wasm",
+  "mode": "untraced",
+  "total_us": 795231
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0053.wasm",
+  "mode": "untraced",
+  "total_us": 203748
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0053.wasm",
+  "mode": "untraced",
+  "total_us": 134366
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0054.wasm",
+  "mode": "untraced",
+  "total_us": 273386
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0054.wasm",
+  "mode": "untraced",
+  "total_us": 168479
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0055.wasm",
+  "mode": "untraced",
+  "total_us": 827853
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0055.wasm",
+  "mode": "untraced",
+  "total_us": 364740
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0056.wasm",
+  "mode": "untraced",
+  "total_us": 343816
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0056.wasm",
+  "mode": "untraced",
+  "total_us": 217817
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0057.wasm",
+  "mode": "untraced",
+  "total_us": 334808
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0057.wasm",
+  "mode": "untraced",
+  "total_us": 213832
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0058.wasm",
+  "mode": "untraced",
+  "total_us": 3757237
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0058.wasm",
+  "mode": "untraced",
+  "total_us": 2239390
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0059.wasm",
+  "mode": "untraced",
+  "total_us": 378835
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0059.wasm",
+  "mode": "untraced",
+  "total_us": 235695
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0060.wasm",
+  "mode": "untraced",
+  "total_us": 985513
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0060.wasm",
+  "mode": "untraced",
+  "total_us": 400810
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0061.wasm",
+  "mode": "untraced",
+  "total_us": 1057774
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0061.wasm",
+  "mode": "untraced",
+  "total_us": 448328
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0062.wasm",
+  "mode": "untraced",
+  "total_us": 463168
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0062.wasm",
+  "mode": "untraced",
+  "total_us": 277178
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0063.wasm",
+  "mode": "untraced",
+  "total_us": 441548
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0063.wasm",
+  "mode": "untraced",
+  "total_us": 282986
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0064.wasm",
+  "mode": "untraced",
+  "total_us": 1131498
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0064.wasm",
+  "mode": "untraced",
+  "total_us": 486066
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0065.wasm",
+  "mode": "untraced",
+  "total_us": 524065
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0065.wasm",
+  "mode": "untraced",
+  "total_us": 249204
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0066.wasm",
+  "mode": "untraced",
+  "total_us": 1298584
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0066.wasm",
+  "mode": "untraced",
+  "total_us": 562041
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0067.wasm",
+  "mode": "untraced",
+  "total_us": 69941
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0067.wasm",
+  "mode": "untraced",
+  "total_us": 44039
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0068.wasm",
+  "mode": "untraced",
+  "total_us": 505621
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0068.wasm",
+  "mode": "untraced",
+  "total_us": 294853
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0069.wasm",
+  "mode": "untraced",
+  "total_us": 560205
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0069.wasm",
+  "mode": "untraced",
+  "total_us": 316792
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0070.wasm",
+  "mode": "untraced",
+  "total_us": 1480739
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0070.wasm",
+  "mode": "untraced",
+  "total_us": 627847
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0071.wasm",
+  "mode": "untraced",
+  "total_us": 2958988
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0071.wasm",
+  "mode": "untraced",
+  "total_us": 1644733
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0072.wasm",
+  "mode": "untraced",
+  "total_us": 253794
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0072.wasm",
+  "mode": "untraced",
+  "total_us": 149377
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0073.wasm",
+  "mode": "untraced",
+  "total_us": 597139
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0073.wasm",
+  "mode": "untraced",
+  "total_us": 402925
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0074.wasm",
+  "mode": "untraced",
+  "total_us": 1929924
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0074.wasm",
+  "mode": "untraced",
+  "total_us": 829698
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0075.wasm",
+  "mode": "untraced",
+  "total_us": 591547
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0075.wasm",
+  "mode": "untraced",
+  "total_us": 403151
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0076.wasm",
+  "mode": "untraced",
+  "total_us": 570336
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0076.wasm",
+  "mode": "untraced",
+  "total_us": 398767
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0077.wasm",
+  "mode": "untraced",
+  "total_us": 136019
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0077.wasm",
+  "mode": "untraced",
+  "total_us": 86232
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0078.wasm",
+  "mode": "untraced",
+  "total_us": 1155124
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0079.wasm",
+  "mode": "untraced",
+  "total_us": 56848
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0079.wasm",
+  "mode": "untraced",
+  "total_us": 38322
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0080.wasm",
+  "mode": "untraced",
+  "total_us": 46393
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0080.wasm",
+  "mode": "untraced",
+  "total_us": 35874
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0081.wasm",
+  "mode": "untraced",
+  "total_us": 366250
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0081.wasm",
+  "mode": "untraced",
+  "total_us": 229914
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0082.wasm",
+  "mode": "untraced",
+  "total_us": 42790
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0082.wasm",
+  "mode": "untraced",
+  "total_us": 33362
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0083.wasm",
+  "mode": "untraced",
+  "total_us": 35056
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0083.wasm",
+  "mode": "untraced",
+  "total_us": 21692
+ },
+ {
+  "build": "base",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0084.wasm",
+  "mode": "untraced",
+  "total_us": 469593
+ },
+ {
+  "build": "change",
+  "module": "/Users/benoitc/ukjb/blocks/base-sort/block-0084.wasm",
+  "mode": "untraced",
+  "total_us": 273234
+ }
+]

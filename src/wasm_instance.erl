@@ -62,7 +62,7 @@ restore twice. The bounds are still checked, because they trap.
 -export([remember/1, id/1, lookup/1, body_of/2, drop_compiled/2]).
 -export([identity/1, module_handle/1, code_slot/1, set_code_slot/2,
          compiler_ir/2]).
--export([ask_compile/1, release_ask/1, executed/1]).
+-export([ask_compile/1, release_ask/1, asking/1, executed/1]).
 -export([snapshot_hooks/1]).
 -export([snapshotable/1, enter_call/1, leave_call/1,
          begin_capture/1, end_capture/1, begin_destroy/1]).
@@ -728,6 +728,17 @@ ask_retry_seconds() ->
 uptime_seconds() ->
     Elapsed = erlang:monotonic_time() - erlang:system_info(start_time),
     erlang:convert_time_unit(Elapsed, native, second) + 1.
+
+-doc """
+Whether an ask this instance made still stands: made, not given back, and not
+yet expired.
+""".
+-spec asking(#inst{}) -> boolean().
+asking(#inst{version = V}) ->
+    case atomics:get(V, ?IX_ASKED) of
+        0 -> false;
+        Last -> uptime_seconds() - Last < ask_retry_seconds()
+    end.
 
 -doc """
 Give an ask back, for one that came to nothing.

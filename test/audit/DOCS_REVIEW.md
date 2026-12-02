@@ -2340,3 +2340,280 @@ Q50 stays open.
 Fixing them added one thing the findings did not say: the testing page now
 says why a suite's peer needs `snapshot_storage => none`, with the two ways
 to give it, since that is the mistake #202's first full run made.
+
+## Before 0.18.0
+
+Reviewed on `main` at `c615165`, 2026-12-02, with #213 read from its pull
+request, which is merging. Since 0.17.0 (`e0ed91a`): #207 a core image whose
+globals or tables are not its module's, refused when it is read (N11); #208 a
+call into another instance enters its compiled code, a module only called
+from another instance compiles, and the generator names continuations from a
+pool; #209 256 code slots, 240 of them for small modules; #210 a large
+module's bodies kept as bytes, and the module cache kept inside the literal
+area; #211 two racy tests; #212 a loop's outside values in one tuple; #213 a
+UDP socket's reconnect and disconnect on Linux. 108 modules (107), 69,634
+lines (67,863), 121 suites (120). One module is new, `wasm_literal_area` (69
+lines), with one header, `include/wasm_body.hrl`, and one suite,
+`wasm_body_SUITE`. The JIT ABI is 24 (22), so compiled code in a code cache
+is compiled again and unit files must be built again. The core image ABI is
+still 1 and nothing under `src/component` changed, so core and component
+images from 0.17.0 stay valid. CI on `main`: `c615165`, `8c6aeca` and
+`82edece` each failed one case (N12); no run was cancelled.
+
+| module | at `e0ed91a` (0.17.0) | now | what grew |
+| --- | --- | --- | --- |
+| `wasm_core` | 3,352 lines, 178 functions | 3,737, 195, 23 banners | continuations lifted by the generator (`%%% lifting`), loop environments, only the locals a construct writes |
+| `wasm_code_slots` | 1,102, 60 functions, 38 exports | 1,590, 68, 41 | 256 names written out (`slot_index/1` is 266 lines of them), two pools, the key index, free slots before idle ones |
+| `wasm_instance` | 2,426, 151 | 2,828, 160 | lowering a body from its bytes (`code/4`, 209 lines, in the `IR` banner, now 524 lines) |
+| `wasm_jit` | 1,886, 96 | 2,137, 109 | `crossing/8`, `going_hot/3`, the small-unit choice, the identity guard, `lost/2` |
+
+**What is already right.** `wasm_literal_area` is in `architecture.md`'s
+levels, `map.md` and an ex_doc group; `ex_doc` builds with no warning and
+`wasm_docs_SUITE` passes. Each of #207, #208, #209, #210 and #212 has its
+`PERF.md` section, nine in all, with the gates written first, a null, both
+orderings and the raw files; #209 keeps the three runs of the lifted
+continuations, a null it could not read and a gate that failed in one
+ordering, and #210 its failed run with a side table. The changelog's figures
+are the ones `PERF.md` has (9%, 0.56 times, 6%, twice, sixty times: 152 ms to
+2.5 ms), except one (P52). `architecture.md`'s tier paragraph, the 256 names
+in `design-notes.md`, and the slot section of `compiled-tier.md` match the
+code: 16 general slots and 240 small, a small unit being one of 256 functions
+or fewer and at most 40,000 IR words, a free slot taken before an idle one.
+The upgrading page has the bodies row, and `wasm_validate:body/1`, which it
+names, is exported and documented. No em-dash.
+
+**Added on this branch, as asked.** A note in `configuration.md`, "When a
+cache directory is refused", linked from "Settings for production": on
+Debian and Ubuntu the default umask is `002`, so a `code_cache_dir` or
+`snapshot_dir` you make is group-writable and refused, with one warning, and
+the node runs without it. It shows the warning, says `leaf` is the directory
+and `ancestor` one above it, and gives the fix: `chmod g-w` the parents and
+`mkdir -m 0700` the directory, or let the runtime create the last level, or
+set `umask 022` before the directories are made. The default snapshot
+directory needs nothing. `testing.md`, "Run the suites": run with `umask 022`
+and take group write off a checkout made under `002` once; both are needed,
+since each run makes new directories under `priv_dir`.
+
+**Found, small.**
+
+- **P52. The release section needs its intro, its order and one number.**
+  - Unreleased has no opening paragraph. It should say: a guest that runs
+    its own JIT keeps its blocks compiled and calls them compiled; a large
+    module takes a fraction of the memory and loads faster; compiled code
+    cached by 0.17.0 is compiled again and unit files must be built again;
+    core and component images stay valid; the module cache holds at most
+    half the literal area, 512 MiB on a node started without `+MIscs`; code
+    that reads `#func.body` reads a new form. The two entries that each say
+    "compiled code cached by an earlier version is compiled again" then
+    need not.
+  - Order at release: New, Fixed, Faster. "New: a module only called from
+    another instance" is fourth.
+  - "CPython's module went from 197 MB in the cache to 22 MB": `PERF.md` has
+    194.1 MB for the module (190.5 MB of `persistent_term` growth) and
+    21.6 MB. 197 is in no table.
+  - "A guest that makes many small modules keeps them compiled" says how
+    (240 slots, free before idle) and not how much. `PERF.md` has it: with
+    the guest's JIT on, sort 101 s to 45 s, loop 109 s to 39 s, sha 6.8 s
+    to 4.5 s.
+
+  Primary problem: documentation. Before the release: yes.
+- **P53. The upgrading page misses two changes that ask something.**
+  - The module cache refuses a load past half the literal area: 512 MiB on
+    a default node, where `max_resident_module_bytes` said 2 GiB. A node
+    that cached between 512 MiB and the point where it used to abort now
+    gets `module_cache_full`. The change: start the node with `+MIscs`.
+  - "Smaller modules and modules from text keep the forms they had" holds
+    for `wasm:compile({wat, _})` only. `wasm:load({wat, _})` encodes the
+    text and decodes the bytes (`wasm.erl:155`), so a text module of more
+    than 256 functions loaded that way holds `{code, Bytes}`.
+  - Worth a row too: a module record built by hand, never through
+    `wasm:compile/1` or `wasm:load/1`, now always runs interpreted. Build
+    it through one of them to keep the tier.
+
+  Primary problem: documentation. Before the release: yes.
+- **P54. Five pages give the cache's 2 GiB without the cap.**
+  `configuration.md`'s default column says 2 GiB and its text "never more
+  than half the node's literal area, 1 GiB unless ..." reads as "half is 1
+  GiB"; `concepts.md:290`, `embedding.md:93`, `design-principles.md:191`
+  and `security.md:137` say 2 GiB alone, though `security.md:183` describes
+  the cap. Say "2 GiB, and at most half the literal area: 512 MiB unless you
+  start the node with `+MIscs`". Primary problem: documentation. Before the
+  release: yes.
+- **P55. The compiled tier's user pages lag #208 and #209.**
+  - Both glossaries still say 16 slots: `compiled-tier.md:22` ("A node has
+    16") and `compiled-tier-internals.md:18` (`wasm_code_0` to
+    `wasm_code_15`); their own slot sections say 256.
+  - `configuration.md`'s `compile_after` row counts calls "from another
+    instance included" with no condition; they count only for a module of
+    256 functions or fewer (`going_hot/3`), as `compiled-tier.md:56` says.
+  - "When compiled code is not used" (`compiled-tier.md:444`) omits a
+    module that was never validated, which #208 made always interpreted.
+  - "At most about 270 MB" (`compiled-tier.md:476`, and the changelog)
+    reads as a cap. The cap is 40,000 IR words a unit; 270 MB is the
+    estimate from 150 sampled blocks in `PERF.md`. Say it is an estimate.
+  - "Through a table" (`compiled-tier.md:52` and `:84`, the changelog):
+    `call_ref` and `return_call_ref` cross the same way.
+  - `compiled-tier.md:70`: a crossing interprets when the callee's
+    `max_depth` is not the invocation's, not the caller's.
+    `compiled-tier-internals.md:521` has it right.
+
+  Primary problem: documentation. Before the release: yes.
+- **P56. The tier's module docs lag the generator.**
+  - `wasm_core`: its doc says "the compiler adds the ones it reads" (line
+    57) and a comment at 347 that the OTP compiler turns the locals into
+    arguments; `lift/1` does it now, as the same doc says at 69. Its table
+    has no row for the `%%% lifting` or `%%% loop environments` banners,
+    and the doc never names the loop's one tuple. The arity table at 46 came
+    from parameters, locals and height (`subset.erl`), so it is an upper
+    bound now.
+  - `wasm_exec`: the doc names `do_call/4` and `wasm_jit:entry/3` as the
+    ways into generated code, not `cross/6` to `wasm_jit:crossing/8`.
+  - `wasm_code_slots`: see M2. Also: `claim_loading/3` answers `no_slot`
+    "when every slot is held", but it takes general slots only; and the
+    example matches `ok` from `lease_call/2`, which answers `{ok, Gen}`
+    (older than these pull requests).
+  - `compiled-tier-internals.md`: the lifecycle diagram (line 81) stops at
+    "a stale stamp interprets this call"; since #209 the instance forgets its
+    slot and adopts the code again or counts toward a new compile
+    (`lost/2`). The ABI paragraph (line 544) ends at 23; 24 is the loop's
+    one tuple.
+
+  Primary problem: documentation. Before the release: yes.
+- **P57. Nothing leads a contributor to the bytes path.**
+  - `map.md` lists `wasm_body_SUITE` in no row, and `wasm_literal_area` is
+    not in the module cache's area row. `testing.md` sends you to those rows.
+  - `adding-an-instruction.md` does not say that an instruction holding a
+    body must also go into `wasm_decode_code:next/1`, which answers those
+    four alone, and be lowered by `wasm_instance:code/4`, nor name
+    `wasm_body_SUITE`, which checks both forms answer the same.
+  - `wasm_body_SUITE` skips its real-guest case without `lua_reactor.wasm`;
+    the skip table in `testing.md` and the "used by" column in
+    `fixtures.md` do not list it.
+
+  Primary problem: navigation. Before the release: yes.
+- **P58. The module docs lag #210.**
+  - `wasm_decode`: "copies out only names, data segments and the custom
+    sections"; it copies the code section too (line 219).
+  - `wasm_decode_code`: says nesting spares a pass and a flat stream would
+    be scanned again; `next/1`, new and exported, is a flat stream, and the
+    doc never names it.
+  - `wasm_instance`: its table points "turning one body into IR" at `ir/2`
+    alone; no row for a body held as bytes or `code/4`.
+  - `wasm_exec.hrl:55`: `{lazy, Body}` holds "the decoded instructions",
+    typed `[term()]`; it holds `#func.body`, which can be `{code, Bytes}`.
+  - `wasm_module_cache`: "the first instance destroyed publishes them"; it
+    publishes only when `wasm_literal_area:fits/1` says so, and the doc names
+    neither the area nor the cap.
+  - "Below `?LAZY_THRESHOLD`" (`wasm_exec.hrl:64`, `wasm_instance.erl:402`):
+    the test is `> 256`, so 256 functions are lowered up front. "At or
+    below".
+  - `architecture.md:276`: "the decoded body is never built" holds on the
+    default path; unfused and for the compiler it is decoded first
+    (`wasm_instance.erl:1159`). And line 204 still says "all hundred and
+    two" modules.
+
+  Primary problem: documentation. Before the release: yes.
+- **P59. `snapshots.md`, "When a file is refused", names the globals and
+  tables shape checks, not memories.** A wrong memory count or limits is
+  refused with `snapshot_wrong_shape` too (`mems_ok`, older than #207). One
+  line. Primary problem: documentation. Before the release: yes.
+- **P60. The bench index lags.** `bench/paths/README.md`, which
+  `measuring.md` says describes each arm, has no entry for `blockcompile`,
+  `crossbench` or `modulesize`, new with #208 and #210, nor for the older
+  `gapref`. The recipe "gate cold compile time" (`recipes.md:154`) names
+  neither bench. Primary problem: navigation. Before the release: yes,
+  cheap.
+- **P61. `ATTEMPTS.md` has no line for what these pull requests dropped.**
+  It calls itself the index of decisions, and AGENTS.md sends you there
+  before you propose an optimisation. `PERF.md` records, and `ATTEMPTS.md`
+  does not index: #210's side table of stack heights (G1 failed for lua,
+  CPython and the kernel), its two other ways to lower from bytes (a decoder
+  step, R1 1.80 to 1.99; a fold, G6 failed), and a lifted continuation
+  given its outside values before its arguments (#209, G2 failed in one
+  ordering). Primary problem:
+  navigation. Before the release: no, but cheap to carry in the same pull
+  request.
+- **P62. Small.**
+  - `CONTRIBUTING.md`, "Run the checks", is where you first run
+    `rebar3 ct`; one line pointing at the umask paragraph of `testing.md`
+    would save a Debian or Ubuntu contributor the 24 failures.
+  - After #213, a WASI 0.3 disconnect can answer an errno when another
+    socket took the port in between; no page says so, and none needs more
+    than the changelog entry.
+
+  Primary problem: documentation. Before the release: the first, yes.
+
+**Found, in the code and the tests.**
+
+- **N12. Three cases failed once each on `main`'s CI since 0.17.0.**
+  - `a_module_only_called_through_a_table_gets_compiled` in
+    `wasm_jit_lifetime_SUITE`, new with #208, at `8c6aeca` on
+    `ubuntu-24.04-arm`: 3 of 7 entries ran
+    compiled where the case expects 7. The case has not changed since;
+    #209, merged after, changed what happens when a slot is reused, which
+    may be the cause. Not reproduced here.
+  - `wasm_module_cache_SUITE:a_waiter_that_gave_up_leaves_no_claim` at
+    `82edece` on macOS, a timeout; unchanged since August.
+  - `wasm_worker_sup_SUITE:a_request_whose_record_was_lost_is_removed_at_start`
+    at `c615165` on macOS, the case known to flake on a loaded host.
+
+  #211 fixed two other races, in `wasm_jit_lifetime_SUITE` and
+  `wasm_component_snapshot_SUITE`. Primary problem: tests. Before the
+  release: the first should be understood (Q56); the release commit's CI
+  should pass, on a rerun if need be.
+
+**Maintainability.**
+
+- **M2. `wasm_code_slots` does more than its doc says.** 1,590 lines (1,102),
+  68 functions, 41 exports, six ETS tables and three banners, the `api` one
+  776 lines long. Its doc covers slot claims and leases, the two pools and
+  the free-before-idle order. It also holds the key index, the compile
+  budget (`acquire/2`, `release_budget/0`, `budget/0`, `compilers/0`), the
+  directory verdicts of both caches (`cache_verdict/2`, which
+  `wasm_code_cache` and `wasm_snapshot_storage_file` call), diagnostics,
+  the configuration it watches, and hot counts. Documentation first: a
+  table of those jobs in the module doc, with a banner each inside `api`.
+  Whether the verdicts and the budget belong in the slot server, or live
+  there because it owns the tables, the repository does not say (Q55).
+  `wasm_code_slots_SUITE` and `wasm_jit_bounds_SUITE` would cover a move.
+  Primary problem: module organisation.
+
+**Questions for the maintainer.**
+
+- **Q52. Which version.** `#func.body` changed for code that reads
+  `wasm.hrl`, the module cache refuses earlier, `compile_after => 0` now
+  compiles a small module at instantiation, and the ABI moved: a minor
+  release, 0.18.0, with an Upgrading section. Confirm.
+- **Q53. Is `wasm_code_slots:compilers/0` public?** Exported and documented,
+  in the "Internals: compiled tier" ex_doc group, named on no page; you read
+  the same number from `wasm_jit:compile_limits/0`. The suggestion is
+  internal, with no changelog entry.
+- **Q54. `wasm_literal_area` and the OTP rule.** It reads
+  `erlang:system_info({allocator, erts_mmap})`, a documented call whose
+  answer OTP calls implementation-dependent. If the shape changes, `size/0`
+  answers `undefined` and the cap goes, silently; the `+MIscs 160` case in
+  `wasm_module_cache_SUITE` would then fail. Is it inside "only documented
+  OTP APIs", or a third exception for AGENTS.md and
+  `wasm_architecture_SUITE` to list?
+- **Q55. M2: why do the directory verdicts and the compile budget live in
+  `wasm_code_slots`?** Documentation first either way; a split only if the
+  answer is "no reason but the tables".
+- **Q56. N12's first case before the release?** It tests a feature this
+  release adds, and it failed with most of the crossings interpreted.
+- **Q57. The umask paragraph.** The brief said "`umask 022`, or `chmod -R
+  g-w` the checkout". Each run makes new directories under `priv_dir`, so a
+  shell at `002` fails even on a fixed checkout; the page asks for both.
+  Confirm.
+
+**Still open.** N8, N9 and N10, Q46 and Q47: #208 adds a way into a callee
+(`cross/6`), but the catch that takes only an exception is unchanged; not run
+again. Q50 (M1, split `wasm_component`), Q31, N1, N2, N5, N6, N7, O1 and O2,
+and Q2, Q4, Q5, Q7, Q9 and Q11 to Q15, unchanged. N3: no run on `main` was
+cancelled since 0.17.0. N11 is fixed, by #207.
+
+**Suggested order.** P52 to P62 in one pull request that carries this
+section and the umask notes: documentation and comments only. Then the
+release pull request: `## Unreleased` renamed to 0.18.0 in the changelog and
+in Upgrading, the intro P52 describes, `vsn` bumped. Then the tag and the
+GitHub release, and the Hex publish, which is the maintainer's. N12's first
+case before the release if Q56 says so; M2 after, if Q55 says so.

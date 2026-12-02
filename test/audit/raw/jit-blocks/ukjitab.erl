@@ -41,6 +41,7 @@ run(Mode, Work) ->
         timer:tc(fun() -> unkernel_beam:exec(Vm, "sh", ["-c", Cmd], #{timeout => 3600000}) end),
     true = binary:match(Out, Want) =/= nomatch,
     io:format("RESULT ~0p~n", [#{mode => Mode, work => Work, ms => Us div 1000,
+                                 code_mb => erlang:memory(code) div 1048576,
                                  jit => uk_jit:stats(Vm), tier => wasm_jit:counts()}]),
     get(count) =:= true andalso
         io:format("COUNTS ~0p~nDIAG ~0p~n", [counted(), wasm_jit:diagnostics()]),

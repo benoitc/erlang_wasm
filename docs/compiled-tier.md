@@ -112,7 +112,7 @@ wasm_jit:counts().
   compile:forms/2             the OTP compiler makes a BEAM module |
         |                     and saves it in the cache            |
         v                                                          |
-  wasm_code_slots             loaded into one of the 16 slots <----+
+  wasm_code_slots             loaded into one of the slots <-------+
 ```
 
 The compile runs in a separate process, so the caller never waits for it.
@@ -264,9 +264,9 @@ Short notes:
 - **A unit file is code.** Name it as you name your `.beam` files: loading
   one runs what is in it. Its checksum catches a damaged file, not a planted
   one.
-- **It takes one of the 16 slots** while its loader lives. Two modules built
-  separately can want the same slot; the second is `{miss, slot_busy}` and
-  compiles in the background.
+- **It takes one of the 16 general slots** while its loader lives. Two
+  modules built separately can want the same slot; the second is
+  `{miss, slot_busy}` and compiles in the background.
 - **Loading stalls other code loading** on the node for as long as it takes,
   about 0.1 s for Lua's unit and a few seconds for a large guest's.
 - **A function outside the set stays interpreted** for as long as the unit is
@@ -445,9 +445,9 @@ an instance's module is loaded in, call `wasm_jit:shards(Instance)`.
 
 **Every refusal falls back to interpreting**, and none of them is an error.
 The runtime interprets when a function uses an unsupported instruction, when
-all 16 slots are taken, when another process is already compiling the same
-module, when the call has a fuel limit, when the compile fails, or when the
-compiler goes over its memory ceiling.
+every slot it may take is in use, when another process is already compiling
+the same module, when the call has a fuel limit, when the compile fails, or
+when the compiler goes over its memory ceiling.
 
 **A call with a fuel limit is always interpreted.** Fuel is counted at every
 loop, and counting it inside compiled code would cost what compiling saved.
@@ -461,24 +461,38 @@ of compiled code is safe and leaves nothing broken behind:
 `wasm_jit_lifetime_SUITE` tests it, along with a compiler killed mid-compile,
 an instance destroyed while it compiles, and more modules than slots.
 
-## The node-wide limit: 16 compiled units at a time
+## The node-wide limit: slots for compiled code
 
-A node has **16 slots**, and each loaded unit takes one. In practice:
+A node has **256 slots** in two pools, and each loaded unit takes one:
 
-- **16 different guest modules** can have compiled code loaded at the same
-  time; a module split into two units counts twice.
+- **16 general slots** take any unit. Up to 16 large guest modules can have
+  compiled code loaded at the same time; a module split into two units counts
+  twice.
+- **240 small slots** take only a small unit: a module compiled whole, 256
+  functions or fewer, whose lowered code is at most 40,000 words, about 1 MB
+  of loaded code. A small unit fills these first and takes a general slot only
+  when they are full. A guest that makes many small modules, such as a guest
+  JIT's blocks, keeps them compiled without taking the large modules' slots.
+  Together the small slots hold at most about 270 MB of code; a guest JIT's
+  block is about 0.25 MB.
 - **Any number of instances** can use that code: all instances of one module
   share its unit and its slot.
-- A 17th module is **not refused for good**: it runs interpreted, and is
-  compiled on a later call once a slot is free.
-- A slot becomes free when no instance of its module exists and no call is
-  running in its code. A unit you preloaded holds its slot for as long as the
-  process that loaded it lives, with or without an instance; a preload whose
-  slot another module holds is `{miss, slot_busy}`.
-- **At most 16 compiles run at once**, one per slot being filled.
+- A module that finds no slot is **not refused for good**: it runs
+  interpreted, and is compiled on a later call once a slot is free.
+- **A slot is given to another module** only when no call is running in its
+  code and no process holds it, and a free slot is always taken first. A
+  compile in the background lets go of its slot when it finishes; a process
+  that compiled or adopted the code holds it until the instance is destroyed
+  or the process exits. An instance whose code was replaced notices on its
+  next call, and counts toward compiling again.
+- A unit you preloaded holds its slot for as long as the process that loaded
+  it lives, with or without an instance; a preload whose slot another module
+  holds is `{miss, slot_busy}`.
+- **At most 16 compiles run at once.** Each copies the instance it compiles,
+  so the number does not grow with the small slots.
 
 The number is fixed because each slot has a module name written into the
-runtime's source (`wasm_code_0` to `wasm_code_15`). Generated code never gets
+runtime's source (`wasm_code_0` to `wasm_code_255`). Generated code never gets
 a new name, so a guest can never fill the node's atom table, which is never
 cleaned.
 
@@ -518,8 +532,8 @@ A value that is not a whole number of words between `min_heap_size` and
 
 ## Limit the memory all compiles may use together
 
-The ceiling limits one compile. With 16 slots, up to 16 compiles can run at
-once, so the node could use 16 times the ceiling. The **budget** limits the
+The ceiling limits one compile. Up to 16 compiles can run at once, so the
+node could use 16 times the ceiling. The **budget** limits the
 total:
 
 ```erlang

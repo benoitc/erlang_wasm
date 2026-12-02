@@ -18,6 +18,7 @@ only way a test list means anything.
 -export([an_old_instance_still_reaches_its_own_code/1,
          destroying_an_instance_during_a_call_does_not_free_the_slot/1,
          exhaustion_answers_no_slot_rather_than_taking_one/1,
+         a_free_slot_is_taken_before_an_idle_one/1,
          loading_and_unloading_the_same_module_repeatedly/1,
          a_manager_restart_keeps_the_slots_and_the_monitors/1,
          a_holder_that_dies_gives_its_lease_back/1,
@@ -38,6 +39,7 @@ all() ->
     [an_old_instance_still_reaches_its_own_code,
      destroying_an_instance_during_a_call_does_not_free_the_slot,
      exhaustion_answers_no_slot_rather_than_taking_one,
+     a_free_slot_is_taken_before_an_idle_one,
      loading_and_unloading_the_same_module_repeatedly,
      a_manager_restart_keeps_the_slots_and_the_monitors,
      a_holder_that_dies_gives_its_lease_back,
@@ -131,11 +133,27 @@ destroying_an_instance_during_a_call_does_not_free_the_slot(_) ->
     ok = wasm_code_slots:release(key_a, {call, CRef}),
     ?assertMatch([{Mod, key_a, 0}], wasm_code_slots:resident()).
 
+%% A slot that holds nothing is taken before one whose code nobody is running.
+%% Taking the home slot first, whatever it held, replaced a module's code while
+%% other slots stood empty, and that module then interpreted.
+a_free_slot_is_taken_before_an_idle_one(_) ->
+    General = wasm_code_slots:slots(any),
+    Held = [{K, make_ref()} || K <- lists:seq(1, length(General) - 1)],
+    Idle = [Mod || {K, R} <- Held,
+                   {ok, Mod} <- [claim({idle, K}, {instance, R}, self())]],
+    [ok = wasm_code_slots:release({idle, K}, {instance, R}) || {K, R} <- Held],
+    [Free] = General -- Idle,
+    %% A key whose home slot is one of the idle ones.
+    Key = hd([{new, K} || K <- lists:seq(1, 1000),
+                          lists:nth(wasm_code_slots:home({new, K}), General)
+                              =/= Free]),
+    ?assertEqual({ok, Free}, claim(Key, {instance, make_ref()}, self())).
+
 exhaustion_answers_no_slot_rather_than_taking_one(_) ->
     %% The pool is finite and the answer when it is full is "interpret this
     %% one". A manager that could not say that would have to kill a caller or
     %% grow the atom table.
-    N = length(wasm_code_slots:slots()),
+    N = length(wasm_code_slots:slots(any)),
     Keys = [{full, K} || K <- lists:seq(1, N)],
     [?assertMatch({ok, _}, claim(K, {instance, make_ref()}, self()))
      || K <- Keys],
@@ -247,7 +265,7 @@ code_still_running_is_never_purged(_) ->
     [L] = leases_of(key_a),
     ok = wasm_code_slots:release(key_a, L),
     ?assertEqual(false, code:soft_purge(Mod)),
-    Rest = [{fill, K} || K <- lists:seq(1, length(wasm_code_slots:slots()) - 1)],
+    Rest = [{fill, K} || K <- lists:seq(1, length(wasm_code_slots:slots(any)) - 1)],
     [?assertMatch({ok, _}, claim(K, {instance, make_ref()}, self()))
      || K <- Rest],
     ?assertEqual({error, no_slot},
@@ -307,7 +325,7 @@ a_call_lease_holds_a_slot_while_somebody_is_really_inside(_) ->
 
     %% Nobody is executing the code, so the slot is reclaimable despite the
     %% raised counter, and the counter is repaired on the way.
-    Rest = [{fill, K} || K <- lists:seq(1, length(wasm_code_slots:slots()) - 1)],
+    Rest = [{fill, K} || K <- lists:seq(1, length(wasm_code_slots:slots(any)) - 1)],
     [?assertMatch({ok, _}, claim(K, {instance, make_ref()}, self()))
      || K <- Rest],
     ?assertMatch({ok, _},
@@ -421,7 +439,7 @@ a_call_lease_checks_the_key_and_not_just_the_slot(_) ->
     %% Every other slot taken first, so that releasing this one leaves exactly
     %% one reusable and the next claim has to land on it. Which slot a claim
     %% picks is otherwise table order, which is not an order.
-    Rest = [{fill, K} || K <- lists:seq(1, length(wasm_code_slots:slots()) - 1)],
+    Rest = [{fill, K} || K <- lists:seq(1, length(wasm_code_slots:slots(any)) - 1)],
     [?assertMatch({ok, _}, claim(K, {instance, make_ref()}, self())) || K <- Rest],
 
     %% The instance goes, the slot is reused for something else, and the name

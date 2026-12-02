@@ -11,11 +11,18 @@ module.
 ## What it is
 
 A fixed pool of slots. Each slot owns one **pre-interned module name**,
-`wasm_code_0` through `wasm_code_N`, written into this module's source and
+`wasm_code_0` through `wasm_code_255`, written into this module's source and
 interned when it is compiled. Nothing derived from a user's module ever becomes
 an atom, which is the property that matters: the atom table is node-wide and
 never reclaimed, so a generated name taken from a module's own bytes is a
 permanent leak with a remote attacker holding the tap.
+
+Two pools. The first sixteen slots take any unit. The other 240 take only a
+small one, which `wasm_jit` decides before it claims (`claim_loading/4`): a
+guest JIT keeps dozens of small modules compiled at once, and they fit there
+without taking the slots the large units need, while what the small slots can
+hold together stays bounded. A claim takes a free slot before one whose code
+nobody is running, and only then gives that code's slot to a new module.
 
 A slot is claimed for a *content key* -- whatever the caller uses to identify a
 module, normally its hash -- and is held by **leases**. There are two kinds and
@@ -107,9 +114,11 @@ reasoning.
 -behaviour(gen_server).
 
 -export([start_link/0, ensure_table/0]).
--export([claim_loading/3, claim_slot/4, publish/1, publish/2, abort/1]).
+-export([claim_loading/3, claim_loading/4, claim_slot/4]).
+-export([publish/1, publish/2, abort/1]).
 -export([functions/1]).
--export([lease/3, release/2, lookup/1, slots/0, slot_module/1, resident/0]).
+-export([lease/3, release/2, lookup/1, slots/0, slots/1, compilers/0,
+         slot_module/1, resident/0]).
 -export([lease_ref/1, lease_at/2, release_at/2]).
 -export([resident_module/1, home/1]).
 -export([lease_call/1, lease_call/2, release_call/1, calls_in/1]).
@@ -130,19 +139,179 @@ reasoning.
 %% The pool size is fixed here rather than configured, because the names are
 %% atoms and the set of atoms this module can ever create has to be decidable
 %% by reading it. Raising it means editing this list, which is the point.
+%%
+%% Two pools. The first `?GENERAL' names take any unit; the others take only a
+%% small one, a module compiled whole whose lowered code is at most
+%% `wasm_jit''s bound, so that the code they can hold together stays bounded
+%% while a guest JIT keeps hundreds of blocks compiled at once.
+-define(GENERAL, 16).
 -define(NAMES, ['wasm_code_0', 'wasm_code_1', 'wasm_code_2', 'wasm_code_3',
                 'wasm_code_4', 'wasm_code_5', 'wasm_code_6', 'wasm_code_7',
                 'wasm_code_8', 'wasm_code_9', 'wasm_code_10', 'wasm_code_11',
-                'wasm_code_12', 'wasm_code_13', 'wasm_code_14', 'wasm_code_15']).
+                'wasm_code_12', 'wasm_code_13', 'wasm_code_14', 'wasm_code_15',
+                'wasm_code_16', 'wasm_code_17', 'wasm_code_18', 'wasm_code_19',
+                'wasm_code_20', 'wasm_code_21', 'wasm_code_22', 'wasm_code_23',
+                'wasm_code_24', 'wasm_code_25', 'wasm_code_26', 'wasm_code_27',
+                'wasm_code_28', 'wasm_code_29', 'wasm_code_30', 'wasm_code_31',
+                'wasm_code_32', 'wasm_code_33', 'wasm_code_34', 'wasm_code_35',
+                'wasm_code_36', 'wasm_code_37', 'wasm_code_38', 'wasm_code_39',
+                'wasm_code_40', 'wasm_code_41', 'wasm_code_42', 'wasm_code_43',
+                'wasm_code_44', 'wasm_code_45', 'wasm_code_46', 'wasm_code_47',
+                'wasm_code_48', 'wasm_code_49', 'wasm_code_50', 'wasm_code_51',
+                'wasm_code_52', 'wasm_code_53', 'wasm_code_54', 'wasm_code_55',
+                'wasm_code_56', 'wasm_code_57', 'wasm_code_58', 'wasm_code_59',
+                'wasm_code_60', 'wasm_code_61', 'wasm_code_62', 'wasm_code_63',
+                'wasm_code_64', 'wasm_code_65', 'wasm_code_66', 'wasm_code_67',
+                'wasm_code_68', 'wasm_code_69', 'wasm_code_70', 'wasm_code_71',
+                'wasm_code_72', 'wasm_code_73', 'wasm_code_74', 'wasm_code_75',
+                'wasm_code_76', 'wasm_code_77', 'wasm_code_78', 'wasm_code_79',
+                'wasm_code_80', 'wasm_code_81', 'wasm_code_82', 'wasm_code_83',
+                'wasm_code_84', 'wasm_code_85', 'wasm_code_86', 'wasm_code_87',
+                'wasm_code_88', 'wasm_code_89', 'wasm_code_90', 'wasm_code_91',
+                'wasm_code_92', 'wasm_code_93', 'wasm_code_94', 'wasm_code_95',
+                'wasm_code_96', 'wasm_code_97', 'wasm_code_98', 'wasm_code_99',
+                'wasm_code_100', 'wasm_code_101', 'wasm_code_102',
+                'wasm_code_103', 'wasm_code_104', 'wasm_code_105',
+                'wasm_code_106', 'wasm_code_107', 'wasm_code_108',
+                'wasm_code_109', 'wasm_code_110', 'wasm_code_111',
+                'wasm_code_112', 'wasm_code_113', 'wasm_code_114',
+                'wasm_code_115', 'wasm_code_116', 'wasm_code_117',
+                'wasm_code_118', 'wasm_code_119', 'wasm_code_120',
+                'wasm_code_121', 'wasm_code_122', 'wasm_code_123',
+                'wasm_code_124', 'wasm_code_125', 'wasm_code_126',
+                'wasm_code_127', 'wasm_code_128', 'wasm_code_129',
+                'wasm_code_130', 'wasm_code_131', 'wasm_code_132',
+                'wasm_code_133', 'wasm_code_134', 'wasm_code_135',
+                'wasm_code_136', 'wasm_code_137', 'wasm_code_138',
+                'wasm_code_139', 'wasm_code_140', 'wasm_code_141',
+                'wasm_code_142', 'wasm_code_143', 'wasm_code_144',
+                'wasm_code_145', 'wasm_code_146', 'wasm_code_147',
+                'wasm_code_148', 'wasm_code_149', 'wasm_code_150',
+                'wasm_code_151', 'wasm_code_152', 'wasm_code_153',
+                'wasm_code_154', 'wasm_code_155', 'wasm_code_156',
+                'wasm_code_157', 'wasm_code_158', 'wasm_code_159',
+                'wasm_code_160', 'wasm_code_161', 'wasm_code_162',
+                'wasm_code_163', 'wasm_code_164', 'wasm_code_165',
+                'wasm_code_166', 'wasm_code_167', 'wasm_code_168',
+                'wasm_code_169', 'wasm_code_170', 'wasm_code_171',
+                'wasm_code_172', 'wasm_code_173', 'wasm_code_174',
+                'wasm_code_175', 'wasm_code_176', 'wasm_code_177',
+                'wasm_code_178', 'wasm_code_179', 'wasm_code_180',
+                'wasm_code_181', 'wasm_code_182', 'wasm_code_183',
+                'wasm_code_184', 'wasm_code_185', 'wasm_code_186',
+                'wasm_code_187', 'wasm_code_188', 'wasm_code_189',
+                'wasm_code_190', 'wasm_code_191', 'wasm_code_192',
+                'wasm_code_193', 'wasm_code_194', 'wasm_code_195',
+                'wasm_code_196', 'wasm_code_197', 'wasm_code_198',
+                'wasm_code_199', 'wasm_code_200', 'wasm_code_201',
+                'wasm_code_202', 'wasm_code_203', 'wasm_code_204',
+                'wasm_code_205', 'wasm_code_206', 'wasm_code_207',
+                'wasm_code_208', 'wasm_code_209', 'wasm_code_210',
+                'wasm_code_211', 'wasm_code_212', 'wasm_code_213',
+                'wasm_code_214', 'wasm_code_215', 'wasm_code_216',
+                'wasm_code_217', 'wasm_code_218', 'wasm_code_219',
+                'wasm_code_220', 'wasm_code_221', 'wasm_code_222',
+                'wasm_code_223', 'wasm_code_224', 'wasm_code_225',
+                'wasm_code_226', 'wasm_code_227', 'wasm_code_228',
+                'wasm_code_229', 'wasm_code_230', 'wasm_code_231',
+                'wasm_code_232', 'wasm_code_233', 'wasm_code_234',
+                'wasm_code_235', 'wasm_code_236', 'wasm_code_237',
+                'wasm_code_238', 'wasm_code_239', 'wasm_code_240',
+                'wasm_code_241', 'wasm_code_242', 'wasm_code_243',
+                'wasm_code_244', 'wasm_code_245', 'wasm_code_246',
+                'wasm_code_247', 'wasm_code_248', 'wasm_code_249',
+                'wasm_code_250', 'wasm_code_251', 'wasm_code_252',
+                'wasm_code_253', 'wasm_code_254', 'wasm_code_255']).
 -define(NAME_TUPLE, {'wasm_code_0', 'wasm_code_1', 'wasm_code_2', 'wasm_code_3',
                      'wasm_code_4', 'wasm_code_5', 'wasm_code_6', 'wasm_code_7',
-                     'wasm_code_8', 'wasm_code_9', 'wasm_code_10', 'wasm_code_11',
-                     'wasm_code_12', 'wasm_code_13', 'wasm_code_14', 'wasm_code_15'}).
+                     'wasm_code_8', 'wasm_code_9', 'wasm_code_10',
+                     'wasm_code_11', 'wasm_code_12', 'wasm_code_13',
+                     'wasm_code_14', 'wasm_code_15', 'wasm_code_16',
+                     'wasm_code_17', 'wasm_code_18', 'wasm_code_19',
+                     'wasm_code_20', 'wasm_code_21', 'wasm_code_22',
+                     'wasm_code_23', 'wasm_code_24', 'wasm_code_25',
+                     'wasm_code_26', 'wasm_code_27', 'wasm_code_28',
+                     'wasm_code_29', 'wasm_code_30', 'wasm_code_31',
+                     'wasm_code_32', 'wasm_code_33', 'wasm_code_34',
+                     'wasm_code_35', 'wasm_code_36', 'wasm_code_37',
+                     'wasm_code_38', 'wasm_code_39', 'wasm_code_40',
+                     'wasm_code_41', 'wasm_code_42', 'wasm_code_43',
+                     'wasm_code_44', 'wasm_code_45', 'wasm_code_46',
+                     'wasm_code_47', 'wasm_code_48', 'wasm_code_49',
+                     'wasm_code_50', 'wasm_code_51', 'wasm_code_52',
+                     'wasm_code_53', 'wasm_code_54', 'wasm_code_55',
+                     'wasm_code_56', 'wasm_code_57', 'wasm_code_58',
+                     'wasm_code_59', 'wasm_code_60', 'wasm_code_61',
+                     'wasm_code_62', 'wasm_code_63', 'wasm_code_64',
+                     'wasm_code_65', 'wasm_code_66', 'wasm_code_67',
+                     'wasm_code_68', 'wasm_code_69', 'wasm_code_70',
+                     'wasm_code_71', 'wasm_code_72', 'wasm_code_73',
+                     'wasm_code_74', 'wasm_code_75', 'wasm_code_76',
+                     'wasm_code_77', 'wasm_code_78', 'wasm_code_79',
+                     'wasm_code_80', 'wasm_code_81', 'wasm_code_82',
+                     'wasm_code_83', 'wasm_code_84', 'wasm_code_85',
+                     'wasm_code_86', 'wasm_code_87', 'wasm_code_88',
+                     'wasm_code_89', 'wasm_code_90', 'wasm_code_91',
+                     'wasm_code_92', 'wasm_code_93', 'wasm_code_94',
+                     'wasm_code_95', 'wasm_code_96', 'wasm_code_97',
+                     'wasm_code_98', 'wasm_code_99', 'wasm_code_100',
+                     'wasm_code_101', 'wasm_code_102', 'wasm_code_103',
+                     'wasm_code_104', 'wasm_code_105', 'wasm_code_106',
+                     'wasm_code_107', 'wasm_code_108', 'wasm_code_109',
+                     'wasm_code_110', 'wasm_code_111', 'wasm_code_112',
+                     'wasm_code_113', 'wasm_code_114', 'wasm_code_115',
+                     'wasm_code_116', 'wasm_code_117', 'wasm_code_118',
+                     'wasm_code_119', 'wasm_code_120', 'wasm_code_121',
+                     'wasm_code_122', 'wasm_code_123', 'wasm_code_124',
+                     'wasm_code_125', 'wasm_code_126', 'wasm_code_127',
+                     'wasm_code_128', 'wasm_code_129', 'wasm_code_130',
+                     'wasm_code_131', 'wasm_code_132', 'wasm_code_133',
+                     'wasm_code_134', 'wasm_code_135', 'wasm_code_136',
+                     'wasm_code_137', 'wasm_code_138', 'wasm_code_139',
+                     'wasm_code_140', 'wasm_code_141', 'wasm_code_142',
+                     'wasm_code_143', 'wasm_code_144', 'wasm_code_145',
+                     'wasm_code_146', 'wasm_code_147', 'wasm_code_148',
+                     'wasm_code_149', 'wasm_code_150', 'wasm_code_151',
+                     'wasm_code_152', 'wasm_code_153', 'wasm_code_154',
+                     'wasm_code_155', 'wasm_code_156', 'wasm_code_157',
+                     'wasm_code_158', 'wasm_code_159', 'wasm_code_160',
+                     'wasm_code_161', 'wasm_code_162', 'wasm_code_163',
+                     'wasm_code_164', 'wasm_code_165', 'wasm_code_166',
+                     'wasm_code_167', 'wasm_code_168', 'wasm_code_169',
+                     'wasm_code_170', 'wasm_code_171', 'wasm_code_172',
+                     'wasm_code_173', 'wasm_code_174', 'wasm_code_175',
+                     'wasm_code_176', 'wasm_code_177', 'wasm_code_178',
+                     'wasm_code_179', 'wasm_code_180', 'wasm_code_181',
+                     'wasm_code_182', 'wasm_code_183', 'wasm_code_184',
+                     'wasm_code_185', 'wasm_code_186', 'wasm_code_187',
+                     'wasm_code_188', 'wasm_code_189', 'wasm_code_190',
+                     'wasm_code_191', 'wasm_code_192', 'wasm_code_193',
+                     'wasm_code_194', 'wasm_code_195', 'wasm_code_196',
+                     'wasm_code_197', 'wasm_code_198', 'wasm_code_199',
+                     'wasm_code_200', 'wasm_code_201', 'wasm_code_202',
+                     'wasm_code_203', 'wasm_code_204', 'wasm_code_205',
+                     'wasm_code_206', 'wasm_code_207', 'wasm_code_208',
+                     'wasm_code_209', 'wasm_code_210', 'wasm_code_211',
+                     'wasm_code_212', 'wasm_code_213', 'wasm_code_214',
+                     'wasm_code_215', 'wasm_code_216', 'wasm_code_217',
+                     'wasm_code_218', 'wasm_code_219', 'wasm_code_220',
+                     'wasm_code_221', 'wasm_code_222', 'wasm_code_223',
+                     'wasm_code_224', 'wasm_code_225', 'wasm_code_226',
+                     'wasm_code_227', 'wasm_code_228', 'wasm_code_229',
+                     'wasm_code_230', 'wasm_code_231', 'wasm_code_232',
+                     'wasm_code_233', 'wasm_code_234', 'wasm_code_235',
+                     'wasm_code_236', 'wasm_code_237', 'wasm_code_238',
+                     'wasm_code_239', 'wasm_code_240', 'wasm_code_241',
+                     'wasm_code_242', 'wasm_code_243', 'wasm_code_244',
+                     'wasm_code_245', 'wasm_code_246', 'wasm_code_247',
+                     'wasm_code_248', 'wasm_code_249', 'wasm_code_250',
+                     'wasm_code_251', 'wasm_code_252', 'wasm_code_253',
+                     'wasm_code_254', 'wasm_code_255'}).
 
 %% Owned by the supervisor, so a crash here does not take the record of what is
 %% loaded with it. Same reason as `wasm_holders': an ETS table dies with the
 %% process that created it, and a manager that created its own would come back
-%% believing no code was resident while sixteen modules were still loaded.
+%% believing no code was resident while modules were still loaded.
 -define(TAB, wasm_code_slots).
 
 %% How many times each module has been called, until it is hot enough to
@@ -150,6 +319,12 @@ reasoning.
 %% `?TAB' walks the whole thing, and a counter row would have to be skipped by
 %% each of them.
 -define(CALLS, wasm_code_calls).
+
+%% The slot each key is loading into or loaded in, so that finding a key is a
+%% lookup rather than a walk over every row: `resident_module/1' runs on every
+%% call that has no slot yet. Written only by the manager, next to each row that
+%% changes the key a slot holds, and read by anyone, who checks the row agrees.
+-define(KEYS, wasm_code_slot_keys).
 
 %% Why the compiles that did not happen did not happen, newest last, bounded.
 %% An `ordered_set' keyed by a sequence the caller supplies, so two compilers
@@ -249,6 +424,13 @@ ensure_table() ->
             ok;
         _ -> ok
     end,
+    case ets:info(?KEYS, name) of
+        undefined ->
+            ?KEYS = ets:new(?KEYS, [named_table, public, set,
+                                    {read_concurrency, true}]),
+            ok;
+        _ -> ok
+    end,
     case ets:info(?DIAG, name) of
         undefined ->
             ?DIAG = ets:new(?DIAG, [named_table, public, ordered_set,
@@ -320,7 +502,7 @@ diagnostics() ->
 Take `Words` of the node's compile budget, or say it is not there.
 
 A per-process heap ceiling bounds one compiler. Sixteen of them, each under it,
-is still not a bound on the node, and sixteen is what the slot pool allows. This
+is still not a bound on the node, and sixteen is how many may run at once. This
 is the other half: one budget the whole node draws on, in heap words, the same
 unit as the per-compiler ceiling. A compile reserves the ceiling it will be held
 to, so the aggregate is a sum of quantities the VM itself enforces at every
@@ -442,7 +624,18 @@ lease, so a compiler that dies does not hold the slot for ever.
           {compile, module(), token()} | {resident, module()}
         | loading | {error, no_slot}.
 claim_loading(Key, Lease, Owner) ->
-    gen_server:call(?MODULE, {claim_loading, Key, Lease, Owner}).
+    claim_loading(Key, Lease, Owner, any).
+
+-doc """
+As `claim_loading/3`, saying which pool the code may go into: `any` for the
+first `?GENERAL` slots, which take any unit, or `small` for a unit small enough
+for the others as well, which are tried first.
+""".
+-spec claim_loading(key(), lease(), pid(), any | small) ->
+          {compile, module(), token()} | {resident, module()}
+        | loading | {error, no_slot}.
+claim_loading(Key, Lease, Owner, Class) ->
+    gen_server:call(?MODULE, {claim_loading, Key, Lease, Owner, Class}).
 
 -doc """
 As `claim_loading/3`, for one slot named by index from 1, which is the only
@@ -619,7 +812,247 @@ slot_index('wasm_code_11') -> 12;
 slot_index('wasm_code_12') -> 13;
 slot_index('wasm_code_13') -> 14;
 slot_index('wasm_code_14') -> 15;
-slot_index('wasm_code_15') -> 16.
+slot_index('wasm_code_15') -> 16;
+slot_index('wasm_code_16') -> 17;
+slot_index('wasm_code_17') -> 18;
+slot_index('wasm_code_18') -> 19;
+slot_index('wasm_code_19') -> 20;
+slot_index('wasm_code_20') -> 21;
+slot_index('wasm_code_21') -> 22;
+slot_index('wasm_code_22') -> 23;
+slot_index('wasm_code_23') -> 24;
+slot_index('wasm_code_24') -> 25;
+slot_index('wasm_code_25') -> 26;
+slot_index('wasm_code_26') -> 27;
+slot_index('wasm_code_27') -> 28;
+slot_index('wasm_code_28') -> 29;
+slot_index('wasm_code_29') -> 30;
+slot_index('wasm_code_30') -> 31;
+slot_index('wasm_code_31') -> 32;
+slot_index('wasm_code_32') -> 33;
+slot_index('wasm_code_33') -> 34;
+slot_index('wasm_code_34') -> 35;
+slot_index('wasm_code_35') -> 36;
+slot_index('wasm_code_36') -> 37;
+slot_index('wasm_code_37') -> 38;
+slot_index('wasm_code_38') -> 39;
+slot_index('wasm_code_39') -> 40;
+slot_index('wasm_code_40') -> 41;
+slot_index('wasm_code_41') -> 42;
+slot_index('wasm_code_42') -> 43;
+slot_index('wasm_code_43') -> 44;
+slot_index('wasm_code_44') -> 45;
+slot_index('wasm_code_45') -> 46;
+slot_index('wasm_code_46') -> 47;
+slot_index('wasm_code_47') -> 48;
+slot_index('wasm_code_48') -> 49;
+slot_index('wasm_code_49') -> 50;
+slot_index('wasm_code_50') -> 51;
+slot_index('wasm_code_51') -> 52;
+slot_index('wasm_code_52') -> 53;
+slot_index('wasm_code_53') -> 54;
+slot_index('wasm_code_54') -> 55;
+slot_index('wasm_code_55') -> 56;
+slot_index('wasm_code_56') -> 57;
+slot_index('wasm_code_57') -> 58;
+slot_index('wasm_code_58') -> 59;
+slot_index('wasm_code_59') -> 60;
+slot_index('wasm_code_60') -> 61;
+slot_index('wasm_code_61') -> 62;
+slot_index('wasm_code_62') -> 63;
+slot_index('wasm_code_63') -> 64;
+slot_index('wasm_code_64') -> 65;
+slot_index('wasm_code_65') -> 66;
+slot_index('wasm_code_66') -> 67;
+slot_index('wasm_code_67') -> 68;
+slot_index('wasm_code_68') -> 69;
+slot_index('wasm_code_69') -> 70;
+slot_index('wasm_code_70') -> 71;
+slot_index('wasm_code_71') -> 72;
+slot_index('wasm_code_72') -> 73;
+slot_index('wasm_code_73') -> 74;
+slot_index('wasm_code_74') -> 75;
+slot_index('wasm_code_75') -> 76;
+slot_index('wasm_code_76') -> 77;
+slot_index('wasm_code_77') -> 78;
+slot_index('wasm_code_78') -> 79;
+slot_index('wasm_code_79') -> 80;
+slot_index('wasm_code_80') -> 81;
+slot_index('wasm_code_81') -> 82;
+slot_index('wasm_code_82') -> 83;
+slot_index('wasm_code_83') -> 84;
+slot_index('wasm_code_84') -> 85;
+slot_index('wasm_code_85') -> 86;
+slot_index('wasm_code_86') -> 87;
+slot_index('wasm_code_87') -> 88;
+slot_index('wasm_code_88') -> 89;
+slot_index('wasm_code_89') -> 90;
+slot_index('wasm_code_90') -> 91;
+slot_index('wasm_code_91') -> 92;
+slot_index('wasm_code_92') -> 93;
+slot_index('wasm_code_93') -> 94;
+slot_index('wasm_code_94') -> 95;
+slot_index('wasm_code_95') -> 96;
+slot_index('wasm_code_96') -> 97;
+slot_index('wasm_code_97') -> 98;
+slot_index('wasm_code_98') -> 99;
+slot_index('wasm_code_99') -> 100;
+slot_index('wasm_code_100') -> 101;
+slot_index('wasm_code_101') -> 102;
+slot_index('wasm_code_102') -> 103;
+slot_index('wasm_code_103') -> 104;
+slot_index('wasm_code_104') -> 105;
+slot_index('wasm_code_105') -> 106;
+slot_index('wasm_code_106') -> 107;
+slot_index('wasm_code_107') -> 108;
+slot_index('wasm_code_108') -> 109;
+slot_index('wasm_code_109') -> 110;
+slot_index('wasm_code_110') -> 111;
+slot_index('wasm_code_111') -> 112;
+slot_index('wasm_code_112') -> 113;
+slot_index('wasm_code_113') -> 114;
+slot_index('wasm_code_114') -> 115;
+slot_index('wasm_code_115') -> 116;
+slot_index('wasm_code_116') -> 117;
+slot_index('wasm_code_117') -> 118;
+slot_index('wasm_code_118') -> 119;
+slot_index('wasm_code_119') -> 120;
+slot_index('wasm_code_120') -> 121;
+slot_index('wasm_code_121') -> 122;
+slot_index('wasm_code_122') -> 123;
+slot_index('wasm_code_123') -> 124;
+slot_index('wasm_code_124') -> 125;
+slot_index('wasm_code_125') -> 126;
+slot_index('wasm_code_126') -> 127;
+slot_index('wasm_code_127') -> 128;
+slot_index('wasm_code_128') -> 129;
+slot_index('wasm_code_129') -> 130;
+slot_index('wasm_code_130') -> 131;
+slot_index('wasm_code_131') -> 132;
+slot_index('wasm_code_132') -> 133;
+slot_index('wasm_code_133') -> 134;
+slot_index('wasm_code_134') -> 135;
+slot_index('wasm_code_135') -> 136;
+slot_index('wasm_code_136') -> 137;
+slot_index('wasm_code_137') -> 138;
+slot_index('wasm_code_138') -> 139;
+slot_index('wasm_code_139') -> 140;
+slot_index('wasm_code_140') -> 141;
+slot_index('wasm_code_141') -> 142;
+slot_index('wasm_code_142') -> 143;
+slot_index('wasm_code_143') -> 144;
+slot_index('wasm_code_144') -> 145;
+slot_index('wasm_code_145') -> 146;
+slot_index('wasm_code_146') -> 147;
+slot_index('wasm_code_147') -> 148;
+slot_index('wasm_code_148') -> 149;
+slot_index('wasm_code_149') -> 150;
+slot_index('wasm_code_150') -> 151;
+slot_index('wasm_code_151') -> 152;
+slot_index('wasm_code_152') -> 153;
+slot_index('wasm_code_153') -> 154;
+slot_index('wasm_code_154') -> 155;
+slot_index('wasm_code_155') -> 156;
+slot_index('wasm_code_156') -> 157;
+slot_index('wasm_code_157') -> 158;
+slot_index('wasm_code_158') -> 159;
+slot_index('wasm_code_159') -> 160;
+slot_index('wasm_code_160') -> 161;
+slot_index('wasm_code_161') -> 162;
+slot_index('wasm_code_162') -> 163;
+slot_index('wasm_code_163') -> 164;
+slot_index('wasm_code_164') -> 165;
+slot_index('wasm_code_165') -> 166;
+slot_index('wasm_code_166') -> 167;
+slot_index('wasm_code_167') -> 168;
+slot_index('wasm_code_168') -> 169;
+slot_index('wasm_code_169') -> 170;
+slot_index('wasm_code_170') -> 171;
+slot_index('wasm_code_171') -> 172;
+slot_index('wasm_code_172') -> 173;
+slot_index('wasm_code_173') -> 174;
+slot_index('wasm_code_174') -> 175;
+slot_index('wasm_code_175') -> 176;
+slot_index('wasm_code_176') -> 177;
+slot_index('wasm_code_177') -> 178;
+slot_index('wasm_code_178') -> 179;
+slot_index('wasm_code_179') -> 180;
+slot_index('wasm_code_180') -> 181;
+slot_index('wasm_code_181') -> 182;
+slot_index('wasm_code_182') -> 183;
+slot_index('wasm_code_183') -> 184;
+slot_index('wasm_code_184') -> 185;
+slot_index('wasm_code_185') -> 186;
+slot_index('wasm_code_186') -> 187;
+slot_index('wasm_code_187') -> 188;
+slot_index('wasm_code_188') -> 189;
+slot_index('wasm_code_189') -> 190;
+slot_index('wasm_code_190') -> 191;
+slot_index('wasm_code_191') -> 192;
+slot_index('wasm_code_192') -> 193;
+slot_index('wasm_code_193') -> 194;
+slot_index('wasm_code_194') -> 195;
+slot_index('wasm_code_195') -> 196;
+slot_index('wasm_code_196') -> 197;
+slot_index('wasm_code_197') -> 198;
+slot_index('wasm_code_198') -> 199;
+slot_index('wasm_code_199') -> 200;
+slot_index('wasm_code_200') -> 201;
+slot_index('wasm_code_201') -> 202;
+slot_index('wasm_code_202') -> 203;
+slot_index('wasm_code_203') -> 204;
+slot_index('wasm_code_204') -> 205;
+slot_index('wasm_code_205') -> 206;
+slot_index('wasm_code_206') -> 207;
+slot_index('wasm_code_207') -> 208;
+slot_index('wasm_code_208') -> 209;
+slot_index('wasm_code_209') -> 210;
+slot_index('wasm_code_210') -> 211;
+slot_index('wasm_code_211') -> 212;
+slot_index('wasm_code_212') -> 213;
+slot_index('wasm_code_213') -> 214;
+slot_index('wasm_code_214') -> 215;
+slot_index('wasm_code_215') -> 216;
+slot_index('wasm_code_216') -> 217;
+slot_index('wasm_code_217') -> 218;
+slot_index('wasm_code_218') -> 219;
+slot_index('wasm_code_219') -> 220;
+slot_index('wasm_code_220') -> 221;
+slot_index('wasm_code_221') -> 222;
+slot_index('wasm_code_222') -> 223;
+slot_index('wasm_code_223') -> 224;
+slot_index('wasm_code_224') -> 225;
+slot_index('wasm_code_225') -> 226;
+slot_index('wasm_code_226') -> 227;
+slot_index('wasm_code_227') -> 228;
+slot_index('wasm_code_228') -> 229;
+slot_index('wasm_code_229') -> 230;
+slot_index('wasm_code_230') -> 231;
+slot_index('wasm_code_231') -> 232;
+slot_index('wasm_code_232') -> 233;
+slot_index('wasm_code_233') -> 234;
+slot_index('wasm_code_234') -> 235;
+slot_index('wasm_code_235') -> 236;
+slot_index('wasm_code_236') -> 237;
+slot_index('wasm_code_237') -> 238;
+slot_index('wasm_code_238') -> 239;
+slot_index('wasm_code_239') -> 240;
+slot_index('wasm_code_240') -> 241;
+slot_index('wasm_code_241') -> 242;
+slot_index('wasm_code_242') -> 243;
+slot_index('wasm_code_243') -> 244;
+slot_index('wasm_code_244') -> 245;
+slot_index('wasm_code_245') -> 246;
+slot_index('wasm_code_246') -> 247;
+slot_index('wasm_code_247') -> 248;
+slot_index('wasm_code_248') -> 249;
+slot_index('wasm_code_249') -> 250;
+slot_index('wasm_code_250') -> 251;
+slot_index('wasm_code_251') -> 252;
+slot_index('wasm_code_252') -> 253;
+slot_index('wasm_code_253') -> 254;
+slot_index('wasm_code_254') -> 255;
+slot_index('wasm_code_255') -> 256.
 
 -doc """
 Count one call on a module, and say whether it has reached `After`.
@@ -641,11 +1074,11 @@ hot(Identity, After) ->
 calls_in(Name) -> atomics:get(counters(), slot_index(Name)).
 
 -doc """
-The module `Key` is resident in, as a select rather than a listing.
+The module `Key` is resident in, as a lookup rather than a listing.
 
 On the path **every** tier-enabled call takes from an instance that has not yet
-adopted, so it is a match spec the emulator runs over sixteen rows and not a
-term built for the caller to filter. Asking the gen_server instead cost 320
+adopted, so it is two lookups, the key's index and then its row, and not a walk
+over the 256 rows built for the caller to filter. Asking the gen_server instead cost 320
 microseconds a call on a three-microsecond one.
 
 It used to run only when a module was hot. `wasm_jit`'s `maybe_adopt` now asks it
@@ -655,9 +1088,9 @@ and only the second wants pacing.
 """.
 -spec resident_module(key()) -> {ok, module()} | error.
 resident_module(Key) ->
-    case ets:select(?TAB, [{{'$1', '_', {resident, Key}, '_'}, [], ['$1']}]) of
-        [N] -> {ok, N};
-        [] -> error
+    case find(Key) of
+        {ok, {N, _G, {resident, _}, _}} -> {ok, N};
+        _ -> error
     end.
 
 -doc """
@@ -668,25 +1101,39 @@ module that is still compiling from one that is ready, and claiming there would
 take the free slot away from the compiler that is filling it.
 """.
 -spec lookup(key()) -> {ok, module()} | error.
-lookup(Key) ->
-    case [N || {N, _G, {resident, K}, _} <- ets:tab2list(?TAB), K =:= Key] of
-        [N] -> {ok, N};
-        [] -> error
-    end.
+lookup(Key) -> resident_module(Key).
 
 -doc "Every slot name, in order. The complete set of atoms this module makes.".
 -spec slots() -> [module()].
 slots() -> ?NAMES.
 
 -doc """
-The slot a key prefers, by index from 1: where its compiled code goes when
-that slot is free.
+The slots a claim of one class may take, in order: `any` the general ones,
+`small` every one.
+""".
+-spec slots(any | small) -> [module()].
+slots(any) -> lists:sublist(?NAMES, ?GENERAL);
+slots(small) -> ?NAMES.
+
+-doc """
+How many compilers may run at once: one for each slot that takes any unit.
+
+Not one for each slot. A compiler copies the instance it compiles, up to tens
+of megabytes, and the small pool exists to hold many small units at once, not
+to fill them all at once.
+""".
+-spec compilers() -> pos_integer().
+compilers() -> ?GENERAL.
+
+-doc """
+The slot a key prefers among the slots that take any unit, by index from 1:
+where its compiled code goes when that slot is free.
 
 A compiled module carries its slot's name, so code built for one slot loads
 only into that slot. `wasm:precompile/2` builds for this one.
 """.
 -spec home(key()) -> pos_integer().
-home(Key) -> erlang:phash2(Key, length(?NAMES)) + 1.
+home(Key) -> erlang:phash2(Key, ?GENERAL) + 1.
 
 -doc """
 The module name in one slot, by index.
@@ -756,6 +1203,10 @@ init([]) ->
          true = ets:insert(?TAB, {N, G, free, #{}}),
          ok = release_hold(N)
      end || {N, G, {loading, _}, _} <- ets:tab2list(?TAB)],
+    %% The index is rebuilt from the rows, which are the record.
+    true = ets:delete_all_objects(?KEYS),
+    [true = ets:insert(?KEYS, {K, N})
+     || {N, _G, {resident, K}, _} <- ets:tab2list(?TAB)],
     {ok, #state{monitors = Ms, refs = Rs}}.
 
 %% **The re-read is the election.** A caller looked in `?PATHS', missed, and
@@ -807,7 +1258,9 @@ handle_call(release_budget, {Pid, _}, S) ->
     {reply, ok, give_back(Pid, S)};
 handle_call(budget, _From, #state{spent = Spent} = S) ->
     {reply, Spent, S};
-handle_call({claim_loading, Key, Lease, Owner}, _From, S) ->
+handle_call({claim_loading, Key, Lease, Owner}, From, S) ->
+    handle_call({claim_loading, Key, Lease, Owner, any}, From, S);
+handle_call({claim_loading, Key, Lease, Owner, Class}, _From, S) ->
     case find(Key) of
         %% Somebody else is filling this in. Interpret rather than wait.
         {ok, {_N, _G, {loading, _}, _}} ->
@@ -815,7 +1268,7 @@ handle_call({claim_loading, Key, Lease, Owner}, _From, S) ->
         {ok, {Name, Gen, {resident, _} = St, Leases}} ->
             {reply, {resident, Name}, add(Name, Gen, St, Leases, Lease, Owner, S)};
         error ->
-            reserve(Key, Lease, Owner, S)
+            reserve(Key, Class, Lease, Owner, S)
     end;
 
 handle_call({claim_slot, Key, Slot, Lease, Owner}, _From, S) ->
@@ -855,6 +1308,7 @@ handle_call({abort, {Name, Gen} = Token}, _From, S) ->
             S1 = lists:foldl(fun(L, A) -> unmonitor(Key, L, A) end,
                              S, maps:keys(Leases)),
             true = ets:insert(?TAB, {Name, Gen, free, #{}}),
+            true = ets:delete(?KEYS, Key),
             ok = release_hold(Name),
             {reply, ok, unwatch(Token, S1)};
         _ ->
@@ -877,8 +1331,8 @@ handle_call(_Req, _From, S) -> {reply, {error, unknown}, S}.
 %% aborts. `free_slot/1' leaves the counter at `?EXCL', and it stays there: that
 %% is the whole difference from the old `claim/3', which released it before the
 %% binary existed.
-reserve(Key, Lease, Owner, S) ->
-    case free_slot(Key) of
+reserve(Key, Class, Lease, Owner, S) ->
+    case free_slot(Key, Class) of
         {ok, Name} -> take(Name, Key, Lease, Owner, S);
         %% Interpret it. Every alternative is worse.
         error -> {reply, {error, no_slot}, S}
@@ -887,9 +1341,11 @@ reserve(Key, Lease, Owner, S) ->
 %% A slot already held exclusively: the loading row, the lease and the
 %% compiler's monitor.
 take(Name, Key, Lease, Owner, #state{loading = Ls} = S) ->
-    [{Name, Gen0, _, _}] = ets:lookup(?TAB, Name),
+    [{Name, Gen0, Old, _}] = ets:lookup(?TAB, Name),
     Gen = Gen0 + 1,
+    ok = unindex(Old),
     true = ets:insert(?TAB, {Name, Gen, {loading, Key}, #{}}),
+    true = ets:insert(?KEYS, {Key, Name}),
     S1 = add(Name, Gen, {loading, Key}, #{}, Lease, Owner, S),
     Ref = erlang:monitor(process, Owner),
     Token = {Name, Gen},
@@ -970,11 +1426,20 @@ give_back(Pid, #state{spent = Spent, holders = Hs} = S) ->
 %% somebody else is filling one in has to be told to interpret rather than being
 %% handed a name whose code is not there yet.
 find(Key) ->
-    case [{N, G, St, L} || {N, G, St, L} <- ets:tab2list(?TAB),
-                           St =:= {loading, Key} orelse St =:= {resident, Key}] of
-        [Row] -> {ok, Row};
+    case ets:lookup(?KEYS, Key) of
+        [{_, Name}] ->
+            %% The row is the record. A reader racing the manager can find the
+            %% index a step ahead of it or behind it, and then the two disagree.
+            case ets:lookup(?TAB, Name) of
+                [{_, _, {_, Key}, _} = Row] -> {ok, Row};
+                _ -> error
+            end;
         [] -> error
     end.
+
+%% The key a row held is no longer in any slot once the row changes key.
+unindex({_, Key}) -> true = ets:delete(?KEYS, Key), ok;
+unindex(free) -> ok.
 
 %% A slot is free if it holds nothing, or if it holds something nobody is using
 %% *and* the old code can be dropped without killing a process. `soft_purge/1`
@@ -989,11 +1454,28 @@ find(Key) ->
 %%
 %% The slot stays held until `release_hold/1', which the claim runs after the
 %% row is written, so nothing can enter code that is still being replaced.
-free_slot(Key) ->
-    Empty = [N || {N, _G, St, L} <- ets:tab2list(?TAB),
-                  St =:= free orelse
-                  (map_size(L) =:= 0 andalso element(1, St) =:= resident)],
-    reusable(prefer(Key, Empty)).
+free_slot(Key, Class) ->
+    Rows = ets:tab2list(?TAB),
+    Free = in_order([N || {N, _G, free, _L} <- Rows]),
+    Idle = in_order([N || {N, _G, {resident, _}, L} <- Rows,
+                          map_size(L) =:= 0]),
+    %% A free slot before one whose code nobody is running. Taking the home
+    %% slot first whatever it held replaced a module's code while slots stood
+    %% empty, and the module then interpreted until it asked again.
+    reusable(order(Key, Class, Free) ++ order(Key, Class, Idle)).
+
+in_order(Names) ->
+    lists:sort(fun(A, B) -> slot_index(A) =< slot_index(B) end, Names).
+
+%% `any' takes only the general slots. A small unit fills the small pool first
+%% and a general slot only when that is full, so the general slots stay for the
+%% units only they can take.
+order(Key, any, Names) ->
+    prefer(Key, [N || N <- Names, slot_index(N) =< ?GENERAL]);
+order(Key, small, Names) ->
+    {General, Small} =
+        lists:partition(fun(N) -> slot_index(N) =< ?GENERAL end, Names),
+    prefer_small(Key, Small) ++ prefer(Key, General).
 
 %% A module's own slot first.
 %%
@@ -1003,7 +1485,13 @@ free_slot(Key) ->
 %% on which slot happened to be free. It is a preference and never a
 %% requirement: any free slot will do, and this only decides the order.
 prefer(Key, Empty) ->
-    Home = lists:nth(erlang:phash2(Key, length(?NAMES)) + 1, ?NAMES),
+    first(element(home(Key), ?NAME_TUPLE), Empty).
+
+prefer_small(Key, Empty) ->
+    Index = ?GENERAL + 1 + erlang:phash2(Key, length(?NAMES) - ?GENERAL),
+    first(element(Index, ?NAME_TUPLE), Empty).
+
+first(Home, Empty) ->
     case lists:member(Home, Empty) of
         true -> [Home | Empty -- [Home]];
         false -> Empty
@@ -1026,7 +1514,7 @@ reusable([N | Rest]) ->
 %% A lease is released in an `after`, and an `after` does not run when a process
 %% is killed untrappably. `exit(Pid, kill)` is how an embedder stops a runaway
 %% invocation on this runtime, so leaked leases are ordinary rather than a
-%% caller bug. Without this, sixteen killed callers pin every slot and nothing
+%% caller bug. Without this, killed callers pin every slot one by one and nothing
 %% is ever compiled again for the life of the node.
 %%
 %% Repairing it is only sound because the counter no longer carries

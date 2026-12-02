@@ -400,8 +400,8 @@ flush_trace() ->
 %% budget admits, and a reported maximum that is not the maximum would be worse
 %% than no field at all.
 compile_limits_reports_the_effective_values_and_their_off_states(_) ->
-    Slots = length(wasm_code_slots:slots()),
-    %% Nothing set: no bound anywhere, so the slot pool is the only limit.
+    Slots = wasm_code_slots:compilers(),
+    %% Nothing set: no bound anywhere, so the compiler count is the only limit.
     ?assertMatch(#{max_heap_words := 0, budget_heap_words := 0,
                    max_concurrent_compilers := Slots}, wasm_jit:compile_limits()),
     %% A ceiling alone bounds each compiler and not the node: still a pool's

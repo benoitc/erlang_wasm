@@ -8,6 +8,9 @@
 import glob, json, os, re, statistics, subprocess, sys, time
 
 ROOT, BLOCKS = sys.argv[1], sys.argv[2]
+# A third argument, `again`, runs N0 to G3 only: the timing gates, once more,
+# when a first run's null was outside its band.
+AGAIN = sys.argv[3:] == ["again"]
 RAW = []
 
 def sh(cmd, cwd=None):
@@ -80,6 +83,11 @@ pairs("N0", compile_, "base", "null")
 pairs("G1", compile_, "base", "change")
 pairs("G2", lambda b: must(block(b, "fixture", "run", "run_us"), b), "base", "change")
 pairs("G3", qjs, "base", "change")
+if AGAIN:
+    say("# end", sh("uptime").stdout.strip())
+    json.dump(RAW, open(f"{ROOT}/raw-lift-again.json", "w"), indent=1)
+    say("done")
+    sys.exit(0)
 say("# G4", quiet())
 for b in ("base", "change"):
     ew = f"{ROOT}/{b}"

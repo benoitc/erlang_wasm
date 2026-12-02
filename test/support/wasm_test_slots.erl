@@ -21,4 +21,6 @@ reset() ->
          true = ets:insert(wasm_code_slots, {Name, 0, free, #{}}),
          Counters =:= undefined orelse atomics:put(Counters, Ix, 0)
      end || {Ix, Name} <- lists:enumerate(wasm_code_slots:slots())],
+    _ = ets:whereis(wasm_code_slot_keys) =:= undefined orelse
+        ets:delete_all_objects(wasm_code_slot_keys),
     ok.

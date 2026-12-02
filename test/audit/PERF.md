@@ -12562,3 +12562,122 @@ loop 68. Raw files: `test/audit/raw/jit-blocks/` (`gates-step3.md`,
 `gates-step3.py`, `step3.sh`, `results-step3.txt`, `raw-step3.json`,
 `workloads-step3.txt`, `ukjitab.erl`, `ukjitab_split.erl`,
 `split-step3.txt`).
+
+## Continuations lifted by the generator (2026-12-02)
+
+**The question.** The OTP compiler lifted each continuation out of its
+function and named it after the function, the continuation's arity and a
+counter, `'-wasm_f_0/7-wasm_k_5/9-23-'`. Each such name is an atom the node
+keeps for ever, and the guest's code decides all of them. Compiling the 174
+blocks of the step 2 capture one after another in one node, after one compile
+that loads the compiler, added 10,736 atoms, and the count was still climbing
+by about 25 a block at the end. The generator now makes each continuation a
+function of the module itself, named by a frame name and an arity. Does that
+cost compile time or run time?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. `base` is the branch
+before the change (`ffa1351`), `null` a second copy of it. Gates were written
+first (`gates-lift.md`), with a fresh emulator per run and five runs per
+ordering. It took three runs:
+
+- **First run, change `2e3f3bc`.** The null read 1.063 / 1.000, so the timing
+  gates of that run are unreadable.
+- **Second run.** The null was readable (0.998 / 1.005), but G2 failed in one
+  ordering, 1.066 / 1.000. The change handed a continuation the values it reads
+  from outside *before* its own arguments, where the compiler had appended
+  them after.
+- **Third run, change `65e6939`:** the same change with the outside values
+  after the arguments, as committed in `59e5357`.
+
+| gate | measure | ab / ba | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| N0 | `blockcompile` fixture compile, null against base | 0.996 / 0.990 | 143.5 ms | 143.1 ms | readable |
+| G1 | the fixture's compile | 0.724 / 0.696 | 143.3 ms | 104.0 ms | **at most 1.03, passes** |
+| G2 | the compiled fixture's `f`, 20,000 calls | 1.003 / 1.004 | 32.8 ms | 32.9 ms | **at most 1.03, passes** |
+| G3 | QuickJS `realbench`, compiled | 0.996 / 1.003 | 142.4 ms | 142.5 ms | **at most 1.03, passes** |
+| G4 | atoms over the 174 blocks, on the change | | 10,736 | 1 | **at most 10, passes** |
+| R1 | every block compiled once on each build | | 124.2 s | 88.4 s | 0.712, reported |
+
+**What it says.** The generated code runs as it did, and compiling it takes
+0.70 to 0.72 of the time, now that the compiler has nothing to lift. Raw files:
+`test/audit/raw/jit-blocks/` (`gates-lift.md`, `gates-lift.py`, `lift.sh`,
+`atomgrowth.erl`, `results-lift.txt`, `raw-lift.json`,
+`results-lift-again.txt`, `raw-lift-again.json`, `results-lift-reorder.txt`,
+`raw-lift-reorder.json`).
+
+## Slots for a guest JIT's blocks (2026-12-02)
+
+**The question.** With every block compiled, sort and loop still lost to
+running without the JIT. Between 45% and 79% of crossings that found their
+block's slot ran interpreted, because the block had lost its slot to a later
+one. There were sixteen slots, the kernel's unit held one, and 54 to 68 blocks
+stayed alive. A slot is given to another module only when no process holds it,
+but a compile in the background lets go of its slot when the compiler exits.
+So a live instance's code could be replaced whenever nothing was running in it,
+and the instance then interpreted for good.
+
+Step 4 changes four things:
+- 240 more slots that only a small module can take: compiled whole, with at
+  most 40,000 words of lowered code;
+- a claim takes a free slot before one whose code nobody runs;
+- an instance that finds another module's code in its slot forgets it and
+  compiles again;
+- a key's slot is found by two lookups rather than a walk over the rows.
+
+**What a loaded block costs.** The same 174 blocks on `main` (`8c6aeca`), in
+batches of twelve per node after a compile that loads the compiler. The growth
+of `erlang:memory(code)` from before each block's compile to after its slot is
+published is 235 KB at the median and 65.9 MB for all 174. By lowered code:
+
+| a module's lowered code | blocks | largest loaded code |
+| --- | ---: | ---: |
+| at most 10,000 words | 98 | 403 KB |
+| at most 20,000 words | 127 | 631 KB |
+| at most 40,000 words | 150 | 1.1 MB |
+| at most 80,000 words | 174 | 2.4 MB |
+
+At 40,000 words, sha has 1 block over the bound, sort 10 and loop 13; those
+take general slots. The 240 small slots hold at most about 270 MB together.
+
+**Measured.** The Mac mini. `base` is `main` (`8c6aeca`), `null` a second copy,
+`change` the branch at `383ae9a`; the generated code reorder of `59e5357`
+came after and is measured in the section above. Gates were written first
+(`gates-step4.md`).
+
+| gate | measure | ab / ba | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| N0 | QuickJS `realbench`, compiled, null against base | 0.999 / 0.997 | 138.6 ms | 138.3 ms | readable |
+| G1 | the same, change against base | 0.993 / 1.000 | 138.3 ms | 137.6 ms | **at most 1.03, passes** |
+| G2 | `crossbench both`: a compiled caller into a compiled callee | 0.908 / 0.913 | 34.3 ms | 31.6 ms | **at most 1.03, passes** |
+| G3 | `crossbench compiled`: a compiled caller into an interpreted callee | 0.982 / 0.993 | 23.2 ms | 23.0 ms | **at most 1.03, passes** |
+
+**End to end.** unkernel_beam `jit-per-machine` (`ae777fc`) against each
+build, with each build's kernel unit. One `exec` of each workload after the
+boot, one fresh node each:
+
+| workload | without the JIT, main | JIT, main | without the JIT, step 4 | JIT, step 4 | code memory with the JIT, main / step 4 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| sha | 19.3 s | 6.8 s | 18.2 s | **4.5 s** | 38 / 39 MB |
+| sort | 44.8 s | 101.2 s | 45.1 s | **45.1 s** | 43 / 64 MB |
+| loop | 31.6 s | 109.3 s | 30.2 s | **39.4 s** | 43 / 70 MB |
+
+The node holds 34 MB of code without the JIT. A counting run of each on step
+4:
+
+| workload | crossings | into a slot | entered compiled code |
+| --- | ---: | ---: | ---: |
+| sha | 276,224 | 222,489 | 222,489 |
+| sort | 8,300,257 | 7,945,041 | 7,935,963 |
+| loop | 7,277,255 | 7,084,122 | 7,084,122 |
+
+**What it says.** Every crossing that finds its block's slot now enters
+compiled code. On main, 45% of them in sort and 79% in loop ran interpreted.
+The JIT now makes sha four times faster than running without it, and sort
+breaks even. Loop still takes 1.31 times as long. Its blocks cost about 50 s
+of compiling, which is step 3's 71 s at the 0.71 measured in the section
+above, spread over the sixteen compilers. And 3% of its crossings find their
+block without a slot yet. Raw files:
+`test/audit/raw/jit-blocks/` (`gates-step4.md`, `gates-step4.py`, `step4.sh`,
+`results-step4.txt`, `raw-step4.json`, `workloads-step4-base.txt`,
+`workloads-step4-change.txt`, `blockmem.erl`, `blockmem-main.txt`,
+`irwords.erl`, `irwords-main.txt`, `ukjitab.erl`).

@@ -1,0 +1,16 @@
+# start 2:41  up 6 days, 10:45, 4 users, load averages: 1.11 1.85 2.38
+# N0 2:41  up 6 days, 10:45, 4 users, load averages: 1.11 1.85 2.38
+N0   ab 1.063 ba 1.000   x 143.35 ms  y 144.11 ms
+# G1 2:41  up 6 days, 10:45, 4 users, load averages: 1.11 1.84 2.37
+G1   ab 0.724 ba 0.723   x 143.20 ms  y 103.69 ms
+# G2 2:42  up 6 days, 10:45, 4 users, load averages: 1.24 1.84 2.36
+G2   ab 1.016 ba 1.006   x 33.25 ms  y 33.71 ms
+# G3 2:42  up 6 days, 10:45, 4 users, load averages: 1.21 1.82 2.35
+G3   ab 0.978 ba 0.976   x 142.75 ms  y 139.10 ms
+# G4 3:17  up 6 days, 11:20, 4 users, load averages: 1.77 1.46 1.43
+R2   base #{blocks => 174,atoms => 10736,not_compiled => 0}
+G4   change #{blocks => 174,atoms => 1,not_compiled => 0}
+# R1 3:21  up 6 days, 11:24, 4 users, load averages: 2.24 1.83 1.58
+R1   174 blocks: base compiles 174, change 174; over the 174 both compile: base 124.2 s, change 88.4 s, ratio 0.712
+# end 3:27  up 6 days, 11:30, 4 users, load averages: 4.35 3.11 2.22
+done

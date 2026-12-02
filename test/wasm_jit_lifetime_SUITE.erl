@@ -42,6 +42,9 @@ all() ->
      hashed_modules_contending_for_slots_all_answer,
      a_metered_invocation_never_reaches_generated_code,
      destroying_an_instance_gives_its_slot_lease_back,
+     more_small_modules_than_general_slots_all_stay_compiled,
+     a_module_too_large_for_the_small_slots_takes_a_general_one,
+     a_module_whose_slot_was_taken_compiles_again,
      a_caller_that_never_destroys_keeps_a_bounded_entry_cache,
      a_module_split_across_shards_answers_the_same,
      every_tier_bounds_recursion_at_the_same_depth,
@@ -173,7 +176,7 @@ a_compiler_killed_mid_flight_leaves_no_slot_behind(_) ->
     %% this is true. Killing it must return the slot, not strand it: sixteen
     %% stranded slots and the tier is off for the life of the node.
     M = build(loop_wat()),
-    ?assert(free_slots() > 0),
+    ?assertEqual(length(wasm_code_slots:slots()), reusable_slots()),
     [begin
          {ok, I} = wasm:instantiate(M, #{}, opts()),
          {ok, _} = wasm:call(I, ~"f", [10]),
@@ -575,11 +578,100 @@ destroying_an_instance_gives_its_slot_lease_back(_) ->
     %% And the pool is usable afterwards, which is the consequence that matters:
     %% with the leases stranded there was no free slot left and every later
     %% module interpreted for the life of the node.
-    ?assert(free_slots() > 0),
-    %% Under 64: `hashed/1' writes the immediate as one signed LEB byte.
+    ?assertEqual(length(wasm_code_slots:slots()), reusable_slots()),
     {ok, J} = wasm:instantiate(hashed(50), #{}, sync_opts()),
     ?assertEqual({ok, [51]}, wasm:call(J, ~"f", [1])),
     ok = wasm:destroy(J).
+
+%% A guest JIT keeps dozens of small modules compiled at once. With sixteen
+%% slots for everything, each new one compiled took the slot of one nobody was
+%% running at that moment, and that one ran interpreted from then on. Small
+%% modules have slots of their own.
+more_small_modules_than_general_slots_all_stay_compiled(_) ->
+    wasm_test_slots:reset(),
+    N = 2 * wasm_code_slots:compilers() + 8,
+    Is = [begin
+              {ok, I} = wasm:instantiate(hashed(K), #{},
+                                         #{compile => true, compile_after => 0}),
+              ok = wasm_jit:await(I, 30000),
+              I
+          end || K <- lists:seq(1, N)],
+    ?assertEqual(lists:duplicate(N, 1),
+                 [element(2, counting_entries(I, ~"f", [1], #{})) || I <- Is]),
+    [ok = wasm:destroy(I) || I <- Is],
+    wasm_test_slots:reset().
+
+%% The small slots hold small code only, so that what they can hold together is
+%% bounded; a larger module takes a general slot as before.
+a_module_too_large_for_the_small_slots_takes_a_general_one(_) ->
+    wasm_test_slots:reset(),
+    General = wasm_code_slots:compilers(),
+    {ok, S} = wasm:instantiate(hashed(3), #{},
+                               #{compile => true, compile_after => 0}),
+    ok = wasm_jit:await(S, 30000),
+    ?assert(wasm_instance:code_slot(S) > General),
+    {ok, L} = wasm:instantiate(build(many_functions_wat()), #{},
+                               #{compile => true, compile_after => 1,
+                                 compile_sync => true, compile_shards => 1}),
+    {ok, [2]} = wasm:call(L, ~"f", [1]),
+    ?assertMatch(Slot when is_integer(Slot) andalso Slot =< General,
+                 wasm_instance:code_slot(L)),
+    ok = wasm:destroy(S),
+    ok = wasm:destroy(L),
+    wasm_test_slots:reset().
+
+%% A slot whose code nobody is running can be given to another module. The
+%% instance kept the slot it remembered and ran interpreted for good; it now
+%% forgets it and compiles again.
+a_module_whose_slot_was_taken_compiles_again(_) ->
+    wasm_test_slots:reset(),
+    ok = application:set_env(wasm, compile_retry_seconds, 0),
+    try
+        {ok, I} = wasm:instantiate(hashed(7), #{},
+                                   #{compile => true, compile_after => 1}),
+        {ok, [8]} = wasm:call(I, ~"f", [1]),
+        ok = wasm_jit:await(I, 30000),
+        Slot = wasm_instance:code_slot(I),
+        ?assertMatch({{ok, [9]}, 1}, counting_entries(I, ~"f", [2], #{})),
+        %% Another module's code in that slot, as a compile that needed one
+        %% would put there.
+        {compile, Mod, Token} =
+            wasm_code_slots:claim_slot(someone_else, Slot, {manual, t}, self()),
+        ok = load_elsewhere(Mod),
+        ok = wasm_code_slots:publish(Token),
+        ?assertMatch({{ok, [10]}, 0}, counting_entries(I, ~"f", [3], #{})),
+        ?assertEqual(undefined, wasm_instance:code_slot(I)),
+        {ok, [11]} = wasm:call(I, ~"f", [4]),
+        ok = wasm_jit:await(I, 30000),
+        ?assertMatch({{ok, [12]}, 1}, counting_entries(I, ~"f", [5], #{})),
+        ok = wasm:destroy(I)
+    after
+        ok = application:unset_env(wasm, compile_retry_seconds),
+        wasm_test_slots:reset()
+    end.
+
+%% Code of another module, which refuses this one's callers as generated code
+%% built for another stamp does.
+load_elsewhere(Mod) ->
+    Any = [{var, 1, '_'} || _ <- lists:seq(1, 6)],
+    Forms = [{attribute, 1, module, Mod},
+             {attribute, 1, export, [{invoke, 6}]},
+             {function, 1, invoke, 6,
+              [{clause, 1, Any, [],
+                [{tuple, 1, [{atom, 1, error}, {atom, 1, stale}]}]}]}],
+    {ok, Mod, Bin} = compile:forms(Forms, [binary, return_errors]),
+    _ = code:purge(Mod),
+    {module, Mod} = code:load_binary(Mod, "elsewhere", Bin),
+    ok.
+
+%% More functions than are lowered when the module is made, so it is never
+%% small enough for the small slots.
+many_functions_wat() ->
+    Filler = [io_lib:format("(func (result i32) i32.const ~b)~n", [N])
+              || N <- lists:seq(1, 300)],
+    iolist_to_binary(
+      ["(module (func (export \"f\") (param i32) (result i32)
+          local.get 0 i32.const 1 i32.add)\n", Filler, ")"]).
 
 %% One wasm module compiled into several generated ones. Each holds some of the
 %% functions and names the next as a literal, so a call for an index this one
@@ -1843,7 +1935,7 @@ build(Wat) ->
 %% assembled rather than parsed.
 hashed(N) ->
     Body = <<16#20, 0,                       % local.get 0
-             16#41, (N):8/signed,            % i32.const N
+             16#41, (wasm_asm:sleb(N))/binary, % i32.const N
              16#6A,                          % i32.add
              16#0B>>,                        % end
     Bin = wasm_asm:module(
@@ -1890,6 +1982,12 @@ in_compiler(P) ->
 
 free_slots() ->
     length([N || {N, _G, free, _} <- ets:tab2list(wasm_code_slots)]).
+
+%% Free, or holding code no instance leases: either can be given to a module
+%% that needs a slot.
+reusable_slots() ->
+    length([N || {N, _G, St, L} <- ets:tab2list(wasm_code_slots),
+                 St =:= free orelse map_size(L) =:= 0]).
 
 loading_slots() ->
     length([N || {N, _G, St, _} <- ets:tab2list(wasm_code_slots),

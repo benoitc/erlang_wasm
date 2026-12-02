@@ -5,8 +5,10 @@ WebAssembly binary format decoder.
 This is the layer that meets your input first, so read it when you are asking
 what a malformed module can do. It walks the input with sub-binary matching
 throughout, and copies out only what the decoded module keeps as bytes: names,
-data segments and the custom sections it retains. Those are copied so that the
-module owns them; a sub-binary would pin the whole input for the module's life.
+data segments, the custom sections it retains and, for a module of more than
+256 functions, the code section, whose bodies it keeps as bytes. Those are
+copied so that the module owns them; a sub-binary would pin the whole input for
+the module's life.
 
 Two invariants matter more than speed here, because this is the layer that
 faces hostile input directly:

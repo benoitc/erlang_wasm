@@ -90,9 +90,10 @@ Why once, and not per request:
 - The cache keeps modules in `persistent_term`. Reading is fast, but each
   change makes the BEAM scan every process. So the node accepts at most 50
   new modules a second (`max_module_loads_per_second`), and holds at most 256
-  modules and 2 GiB. Past these, a load returns an error. The 2 GiB counts
-  each module as it is stored; function bodies that processes share, below,
-  come on top of it.
+  modules and 2 GiB, and at most half the literal area: 512 MiB unless you
+  start the node with `+MIscs`. Past these, a load returns an error. The
+  bytes count each module as it is stored; function bodies that processes
+  share, below, come on top of them.
 - A request path that loads and unloads a module decodes it every time, and
   past 50 requests a second it fails with `load_rate_exceeded`.
 - Loading bytes that are already in the cache is cheap and is not counted

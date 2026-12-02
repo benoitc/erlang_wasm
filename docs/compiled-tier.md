@@ -19,7 +19,7 @@ you decide.
 | **hot** | a module that has been called often enough to be worth compiling: 32 calls by default. |
 | **hot set** | the functions a module actually ran. Only these are compiled. |
 | **unit** | one generated BEAM module holding the compiled functions of one guest module. |
-| **slot** | a place for one unit. A node has **16**. |
+| **slot** | a place for one unit. A node has **256**: 16 that take any unit and 240 that take only a small one. |
 | **code cache** | a directory where compiled units are saved, so a restart can reuse them instead of compiling again. |
 | **word** | the Erlang VM's unit of process memory: 8 bytes on a 64-bit system. |
 
@@ -49,10 +49,11 @@ ok = wasm_jit:await(I, 60000).
 
 ### A module that another instance calls
 
-A function of this instance that another instance reaches through a table,
-such as a block a guest's own JIT made and put in the guest's table, runs
-this instance's compiled code too. Those calls count toward `compile_after` as
-direct calls do, so a module that nothing calls directly still compiles. This
+A function of this instance that another instance reaches through a table
+or a function reference, such as a block a guest's own JIT made and put in
+the guest's table, runs this instance's compiled code too. Those calls count
+toward `compile_after` as direct calls do, so a module that nothing calls
+directly still compiles. This
 counting applies to a module that defines 256 functions or fewer; a larger one
 is compiled only from its own direct calls, because it compiles what ran and a
 call from outside sees only part of that.
@@ -67,8 +68,8 @@ background, and calls run interpreted until it lands:
 ```
 
 A call from another instance runs interpreted when it is metered (`fuel`), and
-when this instance's `max_depth` is not the caller's: give both instances the
-same limit.
+when this instance's `max_depth` is not the one the outermost call runs with:
+give both instances the same limit.
 
 To see what happened on the node:
 
@@ -81,7 +82,7 @@ wasm_jit:counts().
 - `compiled`: functions compiled, and `cached`: compiles answered from the
   code cache on disk.
 - `entered`: calls that ran compiled code from outside it: an outermost call,
-  or a call from another instance through a table.
+  or a call from another instance through a table or a function reference.
 - `reentered`: calls from an interpreted function into a compiled one. A
   partly compiled module enters compiled code at each such call, not only at
   the outermost one.
@@ -446,8 +447,10 @@ an instance's module is loaded in, call `wasm_jit:shards(Instance)`.
 **Every refusal falls back to interpreting**, and none of them is an error.
 The runtime interprets when a function uses an unsupported instruction, when
 every slot it may take is in use, when another process is already compiling
-the same module, when the call has a fuel limit, when the compile fails, or
-when the compiler goes over its memory ceiling.
+the same module, when the call has a fuel limit, when the compile fails, when
+the compiler goes over its memory ceiling, or when the module was never
+validated: a module record built without `wasm:compile/1` or `wasm:load/1`
+always runs interpreted.
 
 **A call with a fuel limit is always interpreted.** Fuel is counted at every
 loop, and counting it inside compiled code would cost what compiling saved.
@@ -473,8 +476,9 @@ A node has **256 slots** in two pools, and each loaded unit takes one:
   of loaded code. A small unit fills these first and takes a general slot only
   when they are full. A guest that makes many small modules, such as a guest
   JIT's blocks, keeps them compiled without taking the large modules' slots.
-  Together the small slots hold at most about 270 MB of code; a guest JIT's
-  block is about 0.25 MB.
+  Together the small slots hold about 270 MB of code at most, an estimate:
+  240 times the largest loaded code measured for a unit at that bound. A
+  guest JIT's block is about 0.25 MB.
 - **Any number of instances** can use that code: all instances of one module
   share its unit and its slot.
 - A module that finds no slot is **not refused for good**: it runs

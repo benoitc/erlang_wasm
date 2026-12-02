@@ -39,7 +39,7 @@ module cache and the page budget read theirs when the application starts.
 | `max_module_bytes` | 64 MiB | the size of one module's input, checked before it is decoded | [Security](security.md#what-limits-bound) |
 | `max_module_loads_per_second` | 50 | new modules the module cache decodes in one second. Past it: `{error, {load_rate_exceeded, 50}}` | [Design principles](design-principles.md#modules-are-loaded-once) |
 | `max_resident_modules` | 256 | modules the cache holds at once, counting those being decoded. Past it: `{error, {too_many_modules, 256}}` | [Design principles](design-principles.md#modules-are-loaded-once) |
-| `max_resident_module_bytes` | 2 GiB | the memory the cached modules hold together, as stored; function bodies that processes share come on top. Never more than half the node's literal area, 1 GiB unless you start the node with `+MIscs <MB>`. Past it: `{error, {module_cache_full, Bytes}}` | [Security](security.md#what-limits-bound) |
+| `max_resident_module_bytes` | 2 GiB, and at most half the literal area: 512 MiB unless you start the node with `+MIscs` | the memory the cached modules hold together, as stored; function bodies that processes share come on top. Never more than half the node's literal area, which is 1 GiB unless you start the node with `+MIscs <MB>`. Past it: `{error, {module_cache_full, Bytes}}` | [Security](security.md#what-limits-bound) |
 
 ### Files and WASI
 
@@ -177,7 +177,7 @@ adds its own output limits; see
 | --- | ---: | --- | --- |
 | `profile` | none | `plugin` or `script`: sets the compile options below for that kind of workload. An option you set yourself wins | [The compiled tier](compiled-tier.md#choose-a-profile-instead-of-setting-each-option) |
 | `compile` | `false` | `true` turns on the compiled tier for this instance | [The compiled tier](compiled-tier.md#turn-it-on) |
-| `compile_after` | 32 | how many calls of the module before its hot functions compile, calls from another instance included; `0` compiles a module of 256 functions or fewer when it is instantiated | [The compiled tier](compiled-tier.md#turn-it-on) |
+| `compile_after` | 32 | how many calls of the module before its hot functions compile, calls from another instance included for a module of 256 functions or fewer; `0` compiles a module of 256 functions or fewer when it is instantiated | [The compiled tier](compiled-tier.md#turn-it-on) |
 | `compile_quality` | `full` | `baseline` compiles about twice as fast and ran about 14% slower before 0.16.0, which made `full` faster still | [The compiled tier](compiled-tier.md#short-notes) |
 | `link` | none | an instance to share a garbage-collected object store with | `wasm:instantiate/3` |
 | `snapshotable` | `false` | `true` makes the instance capturable with `wasm:snapshot/1` | [Snapshots](snapshots.md#capture-one) |

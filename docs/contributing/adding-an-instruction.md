@@ -148,5 +148,12 @@ io:format("~s~n", [wasm_jit:dump(I)]).
   `wasm_core_SUITE:every_supported_operation_reaches_an_implementation`.
 - If the instruction touches memory, `wasm_exec:load_spec/1` and `store_spec/1`
   are read by `wasm_core` at generation time. Change the spec, not both paths.
+- A module of more than 256 functions keeps its bodies as bytes and lowers
+  each one from them on its first call, in `wasm_instance`'s private
+  `code/4`. An ordinary instruction gets there through
+  `wasm_decode_code:next/1`, which falls back to the decoder you changed. One
+  that holds a body, as `block`, `loop`, `if` and `try_table` do, needs a
+  clause in `next/1` and in `code/4` as well.
+  `wasm_body_SUITE` checks that a body answers the same in both forms.
 - If you find yourself adding a module, read [architecture](../architecture.md)
   first and decide its level.

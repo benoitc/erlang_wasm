@@ -134,7 +134,7 @@ sandbox as a call inside a worker.
 | node page budget | linear memory and object stores across every instance; for a restored memory, its page table and the pages it has written |
 | `max_rec_groups` | distinct recursive type groups stored for the whole node |
 | `max_module_bytes` | the size of one module's input, binary or text, checked before it is decoded or hashed; 64 MiB by default |
-| `max_resident_module_bytes` | the memory the module cache holds across all its modules, as measured when each is stored; 2 GiB by default |
+| `max_resident_module_bytes` | the memory the module cache holds across all its modules, as measured when each is stored; 2 GiB by default, and at most half the literal area: 512 MiB unless you start the node with `+MIscs` |
 
 `max_memory_pages` counts an imported memory, because a module that imports a
 memory can use every page of it. A memory is counted once, even if several

@@ -169,6 +169,9 @@ it applies to the whole node. Most new settings should be something else.
    files again.
 3. Gate cold compile time and generated code size as well as speed. A change
    that sped up calls once quadrupled compile time because no gate looked.
+   `bench/paths/blockcompile.erl` times a small module's compile by stage,
+   and `bench/paths/ssaprofile.erl` a large guest's hot set; a change to how
+   a call into another instance is compiled goes through `crossbench.erl`.
 4. Run `realbench` on QuickJS, five interleaved pairs, both orderings.
 
 ## Change the interpreter's dispatch path

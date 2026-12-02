@@ -38,7 +38,7 @@ Instantiation is only the first part. The banners are the map:
 | finding an export by name | `export_kind/2`, in `%%% exports` |
 | a body lowered on first call, kept per process, shared | `body_of/2`, in `%%% lowering` |
 | letting a body go once its function runs compiled | `drop_compiled/2`, in `%%% lowering` |
-| turning one body into IR | `ir/2`, in `%%% IR` |
+| turning one body into IR | `ir/2`, in `%%% IR`; a body held as bytes, `{code, Bytes}`, is lowered straight from them by `code/4` |
 | the compiler's IR, and the compiled-code slot | `compiler_ir/2`, `code_slot/1`, in `%%% compiled code` |
 | a module seen as a compile sees it, with no instance | `compile_view/1`, in `%%% funcs` |
 | what is erased when an instance goes | `unshared_ir/1`, `forget_ir/1`, in `%%% instance by name` |
@@ -399,7 +399,7 @@ build_funcs(#module{imports = Imports, funcs = Funcs} = M, Ctx, Provided,
 %% imports, not the imports an embedder actually supplied. So nothing in the
 %% resulting `#fn{}' can differ between two instances of one module, and
 %% rebuilding it per instantiation was lowering every body again. For a module
-%% below `?LAZY_THRESHOLD' that is the bulk of what instantiation does.
+%% at or below `?LAZY_THRESHOLD' that is the bulk of what instantiation does.
 %%
 %% One entry, compared with `=:=' against the last module seen, which is the
 %% same cache `wasm_validate:cached_context/1' keeps and for the same reason:

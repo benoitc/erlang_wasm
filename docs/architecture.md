@@ -201,7 +201,7 @@ copies and what a restore writes back.
 Cycles are allowed here. What is not allowed is a fifth cycle that appears
 without anyone noticing. You cannot see a cycle by reading one module.
 Everything else about `wasm_memory` you learn inside `wasm_memory`, but a
-cycle you only find by reading all hundred and two.
+cycle you only find by reading every module.
 
 It is easy to add one by mistake. One call from `wasm_error`, at level 0, up
 into `wasm` would merge fourteen modules into one cycle, and only the test
@@ -276,7 +276,9 @@ change lowering, the module cache, or how processes share an instance.
   bytes alone (`#func{}` in `wasm.hrl`), not as instruction terms about
   thirty times that size. The first call lowers the body straight from its
   bytes, in one pass, in `wasm_instance`: each instruction becomes its
-  lowered form as it is read, so the decoded body is never built.
+  lowered form as it is read, so the decoded body is never built. Unfused
+  (`fuse => false`) and for the compiler, it is decoded first and lowered as
+  any other body.
   `wasm_body_SUITE` checks both forms answer the same.
 - Several processes can call one instance, as a kernel's tasks or a
   component's threads do. If the module came from `wasm:load/1`, then once a

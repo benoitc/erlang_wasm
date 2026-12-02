@@ -16,6 +16,7 @@ of this page that covers it.
 | `allocwords` | heap words one process allocated, and its collection time, from its own collection trace; a library for other arms | "Where a compile's memory is spent, and what a ceiling would cost" |
 | `barrier_adapter` | test adapter: holds a request after its last guest call so `densitybench workers` can sample live instances | "Comparing memory representations" |
 | `benchlib` | shared helpers every arm needs, such as running work in a fresh process | "Comparing memory representations" |
+| `blockcompile` | where the compile of one small module, such as a guest JIT's block, goes, stage by stage | none |
 | `callcost` | what a call costs the interpreter, and what it would cost a compiled function | "What a call costs, and what it would cost a compiled function" |
 | `capturebench` | what capturing an image costs: `wasm:snapshot/2` alone and a whole worker start | none |
 | `checkbench` | one component call, for a record, one string, many strings and a host import: what checking arguments and host results adds | none |
@@ -24,18 +25,21 @@ of this page that covers it.
 | `compilephases` | what `wasm:compile/1` costs on a real guest, in total, per phase from inside the same call, and at its peak heap | "What decoding and validating cost" |
 | `corespike` | feasibility spike: one function compiled to Core Erlang and run | "Compiling one function instead of interpreting it" |
 | `coverage` | what share of a real module the compiled tier takes, and what refuses the rest; a diagnostic | "What the generator actually refuses today" |
+| `crossbench` | what a call into another instance through a table costs, with either side interpreted or compiled | none |
 | `densitybench` | what a live instance costs the node, and how many fit under a page budget | "Restores, density and footprint" |
 | `encodebench` | what `wasm:encode/1` costs on a real guest, next to what decoding the same bytes costs | "What encoding costs" |
 | `floor` | the benchmark loop written in Erlang against the interpreter: the floor no interpreter beats | none |
 | `fusecount` | which fusion rules fire and how many dispatches they remove; a diagnostic | "Which fusion rules actually fire" |
 | `fuseoff` | one module's loop timed with `fuse => false` and `fuse => true` | none |
 | `gap` | compiled wasm against the same algorithm written in Erlang, per kernel | "How far compiled code is from plain Erlang" |
+| `gapref` | the plain-Erlang reference kernels `gap` compares against, and the check that compiled code ran; a library for other arms | "How far compiled code is from plain Erlang" |
 | `guestarm` | one start-up of a real language runtime, priced on the process that runs it | none |
 | `guestprof` | where a real guest's compiled run spends its time, and what memory it touches | "Where a real guest's time goes" |
 | `instbench` | what a fresh `wasm:instantiate/3` costs, for each way a module reaches it | "Memory kernels and instantiation" |
 | `listbench` | a `list<u32>` round trip through a component, and the memory calls it makes | "What passing a list to a component costs" |
 | `lowbench` | a request's wall time on a real guest, and what its first request costs | none |
 | `matrix` | the instrument for repeated runs: wall, CPU, reductions, collections and msacc per run; a diagnostic | "The measurement protocol, and why it is not optional" |
+| `modulesize` | what a module costs to hold, to cache, to instantiate and to call first | none |
 | `optbshare` | what K held instances cost the node and the OS, per instance, including memory outside the BEAM's allocators | "Restores, density and footprint" |
 | `pagedbench` | the `storebench` and `gap sieve` memory kernels over a plain and a restored memory | "Memory kernels and instantiation" |
 | `pathbench` | the path arms: decode, validate, instantiate, call, memory, WASI and more, one at a time | "Run an arm" |

@@ -8,6 +8,11 @@ nesting is lossless, and it lets `wasm_instance`'s IR lowering build
 continuation lists without a separate label-resolution pass. A flat stream
 would have to be re-scanned to pair every `block` with its `end` anyway.
 
+There is one flat reader, `next/1`, for one caller: lowering a body kept as
+bytes (`wasm_instance`, on a function's first call) reads one instruction at
+a time and pairs each block with its end as it goes, so the nested body is
+never built. An instruction that holds a body has to be answered by both.
+
 The opcode dispatch is a dense integer match, which the BEAM compiler turns
 into a jump table. Writing one clause per opcode is verbose but it is the
 shape the compiler optimises best, and it keeps each opcode's immediate

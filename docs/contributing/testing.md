@@ -107,6 +107,7 @@ need something a fresh clone does not have:
 | `wasm_core_SUITE`, `wasm_annotate_SUITE`, `wasm_examples_SUITE` | `qjs.wasm` for some cases | those cases skip |
 | `wasm_module_cache_SUITE` | `qjs.wasm` for one case | that case **fails** |
 | `wasm_worker_lang_SUITE` | `qjs.wasm`, then `qjs_reactor.wasm` and `lua_reactor.wasm` for their groups | skips, or the group skips |
+| `wasm_body_SUITE` | `lua_reactor.wasm` for its real-guest case | that case skips |
 | `wasm_worker_lang_SUITE`, the `python_*` groups | `python.wasm` or `py_reactor.wasm`; not in `all/0`, so run them with `--group` | not run |
 | `wasm_wasi2_p2_SUITE`, `wasm_wasi2_serve_SUITE`, `wasm_wasi2_http_limits_SUITE`, `wasm_wasi3_p3_SUITE`, `wasm_wasi2_nn_wasmtime_SUITE`, `wasm_wasi2_config_SUITE` | wasmtime's programs | skips; fails with `WASM_REQUIRE_WASMTIME_FIXTURES` set |
 | `wasm_go_SUITE` | `test/fixtures/go/calculator.component.wasm`, which `scripts/build-go-fixture.sh` builds with Go | skips; fails with `WASM_REQUIRE_GO_FIXTURE` set |

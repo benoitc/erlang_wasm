@@ -1366,3 +1366,54 @@ and nothing has to be written back. **What would reopen it**: a guest whose
 time goes to reading such a global rather than writing it, if a compiled
 `atomics:get/2` costs it more than the tuple read it replaced (`PERF.md`,
 the R1 rows).
+
+## A side table of stack heights beside a body kept as bytes
+
+**A large module's body kept as its bytes together with the validator's
+stack heights, a byte or more per instruction.** Dropped from #210 on its
+first run. The table was 43% to 51% of the code and nothing read it:
+lowering strips the heights. With it, the gate on what a module holds failed
+for lua (3.15 times its code), CPython (4.04) and the kernel (3.59). A body's
+heights are had by validating that body again, with
+`wasm_validate_code:function/3`. `PERF.md`, "Function bodies kept as bytes",
+has the run.
+**What would reopen it**: a reader of the heights on a hot path, which there
+is none of.
+
+## Other ways to lower a body from its bytes
+
+**Reading each instruction through a decoder step that hands the rest of the
+binary back, and folding over the bytes in the decoder with each instruction
+handed to the lowering as a term.** Both dropped from #210: a function's first
+call cost about twice what it costs on main (the first, 1.80 to 1.99 times;
+the second, 1.77 to 2.06, failing its gate). On main the decoded
+instructions are literals of the module cache, so lowering them builds
+little a collection must copy; both ways built a term per instruction first.
+Kept instead: `wasm_instance`'s `code/4` matches the bytes itself and turns each
+instruction into its lowered form as it reads it, asking
+`wasm_decode_code:next/1` only for what it does not match, and a first call
+costs about a fifth less than on main. `PERF.md`, "Function bodies kept as
+bytes". **What would reopen it**: nothing; the kept way builds less.
+
+## A lifted continuation's outside values before its arguments
+
+**The values a continuation reads from outside handed to it ahead of its own
+arguments**, when the generator lifts continuations itself (#209). The
+compiled fixture's run time failed its gate in one ordering, 1.066 / 1.000.
+The OTP compiler, lifting them before, had appended those values after the
+arguments, and the generator now does the same, which passed (1.003 /
+1.004). `PERF.md`, "Continuations lifted by the generator". **What would
+reopen it**: nothing; the order costs nothing to keep.
+
+## A loop's changing values in one tuple per iteration
+
+**Besides the tuple of values a loop reads from outside it, a second tuple of
+the values it starts each iteration with, built at each iteration for a loop
+whose inner continuations need 16 or more of them.** Dropped from #212: it
+made SQLite slower (1.019 / 1.016) for no more on QuickJS than the outside
+values alone gave (0.905 / 0.901 against 0.912 / 0.893). An iteration builds
+the tuple and reads its values back with `element/2`, which costs more than
+passing them. Taking each value out once on entry did not save it (1.006 /
+1.017). `PERF.md`, "A loop's outside values in one tuple". **What would
+reopen it**: a way to keep a loop's changing values in registers across the
+`atomics` calls that clobber them.

@@ -41,7 +41,7 @@ does. Here is what each one decides:
 | --- | --- | --- |
 | `wasm_jit` | when a module gets compiled and how a call reaches the result. Policy only. It is not a JIT in the usual sense: it compiles the whole hot set in the background, not one function while it runs. | `entry/3`, `after_call/2`, then `compile/4` |
 | `wasm_core` | what Core Erlang a function lowers to, which functions it will take at all, and the process the OTP compiler runs in. "Core" means Core Erlang: this module is the code generator, not the core of the runtime and not a Component Model core module. | `can_compile/2`, `forms/5`, `module/10` |
-| `wasm_code_slots` | which of sixteen module names the result may load into, who still uses each one, and when that name may be reused. It also keeps the tier's tables: call counts, diagnostics, the compile budget. | its module doc, then `claim_loading/3` |
+| `wasm_code_slots` | which of 256 module names, in a general pool of 16 and a pool of 240 for small units, the result may load into, who still uses each one, and when that name may be reused. It also keeps the tier's tables: call counts, diagnostics, the compile budget. | its module doc, then `claim_loading/3` |
 | `wasm_code_cache` | whether an artifact already exists on disk, and whether a directory is safe to keep artifacts in. | `key/6`, `lookup/1` |
 | `wasm_jit_sup` | the processes that compile, so none of them is invisible. | its module doc |
 
@@ -587,7 +587,7 @@ limit, a timeout); it never selects how code is generated.
 artifact saved under the old key is then a miss, so no ABI bump is needed for
 that alone.
 
-**A new module name.** Do not. The sixteen slot names in `wasm_code_slots`
+**A new module name.** Do not. The 256 slot names in `wasm_code_slots`
 and the name pools in `wasm_core` are literals so that the set of atoms the
 tier can make is fixed. `wasm_core_SUITE` and `wasm_prop_SUITE` fail if it
 moves.

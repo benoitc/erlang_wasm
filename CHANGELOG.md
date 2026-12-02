@@ -4,6 +4,14 @@
 
 ### Changes
 
+- **Faster: a guest that makes many small modules keeps them compiled.** At
+  most 16 modules could have compiled code at once, and each new one took the
+  slot of one nobody was running at that moment, which then ran interpreted
+  for good. Small modules, compiled whole and of modest size like a guest
+  JIT's blocks, now have 240 slots of their own; a free slot is used before
+  any module's code is replaced; and a module whose code was replaced compiles
+  again. At most 16 compiles still run at once, and the code the small slots
+  can hold together stays under about 270 MB.
 - **Faster: a call into another instance runs its compiled code.** A
   function reached through a table from another instance, such as a block a
   guest's own JIT made and placed in the guest's table, always ran

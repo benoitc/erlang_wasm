@@ -195,10 +195,15 @@ moved, because even with all three a refusal still interprets.
 %% handed, and that call is 99.3% of the cost, so several of them run at once
 %% where one cannot.
 %%
-%% A split is not free -- it takes a slot per unit out of a pool of sixteen the
-%% whole node shares, and a call between units is a crossing rather than a call
-%% -- so it happens only when one unit will not fit. See `shard_count/2`.
+%% A split is not free -- it takes a slot per unit out of the sixteen general
+%% ones the whole node shares, and a call between units is a crossing rather
+%% than a call -- so it happens only when one unit will not fit. See
+%% `shard_count/2`.
 -define(MAX_SHARDS, 4).
+
+%% The most lowered code, in heap words, a module may have and still load into
+%% one of the small slots. See `class/1`.
+-define(SMALL_WORDS, 40000).
 
 %% How much work the runtime will accept in one request, which is a different
 %% question from how many names a unit may draw. It was `?MAX_SHARDS *
@@ -397,7 +402,7 @@ maybe_adopt(Inst, Limits, Entry) ->
     %%
     %% Reading first also keeps `claim_loading/3', a manager round trip, off the
     %% path while a compile is still running: a module that is `loading' costs
-    %% one `ets:select' over sixteen rows per call and nothing more.
+    %% two `ets:lookup's per call and nothing more.
     case wasm_code_slots:resident_module(key(Inst)) of
         {ok, _Mod} ->
             case compile(Inst, Limits, [], adopt) of
@@ -534,6 +539,28 @@ whole(#inst{funcs = Fs}) ->
                      (_) -> false
                   end, tuple_to_list(Fs)).
 
+%% Which slots a module's code may load into. `small` for a module compiled
+%% whole whose lowered code is at most `?SMALL_WORDS' heap words, which may also
+%% take the small slots; `any` for everything else, which takes only the
+%% general ones. The bound keeps what the small slots can hold together bounded
+%% without a setting: on the 174 blocks kwemu made in three workloads, 150 fall
+%% under it, the largest of those loads as 1.1 MB of code and the median as
+%% 0.24 MB, so the 240 small slots hold at most about 270 MB
+%% (`test/audit/PERF.md`, "Slots for a guest JIT's blocks").
+class(#inst{funcs = Fs}) -> class(tuple_to_list(Fs), 0).
+
+class(_Fs, Words) when Words > ?SMALL_WORDS -> any;
+class([], _Words) -> small;
+class([#fn{body = {lazy, _}} | _], _Words) -> any;
+class([#fn{body = Body} | Fs], Words) -> class(Fs, Words + ir_words(Body));
+class([_ | Fs], Words) -> class(Fs, Words).
+
+%% The slot this instance remembers holds another module's code now: its own
+%% was idle when a compile needed a slot. Forgotten, so that the next call
+%% adopts the code again if another instance has it compiled, or counts toward
+%% compiling it again, rather than interpreting every call from now on.
+lost(Inst, Slot) -> wasm_instance:clear_code_slot(Inst, Slot).
+
 %% An ask from a crossing or from `instantiated/1`, which is not given back.
 %%
 %% `ask/2`'s compile gives its ask back when it found no slot or nothing to do,
@@ -565,10 +592,11 @@ cross_into(FInst, Slot, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
             {Ref, SIdx} = wasm_code_slots:lease_ref(Mod),
             case wasm_code_slots:lease_at(Ref, SIdx) of
                 stale ->
+                    lost(FInst, Slot),
                     Interp(FInst, FMut, F, Args, Opts);
                 ok ->
                     try cross_invoke(Mod, Hash, FInst, FMut, F, Args, Opts,
-                                     Depth, Interp)
+                                     Depth, Interp, Slot)
                     after
                         wasm_code_slots:release_at(Ref, SIdx)
                     end
@@ -576,10 +604,11 @@ cross_into(FInst, Slot, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
         _ ->
             case wasm_code_slots:lease_call(Mod, key(FInst)) of
                 stale ->
+                    lost(FInst, Slot),
                     Interp(FInst, FMut, F, Args, Opts);
                 {ok, Gen} ->
                     try cross_invoke(Mod, stamp(FInst, Gen), FInst, FMut, F,
-                                     Args, Opts, Depth, Interp)
+                                     Args, Opts, Depth, Interp, Slot)
                     after
                         wasm_code_slots:release_call(Mod)
                     end
@@ -588,11 +617,12 @@ cross_into(FInst, Slot, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
 
 %% What `hashed_entry` and `generational_entry` do with an outermost call, at
 %% the crossing's depth rather than zero.
-cross_invoke(Mod, Stamp, FInst, FMut, F, Args, Opts, Depth, Interp) ->
+cross_invoke(Mod, Stamp, FInst, FMut, F, Args, Opts, Depth, Interp, Slot) ->
     try Mod:invoke(FInst, FMut, F, Args, Depth, Stamp) of
         {error, not_compiled} ->
             Interp(FInst, FMut, F, Args, Opts#{code_module => {Mod, Stamp}});
         {error, stale} ->
+            lost(FInst, Slot),
             Interp(FInst, FMut, F, Args, Opts);
         Result ->
             counters:add(hot(), ?HOT_ENTERED, 1),
@@ -701,12 +731,13 @@ compiled(Inst, Slot, Entry) ->
 hashed_entry(Mod, Ref, SIdx, Stamp, Entry, Hot) ->
     fun(I, Mut, Idx, Args, L) ->
         case wasm_code_slots:lease_at(Ref, SIdx) of
-            stale -> Entry(I, Mut, Idx, Args, L);
+            stale -> lost(I, SIdx), Entry(I, Mut, Idx, Args, L);
             ok ->
                 try Mod:invoke(I, Mut, Idx, Args, 0, Stamp) of
                     {error, not_compiled} ->
                         Entry(I, Mut, Idx, Args, L#{code_module => {Mod, Stamp}});
-                    {error, stale} -> Entry(I, Mut, Idx, Args, L);
+                    {error, stale} ->
+                        lost(I, SIdx), Entry(I, Mut, Idx, Args, L);
                     Result -> counters:add(Hot, ?HOT_ENTERED, 1), Result
                 catch
                     Class:Reason:St ->
@@ -720,9 +751,10 @@ hashed_entry(Mod, Ref, SIdx, Stamp, Entry, Hot) ->
 
 generational_entry(Inst, Mod, Entry, Hot) ->
     Key = key(Inst),
+    Slot = wasm_instance:code_slot(Inst),
     fun(I, Mut, Idx, Args, L) ->
         case wasm_code_slots:lease_call(Mod, Key) of
-            stale -> Entry(I, Mut, Idx, Args, L);
+            stale -> lost(I, Slot), Entry(I, Mut, Idx, Args, L);
             {ok, Gen} ->
                 %% Zero: this is the outermost invocation. The interpreter
                 %% re-enters at its own depth, which is why generated code takes
@@ -739,7 +771,8 @@ generational_entry(Inst, Mod, Entry, Hot) ->
                         Entry(I, Mut, Idx, Args, L#{code_module => {Mod, Stamp}});
                     %% The slot was refilled between reading it and calling.
                     %% Rare, and interpreting is the answer.
-                    {error, stale} -> Entry(I, Mut, Idx, Args, L);
+                    {error, stale} ->
+                        lost(I, Slot), Entry(I, Mut, Idx, Args, L);
                     Result -> counters:add(Hot, ?HOT_ENTERED, 1), Result
                 catch
                     %% A trap is an entry. The generated function ran and did
@@ -817,8 +850,9 @@ retry(Inst, Deadline) ->
 %% a caller returns long before the compile finishes and would take the
 %% reservation with it.
 %%
-%% Nothing bounds the number of compilers except the sixteen slots, which is
-%% the bound that matters: the seventeenth gets `no_slot` and interprets.
+%% `wasm_code_slots:compilers/0` bounds the number of compilers, and the slots
+%% bound what they can fill: a compile that finds none gets `no_slot` and the
+%% module interprets.
 ask(Inst, Limits) ->
     case maps:get(compile_sync, Limits, false) of
         %% Synchronous compilation, for callers that would rather wait than
@@ -945,16 +979,16 @@ spawn_compile(Inst, Limits, Hold) ->
 
 %%% -------------------------------------------------- the compiler process ---
 
-%% One more compiler, unless there are already as many as there are slots.
+%% One more compiler, unless `wasm_code_slots:compilers/0` are already running.
 %%
-%% A soft bound, and deliberately: the hard one is the slots themselves, and a
-%% compiler that cannot claim one gives up immediately. This exists so that the
-%% seventeenth does not copy a 35 MB instance to find that out. Racy against
-%% another caller starting one at the same moment, which costs one extra
-%% compiler and nothing else.
+%% A soft bound, and deliberately: a compiler that cannot claim a slot gives up
+%% immediately, and this exists so that the seventeenth does not copy a 35 MB
+%% instance to find that out, or to fill one more of the small slots while
+%% sixteen others are being filled. Racy against another caller starting one at
+%% the same moment, which costs one extra compiler and nothing else.
 start_compiler() ->
     Running = proplists:get_value(workers, supervisor:count_children(wasm_jit_sup)),
-    case Running < length(wasm_code_slots:slots()) of
+    case Running < wasm_code_slots:compilers() of
         false -> {error, busy};
         true -> supervisor:start_child(wasm_jit_sup, [])
     end.
@@ -1008,7 +1042,8 @@ compiler_loop() ->
 %% now sees is one nobody expected.
 compile(Inst, Limits, Executed, Mode) ->
     Key = key(Inst),
-    case wasm_code_slots:claim_loading(Key, {instance, Inst#inst.id}, self()) of
+    case wasm_code_slots:claim_loading(Key, {instance, Inst#inst.id}, self(),
+                                       class(Inst)) of
         {resident, Mod} ->
             %% The rest of the chain as well. Shard one is what `code_slot`
             %% names and what a call leases, but shard one *calls* the others,
@@ -1360,12 +1395,12 @@ compile_limits() ->
 %% Two exceptions are folded in rather than left for a reader to discover. The
 %% `?MAX_SHARDS` floor is the `Spent =:= 0` escape, which admits one request
 %% whatever its size on an idle node, and a request is up to four workers. The
-%% slot count is the ceiling on all of it, and comes from
-%% `wasm_code_slots:slots/0` rather than a second copy of the number.
-concurrency(0, _Ceiling) -> length(wasm_code_slots:slots());
-concurrency(_Budget, 0) -> length(wasm_code_slots:slots());
+%% number of compilers is the ceiling on all of it, and comes from
+%% `wasm_code_slots:compilers/0` rather than a second copy of the number.
+concurrency(0, _Ceiling) -> wasm_code_slots:compilers();
+concurrency(_Budget, 0) -> wasm_code_slots:compilers();
 concurrency(Budget, Ceiling) ->
-    erlang:min(length(wasm_code_slots:slots()),
+    erlang:min(wasm_code_slots:compilers(),
                erlang:max(?MAX_SHARDS, Budget div Ceiling)).
 
 -doc """

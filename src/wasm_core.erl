@@ -31,7 +31,7 @@ to be an
 atom and the atom table is node-wide and never reclaimed: a name derived from a
 module's own bytes is a permanent leak with a remote attacker holding the tap.
 
-`wasm_code_slots` solves that for *module* names by writing sixteen of them out
+`wasm_code_slots` solves that for *module* names by writing 256 of them out
 longhand. Function and frame names cannot be written out longhand, because
 QuickJS has 1666 compilable functions, so they are computed instead -- once, at
 first use, from a bound that is a literal in this file. The property is the same

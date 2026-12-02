@@ -39,12 +39,12 @@ that process spawns a reaper. Neither is supervised, which this doc says
 elsewhere is a place where nothing can see, bound or stop a process, so the
 exception is worth stating.
 
-They are bounded by the sixteen slot reservations rather than by any count of
-compilers: a compiler that cannot claim a slot gives up at once, and a unit
-being built holds one. So at most sixteen units are in flight, and a sharded one
-carries four such processes rather than two, since each `pmap` worker has a
-reaper of its own. The `supervisor:count_children/1` check below is *not* the bound; it is
-soft and racy by design.
+They are bounded by `wasm_code_slots:compilers/0`, sixteen, which `wasm_jit`
+checks before it asks for a child, and a sharded unit carries four such
+processes rather than two, since each `pmap` worker has a reaper of its own.
+The check is soft and racy by design; the hard bound is the slot reservations,
+since a compiler that cannot claim a slot gives up at once and a unit being
+built holds one.
 
 And they are stoppable, which is the point of the reaper and is more than can be
 said for what they replace. `compile:forms/2` spawns its worker with
@@ -56,10 +56,10 @@ able to see it.
 ## Why the bound is not a supervisor flag
 
 An OTP supervisor has no `max_children`; that belongs to pool libraries. The
-bound is a `supervisor:count_children/1` check in `wasm_jit` before asking for a child, and
-it is a soft one, which is all that is needed: the hard bound is the sixteen
-code slots, and a compiler that cannot get one gives up at once. The check is
-there to stop a seventeenth *copying an instance* to find that out.
+bound is a `supervisor:count_children/1` check in `wasm_jit` before asking for a
+child, and it is a soft one, which is all that is needed: it is there to stop a
+seventeenth compiler *copying an instance*, and the code slots are the hard
+bound behind it.
 """.
 -behaviour(supervisor).
 

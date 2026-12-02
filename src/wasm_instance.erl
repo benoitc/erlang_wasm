@@ -61,6 +61,7 @@ restore twice. The bounds are still checked, because they trap.
 -export([root_view/1, mut_of/1, elems_of/1, release/1]).
 -export([remember/1, id/1, lookup/1, body_of/2, drop_compiled/2]).
 -export([identity/1, module_handle/1, code_slot/1, set_code_slot/2,
+         clear_code_slot/2,
          compiler_ir/2]).
 -export([ask_compile/1, release_ask/1, asking/1, executed/1]).
 -export([snapshot_hooks/1]).
@@ -688,6 +689,20 @@ one of them should take the instance lease that keeps the slot alive.
 -spec set_code_slot(#inst{}, pos_integer()) -> boolean().
 set_code_slot(#inst{version = V}, Slot) when Slot > 0 ->
     atomics:compare_exchange(V, ?IX_CODE, 0, Slot) =:= ok.
+
+-doc """
+Forget the slot, when it no longer holds this instance's code.
+
+A slot whose code nobody is running can be given to another module, and the
+instance then finds it stale. Forgetting it lets the next call adopt the code
+again or count toward a new compile, where keeping it interpreted every call
+from then on. Only `Slot` is forgotten: a slot set since by another caller
+stays.
+""".
+-spec clear_code_slot(#inst{}, pos_integer()) -> ok.
+clear_code_slot(#inst{version = V}, Slot) ->
+    _ = atomics:compare_exchange(V, ?IX_CODE, Slot, 0),
+    ok.
 
 -doc """
 Claim the right to ask for this instance's module to be compiled.

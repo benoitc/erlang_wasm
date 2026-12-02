@@ -4,6 +4,10 @@
 
 ### Changes
 
+- **Faster: compiled loops pass fewer values.** A loop's compiled code passed
+  every value it reads from outside the loop again at every step. Those values
+  now travel together, so compiled QuickJS runs about 9% faster, and SQLite
+  is unchanged. Compiled code cached by an earlier version is compiled again.
 - **Faster: a guest that makes many small modules keeps them compiled.** At
   most 16 modules could have compiled code at once, and each new one took the
   slot of one nobody was running at that moment, which then ran interpreted

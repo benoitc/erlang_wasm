@@ -1,0 +1,11 @@
+# start 3:27  up 6 days, 11:31, 4 users, load averages: 2.39 2.79 2.17
+# N0 3:27  up 6 days, 11:31, 4 users, load averages: 2.39 2.79 2.17
+N0   ab 0.998 ba 1.005   x 144.12 ms  y 144.77 ms
+# G1 3:28  up 6 days, 11:31, 4 users, load averages: 2.09 2.71 2.15
+G1   ab 0.717 ba 0.738   x 146.37 ms  y 105.18 ms
+# G2 3:28  up 6 days, 11:31, 4 users, load averages: 2.38 2.75 2.17
+G2   ab 1.066 ba 1.000   x 33.96 ms  y 34.84 ms
+# G3 3:28  up 6 days, 11:32, 4 users, load averages: 2.49 2.76 2.19
+G3   ab 0.946 ba 0.982   x 155.75 ms  y 145.05 ms
+# end 4:06  up 6 days, 12:09, 4 users, load averages: 1.32 1.91 2.10
+done

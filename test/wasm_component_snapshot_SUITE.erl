@@ -181,8 +181,17 @@ a_released_image_cannot_be_restored(_Config) ->
     Image = receive {image, Im} -> Im after 10000 -> ct:fail(no_image) end,
     Mon = monitor(process, Child),
     receive {'DOWN', Mon, process, Child, _} -> ok end,
-    ?assertMatch({error, #{kind := snapshot_invalidated}},
-                 wasm_component:restore(Image, #{}, #{})).
+    %% The image is released when the keeper hears that its owner died, which
+    %% on a loaded node can be after this process hears it. Until then a
+    %% restore still works, and whatever it made is destroyed.
+    wait_until(fun() ->
+                       case wasm_component:restore(Image, #{}, #{}) of
+                           {error, #{kind := snapshot_invalidated}} -> true;
+                           {ok, Early} ->
+                               ok = wasm_component:destroy(Early),
+                               false
+                       end
+               end).
 
 a_wrong_key_is_refused(_Config) ->
     {ok, I} = wasm_component:instantiate(fixture("statecore"), #{}, ?SNAP),

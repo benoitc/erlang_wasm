@@ -341,9 +341,11 @@ udp_connect(S, Remote, Grant) ->
 udp_disconnect(S) ->
     case wasm_component:host_get(S) of
         {ok, {udp_socket, {udp_bound, Sock, {udp, _, _}}}} ->
-            ok = wasi_sock2:disconnect(Sock),
             _ = wasm_component:host_update(S, {udp_bound, Sock, none}),
-            {ok, undefined};
+            case wasi_sock2:disconnect(Sock) of
+                ok -> {ok, undefined};
+                {error, E} -> {error, wasi_p2_sockets:sock2_errno(E)}
+            end;
         _ -> {error, ~"invalid-state"}
     end.
 

@@ -72,17 +72,30 @@ connect({_Proto, Family, S}, {Addr, Port}, Timeout) ->
     map(socket:connect(S, sockaddr(Family, Addr, Port), Timeout)).
 
 -doc """
-Dissolve a UDP socket's association with its peer: a connect to an address of
-no family, as POSIX has it. Linux fixes the source address of a socket bound
-to any address at its first connect, so a later connect to a peer that source
-cannot reach fails with `einval` until the old association is dissolved. The
-BSDs and macOS report `einval` for this call but dissolve it all the same, so
-the answer is not looked at.
+Dissolve a UDP socket's association with its peer and keep the socket bound to
+its port. POSIX dissolves it with a connect to an address of no family. The
+BSDs and macOS report `einval` for that call but dissolve it all the same, so
+the answer is not looked at. Linux also gives up the port of a socket bound to
+port 0, which leaves the socket deaf to what is sent to that port, so the port
+is bound again. That bind fails only if another socket took the port in
+between, and its error is returned.
 """.
--spec disconnect(handle()) -> ok.
-disconnect({udp, _Family, S}) ->
-    _ = socket:connect(S, #{family => unspec}),
-    ok.
+-spec disconnect(handle()) -> ok | {error, reason()}.
+disconnect({udp, _Family, S} = Handle) ->
+    case sockname(Handle) of
+        {ok, {_, Port}} ->
+            _ = socket:connect(S, #{family => unspec}),
+            rebind(Handle, Port, sockname(Handle));
+        {error, _} = Error ->
+            Error
+    end.
+
+rebind(Handle, Port, {ok, {Addr, 0}}) when Port =/= 0 ->
+    bind(Handle, {Addr, Port});
+rebind(_Handle, _Port, {ok, _}) ->
+    ok;
+rebind(_Handle, _Port, {error, _} = Error) ->
+    Error.
 
 %%% ---------------------------------------------------------------- listen ---
 

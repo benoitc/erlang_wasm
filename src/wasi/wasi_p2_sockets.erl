@@ -771,17 +771,31 @@ udp_connect(Sock, {some, Addr}, Grant) ->
             end
     end.
 
-%% Linux fixes the source address of a socket bound to any address at its
-%% first connect, and a new peer that source cannot reach answers `einval'.
-%% Other systems pick the source again. So on `einval' the old association is
-%% dissolved and the connect tried once more, as wasmtime does: dissolving
-%% first every time would give up the socket's port.
+%% A socket that has a peer is dissolved from it before it connects again, as
+%% the BSDs and macOS do on their own. Linux keeps the source address the
+%% first connect chose: a socket that first talked to the loopback address
+%% goes on sending from it, and reports it as its local address, to a peer
+%% behind another interface. It refuses that connect with `einval' only for
+%% IPv4 and a route out of the host. A connect that fails puts the old peer
+%% back, so the socket stays as the caller records it.
 udp_os_connect(Sock, Endpoint) ->
-    case wasi_sock2:connect(Sock, Endpoint, ?SOCK_TIMEOUT) of
-        {error, einval} ->
-            ok = wasi_sock2:disconnect(Sock),
-            wasi_sock2:connect(Sock, Endpoint, ?SOCK_TIMEOUT);
-        Other -> Other
+    case wasi_sock2:peername(Sock) of
+        {ok, Old} ->
+            case udp_reconnect(Sock, Endpoint) of
+                ok ->
+                    ok;
+                {error, _} = Error ->
+                    _ = wasi_sock2:connect(Sock, Old, ?SOCK_TIMEOUT),
+                    Error
+            end;
+        {error, _} ->
+            wasi_sock2:connect(Sock, Endpoint, ?SOCK_TIMEOUT)
+    end.
+
+udp_reconnect(Sock, Endpoint) ->
+    case wasi_sock2:disconnect(Sock) of
+        ok -> wasi_sock2:connect(Sock, Endpoint, ?SOCK_TIMEOUT);
+        {error, _} = Error -> Error
     end.
 
 udp_local(Self) ->

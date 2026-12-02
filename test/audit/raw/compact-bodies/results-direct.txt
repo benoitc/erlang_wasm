@@ -1,0 +1,156 @@
+# start 4:12  up 6 days, 12:15, 4 users, load averages: 2.46 2.40 2.27
+sizes lua     base    code 239157 decoded 4381872 validated 7031592 compiled 7174060
+sizes lua     change  code 239157 decoded 4668029 validated 291125 compiled 433593
+sizes qjs     base    code 912163 decoded 16032528 validated 25805168 compiled 26143576
+sizes qjs     change  code 912163 decoded 17030915 validated 1007811 compiled 1346219
+sizes python  base    code 6159647 decoded 120377128 validated 182417304 compiled 194079772
+sizes python  change  code 6159647 decoded 127398087 validated 7112543 compiled 18775011
+sizes kernel  base    code 6983962 decoded 127007168 validated 210351336 compiled 218306884
+sizes kernel  change  code 6983962 decoded 135135002 validated 8250330 compiled 16205878
+# N0 kernel 4:13  up 6 days, 12:16, 4 users, load averages: 2.48 2.41 2.28
+N0 kernel      load      ab 1.000 ba 0.995   x 1565202.0  y 1560724.5
+               load      ab base [1573018, 1544227, 1645139, 1560385, 1524638]  null [1558136, 1546712, 1561533, 1568426, 1559916]
+               load      ba base [1659908, 1556499, 1634666, 1570019, 1534086]  null [1584910, 1559365, 1562673, 1539330, 1588805]
+# section end 4:13  up 6 days, 12:17, 4 users, load averages: 2.44 2.41 2.28
+# G3 lua 4:13  up 6 days, 12:17, 4 users, load averages: 2.44 2.41 2.28
+G3 lua         load      ab 0.681 ba 0.637   x 41519.0  y 26935.5
+               load      ab base [38877, 38576, 39450, 40641, 38993]  change [27067, 26195, 26831, 26334, 26551]
+               load      ba base [43705, 42875, 42397, 44892, 42683]  change [26761, 27520, 27040, 27318, 27467]
+G3 lua         inst      ab 0.980 ba 0.958   x 3779.0  y 3660.5
+               inst      ab base [3633, 3818, 3831, 3753, 3376]  change [4168, 3730, 3586, 3560, 3679]
+               inst      ba base [3805, 3912, 3632, 3635, 3914]  change [3586, 3769, 3675, 3552, 3646]
+G3 lua         put       ab 0.026 ba 0.026   x 6412.0  y 166.0
+               put       ab base [6354, 6310, 6327, 6486, 6285]  change [171, 161, 166, 160, 167]
+               put       ba base [6516, 6522, 6450, 6485, 6374]  change [173, 157, 171, 158, 166]
+# section end 4:13  up 6 days, 12:17, 4 users, load averages: 2.40 2.41 2.28
+# G3 qjs 4:13  up 6 days, 12:17, 4 users, load averages: 2.40 2.41 2.28
+G3 qjs         load      ab 0.457 ba 0.466   x 142720.0  y 66655.5
+               load      ab base [160322, 146573, 161809, 140206, 140625]  change [67469, 68152, 66952, 66486, 66456]
+               load      ba base [150913, 140977, 142699, 142741, 140364]  change [66513, 66543, 66509, 67020, 66768]
+G3 qjs         inst      ab 0.988 ba 1.001   x 3978.5  y 3928.0
+               inst      ab base [3979, 4017, 3978, 3918, 4124]  change [4078, 3926, 3931, 4149, 3921]
+               inst      ba base [3860, 3805, 3925, 4110, 4064]  change [3838, 3927, 3797, 3988, 3929]
+G3 qjs         put       ab 0.013 ba 0.013   x 23104.5  y 305.5
+               put       ab base [23049, 22606, 23235, 23248, 22727]  change [323, 302, 284, 323, 300]
+               put       ba base [22350, 23090, 23119, 23401, 23163]  change [314, 290, 318, 309, 299]
+# section end 4:13  up 6 days, 12:17, 4 users, load averages: 2.37 2.40 2.28
+# G3 python 4:13  up 6 days, 12:17, 4 users, load averages: 2.37 2.40 2.28
+G3 python      load      ab 0.360 ba 0.362   x 1115313.5  y 403069.5
+               load      ab base [1070261, 1137705, 1113279, 1110981, 1115190]  change [399617, 400236, 399946, 425370, 403227]
+               load      ba base [1130877, 1118420, 1115437, 1116371, 1076172]  change [404441, 402912, 397568, 404792, 425315]
+G3 python      inst      ab 1.028 ba 1.013   x 24867.0  y 25601.5
+               inst      ab base [24711, 25162, 24801, 24139, 24722]  change [25405, 26274, 24082, 25118, 25639]
+               inst      ba base [25798, 24933, 26972, 24662, 25545]  change [26437, 26255, 25564, 24886, 25887]
+G3 python      put       ab 0.016 ba 0.016   x 151780.5  y 2463.0
+               put       ab base [151392, 151969, 151893, 148646, 150610]  change [2476, 2464, 2400, 2448, 2462]
+               put       ba base [148736, 151981, 152583, 153429, 151668]  change [2445, 2478, 2465, 2471, 2461]
+# section end 4:14  up 6 days, 12:17, 4 users, load averages: 2.39 2.40 2.28
+# G3 kernel 4:14  up 6 days, 12:17, 4 users, load averages: 2.39 2.40 2.28
+G3 kernel      load      ab 0.381 ba 0.378   x 1549247.0  y 588860.5
+               load      ab base [1534821, 1553688, 1564546, 1548268, 1540255]  change [589106, 589725, 592450, 647082, 585588]
+               load      ba base [1550226, 1555269, 1543710, 1552106, 1538554]  change [584810, 591042, 586748, 581136, 588615]
+G3 kernel      inst      ab 1.006 ba 0.992   x 15228.0  y 15308.0
+               inst      ab base [15210, 15246, 16027, 14238, 14379]  change [15219, 15350, 15017, 15303, 15313]
+               inst      ba base [16302, 14200, 15666, 15636, 15110]  change [15213, 15508, 15557, 16155, 14727]
+G3 kernel      put       ab 0.017 ba 0.017   x 190990.5  y 3191.0
+               put       ab base [189990, 193966, 193984, 186581, 191954]  change [3199, 3208, 3193, 3179, 3201]
+               put       ba base [192066, 190498, 191364, 190617, 187323]  change [3189, 3292, 3163, 3164, 3186]
+# section end 4:14  up 6 days, 12:17, 4 users, load averages: 2.30 2.38 2.28
+# N2 lua #1 4:14  up 6 days, 12:17, 4 users, load averages: 2.30 2.38 2.28
+N2 lua #1      total     ab 0.997 ba 1.006   x 314.5  y 317.5
+               total     ab base [318, 312, 324, 306, 312]  null [306, 311, 306, 325, 318]
+               total     ba base [316, 343, 317, 313, 311]  null [317, 319, 318, 318, 315]
+# section end 4:14  up 6 days, 12:18, 4 users, load averages: 2.27 2.37 2.28
+# G6 lua 4:14  up 6 days, 12:18, 4 users, load averages: 2.27 2.37 2.28
+G6 lua         total     ab 0.829 ba 0.840   x 316.5  y 264.0
+               total     ab base [316, 314, 317, 315, 320]  change [277, 266, 262, 261, 260]
+               total     ba base [311, 476, 320, 305, 318]  change [275, 262, 259, 267, 273]
+# section end 4:14  up 6 days, 12:18, 4 users, load averages: 2.27 2.37 2.28
+G6 lua passes
+# N2 qjs #1 4:14  up 6 days, 12:18, 4 users, load averages: 2.27 2.37 2.28
+N2 qjs #1      total     ab 0.991 ba 1.000   x 953.5  y 949.5
+               total     ab base [959, 956, 949, 938, 959]  null [971, 942, 933, 947, 952]
+               total     ba base [946, 954, 953, 934, 967]  null [934, 970, 953, 956, 946]
+# section end 4:15  up 6 days, 12:18, 4 users, load averages: 2.39 2.39 2.28
+# G6 qjs 4:15  up 6 days, 12:18, 4 users, load averages: 2.39 2.39 2.28
+G6 qjs         total     ab 0.720 ba 0.710   x 949.5  y 698.5
+               total     ab base [950, 949, 948, 933, 925]  change [683, 653, 709, 672, 753]
+               total     ba base [1050, 985, 988, 981, 936]  change [699, 698, 699, 760, 673]
+# section end 4:15  up 6 days, 12:18, 4 users, load averages: 2.36 2.39 2.28
+G6 qjs passes
+# N2 python #1 4:15  up 6 days, 12:18, 4 users, load averages: 2.36 2.39 2.28
+N2 python #1   total     ab 1.007 ba 1.021   x 1472.5  y 1491.5
+               total     ab base [1482, 1528, 1478, 1503, 1454]  null [1501, 1492, 1460, 1480, 1627]
+               total     ba base [1461, 1467, 1460, 1445, 1491]  null [1497, 1463, 1496, 1491, 1440]
+# section end 4:15  up 6 days, 12:18, 4 users, load averages: 2.28 2.37 2.28
+# G6 python 4:15  up 6 days, 12:18, 4 users, load averages: 2.28 2.37 2.28
+G6 python      total     ab 0.841 ba 0.846   x 1498.0  y 1267.0
+               total     ab base [1498, 1488, 1490, 1507, 2207]  change [1321, 1243, 1239, 1260, 1276]
+               total     ba base [1498, 1530, 1550, 1484, 1484]  change [1267, 1294, 1267, 1270, 1264]
+# section end 4:15  up 6 days, 12:19, 4 users, load averages: 2.59 2.42 2.30
+G6 python passes
+# N2 kernel #1 4:16  up 6 days, 12:19, 4 users, load averages: 2.31 2.37 2.28
+N2 kernel #1   total     ab 1.018 ba 1.004   x 1811.0  y 1840.5
+               total     ab base [1810, 1810, 1812, 1836, 1808]  null [1838, 1843, 1829, 1849, 1890]
+               total     ba base [1810, 1836, 1809, 1813, 1846]  null [1846, 1821, 1812, 1861, 1805]
+# section end 4:16  up 6 days, 12:20, 4 users, load averages: 2.34 2.38 2.29
+# G6 kernel 4:16  up 6 days, 12:20, 4 users, load averages: 2.34 2.38 2.29
+G6 kernel      total     ab 0.741 ba 0.742   x 1831.0  y 1356.0
+               total     ab base [1800, 1820, 1831, 1887, 1838]  change [1339, 1356, 1589, 1329, 1356]
+               total     ba base [1829, 1826, 1857, 1840, 1831]  change [1318, 1395, 1359, 1382, 1349]
+# section end 4:17  up 6 days, 12:20, 4 users, load averages: 2.31 2.36 2.28
+G6 kernel passes
+held lua     base    pt 7347432 offheap 28364 instance_funcs 7968 put_pt 14425016
+held lua     change  pt 342008 offheap 267521 instance_funcs 247125 put_pt 435240
+held qjs     base    pt 26489744 offheap 101576 instance_funcs 13096 put_pt 52447936
+held qjs     change  pt 704600 offheap 1013739 instance_funcs 925259 put_pt 925696
+held python  base    pt 190457312 offheap 6601148 instance_funcs 98816 put_pt 370903240
+held python  change  pt 8848592 offheap 12760795 instance_funcs 6258463 put_pt 8152456
+held kernel  base    pt 217828744 offheap 5667740 instance_funcs 134208 put_pt 429634664
+held kernel  change  pt 8105064 offheap 12651702 instance_funcs 7118170 put_pt 10708488
+# R1 4:17  up 6 days, 12:20, 4 users, load averages: 2.31 2.36 2.28
+R1 lua     lower          base 306 us  change 262 us  ratio 0.86
+R1 lua     first 233      base 6471 us  change 5441 us  ratio 0.84
+R1 lua     first 1000000  base 3772 us  change 2931 us  ratio 0.78
+R1 qjs     lower          base 969 us  change 686 us  ratio 0.71
+R1 qjs     first 233      base 22359 us  change 18977 us  ratio 0.85
+R1 qjs     first 1000000  base 12528 us  change 9744 us  ratio 0.78
+R1 python  lower          base 1481 us  change 1270 us  ratio 0.86
+R1 python  first 233      base 139525 us  change 119267 us  ratio 0.85
+R1 python  first 1000000  base 78635 us  change 59060 us  ratio 0.75
+R1 kernel  lower          base 1812 us  change 1390 us  ratio 0.77
+R1 kernel  first 233      base 171844 us  change 136445 us  ratio 0.79
+R1 kernel  first 1000000  base 98118 us  change 72843 us  ratio 0.74
+# N1 qjs steady 4:18  up 6 days, 12:21, 4 users, load averages: 1.77 2.21 2.23
+N1 qjs steady  compiled  ab 1.000 ba 1.001   x 4121.5  y 4108.0
+               compiled  ab base [4131, 4118, 4190]  null [4066, 4133, 4172]
+               compiled  ba base [4125, 4032, 4087]  null [4086, 4124, 4092]
+N1 qjs steady  metered   ab 1.001 ba 1.004   x 9925.5  y 9906.5
+               metered   ab base [9931, 10021, 9953]  null [9860, 9968, 9967]
+               metered   ba base [9920, 9857, 9855]  null [9896, 9879, 9917]
+# section end 4:28  up 6 days, 12:31, 4 users, load averages: 2.90 2.96 2.66
+# G4 qjs steady 4:30  up 6 days, 12:33, 4 users, load averages: 1.35 2.48 2.50
+G4 qjs steady  compiled  ab 1.010 ba 1.004   x 4088.5  y 4117.0
+               compiled  ab base [4054, 4118, 4080]  change [4132, 4121, 4028]
+               compiled  ba base [4097, 4181, 4080]  change [4113, 4099, 4137]
+G4 qjs steady  metered   ab 1.007 ba 1.004   x 9905.5  y 9944.5
+               metered   ab base [9857, 9893, 9858]  change [9914, 9925, 9945]
+               metered   ba base [10038, 9927, 9918]  change [10010, 9944, 9967]
+# section end 4:40  up 6 days, 12:43, 4 users, load averages: 2.78 2.77 2.66
+# G5 py steady 4:41  up 6 days, 12:44, 4 users, load averages: 1.52 2.40 2.53
+G5 py steady   compiled  ab 1.001 ba 0.994   x 8422.5  y 8434.0
+               compiled  ab base [8292, 8283, 8406]  change [8297, 8285, 8382]
+               compiled  ba base [8836, 8439, 8578]  change [8525, 8486, 8524]
+G5 py steady   metered   ab 1.001 ba 1.006   x 18905.5  y 18973.5
+               metered   ab base [18845, 18875, 19163]  change [18721, 18893, 18906]
+               metered   ba base [19484, 18834, 18936]  change [19041, 19056, 19242]
+# section end 4:57  up 6 days, 13:01, 4 users, load averages: 2.54 2.53 2.45
+# R3 4:58  up 6 days, 13:01, 4 users, load averages: 2.04 2.42 2.41
+R3 boot base    ms [3180, 3188, 3192, 3184, 3898] median 3188
+R3 boot change  ms [3174, 3178, 2610, 3322, 2597] median 3174
+# machines base 4:58  up 6 days, 13:02, 4 users, load averages: 2.08 2.44 2.42
+R3 machines base    machine 1 up exit 1 Slogan: Runtime terminating during boot ({{badmatch,{error,{already_started,<0.131.0>}}},[{cb_uk,machines,3,[{file,"/Users/benoitc/cbench/cb_uk.erl"},{line,25}]
+# machines change 4:58  up 6 days, 13:02, 4 users, load averages: 1.91 2.39 2.40
+R3 machines change  machine 1 up exit 1 Slogan: Runtime terminating during boot ({{badmatch,{error,{already_started,<0.131.0>}}},[{cb_uk,machines,3,[{file,"/Users/benoitc/cbench/cb_uk.erl"},{line,25}]
+# end 4:59  up 6 days, 13:02, 4 users, load averages: 1.84 2.37 2.40
+done

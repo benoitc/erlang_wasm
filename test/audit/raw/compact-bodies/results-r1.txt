@@ -1,0 +1,14 @@
+# R1 again 22:58  up 6 days,  7:01, 4 users, load averages: 1.60 2.25 2.39
+R1 lua     lower           base 164 us  change 896 us  ratio 5.46
+R1 lua     first  233      base 6277 us  change 11492 us  ratio 1.83
+R1 lua     first  1000000  base 3587 us  change 5549 us  ratio 1.55
+R1 qjs     lower           base 544 us  change 1811 us  ratio 3.33
+R1 qjs     first  233      base 22166 us  change 39816 us  ratio 1.80
+R1 qjs     first  1000000  base 12606 us  change 19897 us  ratio 1.58
+R1 python  lower           base 1256 us  change 4343 us  ratio 3.46
+R1 python  first  233      base 136025 us  change 244782 us  ratio 1.80
+R1 python  first  1000000  base 75829 us  change 115760 us  ratio 1.53
+R1 kernel  lower           base 1413 us  change 5986 us  ratio 4.24
+R1 kernel  first  233      base 163087 us  change 334488 us  ratio 2.05
+R1 kernel  first  1000000  base 95234 us  change 169434 us  ratio 1.78
+done

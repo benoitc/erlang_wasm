@@ -38,6 +38,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [`load/1` is 4.6x slower than `compile/1` on a large guest](#load1-is-46x-slower-than-compile1-on-a-large-guest)
 - [What a decoded module keeps of its input](#what-a-decoded-module-keeps-of-its-input)
 - [What a module's function bodies cost to hold (2026-12-01)](#what-a-modules-function-bodies-cost-to-hold-2026-12-01)
+- [Function bodies kept as bytes (2026-12-02)](#function-bodies-kept-as-bytes-2026-12-02)
 
 **Compiled tier**
 
@@ -12752,3 +12753,181 @@ Medians of six runs each, the compiled arm after the tier has compiled the guest
 
 Raw files: `test/audit/raw/compact-bodies/raw.json` and `raw-r1.json`, the
 rows whose build is `base`.
+
+## Function bodies kept as bytes (2026-12-02)
+
+**The question.** A module of more than 256 functions decoded from bytes now
+keeps each body as a sub-binary of one copy of its code section, and lowers a
+body from those bytes, in one pass, on its first call. Does a cached module
+shrink to a few times its code, does loading get faster, do requests stay
+where they were, and what does a first call cost now? Measured against "What
+a module's function bodies cost to hold" above, with the gates written first
+(`test/audit/raw/compact-bodies/gates.md`).
+
+**Measured.** On the Mac mini, with `base` `main` (`82edece`), `null` a
+second copy of it and `change` this branch's lowering from bytes (`630c16b`),
+each from `git archive`, built with the file NIF; the load average under 2.5
+at the start of each section; five runs per ordering, three for requests,
+the ratio of medians within an ordering, `ab` base first and `ba` change
+first.
+
+| gate | measure | ab / ba | base | change | verdict |
+| --- | --- | --- | ---: | ---: | --- |
+| N0 | kernel load, null against base | 1.000 / 0.995 | 1,565 ms | 1,561 ms | readable |
+| N1 | QuickJS request, compiled and metered, null against base | 1.000 / 1.001, 1.001 / 1.004 | 4.12, 9.93 ms | 4.11, 9.91 ms | readable |
+| N2 | first calls, null against base: lua | 0.997 / 1.006 | 315 us | 318 us | readable |
+| | qjs | 0.991 / 1.000 | 954 us | 950 us | readable |
+| | python | 1.007 / 1.021 | 1,473 us | 1,492 us | readable |
+| | kernel | 1.018 / 1.004 | 1,811 us | 1,841 us | readable |
+| G1 | cached module, at most 3 times the code section | | | lua 2.55, qjs 1.88, python 3.51, kernel 2.97 times | **fails for CPython** as written; passes without data segments, as the maintainer reads it |
+| G2 | the kernel's `persistent_term` growth, at most 64 MiB | | 217.8 MB | 8.1 MB | passes |
+| G3 | load, at most 0.95: lua | 0.681 / 0.637 | 41.5 ms | 26.9 ms | passes |
+| | qjs | 0.457 / 0.466 | 142.7 ms | 66.7 ms | passes |
+| | python | 0.360 / 0.362 | 1,115 ms | 403 ms | passes |
+| | kernel | 0.381 / 0.378 | 1,549 ms | 589 ms | passes |
+| G4 | QuickJS request, at most 1.03: compiled | 1.010 / 1.004 | 4.09 ms | 4.12 ms | passes |
+| | metered | 1.007 / 1.004 | 9.91 ms | 9.94 ms | passes |
+| G5 | CPython request, at most 1.03: compiled | 1.001 / 0.994 | 8.42 ms | 8.43 ms | passes |
+| | metered | 1.001 / 1.006 | 18.91 ms | 18.97 ms | passes |
+| G6 | first calls, at most 1.0: lua | 0.829 / 0.840 | 317 us | 264 us | passes |
+| | qjs | 0.720 / 0.710 | 950 us | 699 us | passes |
+| | python | 0.841 / 0.846 | 1,498 us | 1,267 us | passes |
+| | kernel | 0.741 / 0.742 | 1,831 us | 1,356 us | passes |
+
+**Loading takes 36% to 47% of the time for the three large guests and 64%
+to 68% for lua**: the cache's `put` copies about a twentieth of what it did.
+Requests stay where they were.
+
+**What a large module holds now.**
+
+| module | code section | `persistent_term` growth | off-heap binaries it refers to | together | times the code |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `lua_reactor` | 239 KB | 342 KB | 268 KB | 610 KB | 2.55 |
+| `qjs_reactor` | 912 KB | 705 KB | 1,014 KB | 1.72 MB | 1.88 |
+| `python` | 6.16 MB | 8.85 MB | 12.76 MB | 21.6 MB | 3.51 |
+| kernel | 6.98 MB | 8.11 MB | 12.65 MB | 20.8 MB | 2.97 |
+
+On base each of them was about 30 times its code (the section above), all
+of it in `persistent_term`.
+
+**What is left beside the code** (`wasm:compile/1`'s module, and the instance
+template `wasm_instance:prep/1` the cache keeps with it):
+
+| module | module terms | instance template | data segments | custom sections |
+| --- | ---: | ---: | ---: | ---: |
+| `python` | 6.01 MB | 2.91 MB | 6.60 MB | none kept |
+| kernel | 3.55 MB | 4.67 MB | 1.57 MB | 4.10 MB |
+
+**CPython is 3.1 MB over three times its code**, and its data segments
+alone are 6.6 MB: without them it would hold 2.4 times its code. **The kernel
+is 0.2 MB under**, with 4.1 MB of custom sections the decoder keeps
+(`unkernel.kernel.smp.kwpatch` 2.1 MB, `unkernel.initrd` 1.6 MB, `name` 0.3
+MB) and a 4.7 MB instance template. The gate counts all of it and is kept as
+written: it fails for CPython. The maintainer decided on 2026-12-02 that data
+segments do not count toward the goal, since they are copied into memory when
+an instance is made and are not code; without them every module holds at
+most three times its code.
+
+**The first run kept a side table** of the validator's stack heights beside
+each body, a byte or more per instruction, 43% to 51% of the code. Nothing
+read it: lowering strips the heights and nothing else used them. With it, G1
+failed for lua (3.15 times its code), CPython (4.04) and the kernel (3.59),
+and every other gate passed as here. It was dropped; a large body's heights
+are had by validating that body again. That run is
+`test/audit/raw/compact-bodies/results-side-table.txt`.
+
+**G6 and R1: a first call costs about a fifth less than on main.** G6 is
+`modulesize main lower`: 21 functions picked across each module by body
+size, each lowered five times in a fresh process at the default heap, the
+medians summed. R1 is every function's first call through the cache, the
+instance a literal, each function in a fresh process (`modulesize main
+first`), medians of three per build, alternated:
+
+| module | functions | default heap, base / change | ratio | 1M-word floor, base / change | ratio |
+| --- | ---: | --- | ---: | --- | ---: |
+| `lua_reactor` | 621 | 6.5 / 5.4 ms | 0.84 | 3.8 / 2.9 ms | 0.78 |
+| `qjs_reactor` | 1,178 | 22.4 / 19.0 ms | 0.85 | 12.5 / 9.7 ms | 0.78 |
+| `python` | 11,448 | 139.5 / 119.3 ms | 0.85 | 78.6 / 59.1 ms | 0.75 |
+| kernel | 15,312 | 171.8 / 136.4 ms | 0.79 | 98.1 / 72.8 ms | 0.74 |
+
+A cached module's lowered bodies are published, so this is paid once a
+function on a node, not once a process.
+
+**How a first call got there.** Twice before, a first call cost about twice
+what it costs on main:
+
+- The first run read each instruction through a step of the decoder that
+  handed the rest of the binary back: R1 was 1.80 to 1.99 at the default
+  heap (`results.txt`).
+- The second folded over the bytes in the decoder, handing each instruction
+  to the lowering as a term: G6 was 1.77 to 2.06 and failed
+  (`results-fold.txt`). On the kernel at the default heap, on the local
+  machine, it lowered every function in 177 ms against main's 116 ms, 83
+  against 46 ms without collection, with 25,557 minor collections against
+  17,142 (`cbprof-kernel-base.txt`, `cbprof-kernel-change.txt`).
+
+On main the decoded instructions are literals of the module cache, so
+lowering one mostly answers that literal and builds nothing a collection
+copies. The fold built each instruction on the heap and then lowered it into
+another term. Lowering now reads the instructions bodies are mostly made of
+straight into their lowered form: an immediate under 128, and a load or store
+with its natural alignment and a one-byte offset, answer a literal from a
+table, and a `local.get` is fused with what follows it by reading ahead in
+the bytes, so no fused instruction is built and then rebuilt longer. The
+others are decoded one at a time and lowered as before. On the kernel, on
+the local machine at load 10 to 46 and so only indicative, it lowers every
+function in 114 ms against main's 145 ms, 38 against 58 ms without
+collection, with 15,654 minor collections against 17,134
+(`cbprof-kernel-direct-base.txt`, `cbprof-kernel-direct-change.txt`).
+
+**The measure changed between the runs.** The first two runs' `modulesize
+main lower` carried the instance in each process's closure, which copied it
+onto that process's heap; on base the instance holds every validated body,
+so base's processes started with a heap large enough never to collect, and
+the first run reported 3.1 to 8.2 times. Each process now reads the instance
+as a `persistent_term` literal and starts at the default heap on both
+builds. R1 never carried the instance and did not change.
+
+**R2.** Instantiating from a handle: 0.980 / 0.958 for lua, 0.988 / 1.001
+for qjs, 1.028 / 1.013 for CPython, 1.006 / 0.992 for the kernel. Putting the
+instance in `persistent_term`:
+
+| module | base | change | growth on base | on the change |
+| --- | ---: | ---: | ---: | ---: |
+| `lua_reactor` | 6.4 ms | 0.17 ms | 14.4 MB | 0.44 MB |
+| `qjs_reactor` | 23.1 ms | 0.31 ms | 52.4 MB | 0.93 MB |
+| `python` | 152 ms | 2.5 ms | 370.9 MB | 8.2 MB |
+| kernel | 191 ms | 3.2 ms | 429.6 MB | 10.7 MB |
+
+**R3.** unkernel_beam `d593fe2` (`origin/main`, several machines a node),
+its unit built by each build:
+
+- the boot to the prompt, medians of five, alternated: 3.20 s on base (3.19
+  to 3.22 s) and 2.67 s on the change (2.65 to 3.16 s);
+- machines one node boots, each running `true`: on base the fifth aborts the
+  node (`literal_alloc: Cannot allocate 216760648 bytes of memory (of type
+  "literal")`) after four; on the change eight come up and the ninth's boot
+  answers `{error, page_limit}`, the node's linear memory budget (16,384
+  pages, 1 GiB, by default) at 128 MiB a machine: a value, where base's
+  node died. The harness stops at the first error, so the node it ran in
+  ends there too.
+
+This run first took R3 on `5266625`, unkernel_beam's local `main`, which
+boots one machine a node: the boot was 3.19 s on base and 3.17 s on the
+change (2.60 to 3.32 s), and a second machine's boot answered
+`already_started` on both builds, so that count says nothing
+(`results-direct.txt`). R3 was taken again on `d593fe2`, as in the runs
+before (`cbr3.sh`, `cbr3.py`, `results-direct-r3.txt`).
+
+Raw files: `test/audit/raw/compact-bodies/`: this run's `setup.sh`,
+`cbgo.sh`, `cbrun-direct.py`, `cb_uk.erl`, `results-direct.txt` and
+`raw-direct.json`, R3 again in `cbr3.sh`, `cbr3.py`,
+`results-direct-r3.txt` and `raw-direct-r3.json`, and the local profiles
+`cbprof.erl`, `cbprof-kernel-direct-base.txt` and
+`cbprof-kernel-direct-change.txt`; the gates in `gates.md`; the runs before
+it: the fold's `cbrun-fold.py`,
+`results-fold.txt`, `raw-fold.json`, `cbprof-kernel-base.txt` and
+`cbprof-kernel-change.txt`, the first lowering's `cbrun.py`, `results.txt`
+and `raw-bytes.json`, and the side table's `cbrun-side-table.py`,
+`results-side-table.txt`, `r1.py`, `results-r1.txt`, `raw.json` and
+`raw-r1.json`.

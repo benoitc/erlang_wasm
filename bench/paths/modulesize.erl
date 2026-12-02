@@ -31,9 +31,12 @@ there, which is what unkernel_beam does with a kernel instance.
 process that has lowered nothing: `wasm_instance:body_of/2` for 21 functions
 picked at every twentieth of the module's functions ordered by the size of
 their bodies in the binary, each five times in a fresh process, the median
-kept. Each row is the function's index, its body's bytes and the time. The instance is made from
-`wasm:compile/1`, not from the cache, so no body is taken from another
-process's published set.
+kept. Each row is the function's index, its body's bytes and the time. The
+instance is made from `wasm:compile/1`, not from the cache, so no body is
+taken from another process's published set. Each process reads the instance
+as a `persistent_term` literal, so it starts at the default heap whatever
+the instance holds: one that held the instance in its closure would start
+with a heap the size of the instance.
 
 `first` prints the time every function's first call takes when the module
 comes from the cache and the instance is a `persistent_term` literal, as a
@@ -100,10 +103,10 @@ main(["lower", Path]) ->
                          || {K, Size} <- lists:enumerate(0, body_sizes(Bin))]),
     N = length(BySize),
     Picks = lists:usort([min(N, max(1, round(N * Q / 20))) || Q <- lists:seq(0, 20)]),
+    persistent_term:put(modulesize_lower, I),
     Rows = [begin
                 {Size, Idx} = lists:nth(P, BySize),
-                F = element(Idx + 1, I#inst.funcs),
-                Us = median([lower_once(F, I) || _ <- lists:seq(1, 5)]),
+                Us = median([lower_once(Idx) || _ <- lists:seq(1, 5)]),
                 {Idx, Size, Us}
             end || P <- Picks],
     report(#{module => Path, functions => N, lowered => Rows,
@@ -141,18 +144,23 @@ first(Path, Floor) ->
     report(#{module => Path, functions => length(Fns), floor => Floor,
              total_us => lists:sum(Us)}).
 
-%% One first call's lowering, in a process that has never lowered anything.
-lower_once(#fn{body = {lazy, _}} = F, I) ->
+%% One first call's lowering, in a process that has never lowered anything
+%% and holds only the function's index: the instance is a literal.
+lower_once(Idx) ->
     Self = self(),
     Pid = spawn(fun() ->
-                        T0 = erlang:monotonic_time(),
-                        _ = wasm_instance:body_of(F, I),
-                        T1 = erlang:monotonic_time(),
-                        Self ! {self(), erlang:convert_time_unit(T1 - T0, native,
-                                                                 microsecond)}
+                        I = persistent_term:get(modulesize_lower),
+                        F = element(Idx + 1, I#inst.funcs),
+                        Self ! {self(), lower_timed(F, I)}
                 end),
-    receive {Pid, Us} -> Us end;
-lower_once(#fn{}, _I) ->
+    receive {Pid, Us} -> Us end.
+
+lower_timed(#fn{body = {lazy, _}} = F, I) ->
+    T0 = erlang:monotonic_time(),
+    _ = wasm_instance:body_of(F, I),
+    T1 = erlang:monotonic_time(),
+    erlang:convert_time_unit(T1 - T0, native, microsecond);
+lower_timed(#fn{}, _I) ->
     %% Lowered when the instance was made: a module this small has no first
     %% call to price.
     0.

@@ -67,9 +67,10 @@ compiled artefact, with no coordination. It also means either of you can call
 %% that loading and unloading trigger.
 -define(DEFAULT_MAX_RESIDENT, 256).
 -define(DEFAULT_MAX_LOADS_PER_SECOND, 50).
-%% The total the resident modules may take, as measured when each is stored.
-%% CPython 3.12, the largest module this project runs, is 182 MB stored, so
-%% this holds eleven of them.
+%% The total the resident modules may take, as measured when each is stored:
+%% the terms `persistent_term' holds, not the binaries they share. CPython
+%% 3.12, the largest module this project runs, is about 9 MB stored, with 13
+%% MB of code and data beside it as binaries.
 -define(DEFAULT_MAX_RESIDENT_BYTES, 2 * 1024 * 1024 * 1024).
 
 %% Every call here is a map update; nothing expensive happens inside the

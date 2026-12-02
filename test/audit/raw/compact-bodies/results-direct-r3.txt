@@ -1,0 +1,10 @@
+# start 5:04  up 6 days, 13:07, 4 users, load averages: 1.40 1.74 2.09
+# R3 5:04  up 6 days, 13:07, 4 users, load averages: 1.40 1.74 2.09
+R3 boot base    ms [3200, 3188, 3199, 3196, 3216] median 3199
+R3 boot change  ms [2671, 2663, 2648, 3158, 2677] median 2671
+# machines base 5:04  up 6 days, 13:08, 4 users, load averages: 1.30 1.69 2.06
+R3 machines base    machine 4 up exit -11 Slogan: literal_alloc: Cannot allocate 216760648 bytes of memory (of type "literal").
+# machines change 5:05  up 6 days, 13:08, 4 users, load averages: 1.27 1.66 2.04
+R3 machines change  machine 8 up exit 1 Slogan: Runtime terminating during boot ({{badmatch,{error,{{badmatch,{error,page_limit}},[{uk_vm,start,1,[{file,"/Users/benoitc/cbench/uk-change/src/uk_vm.erl"
+# end 5:05  up 6 days, 13:09, 4 users, load averages: 1.15 1.59 2.00
+done

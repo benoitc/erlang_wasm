@@ -172,9 +172,10 @@ limit how many modules your callers decode at the same time with
 
 `max_resident_module_bytes` is an application setting too. Once the modules the
 cache holds reach it, `wasm:load/1` of a new module is refused with
-`{module_cache_full, Max}` until some are unloaded. A module takes several
-times its input size once decoded: CPython 3.12 is 26 MB of input and 182 MB
-in the cache.
+`{module_cache_full, Max}` until some are unloaded. The limit counts the terms
+the cache holds; a module's code and its data segments are binaries the cache
+shares, held beside it and not counted. CPython 3.12 is 26 MB of input, about
+9 MB of terms in the cache and 13 MB of binaries.
 
 The cache also stays inside the node's literal area, where `persistent_term`
 keeps what it holds. That area is 1 GiB unless you start the node with

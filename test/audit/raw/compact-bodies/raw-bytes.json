@@ -1,0 +1,5440 @@
+[
+ {
+  "build": "base",
+  "mode": "sizes",
+  "mod": "lua",
+  "fields": {
+   "code_bytes": 239157,
+   "compiled_module": 7174060,
+   "decoded_bodies": 4381872,
+   "file_bytes": 606445,
+   "funcs": 621,
+   "validated_bodies": 7031592
+  }
+ },
+ {
+  "build": "change",
+  "mode": "sizes",
+  "mod": "lua",
+  "fields": {
+   "code_bytes": 239157,
+   "compiled_module": 433593,
+   "decoded_bodies": 4668029,
+   "file_bytes": 606445,
+   "funcs": 621,
+   "validated_bodies": 291125
+  }
+ },
+ {
+  "build": "base",
+  "mode": "sizes",
+  "mod": "qjs",
+  "fields": {
+   "code_bytes": 912163,
+   "compiled_module": 26143576,
+   "decoded_bodies": 16032528,
+   "file_bytes": 1351069,
+   "funcs": 1178,
+   "validated_bodies": 25805168
+  }
+ },
+ {
+  "build": "change",
+  "mode": "sizes",
+  "mod": "qjs",
+  "fields": {
+   "code_bytes": 912163,
+   "compiled_module": 1346219,
+   "decoded_bodies": 17030915,
+   "file_bytes": 1351069,
+   "funcs": 1178,
+   "validated_bodies": 1007811
+  }
+ },
+ {
+  "build": "base",
+  "mode": "sizes",
+  "mod": "python",
+  "fields": {
+   "code_bytes": 6159647,
+   "compiled_module": 194079772,
+   "decoded_bodies": 120377128,
+   "file_bytes": 26267204,
+   "funcs": 11448,
+   "validated_bodies": 182417304
+  }
+ },
+ {
+  "build": "change",
+  "mode": "sizes",
+  "mod": "python",
+  "fields": {
+   "code_bytes": 6159647,
+   "compiled_module": 18775011,
+   "decoded_bodies": 127398087,
+   "file_bytes": 26267204,
+   "funcs": 11448,
+   "validated_bodies": 7112543
+  }
+ },
+ {
+  "build": "base",
+  "mode": "sizes",
+  "mod": "kernel",
+  "fields": {
+   "code_bytes": 6983962,
+   "compiled_module": 218306884,
+   "decoded_bodies": 127007168,
+   "file_bytes": 12692003,
+   "funcs": 15312,
+   "validated_bodies": 210351336
+  }
+ },
+ {
+  "build": "change",
+  "mode": "sizes",
+  "mod": "kernel",
+  "fields": {
+   "code_bytes": 6983962,
+   "compiled_module": 16205878,
+   "decoded_bodies": 135135002,
+   "file_bytes": 12692003,
+   "funcs": 15312,
+   "validated_bodies": 8250330
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 16293,
+   "load_us": 1461978,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 177079
+  }
+ },
+ {
+  "build": "null",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 15123,
+   "load_us": 1471660,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 178554
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14277,
+   "load_us": 1456380,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179451
+  }
+ },
+ {
+  "build": "null",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 15343,
+   "load_us": 1463527,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 180468
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14334,
+   "load_us": 1459386,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179586
+  }
+ },
+ {
+  "build": "null",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14525,
+   "load_us": 1461031,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179807
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14174,
+   "load_us": 1460266,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 177915
+  }
+ },
+ {
+  "build": "null",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14501,
+   "load_us": 1456941,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 178287
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14392,
+   "load_us": 1458549,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 182218
+  }
+ },
+ {
+  "build": "null",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14702,
+   "load_us": 1458897,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179533
+  }
+ },
+ {
+  "build": "null",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14112,
+   "load_us": 1469520,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179376
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14321,
+   "load_us": 1463687,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179302
+  }
+ },
+ {
+  "build": "null",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14964,
+   "load_us": 1461547,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179362
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14295,
+   "load_us": 1460543,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179253
+  }
+ },
+ {
+  "build": "null",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14349,
+   "load_us": 1469042,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179021
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14129,
+   "load_us": 1462746,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179053
+  }
+ },
+ {
+  "build": "null",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14481,
+   "load_us": 1462961,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 177892
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14239,
+   "load_us": 1467969,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 178107
+  }
+ },
+ {
+  "build": "null",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14431,
+   "load_us": 1461016,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 177864
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14626,
+   "load_us": 1464744,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179001
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 7322712,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 28364,
+   "cached_pt_bytes": 7347432,
+   "instance_funcs": 7968,
+   "instantiate_us": 3393,
+   "load_us": 36266,
+   "put_instance_pt_bytes": 14425016,
+   "put_instance_us": 5935
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 343088,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 267521,
+   "cached_pt_bytes": 342008,
+   "instance_funcs": 247125,
+   "instantiate_us": 4161,
+   "load_us": 27322,
+   "put_instance_pt_bytes": 435240,
+   "put_instance_us": 149
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 7322712,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 28364,
+   "cached_pt_bytes": 7347432,
+   "instance_funcs": 7968,
+   "instantiate_us": 3393,
+   "load_us": 36190,
+   "put_instance_pt_bytes": 14425016,
+   "put_instance_us": 6089
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 343088,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 267521,
+   "cached_pt_bytes": 342008,
+   "instance_funcs": 247125,
+   "instantiate_us": 3374,
+   "load_us": 24375,
+   "put_instance_pt_bytes": 435240,
+   "put_instance_us": 153
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 7322712,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 28364,
+   "cached_pt_bytes": 7347432,
+   "instance_funcs": 7968,
+   "instantiate_us": 3470,
+   "load_us": 36189,
+   "put_instance_pt_bytes": 14425016,
+   "put_instance_us": 6013
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 343088,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 267521,
+   "cached_pt_bytes": 342008,
+   "instance_funcs": 247125,
+   "instantiate_us": 3368,
+   "load_us": 24416,
+   "put_instance_pt_bytes": 435240,
+   "put_instance_us": 167
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 7322712,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 28364,
+   "cached_pt_bytes": 7347432,
+   "instance_funcs": 7968,
+   "instantiate_us": 3662,
+   "load_us": 36284,
+   "put_instance_pt_bytes": 14425016,
+   "put_instance_us": 6094
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 343088,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 267521,
+   "cached_pt_bytes": 342008,
+   "instance_funcs": 247125,
+   "instantiate_us": 3505,
+   "load_us": 24238,
+   "put_instance_pt_bytes": 435240,
+   "put_instance_us": 170
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 7322712,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 28364,
+   "cached_pt_bytes": 7347432,
+   "instance_funcs": 7968,
+   "instantiate_us": 3421,
+   "load_us": 36438,
+   "put_instance_pt_bytes": 14425016,
+   "put_instance_us": 5889
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 343088,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 267521,
+   "cached_pt_bytes": 342008,
+   "instance_funcs": 247125,
+   "instantiate_us": 3362,
+   "load_us": 27307,
+   "put_instance_pt_bytes": 435240,
+   "put_instance_us": 164
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 343088,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 267521,
+   "cached_pt_bytes": 342008,
+   "instance_funcs": 247125,
+   "instantiate_us": 3370,
+   "load_us": 24306,
+   "put_instance_pt_bytes": 435240,
+   "put_instance_us": 163
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 7322712,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 28364,
+   "cached_pt_bytes": 7347432,
+   "instance_funcs": 7968,
+   "instantiate_us": 3443,
+   "load_us": 35843,
+   "put_instance_pt_bytes": 14425016,
+   "put_instance_us": 5985
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 343088,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 267521,
+   "cached_pt_bytes": 342008,
+   "instance_funcs": 247125,
+   "instantiate_us": 3320,
+   "load_us": 24479,
+   "put_instance_pt_bytes": 435240,
+   "put_instance_us": 152
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 7322712,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 28364,
+   "cached_pt_bytes": 7347432,
+   "instance_funcs": 7968,
+   "instantiate_us": 3541,
+   "load_us": 36381,
+   "put_instance_pt_bytes": 14425016,
+   "put_instance_us": 6131
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 343088,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 267521,
+   "cached_pt_bytes": 342008,
+   "instance_funcs": 247125,
+   "instantiate_us": 3467,
+   "load_us": 24112,
+   "put_instance_pt_bytes": 435240,
+   "put_instance_us": 164
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 7322712,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 28364,
+   "cached_pt_bytes": 7347432,
+   "instance_funcs": 7968,
+   "instantiate_us": 3621,
+   "load_us": 36612,
+   "put_instance_pt_bytes": 14425016,
+   "put_instance_us": 5961
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 343088,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 267521,
+   "cached_pt_bytes": 342008,
+   "instance_funcs": 247125,
+   "instantiate_us": 3371,
+   "load_us": 24256,
+   "put_instance_pt_bytes": 435240,
+   "put_instance_us": 148
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 7322712,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 28364,
+   "cached_pt_bytes": 7347432,
+   "instance_funcs": 7968,
+   "instantiate_us": 3489,
+   "load_us": 36032,
+   "put_instance_pt_bytes": 14425016,
+   "put_instance_us": 5938
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 343088,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 267521,
+   "cached_pt_bytes": 342008,
+   "instance_funcs": 247125,
+   "instantiate_us": 3449,
+   "load_us": 24301,
+   "put_instance_pt_bytes": 435240,
+   "put_instance_us": 150
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "lua",
+  "fields": {
+   "bytes": 7322712,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 28364,
+   "cached_pt_bytes": 7347432,
+   "instance_funcs": 7968,
+   "instantiate_us": 3510,
+   "load_us": 36166,
+   "put_instance_pt_bytes": 14425016,
+   "put_instance_us": 6105
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 26418744,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 101576,
+   "cached_pt_bytes": 26489744,
+   "instance_funcs": 13096,
+   "instantiate_us": 3881,
+   "load_us": 128632,
+   "put_instance_pt_bytes": 52447936,
+   "put_instance_us": 21110
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 709224,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 1013739,
+   "cached_pt_bytes": 704600,
+   "instance_funcs": 925259,
+   "instantiate_us": 3740,
+   "load_us": 62596,
+   "put_instance_pt_bytes": 925696,
+   "put_instance_us": 301
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 26418744,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 101576,
+   "cached_pt_bytes": 26489744,
+   "instance_funcs": 13096,
+   "instantiate_us": 3864,
+   "load_us": 127726,
+   "put_instance_pt_bytes": 52447936,
+   "put_instance_us": 21493
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 709224,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 1013739,
+   "cached_pt_bytes": 704600,
+   "instance_funcs": 925259,
+   "instantiate_us": 3649,
+   "load_us": 62268,
+   "put_instance_pt_bytes": 925696,
+   "put_instance_us": 290
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 26418744,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 101576,
+   "cached_pt_bytes": 26489744,
+   "instance_funcs": 13096,
+   "instantiate_us": 3748,
+   "load_us": 126272,
+   "put_instance_pt_bytes": 52447936,
+   "put_instance_us": 21319
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 709224,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 1013739,
+   "cached_pt_bytes": 704600,
+   "instance_funcs": 925259,
+   "instantiate_us": 3687,
+   "load_us": 62575,
+   "put_instance_pt_bytes": 925696,
+   "put_instance_us": 293
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 26418744,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 101576,
+   "cached_pt_bytes": 26489744,
+   "instance_funcs": 13096,
+   "instantiate_us": 4069,
+   "load_us": 133945,
+   "put_instance_pt_bytes": 52447936,
+   "put_instance_us": 21331
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 709224,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 1013739,
+   "cached_pt_bytes": 704600,
+   "instance_funcs": 925259,
+   "instantiate_us": 3743,
+   "load_us": 62207,
+   "put_instance_pt_bytes": 925696,
+   "put_instance_us": 298
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 26418744,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 101576,
+   "cached_pt_bytes": 26489744,
+   "instance_funcs": 13096,
+   "instantiate_us": 3845,
+   "load_us": 125927,
+   "put_instance_pt_bytes": 52447936,
+   "put_instance_us": 21562
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 709224,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 1013739,
+   "cached_pt_bytes": 704600,
+   "instance_funcs": 925259,
+   "instantiate_us": 3578,
+   "load_us": 62634,
+   "put_instance_pt_bytes": 925696,
+   "put_instance_us": 277
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 709224,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 1013739,
+   "cached_pt_bytes": 704600,
+   "instance_funcs": 925259,
+   "instantiate_us": 3636,
+   "load_us": 62175,
+   "put_instance_pt_bytes": 925696,
+   "put_instance_us": 294
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 26418744,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 101576,
+   "cached_pt_bytes": 26489744,
+   "instance_funcs": 13096,
+   "instantiate_us": 3952,
+   "load_us": 126185,
+   "put_instance_pt_bytes": 52447936,
+   "put_instance_us": 21031
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 709224,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 1013739,
+   "cached_pt_bytes": 704600,
+   "instance_funcs": 925259,
+   "instantiate_us": 3749,
+   "load_us": 62361,
+   "put_instance_pt_bytes": 925696,
+   "put_instance_us": 274
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 26418744,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 101576,
+   "cached_pt_bytes": 26489744,
+   "instance_funcs": 13096,
+   "instantiate_us": 3962,
+   "load_us": 128191,
+   "put_instance_pt_bytes": 52447936,
+   "put_instance_us": 21228
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 709224,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 1013739,
+   "cached_pt_bytes": 704600,
+   "instance_funcs": 925259,
+   "instantiate_us": 3628,
+   "load_us": 62363,
+   "put_instance_pt_bytes": 925696,
+   "put_instance_us": 288
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 26418744,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 101576,
+   "cached_pt_bytes": 26489744,
+   "instance_funcs": 13096,
+   "instantiate_us": 3850,
+   "load_us": 127885,
+   "put_instance_pt_bytes": 52447936,
+   "put_instance_us": 21761
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 709224,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 1013739,
+   "cached_pt_bytes": 704600,
+   "instance_funcs": 925259,
+   "instantiate_us": 3726,
+   "load_us": 62095,
+   "put_instance_pt_bytes": 925696,
+   "put_instance_us": 281
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 26418744,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 101576,
+   "cached_pt_bytes": 26489744,
+   "instance_funcs": 13096,
+   "instantiate_us": 3960,
+   "load_us": 127489,
+   "put_instance_pt_bytes": 52447936,
+   "put_instance_us": 21661
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 709224,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 1013739,
+   "cached_pt_bytes": 704600,
+   "instance_funcs": 925259,
+   "instantiate_us": 3600,
+   "load_us": 62034,
+   "put_instance_pt_bytes": 925696,
+   "put_instance_us": 293
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "qjs",
+  "fields": {
+   "bytes": 26418744,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 101576,
+   "cached_pt_bytes": 26489744,
+   "instance_funcs": 13096,
+   "instantiate_us": 3833,
+   "load_us": 127669,
+   "put_instance_pt_bytes": 52447936,
+   "put_instance_us": 21759
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 190387856,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 6601148,
+   "cached_pt_bytes": 190457312,
+   "instance_funcs": 98816,
+   "instantiate_us": 24322,
+   "load_us": 1059637,
+   "put_instance_pt_bytes": 370903240,
+   "put_instance_us": 143599
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 8923448,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12760795,
+   "cached_pt_bytes": 8848592,
+   "instance_funcs": 6258463,
+   "instantiate_us": 24841,
+   "load_us": 372322,
+   "put_instance_pt_bytes": 8152456,
+   "put_instance_us": 2325
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 190387856,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 6601148,
+   "cached_pt_bytes": 190457312,
+   "instance_funcs": 98816,
+   "instantiate_us": 24623,
+   "load_us": 1056858,
+   "put_instance_pt_bytes": 370903240,
+   "put_instance_us": 142837
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 8923448,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12760795,
+   "cached_pt_bytes": 8848592,
+   "instance_funcs": 6258463,
+   "instantiate_us": 25137,
+   "load_us": 374086,
+   "put_instance_pt_bytes": 8152456,
+   "put_instance_us": 2304
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 190387856,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 6601148,
+   "cached_pt_bytes": 190457312,
+   "instance_funcs": 98816,
+   "instantiate_us": 25879,
+   "load_us": 1011216,
+   "put_instance_pt_bytes": 370903240,
+   "put_instance_us": 143611
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 8923448,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12760795,
+   "cached_pt_bytes": 8848592,
+   "instance_funcs": 6258463,
+   "instantiate_us": 24133,
+   "load_us": 372068,
+   "put_instance_pt_bytes": 8152456,
+   "put_instance_us": 2289
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 190387856,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 6601148,
+   "cached_pt_bytes": 190457312,
+   "instance_funcs": 98816,
+   "instantiate_us": 24242,
+   "load_us": 1045057,
+   "put_instance_pt_bytes": 370903240,
+   "put_instance_us": 143647
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 8923448,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12760795,
+   "cached_pt_bytes": 8848592,
+   "instance_funcs": 6258463,
+   "instantiate_us": 24301,
+   "load_us": 372707,
+   "put_instance_pt_bytes": 8152456,
+   "put_instance_us": 2275
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 190387856,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 6601148,
+   "cached_pt_bytes": 190457312,
+   "instance_funcs": 98816,
+   "instantiate_us": 24550,
+   "load_us": 1065573,
+   "put_instance_pt_bytes": 370903240,
+   "put_instance_us": 143614
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 8923448,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12760795,
+   "cached_pt_bytes": 8848592,
+   "instance_funcs": 6258463,
+   "instantiate_us": 24694,
+   "load_us": 375459,
+   "put_instance_pt_bytes": 8152456,
+   "put_instance_us": 2365
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 8923448,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12760795,
+   "cached_pt_bytes": 8848592,
+   "instance_funcs": 6258463,
+   "instantiate_us": 24131,
+   "load_us": 375593,
+   "put_instance_pt_bytes": 8152456,
+   "put_instance_us": 2304
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 190387856,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 6601148,
+   "cached_pt_bytes": 190457312,
+   "instance_funcs": 98816,
+   "instantiate_us": 24308,
+   "load_us": 1050593,
+   "put_instance_pt_bytes": 370903240,
+   "put_instance_us": 143303
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 8923448,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12760795,
+   "cached_pt_bytes": 8848592,
+   "instance_funcs": 6258463,
+   "instantiate_us": 24081,
+   "load_us": 372847,
+   "put_instance_pt_bytes": 8152456,
+   "put_instance_us": 2375
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 190387856,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 6601148,
+   "cached_pt_bytes": 190457312,
+   "instance_funcs": 98816,
+   "instantiate_us": 23989,
+   "load_us": 1021402,
+   "put_instance_pt_bytes": 370903240,
+   "put_instance_us": 143871
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 8923448,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12760795,
+   "cached_pt_bytes": 8848592,
+   "instance_funcs": 6258463,
+   "instantiate_us": 24561,
+   "load_us": 373639,
+   "put_instance_pt_bytes": 8152456,
+   "put_instance_us": 2307
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 190387856,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 6601148,
+   "cached_pt_bytes": 190457312,
+   "instance_funcs": 98816,
+   "instantiate_us": 24845,
+   "load_us": 1052494,
+   "put_instance_pt_bytes": 370903240,
+   "put_instance_us": 143622
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 8923448,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12760795,
+   "cached_pt_bytes": 8848592,
+   "instance_funcs": 6258463,
+   "instantiate_us": 24739,
+   "load_us": 373494,
+   "put_instance_pt_bytes": 8152456,
+   "put_instance_us": 2302
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 190387856,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 6601148,
+   "cached_pt_bytes": 190457312,
+   "instance_funcs": 98816,
+   "instantiate_us": 24230,
+   "load_us": 1048637,
+   "put_instance_pt_bytes": 370903240,
+   "put_instance_us": 143366
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 8923448,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12760795,
+   "cached_pt_bytes": 8848592,
+   "instance_funcs": 6258463,
+   "instantiate_us": 24530,
+   "load_us": 375385,
+   "put_instance_pt_bytes": 8152456,
+   "put_instance_us": 2323
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "python",
+  "fields": {
+   "bytes": 190387856,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 6601148,
+   "cached_pt_bytes": 190457312,
+   "instance_funcs": 98816,
+   "instantiate_us": 24356,
+   "load_us": 1009966,
+   "put_instance_pt_bytes": 370903240,
+   "put_instance_us": 143767
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14769,
+   "load_us": 1454743,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 177787
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 8222216,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12651702,
+   "cached_pt_bytes": 8105064,
+   "instance_funcs": 7118170,
+   "instantiate_us": 14988,
+   "load_us": 547586,
+   "put_instance_pt_bytes": 10708488,
+   "put_instance_us": 3062
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14598,
+   "load_us": 1460817,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179613
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 8222216,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12651702,
+   "cached_pt_bytes": 8105064,
+   "instance_funcs": 7118170,
+   "instantiate_us": 14615,
+   "load_us": 548797,
+   "put_instance_pt_bytes": 10708488,
+   "put_instance_us": 3063
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14207,
+   "load_us": 1460721,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 178888
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 8222216,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12651702,
+   "cached_pt_bytes": 8105064,
+   "instance_funcs": 7118170,
+   "instantiate_us": 15456,
+   "load_us": 644757,
+   "put_instance_pt_bytes": 10708488,
+   "put_instance_us": 3081
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14340,
+   "load_us": 1458440,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 178153
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 8222216,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12651702,
+   "cached_pt_bytes": 8105064,
+   "instance_funcs": 7118170,
+   "instantiate_us": 14892,
+   "load_us": 547775,
+   "put_instance_pt_bytes": 10708488,
+   "put_instance_us": 3090
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14583,
+   "load_us": 1458233,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 178861
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 8222216,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12651702,
+   "cached_pt_bytes": 8105064,
+   "instance_funcs": 7118170,
+   "instantiate_us": 15210,
+   "load_us": 547318,
+   "put_instance_pt_bytes": 10708488,
+   "put_instance_us": 3206
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 8222216,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12651702,
+   "cached_pt_bytes": 8105064,
+   "instance_funcs": 7118170,
+   "instantiate_us": 14657,
+   "load_us": 546052,
+   "put_instance_pt_bytes": 10708488,
+   "put_instance_us": 3107
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14363,
+   "load_us": 1457382,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 177720
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 8222216,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12651702,
+   "cached_pt_bytes": 8105064,
+   "instance_funcs": 7118170,
+   "instantiate_us": 14461,
+   "load_us": 544520,
+   "put_instance_pt_bytes": 10708488,
+   "put_instance_us": 3096
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14653,
+   "load_us": 1463565,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 179194
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 8222216,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12651702,
+   "cached_pt_bytes": 8105064,
+   "instance_funcs": 7118170,
+   "instantiate_us": 14738,
+   "load_us": 544623,
+   "put_instance_pt_bytes": 10708488,
+   "put_instance_us": 3132
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14025,
+   "load_us": 1555676,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 178197
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 8222216,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12651702,
+   "cached_pt_bytes": 8105064,
+   "instance_funcs": 7118170,
+   "instantiate_us": 14661,
+   "load_us": 544649,
+   "put_instance_pt_bytes": 10708488,
+   "put_instance_us": 3143
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14320,
+   "load_us": 1453617,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 177505
+  }
+ },
+ {
+  "build": "change",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 8222216,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 536870912,
+   "cached_offheap_bytes": 12651702,
+   "cached_pt_bytes": 8105064,
+   "instance_funcs": 7118170,
+   "instantiate_us": 14464,
+   "load_us": 546332,
+   "put_instance_pt_bytes": 10708488,
+   "put_instance_us": 3170
+  }
+ },
+ {
+  "build": "base",
+  "mode": "load",
+  "mod": "kernel",
+  "fields": {
+   "bytes": 217307184,
+   "resident": 1,
+   "ir_bytes": 0,
+   "max_loads_per_second": 50,
+   "max_resident": 256,
+   "max_resident_bytes": 2147483648,
+   "cached_offheap_bytes": 5667740,
+   "cached_pt_bytes": 217828744,
+   "instance_funcs": 134208,
+   "instantiate_us": 14293,
+   "load_us": 1483248,
+   "put_instance_pt_bytes": 429634664,
+   "put_instance_us": 178570
+  }
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "lua",
+  "fields": {
+   "functions": 621,
+   "total_us": 156
+  },
+  "rows": [
+   [
+    151,
+    4,
+    2
+   ],
+   [
+    172,
+    16,
+    2
+   ],
+   [
+    219,
+    24,
+    1
+   ],
+   [
+    82,
+    35,
+    2
+   ],
+   [
+    226,
+    47,
+    1
+   ],
+   [
+    531,
+    58,
+    1
+   ],
+   [
+    619,
+    71,
+    1
+   ],
+   [
+    384,
+    87,
+    1
+   ],
+   [
+    378,
+    101,
+    1
+   ],
+   [
+    429,
+    123,
+    2
+   ],
+   [
+    266,
+    139,
+    1
+   ],
+   [
+    440,
+    184,
+    2
+   ],
+   [
+    294,
+    207,
+    1
+   ],
+   [
+    264,
+    240,
+    3
+   ],
+   [
+    397,
+    284,
+    2
+   ],
+   [
+    396,
+    335,
+    3
+   ],
+   [
+    140,
+    431,
+    3
+   ],
+   [
+    632,
+    527,
+    4
+   ],
+   [
+    265,
+    701,
+    5
+   ],
+   [
+    475,
+    1219,
+    8
+   ],
+   [
+    541,
+    20143,
+    110
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "lua",
+  "fields": {
+   "functions": 621,
+   "total_us": 626
+  },
+  "rows": [
+   [
+    151,
+    4,
+    0
+   ],
+   [
+    172,
+    16,
+    0
+   ],
+   [
+    219,
+    24,
+    0
+   ],
+   [
+    82,
+    35,
+    0
+   ],
+   [
+    226,
+    47,
+    0
+   ],
+   [
+    531,
+    58,
+    1
+   ],
+   [
+    619,
+    71,
+    1
+   ],
+   [
+    384,
+    87,
+    1
+   ],
+   [
+    378,
+    101,
+    1
+   ],
+   [
+    429,
+    123,
+    1
+   ],
+   [
+    266,
+    139,
+    1
+   ],
+   [
+    440,
+    184,
+    2
+   ],
+   [
+    294,
+    207,
+    2
+   ],
+   [
+    264,
+    240,
+    4
+   ],
+   [
+    397,
+    284,
+    3
+   ],
+   [
+    396,
+    335,
+    4
+   ],
+   [
+    140,
+    431,
+    5
+   ],
+   [
+    632,
+    527,
+    6
+   ],
+   [
+    265,
+    701,
+    9
+   ],
+   [
+    475,
+    1219,
+    13
+   ],
+   [
+    541,
+    20143,
+    572
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "lua",
+  "fields": {
+   "functions": 621,
+   "total_us": 598
+  },
+  "rows": [
+   [
+    151,
+    4,
+    0
+   ],
+   [
+    172,
+    16,
+    0
+   ],
+   [
+    219,
+    24,
+    0
+   ],
+   [
+    82,
+    35,
+    1
+   ],
+   [
+    226,
+    47,
+    0
+   ],
+   [
+    531,
+    58,
+    1
+   ],
+   [
+    619,
+    71,
+    1
+   ],
+   [
+    384,
+    87,
+    1
+   ],
+   [
+    378,
+    101,
+    2
+   ],
+   [
+    429,
+    123,
+    1
+   ],
+   [
+    266,
+    139,
+    1
+   ],
+   [
+    440,
+    184,
+    2
+   ],
+   [
+    294,
+    207,
+    2
+   ],
+   [
+    264,
+    240,
+    3
+   ],
+   [
+    397,
+    284,
+    3
+   ],
+   [
+    396,
+    335,
+    4
+   ],
+   [
+    140,
+    431,
+    6
+   ],
+   [
+    632,
+    527,
+    6
+   ],
+   [
+    265,
+    701,
+    9
+   ],
+   [
+    475,
+    1219,
+    12
+   ],
+   [
+    541,
+    20143,
+    543
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "lua",
+  "fields": {
+   "functions": 621,
+   "total_us": 162
+  },
+  "rows": [
+   [
+    151,
+    4,
+    2
+   ],
+   [
+    172,
+    16,
+    1
+   ],
+   [
+    219,
+    24,
+    1
+   ],
+   [
+    82,
+    35,
+    1
+   ],
+   [
+    226,
+    47,
+    1
+   ],
+   [
+    531,
+    58,
+    1
+   ],
+   [
+    619,
+    71,
+    1
+   ],
+   [
+    384,
+    87,
+    1
+   ],
+   [
+    378,
+    101,
+    1
+   ],
+   [
+    429,
+    123,
+    2
+   ],
+   [
+    266,
+    139,
+    2
+   ],
+   [
+    440,
+    184,
+    2
+   ],
+   [
+    294,
+    207,
+    3
+   ],
+   [
+    264,
+    240,
+    2
+   ],
+   [
+    397,
+    284,
+    3
+   ],
+   [
+    396,
+    335,
+    3
+   ],
+   [
+    140,
+    431,
+    4
+   ],
+   [
+    632,
+    527,
+    4
+   ],
+   [
+    265,
+    701,
+    6
+   ],
+   [
+    475,
+    1219,
+    9
+   ],
+   [
+    541,
+    20143,
+    112
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "lua",
+  "fields": {
+   "functions": 621,
+   "total_us": 155
+  },
+  "rows": [
+   [
+    151,
+    4,
+    2
+   ],
+   [
+    172,
+    16,
+    2
+   ],
+   [
+    219,
+    24,
+    1
+   ],
+   [
+    82,
+    35,
+    1
+   ],
+   [
+    226,
+    47,
+    1
+   ],
+   [
+    531,
+    58,
+    1
+   ],
+   [
+    619,
+    71,
+    1
+   ],
+   [
+    384,
+    87,
+    1
+   ],
+   [
+    378,
+    101,
+    1
+   ],
+   [
+    429,
+    123,
+    1
+   ],
+   [
+    266,
+    139,
+    1
+   ],
+   [
+    440,
+    184,
+    2
+   ],
+   [
+    294,
+    207,
+    2
+   ],
+   [
+    264,
+    240,
+    2
+   ],
+   [
+    397,
+    284,
+    2
+   ],
+   [
+    396,
+    335,
+    3
+   ],
+   [
+    140,
+    431,
+    3
+   ],
+   [
+    632,
+    527,
+    3
+   ],
+   [
+    265,
+    701,
+    5
+   ],
+   [
+    475,
+    1219,
+    8
+   ],
+   [
+    541,
+    20143,
+    112
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "lua",
+  "fields": {
+   "functions": 621,
+   "total_us": 610
+  },
+  "rows": [
+   [
+    151,
+    4,
+    0
+   ],
+   [
+    172,
+    16,
+    0
+   ],
+   [
+    219,
+    24,
+    0
+   ],
+   [
+    82,
+    35,
+    0
+   ],
+   [
+    226,
+    47,
+    0
+   ],
+   [
+    531,
+    58,
+    1
+   ],
+   [
+    619,
+    71,
+    1
+   ],
+   [
+    384,
+    87,
+    1
+   ],
+   [
+    378,
+    101,
+    1
+   ],
+   [
+    429,
+    123,
+    1
+   ],
+   [
+    266,
+    139,
+    1
+   ],
+   [
+    440,
+    184,
+    2
+   ],
+   [
+    294,
+    207,
+    2
+   ],
+   [
+    264,
+    240,
+    3
+   ],
+   [
+    397,
+    284,
+    3
+   ],
+   [
+    396,
+    335,
+    4
+   ],
+   [
+    140,
+    431,
+    5
+   ],
+   [
+    632,
+    527,
+    6
+   ],
+   [
+    265,
+    701,
+    8
+   ],
+   [
+    475,
+    1219,
+    13
+   ],
+   [
+    541,
+    20143,
+    558
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "lua",
+  "total_us": 5820
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "lua",
+  "total_us": 10942
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "lua",
+  "total_us": 11082
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "lua",
+  "total_us": 6086
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "lua",
+  "total_us": 6092
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "lua",
+  "total_us": 11413
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "lua",
+  "total_us": 3691
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "lua",
+  "total_us": 5418
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "lua",
+  "total_us": 5335
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "lua",
+  "total_us": 3652
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "lua",
+  "total_us": 3402
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "lua",
+  "total_us": 5589
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "qjs",
+  "fields": {
+   "functions": 1178,
+   "total_us": 534
+  },
+  "rows": [
+   [
+    1099,
+    2,
+    3
+   ],
+   [
+    835,
+    16,
+    5
+   ],
+   [
+    716,
+    41,
+    5
+   ],
+   [
+    833,
+    69,
+    4
+   ],
+   [
+    56,
+    99,
+    6
+   ],
+   [
+    1080,
+    130,
+    6
+   ],
+   [
+    408,
+    160,
+    5
+   ],
+   [
+    156,
+    198,
+    5
+   ],
+   [
+    917,
+    243,
+    8
+   ],
+   [
+    210,
+    272,
+    6
+   ],
+   [
+    505,
+    325,
+    7
+   ],
+   [
+    1087,
+    380,
+    6
+   ],
+   [
+    180,
+    458,
+    8
+   ],
+   [
+    450,
+    534,
+    8
+   ],
+   [
+    1128,
+    640,
+    9
+   ],
+   [
+    1094,
+    771,
+    10
+   ],
+   [
+    462,
+    929,
+    13
+   ],
+   [
+    396,
+    1141,
+    15
+   ],
+   [
+    149,
+    1501,
+    19
+   ],
+   [
+    613,
+    2193,
+    22
+   ],
+   [
+    204,
+    57352,
+    364
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "qjs",
+  "fields": {
+   "functions": 1178,
+   "total_us": 4411
+  },
+  "rows": [
+   [
+    1099,
+    2,
+    0
+   ],
+   [
+    835,
+    16,
+    0
+   ],
+   [
+    716,
+    41,
+    1
+   ],
+   [
+    833,
+    69,
+    1
+   ],
+   [
+    56,
+    99,
+    2
+   ],
+   [
+    1080,
+    130,
+    2
+   ],
+   [
+    408,
+    160,
+    2
+   ],
+   [
+    156,
+    198,
+    2
+   ],
+   [
+    917,
+    243,
+    4
+   ],
+   [
+    210,
+    272,
+    4
+   ],
+   [
+    505,
+    325,
+    149
+   ],
+   [
+    1087,
+    380,
+    150
+   ],
+   [
+    180,
+    458,
+    151
+   ],
+   [
+    450,
+    534,
+    151
+   ],
+   [
+    1128,
+    640,
+    150
+   ],
+   [
+    1094,
+    771,
+    152
+   ],
+   [
+    462,
+    929,
+    156
+   ],
+   [
+    396,
+    1141,
+    167
+   ],
+   [
+    149,
+    1501,
+    186
+   ],
+   [
+    613,
+    2193,
+    215
+   ],
+   [
+    204,
+    57352,
+    2766
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "qjs",
+  "fields": {
+   "functions": 1178,
+   "total_us": 4368
+  },
+  "rows": [
+   [
+    1099,
+    2,
+    0
+   ],
+   [
+    835,
+    16,
+    0
+   ],
+   [
+    716,
+    41,
+    1
+   ],
+   [
+    833,
+    69,
+    1
+   ],
+   [
+    56,
+    99,
+    1
+   ],
+   [
+    1080,
+    130,
+    2
+   ],
+   [
+    408,
+    160,
+    2
+   ],
+   [
+    156,
+    198,
+    2
+   ],
+   [
+    917,
+    243,
+    3
+   ],
+   [
+    210,
+    272,
+    3
+   ],
+   [
+    505,
+    325,
+    156
+   ],
+   [
+    1087,
+    380,
+    152
+   ],
+   [
+    180,
+    458,
+    151
+   ],
+   [
+    450,
+    534,
+    145
+   ],
+   [
+    1128,
+    640,
+    153
+   ],
+   [
+    1094,
+    771,
+    159
+   ],
+   [
+    462,
+    929,
+    164
+   ],
+   [
+    396,
+    1141,
+    155
+   ],
+   [
+    149,
+    1501,
+    195
+   ],
+   [
+    613,
+    2193,
+    209
+   ],
+   [
+    204,
+    57352,
+    2714
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "qjs",
+  "fields": {
+   "functions": 1178,
+   "total_us": 529
+  },
+  "rows": [
+   [
+    1099,
+    2,
+    4
+   ],
+   [
+    835,
+    16,
+    5
+   ],
+   [
+    716,
+    41,
+    6
+   ],
+   [
+    833,
+    69,
+    5
+   ],
+   [
+    56,
+    99,
+    5
+   ],
+   [
+    1080,
+    130,
+    6
+   ],
+   [
+    408,
+    160,
+    5
+   ],
+   [
+    156,
+    198,
+    7
+   ],
+   [
+    917,
+    243,
+    10
+   ],
+   [
+    210,
+    272,
+    6
+   ],
+   [
+    505,
+    325,
+    7
+   ],
+   [
+    1087,
+    380,
+    7
+   ],
+   [
+    180,
+    458,
+    8
+   ],
+   [
+    450,
+    534,
+    7
+   ],
+   [
+    1128,
+    640,
+    9
+   ],
+   [
+    1094,
+    771,
+    10
+   ],
+   [
+    462,
+    929,
+    12
+   ],
+   [
+    396,
+    1141,
+    14
+   ],
+   [
+    149,
+    1501,
+    20
+   ],
+   [
+    613,
+    2193,
+    24
+   ],
+   [
+    204,
+    57352,
+    352
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "qjs",
+  "fields": {
+   "functions": 1178,
+   "total_us": 544
+  },
+  "rows": [
+   [
+    1099,
+    2,
+    3
+   ],
+   [
+    835,
+    16,
+    6
+   ],
+   [
+    716,
+    41,
+    5
+   ],
+   [
+    833,
+    69,
+    5
+   ],
+   [
+    56,
+    99,
+    6
+   ],
+   [
+    1080,
+    130,
+    6
+   ],
+   [
+    408,
+    160,
+    5
+   ],
+   [
+    156,
+    198,
+    6
+   ],
+   [
+    917,
+    243,
+    9
+   ],
+   [
+    210,
+    272,
+    7
+   ],
+   [
+    505,
+    325,
+    7
+   ],
+   [
+    1087,
+    380,
+    7
+   ],
+   [
+    180,
+    458,
+    9
+   ],
+   [
+    450,
+    534,
+    8
+   ],
+   [
+    1128,
+    640,
+    10
+   ],
+   [
+    1094,
+    771,
+    12
+   ],
+   [
+    462,
+    929,
+    12
+   ],
+   [
+    396,
+    1141,
+    22
+   ],
+   [
+    149,
+    1501,
+    20
+   ],
+   [
+    613,
+    2193,
+    22
+   ],
+   [
+    204,
+    57352,
+    357
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "qjs",
+  "fields": {
+   "functions": 1178,
+   "total_us": 4394
+  },
+  "rows": [
+   [
+    1099,
+    2,
+    0
+   ],
+   [
+    835,
+    16,
+    1
+   ],
+   [
+    716,
+    41,
+    1
+   ],
+   [
+    833,
+    69,
+    1
+   ],
+   [
+    56,
+    99,
+    1
+   ],
+   [
+    1080,
+    130,
+    2
+   ],
+   [
+    408,
+    160,
+    2
+   ],
+   [
+    156,
+    198,
+    2
+   ],
+   [
+    917,
+    243,
+    4
+   ],
+   [
+    210,
+    272,
+    4
+   ],
+   [
+    505,
+    325,
+    145
+   ],
+   [
+    1087,
+    380,
+    148
+   ],
+   [
+    180,
+    458,
+    155
+   ],
+   [
+    450,
+    534,
+    145
+   ],
+   [
+    1128,
+    640,
+    148
+   ],
+   [
+    1094,
+    771,
+    156
+   ],
+   [
+    462,
+    929,
+    160
+   ],
+   [
+    396,
+    1141,
+    169
+   ],
+   [
+    149,
+    1501,
+    187
+   ],
+   [
+    613,
+    2193,
+    218
+   ],
+   [
+    204,
+    57352,
+    2745
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "qjs",
+  "total_us": 21154
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "qjs",
+  "total_us": 38740
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "qjs",
+  "total_us": 39562
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "qjs",
+  "total_us": 21688
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "qjs",
+  "total_us": 21565
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "qjs",
+  "total_us": 38124
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "qjs",
+  "total_us": 12178
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "qjs",
+  "total_us": 19601
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "qjs",
+  "total_us": 19939
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "qjs",
+  "total_us": 12052
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "qjs",
+  "total_us": 12345
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "qjs",
+  "total_us": 19557
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "python",
+  "fields": {
+   "functions": 11448,
+   "total_us": 1297
+  },
+  "rows": [
+   [
+    8315,
+    3,
+    5
+   ],
+   [
+    8910,
+    41,
+    8
+   ],
+   [
+    2007,
+    54,
+    9
+   ],
+   [
+    9907,
+    67,
+    8
+   ],
+   [
+    7249,
+    83,
+    8
+   ],
+   [
+    9101,
+    101,
+    10
+   ],
+   [
+    1559,
+    121,
+    13
+   ],
+   [
+    2657,
+    142,
+    15
+   ],
+   [
+    8307,
+    162,
+    15
+   ],
+   [
+    8532,
+    185,
+    20
+   ],
+   [
+    10418,
+    212,
+    19
+   ],
+   [
+    3892,
+    241,
+    22
+   ],
+   [
+    7415,
+    273,
+    28
+   ],
+   [
+    11105,
+    320,
+    28
+   ],
+   [
+    9800,
+    373,
+    48
+   ],
+   [
+    5221,
+    446,
+    24
+   ],
+   [
+    10180,
+    545,
+    35
+   ],
+   [
+    5263,
+    701,
+    42
+   ],
+   [
+    11129,
+    959,
+    41
+   ],
+   [
+    6227,
+    1579,
+    46
+   ],
+   [
+    3283,
+    106184,
+    853
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "python",
+  "fields": {
+   "functions": 11448,
+   "total_us": 4068
+  },
+  "rows": [
+   [
+    8315,
+    3,
+    1
+   ],
+   [
+    8910,
+    41,
+    2
+   ],
+   [
+    2007,
+    54,
+    1
+   ],
+   [
+    9907,
+    67,
+    3
+   ],
+   [
+    7249,
+    83,
+    5
+   ],
+   [
+    9101,
+    101,
+    3
+   ],
+   [
+    1559,
+    121,
+    3
+   ],
+   [
+    2657,
+    142,
+    4
+   ],
+   [
+    8307,
+    162,
+    3
+   ],
+   [
+    8532,
+    185,
+    5
+   ],
+   [
+    10418,
+    212,
+    3
+   ],
+   [
+    3892,
+    241,
+    4
+   ],
+   [
+    7415,
+    273,
+    5
+   ],
+   [
+    11105,
+    320,
+    7
+   ],
+   [
+    9800,
+    373,
+    7
+   ],
+   [
+    5221,
+    446,
+    7
+   ],
+   [
+    10180,
+    545,
+    9
+   ],
+   [
+    5263,
+    701,
+    13
+   ],
+   [
+    11129,
+    959,
+    19
+   ],
+   [
+    6227,
+    1579,
+    24
+   ],
+   [
+    3283,
+    106184,
+    3940
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "python",
+  "fields": {
+   "functions": 11448,
+   "total_us": 4000
+  },
+  "rows": [
+   [
+    8315,
+    3,
+    2
+   ],
+   [
+    8910,
+    41,
+    3
+   ],
+   [
+    2007,
+    54,
+    1
+   ],
+   [
+    9907,
+    67,
+    3
+   ],
+   [
+    7249,
+    83,
+    3
+   ],
+   [
+    9101,
+    101,
+    4
+   ],
+   [
+    1559,
+    121,
+    4
+   ],
+   [
+    2657,
+    142,
+    3
+   ],
+   [
+    8307,
+    162,
+    4
+   ],
+   [
+    8532,
+    185,
+    4
+   ],
+   [
+    10418,
+    212,
+    3
+   ],
+   [
+    3892,
+    241,
+    5
+   ],
+   [
+    7415,
+    273,
+    5
+   ],
+   [
+    11105,
+    320,
+    7
+   ],
+   [
+    9800,
+    373,
+    7
+   ],
+   [
+    5221,
+    446,
+    7
+   ],
+   [
+    10180,
+    545,
+    9
+   ],
+   [
+    5263,
+    701,
+    14
+   ],
+   [
+    11129,
+    959,
+    19
+   ],
+   [
+    6227,
+    1579,
+    26
+   ],
+   [
+    3283,
+    106184,
+    3867
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "python",
+  "fields": {
+   "functions": 11448,
+   "total_us": 1276
+  },
+  "rows": [
+   [
+    8315,
+    3,
+    4
+   ],
+   [
+    8910,
+    41,
+    8
+   ],
+   [
+    2007,
+    54,
+    7
+   ],
+   [
+    9907,
+    67,
+    8
+   ],
+   [
+    7249,
+    83,
+    8
+   ],
+   [
+    9101,
+    101,
+    14
+   ],
+   [
+    1559,
+    121,
+    13
+   ],
+   [
+    2657,
+    142,
+    13
+   ],
+   [
+    8307,
+    162,
+    14
+   ],
+   [
+    8532,
+    185,
+    20
+   ],
+   [
+    10418,
+    212,
+    17
+   ],
+   [
+    3892,
+    241,
+    20
+   ],
+   [
+    7415,
+    273,
+    26
+   ],
+   [
+    11105,
+    320,
+    22
+   ],
+   [
+    9800,
+    373,
+    38
+   ],
+   [
+    5221,
+    446,
+    22
+   ],
+   [
+    10180,
+    545,
+    28
+   ],
+   [
+    5263,
+    701,
+    36
+   ],
+   [
+    11129,
+    959,
+    33
+   ],
+   [
+    6227,
+    1579,
+    41
+   ],
+   [
+    3283,
+    106184,
+    884
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "python",
+  "fields": {
+   "functions": 11448,
+   "total_us": 1363
+  },
+  "rows": [
+   [
+    8315,
+    3,
+    4
+   ],
+   [
+    8910,
+    41,
+    6
+   ],
+   [
+    2007,
+    54,
+    8
+   ],
+   [
+    9907,
+    67,
+    8
+   ],
+   [
+    7249,
+    83,
+    8
+   ],
+   [
+    9101,
+    101,
+    13
+   ],
+   [
+    1559,
+    121,
+    15
+   ],
+   [
+    2657,
+    142,
+    17
+   ],
+   [
+    8307,
+    162,
+    16
+   ],
+   [
+    8532,
+    185,
+    21
+   ],
+   [
+    10418,
+    212,
+    20
+   ],
+   [
+    3892,
+    241,
+    26
+   ],
+   [
+    7415,
+    273,
+    30
+   ],
+   [
+    11105,
+    320,
+    26
+   ],
+   [
+    9800,
+    373,
+    47
+   ],
+   [
+    5221,
+    446,
+    24
+   ],
+   [
+    10180,
+    545,
+    40
+   ],
+   [
+    5263,
+    701,
+    43
+   ],
+   [
+    11129,
+    959,
+    38
+   ],
+   [
+    6227,
+    1579,
+    49
+   ],
+   [
+    3283,
+    106184,
+    904
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "python",
+  "fields": {
+   "functions": 11448,
+   "total_us": 3976
+  },
+  "rows": [
+   [
+    8315,
+    3,
+    1
+   ],
+   [
+    8910,
+    41,
+    2
+   ],
+   [
+    2007,
+    54,
+    2
+   ],
+   [
+    9907,
+    67,
+    2
+   ],
+   [
+    7249,
+    83,
+    6
+   ],
+   [
+    9101,
+    101,
+    3
+   ],
+   [
+    1559,
+    121,
+    3
+   ],
+   [
+    2657,
+    142,
+    5
+   ],
+   [
+    8307,
+    162,
+    4
+   ],
+   [
+    8532,
+    185,
+    4
+   ],
+   [
+    10418,
+    212,
+    3
+   ],
+   [
+    3892,
+    241,
+    4
+   ],
+   [
+    7415,
+    273,
+    5
+   ],
+   [
+    11105,
+    320,
+    7
+   ],
+   [
+    9800,
+    373,
+    7
+   ],
+   [
+    5221,
+    446,
+    7
+   ],
+   [
+    10180,
+    545,
+    8
+   ],
+   [
+    5263,
+    701,
+    13
+   ],
+   [
+    11129,
+    959,
+    20
+   ],
+   [
+    6227,
+    1579,
+    32
+   ],
+   [
+    3283,
+    106184,
+    3838
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "python",
+  "total_us": 133435
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "python",
+  "total_us": 236737
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "python",
+  "total_us": 238654
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "python",
+  "total_us": 131693
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "python",
+  "total_us": 132500
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "python",
+  "total_us": 243722
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "python",
+  "total_us": 74691
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "python",
+  "total_us": 114626
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "python",
+  "total_us": 115414
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "python",
+  "total_us": 73429
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "python",
+  "total_us": 73766
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "python",
+  "total_us": 114264
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "kernel",
+  "fields": {
+   "functions": 15312,
+   "total_us": 1446
+  },
+  "rows": [
+   [
+    142,
+    2,
+    4
+   ],
+   [
+    6180,
+    15,
+    6
+   ],
+   [
+    14589,
+    19,
+    4
+   ],
+   [
+    8695,
+    23,
+    6
+   ],
+   [
+    14076,
+    40,
+    6
+   ],
+   [
+    8589,
+    56,
+    8
+   ],
+   [
+    6287,
+    71,
+    7
+   ],
+   [
+    3577,
+    92,
+    8
+   ],
+   [
+    2644,
+    115,
+    11
+   ],
+   [
+    6839,
+    141,
+    10
+   ],
+   [
+    1871,
+    174,
+    14
+   ],
+   [
+    4135,
+    213,
+    17
+   ],
+   [
+    8080,
+    255,
+    12
+   ],
+   [
+    8780,
+    306,
+    13
+   ],
+   [
+    4051,
+    368,
+    25
+   ],
+   [
+    14025,
+    442,
+    15
+   ],
+   [
+    12493,
+    541,
+    37
+   ],
+   [
+    8556,
+    685,
+    43
+   ],
+   [
+    9162,
+    951,
+    25
+   ],
+   [
+    14111,
+    1527,
+    38
+   ],
+   [
+    15302,
+    135726,
+    1137
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "kernel",
+  "fields": {
+   "functions": 15312,
+   "total_us": 5553
+  },
+  "rows": [
+   [
+    142,
+    2,
+    1
+   ],
+   [
+    6180,
+    15,
+    1
+   ],
+   [
+    14589,
+    19,
+    4
+   ],
+   [
+    8695,
+    23,
+    2
+   ],
+   [
+    14076,
+    40,
+    1
+   ],
+   [
+    8589,
+    56,
+    3
+   ],
+   [
+    6287,
+    71,
+    3
+   ],
+   [
+    3577,
+    92,
+    5
+   ],
+   [
+    2644,
+    115,
+    3
+   ],
+   [
+    6839,
+    141,
+    7
+   ],
+   [
+    1871,
+    174,
+    7
+   ],
+   [
+    4135,
+    213,
+    8
+   ],
+   [
+    8080,
+    255,
+    9
+   ],
+   [
+    8780,
+    306,
+    11
+   ],
+   [
+    4051,
+    368,
+    10
+   ],
+   [
+    14025,
+    442,
+    11
+   ],
+   [
+    12493,
+    541,
+    13
+   ],
+   [
+    8556,
+    685,
+    18
+   ],
+   [
+    9162,
+    951,
+    21
+   ],
+   [
+    14111,
+    1527,
+    31
+   ],
+   [
+    15302,
+    135726,
+    5384
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "kernel",
+  "fields": {
+   "functions": 15312,
+   "total_us": 5553
+  },
+  "rows": [
+   [
+    142,
+    2,
+    1
+   ],
+   [
+    6180,
+    15,
+    3
+   ],
+   [
+    14589,
+    19,
+    2
+   ],
+   [
+    8695,
+    23,
+    2
+   ],
+   [
+    14076,
+    40,
+    1
+   ],
+   [
+    8589,
+    56,
+    4
+   ],
+   [
+    6287,
+    71,
+    5
+   ],
+   [
+    3577,
+    92,
+    5
+   ],
+   [
+    2644,
+    115,
+    4
+   ],
+   [
+    6839,
+    141,
+    4
+   ],
+   [
+    1871,
+    174,
+    6
+   ],
+   [
+    4135,
+    213,
+    7
+   ],
+   [
+    8080,
+    255,
+    10
+   ],
+   [
+    8780,
+    306,
+    9
+   ],
+   [
+    4051,
+    368,
+    11
+   ],
+   [
+    14025,
+    442,
+    11
+   ],
+   [
+    12493,
+    541,
+    14
+   ],
+   [
+    8556,
+    685,
+    18
+   ],
+   [
+    9162,
+    951,
+    21
+   ],
+   [
+    14111,
+    1527,
+    29
+   ],
+   [
+    15302,
+    135726,
+    5386
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "kernel",
+  "fields": {
+   "functions": 15312,
+   "total_us": 1352
+  },
+  "rows": [
+   [
+    142,
+    2,
+    4
+   ],
+   [
+    6180,
+    15,
+    4
+   ],
+   [
+    14589,
+    19,
+    5
+   ],
+   [
+    8695,
+    23,
+    4
+   ],
+   [
+    14076,
+    40,
+    5
+   ],
+   [
+    8589,
+    56,
+    6
+   ],
+   [
+    6287,
+    71,
+    6
+   ],
+   [
+    3577,
+    92,
+    7
+   ],
+   [
+    2644,
+    115,
+    12
+   ],
+   [
+    6839,
+    141,
+    10
+   ],
+   [
+    1871,
+    174,
+    16
+   ],
+   [
+    4135,
+    213,
+    17
+   ],
+   [
+    8080,
+    255,
+    12
+   ],
+   [
+    8780,
+    306,
+    14
+   ],
+   [
+    4051,
+    368,
+    30
+   ],
+   [
+    14025,
+    442,
+    17
+   ],
+   [
+    12493,
+    541,
+    36
+   ],
+   [
+    8556,
+    685,
+    39
+   ],
+   [
+    9162,
+    951,
+    24
+   ],
+   [
+    14111,
+    1527,
+    36
+   ],
+   [
+    15302,
+    135726,
+    1048
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "lower",
+  "mod": "kernel",
+  "fields": {
+   "functions": 15312,
+   "total_us": 1484
+  },
+  "rows": [
+   [
+    142,
+    2,
+    4
+   ],
+   [
+    6180,
+    15,
+    4
+   ],
+   [
+    14589,
+    19,
+    3
+   ],
+   [
+    8695,
+    23,
+    4
+   ],
+   [
+    14076,
+    40,
+    5
+   ],
+   [
+    8589,
+    56,
+    8
+   ],
+   [
+    6287,
+    71,
+    6
+   ],
+   [
+    3577,
+    92,
+    7
+   ],
+   [
+    2644,
+    115,
+    10
+   ],
+   [
+    6839,
+    141,
+    9
+   ],
+   [
+    1871,
+    174,
+    13
+   ],
+   [
+    4135,
+    213,
+    15
+   ],
+   [
+    8080,
+    255,
+    12
+   ],
+   [
+    8780,
+    306,
+    15
+   ],
+   [
+    4051,
+    368,
+    41
+   ],
+   [
+    14025,
+    442,
+    19
+   ],
+   [
+    12493,
+    541,
+    56
+   ],
+   [
+    8556,
+    685,
+    49
+   ],
+   [
+    9162,
+    951,
+    35
+   ],
+   [
+    14111,
+    1527,
+    38
+   ],
+   [
+    15302,
+    135726,
+    1131
+   ]
+  ]
+ },
+ {
+  "build": "change",
+  "mode": "lower",
+  "mod": "kernel",
+  "fields": {
+   "functions": 15312,
+   "total_us": 5481
+  },
+  "rows": [
+   [
+    142,
+    2,
+    2
+   ],
+   [
+    6180,
+    15,
+    3
+   ],
+   [
+    14589,
+    19,
+    4
+   ],
+   [
+    8695,
+    23,
+    3
+   ],
+   [
+    14076,
+    40,
+    1
+   ],
+   [
+    8589,
+    56,
+    3
+   ],
+   [
+    6287,
+    71,
+    5
+   ],
+   [
+    3577,
+    92,
+    4
+   ],
+   [
+    2644,
+    115,
+    4
+   ],
+   [
+    6839,
+    141,
+    4
+   ],
+   [
+    1871,
+    174,
+    5
+   ],
+   [
+    4135,
+    213,
+    7
+   ],
+   [
+    8080,
+    255,
+    9
+   ],
+   [
+    8780,
+    306,
+    11
+   ],
+   [
+    4051,
+    368,
+    10
+   ],
+   [
+    14025,
+    442,
+    11
+   ],
+   [
+    12493,
+    541,
+    13
+   ],
+   [
+    8556,
+    685,
+    18
+   ],
+   [
+    9162,
+    951,
+    22
+   ],
+   [
+    14111,
+    1527,
+    29
+   ],
+   [
+    15302,
+    135726,
+    5313
+   ]
+  ]
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "kernel",
+  "total_us": 163786
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "kernel",
+  "total_us": 328377
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "kernel",
+  "total_us": 328915
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "kernel",
+  "total_us": 164726
+ },
+ {
+  "build": "base",
+  "mode": "first 233",
+  "mod": "kernel",
+  "total_us": 204462
+ },
+ {
+  "build": "change",
+  "mode": "first 233",
+  "mod": "kernel",
+  "total_us": 327901
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "kernel",
+  "total_us": 93285
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "kernel",
+  "total_us": 167789
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "kernel",
+  "total_us": 167644
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "kernel",
+  "total_us": 94629
+ },
+ {
+  "build": "base",
+  "mode": "first 1000000",
+  "mod": "kernel",
+  "total_us": 95145
+ },
+ {
+  "build": "change",
+  "mode": "first 1000000",
+  "mod": "kernel",
+  "total_us": 167707
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9608,
+  "compiled": 3967
+ },
+ {
+  "build": "null",
+  "steady": "qjs_reactor",
+  "metered": 9816,
+  "compiled": 4115
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9741,
+  "compiled": 4096
+ },
+ {
+  "build": "null",
+  "steady": "qjs_reactor",
+  "metered": 9921,
+  "compiled": 4060
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9874,
+  "compiled": 4126
+ },
+ {
+  "build": "null",
+  "steady": "qjs_reactor",
+  "metered": 9891,
+  "compiled": 4145
+ },
+ {
+  "build": "null",
+  "steady": "qjs_reactor",
+  "metered": 9905,
+  "compiled": 4134
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9887,
+  "compiled": 4085
+ },
+ {
+  "build": "null",
+  "steady": "qjs_reactor",
+  "metered": 9860,
+  "compiled": 4026
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9981,
+  "compiled": 4211
+ },
+ {
+  "build": "null",
+  "steady": "qjs_reactor",
+  "metered": 9916,
+  "compiled": 4098
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9934,
+  "compiled": 4065
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9885,
+  "compiled": 4088
+ },
+ {
+  "build": "change",
+  "steady": "qjs_reactor",
+  "metered": 9952,
+  "compiled": 4140
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9876,
+  "compiled": 4022
+ },
+ {
+  "build": "change",
+  "steady": "qjs_reactor",
+  "metered": 9841,
+  "compiled": 4053
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9986,
+  "compiled": 4044
+ },
+ {
+  "build": "change",
+  "steady": "qjs_reactor",
+  "metered": 9953,
+  "compiled": 4073
+ },
+ {
+  "build": "change",
+  "steady": "qjs_reactor",
+  "metered": 10040,
+  "compiled": 4110
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9982,
+  "compiled": 4081
+ },
+ {
+  "build": "change",
+  "steady": "qjs_reactor",
+  "metered": 9920,
+  "compiled": 4032
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9873,
+  "compiled": 4040
+ },
+ {
+  "build": "change",
+  "steady": "qjs_reactor",
+  "metered": 9952,
+  "compiled": 4104
+ },
+ {
+  "build": "base",
+  "steady": "qjs_reactor",
+  "metered": 9849,
+  "compiled": 4044
+ },
+ {
+  "build": "base",
+  "steady": "py_reactor",
+  "metered": 18941,
+  "compiled": 8385
+ },
+ {
+  "build": "change",
+  "steady": "py_reactor",
+  "metered": 19027,
+  "compiled": 8338
+ },
+ {
+  "build": "base",
+  "steady": "py_reactor",
+  "metered": 18903,
+  "compiled": 8371
+ },
+ {
+  "build": "change",
+  "steady": "py_reactor",
+  "metered": 19218,
+  "compiled": 8542
+ },
+ {
+  "build": "base",
+  "steady": "py_reactor",
+  "metered": 18796,
+  "compiled": 8448
+ },
+ {
+  "build": "change",
+  "steady": "py_reactor",
+  "metered": 18969,
+  "compiled": 8426
+ },
+ {
+  "build": "change",
+  "steady": "py_reactor",
+  "metered": 19276,
+  "compiled": 8525
+ },
+ {
+  "build": "base",
+  "steady": "py_reactor",
+  "metered": 19158,
+  "compiled": 8442
+ },
+ {
+  "build": "change",
+  "steady": "py_reactor",
+  "metered": 18985,
+  "compiled": 8485
+ },
+ {
+  "build": "base",
+  "steady": "py_reactor",
+  "metered": 19028,
+  "compiled": 8452
+ },
+ {
+  "build": "change",
+  "steady": "py_reactor",
+  "metered": 19066,
+  "compiled": 8391
+ },
+ {
+  "build": "base",
+  "steady": "py_reactor",
+  "metered": 19108,
+  "compiled": 8536
+ },
+ {
+  "build": "base",
+  "boot_ms": [
+   3274,
+   3223,
+   3228,
+   3274,
+   3244
+  ]
+ },
+ {
+  "build": "change",
+  "boot_ms": [
+   2958,
+   2955,
+   2933,
+   2972,
+   2947
+  ]
+ },
+ {
+  "build": "base",
+  "machines": [
+   "machine 1 up",
+   "machine 2 up",
+   "machine 3 up",
+   "machine 4 up"
+  ],
+  "exit": -11,
+  "slogan": "Slogan: literal_alloc: Cannot allocate 216760648 bytes of memory (of type \"literal\")."
+ },
+ {
+  "build": "change",
+  "machines": [
+   "machine 1 up",
+   "machine 2 up",
+   "machine 3 up",
+   "machine 4 up",
+   "machine 5 up",
+   "machine 6 up",
+   "machine 7 up",
+   "machine 8 up"
+  ],
+  "exit": 1,
+  "slogan": "Slogan: Runtime terminating during boot ({{badmatch,{error,{{badmatch,{error,page_limit}},[{uk_vm,start,1,[{file,\"/Users/benoitc/cbench/uk-change/src/uk_vm.erl\""
+ }
+]

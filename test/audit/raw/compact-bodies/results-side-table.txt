@@ -1,0 +1,60 @@
+# start 22:12  up 6 days,  6:15, 4 users, load averages: 1.73 1.69 1.64
+sizes lua     base    code 239157 decoded 4381872 validated 7031592 compiled 7174060
+sizes lua     change  code 239157 decoded 4668029 validated 435940 compiled 578408
+sizes qjs     base    code 912163 decoded 16032528 validated 25805168 compiled 26143576
+sizes qjs     change  code 912163 decoded 17030915 validated 1498391 compiled 1836799
+sizes python  base    code 6159647 decoded 120377128 validated 182417304 compiled 194079772
+sizes python  change  code 6159647 decoded 127398087 validated 10399939 compiled 22062407
+sizes kernel  base    code 6983962 decoded 127007168 validated 210351336 compiled 218306884
+sizes kernel  change  code 6983962 decoded 135135002 validated 12602932 compiled 20558480
+# N0 kernel 22:12  up 6 days,  6:15, 4 users, load averages: 1.62 1.66 1.63
+N0 kernel      load      ab 0.999 ba 0.997   x 1468244.0  y 1465813.5
+# G3 lua 22:13  up 6 days,  6:16, 4 users, load averages: 1.61 1.66 1.63
+G3 lua         load      ab 0.725 ba 0.716   x 35971.0  y 25888.5
+G3 lua         inst      ab 0.984 ba 0.953   x 3586.5  y 3450.0
+G3 lua         put       ab 0.029 ba 0.030   x 5948.0  y 175.0
+# G3 qjs 22:13  up 6 days,  6:16, 4 users, load averages: 1.56 1.65 1.62
+G3 qjs         load      ab 0.523 ba 0.518   x 127770.0  y 66644.0
+G3 qjs         inst      ab 0.995 ba 0.937   x 3779.5  y 3679.0
+G3 qjs         put       ab 0.015 ba 0.014   x 21493.5  y 315.5
+# G3 python 22:13  up 6 days,  6:16, 4 users, load averages: 1.59 1.65 1.62
+G3 python      load      ab 0.384 ba 0.381   x 1053195.0  y 401835.5
+G3 python      inst      ab 1.018 ba 0.990   x 24736.0  y 25016.0
+G3 python      put       ab 0.018 ba 0.018   x 143460.0  y 2602.0
+# G3 kernel 22:13  up 6 days,  6:16, 4 users, load averages: 1.42 1.61 1.61
+G3 kernel      load      ab 0.404 ba 0.404   x 1468431.0  y 593288.0
+G3 kernel      inst      ab 0.945 ba 0.931   x 16134.5  y 15011.0
+G3 kernel      put       ab 0.019 ba 0.019   x 180254.5  y 3440.0
+held lua     base    pt 7347432 offheap 28364 instance_funcs 7968 put_pt 14425016
+held lua     change  pt 381888 offheap 372456 instance_funcs 456995 put_pt 515000
+held qjs     base    pt 26489744 offheap 101576 instance_funcs 13096 put_pt 52447936
+held qjs     change  pt 784136 offheap 1424783 instance_funcs 1747347 put_pt 1084768
+held python  base    pt 190457312 offheap 6601148 instance_funcs 98816 put_pt 370903240
+held python  change  pt 9632376 offheap 15264407 instance_funcs 11265687 put_pt 9720024
+held kernel  base    pt 217828744 offheap 5667740 instance_funcs 134208 put_pt 429634664
+held kernel  change  pt 9073384 offheap 16035984 instance_funcs 13886734 put_pt 12645128
+# R1 22:13  up 6 days,  6:17, 4 users, load averages: 1.26 1.55 1.59
+R1 lua     base    first-call lowering of the 21 picked, total 159 us
+R1 lua     change  first-call lowering of the 21 picked, total 861 us
+R1 qjs     base    first-call lowering of the 21 picked, total 524 us
+R1 qjs     change  first-call lowering of the 21 picked, total 1762 us
+R1 python  base    first-call lowering of the 21 picked, total 1391 us
+R1 python  change  first-call lowering of the 21 picked, total 4257 us
+R1 kernel  base    first-call lowering of the 21 picked, total 1529 us
+R1 kernel  change  first-call lowering of the 21 picked, total 5845 us
+# N1 qjs steady 22:19  up 6 days,  6:22, 4 users, load averages: 1.48 1.45 1.50
+N1 qjs steady  compiled  ab 1.015 ba 0.996   x 4089.0  y 4062.0
+N1 qjs steady  metered   ab 1.004 ba 0.993   x 9892.5  y 9827.0
+# G4 qjs steady 22:30  up 6 days,  6:33, 4 users, load averages: 2.47 2.56 2.16
+G4 qjs steady  compiled  ab 1.027 ba 1.022   x 4083.0  y 4166.5
+G4 qjs steady  metered   ab 1.001 ba 1.003   x 9907.0  y 9915.5
+# G5 py steady 22:41  up 6 days,  6:44, 4 users, load averages: 2.44 2.80 2.56
+G5 py steady   compiled  ab 1.017 ba 0.997   x 8436.0  y 8484.0
+G5 py steady   metered   ab 1.001 ba 1.008   x 18979.0  y 19064.0
+# R3 22:57  up 6 days, 7 hrs, 4 users, load averages: 2.31 2.49 2.48
+R3 boot base    ms [3295, 3209, 3191, 3957, 3192] median 3209
+R3 boot change  ms [2838, 2827, 3397, 2821, 3412] median 2838
+R3 machines base    machine 1 up exit 1 crash_dump True
+R3 machines change  machine 1 up exit 1 crash_dump True
+# end 22:58  up 6 days,  7:01, 4 users, load averages: 1.61 2.28 2.41
+done

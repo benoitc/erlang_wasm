@@ -1,0 +1,48 @@
+[
+ {
+  "build": "base",
+  "boot_ms": [
+   3200,
+   3188,
+   3199,
+   3196,
+   3216
+  ]
+ },
+ {
+  "build": "change",
+  "boot_ms": [
+   2671,
+   2663,
+   2648,
+   3158,
+   2677
+  ]
+ },
+ {
+  "build": "base",
+  "machines": [
+   "machine 1 up",
+   "machine 2 up",
+   "machine 3 up",
+   "machine 4 up"
+  ],
+  "exit": -11,
+  "slogan": "Slogan: literal_alloc: Cannot allocate 216760648 bytes of memory (of type \"literal\")."
+ },
+ {
+  "build": "change",
+  "machines": [
+   "machine 1 up",
+   "machine 2 up",
+   "machine 3 up",
+   "machine 4 up",
+   "machine 5 up",
+   "machine 6 up",
+   "machine 7 up",
+   "machine 8 up"
+  ],
+  "exit": 1,
+  "slogan": "Slogan: Runtime terminating during boot ({{badmatch,{error,{{badmatch,{error,page_limit}},[{uk_vm,start,1,[{file,\"/Users/benoitc/cbench/uk-change/src/uk_vm.erl\""
+ }
+]

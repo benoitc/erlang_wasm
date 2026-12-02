@@ -24,6 +24,19 @@ absent, so a run without them proves nothing about conformance:
 make suites
 ```
 
+Run the suites with a umask of `022`. The cache, snapshot and worker-kernel
+suites keep files in directories under the run's `priv_dir`, and the runtime
+refuses a directory when it, or any directory above it, is group-writable.
+On Debian and Ubuntu the default umask is `002`, which makes the checkout,
+`_build` and each run's directories group-writable, and those suites fail.
+Set the umask in the shell you run the tests from, and take the group write
+bit off a checkout made under `002`, and off the directories above it, once:
+
+```sh
+umask 022
+chmod -R g-w .
+```
+
 ## Find the suites for an area
 
 [Where things are](../map.md) has a row for each area of the runtime, with

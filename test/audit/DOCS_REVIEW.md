@@ -2611,6 +2611,31 @@ again. Q50 (M1, split `wasm_component`), Q31, N1, N2, N5, N6, N7, O1 and O2,
 and Q2, Q4, Q5, Q7, Q9 and Q11 to Q15, unchanged. N3: no run on `main` was
 cancelled since 0.17.0. N11 is fixed, by #207.
 
+**Decided, 2026-12-03.** The maintainer asked for P52 to P62 before the
+release, P61 included, and answered:
+
+- Q52: 0.18.0.
+- Q53: `wasm_code_slots:compilers/0` is internal: no changelog entry, and the
+  module stays in the "Internals: compiled tier" group.
+- Q54: an exception. AGENTS.md lists `erlang:system_info({allocator,
+  erts_mmap})` in `wasm_literal_area` as the third, and
+  `only_documented_otp_calls_are_made` now fails on any reading of an
+  allocator's information that `implementation_dependent/0` does not list.
+  Seen failing with the entry removed.
+- Q56: understood before the release. The case failed 7 times in 120 runs
+  at `8c6aeca`, each time with 3 of 7 entries compiled, and passed 120 of
+  120 on `main` (`616c192`). At `8c6aeca` a claim took the module's home slot
+  first even when it held another module's idle code; the case's two modules
+  are built from text, so their keys are references and B's home slot was
+  A's about one time in sixteen, which replaced A's code before the count.
+  #209 takes a free slot before an idle one, which fixed it. No change.
+- Q57: both, as the page says.
+- Q55 is not answered; M2 is documented (a table of the server's jobs in its
+  module doc) and nothing is moved.
+
+**Fixed on this branch.** P52 to P62, with the umask notes above. Also
+`CONTRIBUTING.md`'s count of pinned module cycles (four, not three).
+
 **Suggested order.** P52 to P62 in one pull request that carries this
 section and the umask notes: documentation and comments only. Then the
 release pull request: `## Unreleased` renamed to 0.18.0 in the changelog and

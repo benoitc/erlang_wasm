@@ -2089,10 +2089,13 @@ cross(FInst, FMut, F, Args, Opts, Depth) ->
                                   maps:get(max_depth, Opts, 1024)};
                     {Fu, _HC, _D, _Max, MD} -> {Fu, MD}
                 end,
-            case Fuel =:= infinity andalso MaxDepth =:= max_depth(FInst) of
-                true -> wasm_jit:crossing(FInst, FMut, F, Args, Opts, Depth,
-                                          MaxDepth, fun call/5);
-                false -> call(FInst, FMut, F, Args, Opts)
+            Own = max_depth(FInst),
+            if
+                Fuel =:= infinity, MaxDepth =:= Own ->
+                    wasm_jit:crossing(FInst, FMut, F, Args, Opts, Depth,
+                                      MaxDepth, fun call/5);
+                true ->
+                    call(FInst, FMut, F, Args, Opts)
             end;
         _ ->
             call(FInst, FMut, F, Args, Opts)

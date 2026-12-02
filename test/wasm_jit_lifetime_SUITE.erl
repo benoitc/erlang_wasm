@@ -1410,36 +1410,55 @@ mutual_wat(Kind) ->
 
 %% `await/2' returns as soon as the code is published, and so does the next
 %% call into it, so `compiled' must already count it then: counted after, a
-%% loaded node read `compiled => 0' beside `entered => 1'. A tracer holds the
-%% compiler at its call to `publish/2' and reads the counters there.
+%% loaded node read `compiled => 0' beside `entered => 1'. The compiler's
+%% calls are traced, the count it adds to `compiled' and its `publish/2', and
+%% trace messages from one process arrive in the order it made the calls.
+%% Holding the compiler at `publish/2' instead raced its exit on a loaded node:
+%% by the time the tracer suspended it, it could be gone.
 compiled_is_counted_before_the_code_is_published(_) ->
     wasm_test_slots:reset(),
     wasm_jit:reset_counts(),
     Self = self(),
-    Tracer = spawn(fun() ->
-                       receive
-                           {trace, Pid, call, {wasm_code_slots, publish, _}} ->
-                               true = erlang:suspend_process(Pid),
-                               Self ! {at_publish, wasm_jit:counts()},
-                               receive resume -> erlang:resume_process(Pid) end
-                       end
-                   end),
+    Tracer = spawn(fun() -> trace_order(Self, []) end),
     {module, _} = code:ensure_loaded(wasm_code_slots),
     1 = erlang:trace_pattern({wasm_code_slots, publish, 2}, true, [global]),
+    %% Only an add to slot 1 of an atomics array, where `compiled' lives.
+    1 = erlang:trace_pattern({atomics, add, 3}, [{['_', 1, '_'], [], []}],
+                             [global]),
     _ = erlang:trace(all, true, [call, {tracer, Tracer}]),
     try
         M = build(~"(module (func (export \"f\") (param i32) (result i32)
                      local.get 0 i32.const 1 i32.add))"),
         {ok, I} = wasm:instantiate(M, #{}, #{compile => true, compile_after => 1}),
         {ok, [2]} = wasm:call(I, ~"f", [1]),
-        Counts = receive {at_publish, C} -> C after 30000 -> timeout end,
-        Tracer ! resume,
         ok = wasm_jit:await(I, 30000),
-        ?assertMatch(#{compiled := N} when N > 0, Counts),
+        _ = erlang:trace(all, false, [call]),
+        Tracer ! {report, Self},
+        Events = receive {events, Es} -> Es after 30000 -> timeout end,
+        %% What the process that published did before it published.
+        [{Pid, publish} | Before] =
+            lists:dropwhile(fun({_, E}) -> E =/= publish end, Events),
+        ?assert(lists:member({Pid, counted}, Before),
+                "the compiler published before it counted"),
         ok = wasm:destroy(I)
     after
         _ = erlang:trace(all, false, [call]),
-        _ = erlang:trace_pattern({wasm_code_slots, publish, 2}, false, [global])
+        _ = erlang:trace_pattern({wasm_code_slots, publish, 2}, false,
+                                 [global]),
+        _ = erlang:trace_pattern({atomics, add, 3}, false, [global])
+    end.
+
+%% The traced calls, newest first, until asked for them.
+trace_order(Self, Acc) ->
+    receive
+        {trace, Pid, call, {wasm_code_slots, publish, _}} ->
+            trace_order(Self, [{Pid, publish} | Acc]);
+        {trace, Pid, call, {atomics, add, _}} ->
+            trace_order(Self, [{Pid, counted} | Acc]);
+        {report, Self} ->
+            Self ! {events, Acc};
+        _ ->
+            trace_order(Self, Acc)
     end.
 
 %%% -------------------------------------------------------------- helpers ---

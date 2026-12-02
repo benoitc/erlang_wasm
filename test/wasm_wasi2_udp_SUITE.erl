@@ -9,6 +9,12 @@ message and receives the reply (see `scripts/build-component-fixture.sh`). A
 local echo server answers. The point of this suite is `send_needs_a_grant`:
 without a connect grant the datagram stream is refused, because stream asks
 `wasi_net:allows(connect, ...)`.
+
+The connect cases call the host's UDP connect directly, the one behind
+`stream(some(_))` and the 0.3 `connect`, because what they check is how
+Linux differs from the BSDs: it keeps the source address of a socket's
+first connect and gives up its port on a disconnect. They fail on Linux
+only, and need no network beyond the host's own addresses.
 """.
 
 -compile([export_all, nowarn_export_all]).
@@ -20,7 +26,10 @@ all() ->
     [a_datagram_round_trips,
      send_needs_a_grant,
      a_datagram_destination_is_checked_against_the_grant,
-     a_connected_stream_hears_only_its_peer].
+     a_connected_stream_hears_only_its_peer,
+     a_reconnect_takes_the_source_of_the_new_route,
+     a_disconnect_keeps_the_port,
+     a_failed_reconnect_keeps_the_old_peer].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -71,7 +80,81 @@ a_connected_stream_hears_only_its_peer(_Config) ->
     %% An unconnected stream hears anyone.
     ?assert(wasi_preview2:peer_matches(none, {10, 0, 0, 1}, 1234)).
 
+%% A socket bound to any address that connects to a second peer takes the
+%% source address of the route to it and keeps its port. One of the host's
+%% own addresses stands for a peer behind another interface. Fail-first on
+%% Linux: the socket kept the loopback source of its first connect, so it
+%% sent from 127.0.0.1 and reported that as its local address.
+a_reconnect_takes_the_source_of_the_new_route(_Config) ->
+    case own_ipv4() of
+        none ->
+            {skip, "no IPv4 address besides the loopback"};
+        Own ->
+            Sock = bound_udp({0, 0, 0, 0}),
+            {ok, _} = connect_udp(Sock, {127, 0, 0, 1}, 4321),
+            {ok, {{127, 0, 0, 1}, Port}} = wasi_sock2:sockname(Sock),
+            {ok, _} = connect_udp(Sock, Own, 4322),
+            ?assertEqual({ok, {Own, Port}}, wasi_sock2:sockname(Sock)),
+            wasi_sock2:close(Sock)
+    end.
+
+%% A disconnected socket stays bound to its port and still hears what is
+%% sent to it. Fail-first on Linux: a socket bound to port 0 gave its port
+%% up, read as 0.0.0.0:0 and heard nothing.
+a_disconnect_keeps_the_port(_Config) ->
+    Sock = bound_udp({0, 0, 0, 0}),
+    {ok, _} = connect_udp(Sock, {127, 0, 0, 1}, 4321),
+    {ok, {_, Port}} = wasi_sock2:sockname(Sock),
+    ok = wasi_sock2:disconnect(Sock),
+    ?assertEqual({ok, {{0, 0, 0, 0}, Port}}, wasi_sock2:sockname(Sock)),
+    {ok, Other} = gen_udp:open(0, [binary, {ip, {127, 0, 0, 1}}]),
+    ok = gen_udp:send(Other, {127, 0, 0, 1}, Port, <<"still here">>),
+    ?assertMatch({ok, {{127, 0, 0, 1}, _}, <<"still here">>},
+                 wasi_sock2:recvfrom(Sock, 2000)),
+    ok = gen_udp:close(Other),
+    wasi_sock2:close(Sock).
+
+%% A connect that fails leaves the socket with the peer it had, the one the
+%% host still records. Linux cannot reach a public address from a socket
+%% bound to the loopback address; macOS moves the socket to another source
+%% and succeeds, and the peer is then the new one. Fail-first on Linux: the
+%% old peer was dissolved before the connect that failed.
+a_failed_reconnect_keeps_the_old_peer(_Config) ->
+    Sock = bound_udp({127, 0, 0, 1}),
+    {ok, _} = connect_udp(Sock, {127, 0, 0, 1}, 4321),
+    case connect_udp(Sock, {123, 234, 12, 34}, 47) of
+        {ok, _} ->
+            ?assertEqual({ok, {{123, 234, 12, 34}, 47}},
+                         wasi_sock2:peername(Sock));
+        {error, _} ->
+            ?assertEqual({ok, {{127, 0, 0, 1}, 4321}},
+                         wasi_sock2:peername(Sock))
+    end,
+    wasi_sock2:close(Sock).
+
 %%% -------------------------------------------------------------- helpers ---
+
+bound_udp(Ip) ->
+    {ok, Sock} = wasi_sock2:open_udp(inet),
+    ok = wasi_sock2:bind(Sock, {Ip, 0}),
+    Sock.
+
+connect_udp(Sock, Ip, Port) ->
+    Grant = wasi_net:grant(#{connect => [{udp, <<"0.0.0.0/0">>, {0, 65535}}]}),
+    Addr = {<<"ipv4">>, #{<<"port">> => Port, <<"address">> => Ip}},
+    wasi_p2_sockets:udp_connect(Sock, {some, Addr}, Grant).
+
+%% The first IPv4 address of an interface that is up and not the loopback.
+own_ipv4() ->
+    {ok, Ifs} = inet:getifaddrs(),
+    Own = [A || {_, Opts} <- Ifs,
+                Flags <- [proplists:get_value(flags, Opts, [])],
+                lists:member(up, Flags), not lists:member(loopback, Flags),
+                {addr, {_, _, _, _} = A} <- Opts],
+    case Own of
+        [A | _] -> A;
+        [] -> none
+    end.
 
 ping(I, Port, Msg) ->
     {ok, V} = wasm_component:call(

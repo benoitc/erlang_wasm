@@ -68,6 +68,14 @@
   damaged one can be, loaded, and its restore failed with `internal`. It is
   now refused when it is loaded, with `snapshot_wrong_shape`, so a worker
   treats it as no image and captures.
+- **Fixed: on Linux, a UDP socket kept the local address of its first
+  peer.** A guest socket that talked to the loopback address and then
+  connected over IPv6 to a peer on the network went on sending from the
+  loopback address, and reported it as its local address, so the peer could
+  not answer. A disconnected socket also lost its port and stopped hearing
+  what was sent to it. Each connect now takes the local address of the route
+  to its peer and keeps the port, and a connect that fails leaves the socket
+  with the peer it had.
 
 ## 0.17.0
 

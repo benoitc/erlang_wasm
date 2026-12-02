@@ -20,7 +20,7 @@ start function, and constant expressions.
 -include("wasm_validate.hrl").
 
 -export([module/1, module_unchecked/1, context/1, cached_context/1]).
--export([written_tables/1]).
+-export([written_tables/1, body/1]).
 
 %%% ----------------------------------------------------------------- api ---
 
@@ -174,13 +174,25 @@ Every table some of these function bodies write, raw or validated.
 `#ctx.table_candidates` leaves this one condition to the compiler; see
 `table_candidates/1`.
 """.
--spec written_tables([[term()] | {validated, [term()]}]) ->
-          #{non_neg_integer() => true}.
+-spec written_tables([body()]) -> #{non_neg_integer() => true}.
 written_tables(Bodies) ->
     lists:foldl(fun(B, Acc) -> writes(body_of(B), Acc) end, #{}, Bodies).
 
 body_of({validated, Ann}) -> Ann;
-body_of(B) -> B.
+body_of(B) -> wasm_validate_code:strip(B).
+
+-doc """
+The instructions of a function body, whatever form the module holds it in.
+
+A `#func{}`'s `body` is not always a list of instructions: a validated body
+carries the operand-stack height of each, and a module of more than 256
+functions decoded from bytes keeps the bytes instead (see `#func{}` in
+`wasm.hrl`). This answers the instructions for any of them, as decoding the
+function on its own would.
+""".
+-spec body(#func{} | body()) -> [instr()].
+body(#func{body = B}) -> body(B);
+body(B) -> wasm_validate_code:strip(B).
 
 writes(Is, Acc) -> lists:foldl(fun write/2, Acc, Is).
 
@@ -652,19 +664,33 @@ check_funcs(#module{funcs = Funcs, imports = Imports}, Ctx) ->
                                           index => TypeIdx,
                                           got => element(1, Other)})
                    end,
-              Ann = try
-                        wasm_validate_code:function(Ctx, FT, F)
-                    catch
-                        throw:{wasm_error, Err} ->
-                            throw({wasm_error,
-                                   wasm_error:add_context(Err, #{func => N})})
-                    end,
-              %% Tagged rather than left as a bare list, so a decoded module
-              %% and a validated one are told apart by their shape. Nothing
-              %% expressed that before, and the two are not interchangeable:
-              %% only one of them carries heights.
-              {F#func{body = {validated, Ann}}, N + 1}
+              Body = try
+                         checked_body(Ctx, FT, F)
+                     catch
+                         throw:{wasm_error, Err} ->
+                             throw({wasm_error,
+                                    wasm_error:add_context(Err, #{func => N})})
+                     end,
+              {F#func{body = Body}, N + 1}
       end, Offset, Funcs),
     Checked.
+
+%% Tagged rather than left as a bare list, so a decoded module and a validated
+%% one are told apart by their shape. Nothing expressed that before, and the
+%% two are not interchangeable: only one of them carries heights.
+%%
+%% A body that came with its bytes keeps the bytes alone once it validates,
+%% and its instructions and their heights are dropped: see `#func{}'. Nothing
+%% reads the heights after validation, and validating the body again gives
+%% them back. Validating it again decodes the bytes, so it means what
+%% validating it once did.
+checked_body(Ctx, FT, #func{body = {decoded, Bytes, _Is}} = F) ->
+    _ = wasm_validate_code:function(Ctx, FT, F),
+    {code, Bytes};
+checked_body(Ctx, FT, #func{body = {code, Bytes}} = F) ->
+    _ = wasm_validate_code:function(Ctx, FT, F),
+    {code, Bytes};
+checked_body(Ctx, FT, F) ->
+    {validated, wasm_validate_code:function(Ctx, FT, F)}.
 
 invalid(Kind, Msg, Ctx) -> wasm_error:invalid(Kind, Msg, Ctx).

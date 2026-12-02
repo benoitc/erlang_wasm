@@ -29,6 +29,7 @@ tier table as an upper bound on coverage, not as a share of run time.
 """.
 -include_lib("wasm/include/wasm.hrl").
 -include_lib("wasm/include/wasm_exec.hrl").
+-include_lib("wasm/include/wasm_validate.hrl").
 -export([main/1]).
 
 %% The categories, in the order a compiler would plausibly lift them, and the
@@ -92,9 +93,9 @@ report(Path, Why) ->
 %%
 %% A generated control continuation carries every local the frame needs plus
 %% whatever operands are live across its boundary, so its arity is bounded by
-%% params plus locals plus the operand height at that point. The validator has
-%% already computed those heights and `#func.body' still carries them, so the
-%% bound is read rather than re-derived.
+%% params plus locals plus the operand height at that point. The validator
+%% computes those heights: a small module's `#func.body' still carries them,
+%% and a large one's body is validated again to have them.
 %%
 %% Two atom pools are sized from the other two columns: one name per compiled
 %% function, and one per control frame within a function.
@@ -103,8 +104,10 @@ shapes(M, Funs) ->
     %% defined ones, so the two are lined up by sorted index rather than by
     %% assuming an offset.
     Idxs = lists:sort([Idx || {Idx, _, _} <- Funs]),
+    Ctx = wasm_validate:context(M),
     Heights = maps:from_list(
-                lists:zip(Idxs, [height(B) || #func{body = B} <- M#module.funcs])),
+                lists:zip(Idxs, [height(annotation(Ctx, F))
+                                 || F <- M#module.funcs])),
     Rows = [{Idx,
              F#fn.nparams + length(F#fn.defaults),
              nesting(IR),
@@ -129,6 +132,13 @@ pct99(L) ->
 
 %% The greatest operand-stack height the validator recorded anywhere in a body.
 %% An unvalidated body has no heights and answers zero.
+%% A function's annotated body. A large module decoded from bytes keeps the
+%% bytes and not the heights, and validating the body again gives them.
+annotation(_Ctx, #func{body = {validated, Ann}}) -> Ann;
+annotation(Ctx, #func{type = T} = F) ->
+    FT = (element(T + 1, Ctx#ctx.types))#subtype.body,
+    wasm_validate_code:function(Ctx, FT, F).
+
 height({validated, Ann}) -> height(Ann);
 height(L) when is_list(L) -> lists:max([0 | [height(I) || I <- L]]);
 height({H, I}) when is_integer(H) -> max(H, height(I));

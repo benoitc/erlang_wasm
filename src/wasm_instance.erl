@@ -53,6 +53,7 @@ restore twice. The bounds are still checked, because they trap.
 -include("wasm.hrl").
 -include("wasm_validate.hrl").
 -include("wasm_exec.hrl").
+-include("wasm_body.hrl").
 
 -export([new/2, new/3, exports/1, export_kind/2, func_type/2, global_type/2]).
 -export([params_of/2, value_matches/2]).
@@ -79,9 +80,91 @@ restore twice. The bounds are still checked, because they trap.
 %% How many instances may be noted before the registry is swept for dead ones.
 -define(SWEEP_FLOOR, 128).
 
+%% Lowering a body kept as bytes (`code/4') answers these literals rather
+%% than building the instructions. An immediate under 128 is one byte, and
+%% `element/2' picks its instruction from a tuple the compiler folds into one
+%% literal per opcode. The names of the instructions with no immediate,
+%% 0x45 to 0xC4, and of the loads and stores, 0x28 to 0x3E, are what
+%% `wasm_decode_code' decodes them to, which `wasm_body_SUITE' checks.
+-define(R8(T, B), {T, B}, {T, B + 1}, {T, B + 2}, {T, B + 3}, {T, B + 4},
+        {T, B + 5}, {T, B + 6}, {T, B + 7}).
+-define(R128(T, B),
+        {?R8(T, B), ?R8(T, B + 8), ?R8(T, B + 16), ?R8(T, B + 24),
+         ?R8(T, B + 32), ?R8(T, B + 40), ?R8(T, B + 48), ?R8(T, B + 56),
+         ?R8(T, B + 64), ?R8(T, B + 72), ?R8(T, B + 80), ?R8(T, B + 88),
+         ?R8(T, B + 96), ?R8(T, B + 104), ?R8(T, B + 112), ?R8(T, B + 120)}).
+-define(LOCAL_GET, ?R128(local_get, 0)).
+-define(LOCAL_SET, ?R128(local_set, 0)).
+-define(LOCAL_TEE, ?R128(local_tee, 0)).
+-define(BR, ?R128(br, 0)).
+-define(BR_IF, ?R128(br_if, 0)).
+-define(CALL, ?R128(call, 0)).
+%% The opening of a `block', a `loop' and an `if' of no type, then of each
+%% number type, as `wasm_decode_code:next/1' answers it: bytes 0x40, then
+%% 0x7F to 0x7C.
+-define(OPENING(K), {{K, empty}, {K, {valtype, i32}}, {K, {valtype, i64}},
+                     {K, {valtype, f32}}, {K, {valtype, f64}}}).
+-define(OPENINGS, {?OPENING('$block'), ?OPENING('$loop'), ?OPENING('$if')}).
+-define(GLOBAL_GET, ?R128(global_get, 0)).
+-define(GLOBAL_SET, ?R128(global_set, 0)).
+%% A signed immediate in one byte is -64 to 63.
+-define(I32_CONST, ?R128(i32_const, -64)).
+-define(I64_CONST, ?R128(i64_const, -64)).
+-define(NUMERIC,
+        {i32_eqz, i32_eq, i32_ne, i32_lt_s, i32_lt_u, i32_gt_s, i32_gt_u,
+         i32_le_s, i32_le_u, i32_ge_s, i32_ge_u, i64_eqz, i64_eq, i64_ne,
+         i64_lt_s, i64_lt_u, i64_gt_s, i64_gt_u, i64_le_s, i64_le_u, i64_ge_s,
+         i64_ge_u, f32_eq, f32_ne, f32_lt, f32_gt, f32_le, f32_ge, f64_eq,
+         f64_ne, f64_lt, f64_gt, f64_le, f64_ge, i32_clz, i32_ctz, i32_popcnt,
+         i32_add, i32_sub, i32_mul, i32_div_s, i32_div_u, i32_rem_s, i32_rem_u,
+         i32_and, i32_or, i32_xor, i32_shl, i32_shr_s, i32_shr_u, i32_rotl,
+         i32_rotr, i64_clz, i64_ctz, i64_popcnt, i64_add, i64_sub, i64_mul,
+         i64_div_s, i64_div_u, i64_rem_s, i64_rem_u, i64_and, i64_or, i64_xor,
+         i64_shl, i64_shr_s, i64_shr_u, i64_rotl, i64_rotr, f32_abs, f32_neg,
+         f32_ceil, f32_floor, f32_trunc, f32_nearest, f32_sqrt, f32_add,
+         f32_sub, f32_mul, f32_div, f32_min, f32_max, f32_copysign, f64_abs,
+         f64_neg, f64_ceil, f64_floor, f64_trunc, f64_nearest, f64_sqrt,
+         f64_add, f64_sub, f64_mul, f64_div, f64_min, f64_max, f64_copysign,
+         i32_wrap_i64, i32_trunc_f32_s, i32_trunc_f32_u, i32_trunc_f64_s,
+         i32_trunc_f64_u, i64_extend_i32_s, i64_extend_i32_u, i64_trunc_f32_s,
+         i64_trunc_f32_u, i64_trunc_f64_s, i64_trunc_f64_u, f32_convert_i32_s,
+         f32_convert_i32_u, f32_convert_i64_s, f32_convert_i64_u,
+         f32_demote_f64, f64_convert_i32_s, f64_convert_i32_u,
+         f64_convert_i64_s, f64_convert_i64_u, f64_promote_f32,
+         i32_reinterpret_f32, i64_reinterpret_f64, f32_reinterpret_i32,
+         f64_reinterpret_i64, i32_extend8_s, i32_extend16_s, i64_extend8_s,
+         i64_extend16_s, i64_extend32_s}).
+-define(MEMORY,
+        {i32_load, i64_load, f32_load, f64_load, i32_load8_s, i32_load8_u,
+         i32_load16_s, i32_load16_u, i64_load8_s, i64_load8_u, i64_load16_s,
+         i64_load16_u, i64_load32_s, i64_load32_u, i32_store, i64_store,
+         f32_store, f64_store, i32_store8, i32_store16, i64_store8,
+         i64_store16, i64_store32}).
+%% Each load's and store's natural alignment, in the order of `?MEMORY', and
+%% each with that alignment on memory 0, at each offset under 128.
+-define(NATURAL, {2, 3, 2, 3, 0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 2, 3, 2, 3, 0, 1, 0,
+                  1, 2}).
+-define(M8(Op, A, B), {Op, {A, B, 0}}, {Op, {A, B + 1, 0}},
+        {Op, {A, B + 2, 0}}, {Op, {A, B + 3, 0}}, {Op, {A, B + 4, 0}},
+        {Op, {A, B + 5, 0}}, {Op, {A, B + 6, 0}}, {Op, {A, B + 7, 0}}).
+-define(M128(Op, A),
+        {?M8(Op, A, 0), ?M8(Op, A, 8), ?M8(Op, A, 16), ?M8(Op, A, 24),
+         ?M8(Op, A, 32), ?M8(Op, A, 40), ?M8(Op, A, 48), ?M8(Op, A, 56),
+         ?M8(Op, A, 64), ?M8(Op, A, 72), ?M8(Op, A, 80), ?M8(Op, A, 88),
+         ?M8(Op, A, 96), ?M8(Op, A, 104), ?M8(Op, A, 112), ?M8(Op, A, 120)}).
+-define(MEM_LITERALS,
+        {?M128(i32_load, 2), ?M128(i64_load, 3), ?M128(f32_load, 2),
+         ?M128(f64_load, 3), ?M128(i32_load8_s, 0), ?M128(i32_load8_u, 0),
+         ?M128(i32_load16_s, 1), ?M128(i32_load16_u, 1),
+         ?M128(i64_load8_s, 0), ?M128(i64_load8_u, 0),
+         ?M128(i64_load16_s, 1), ?M128(i64_load16_u, 1),
+         ?M128(i64_load32_s, 2), ?M128(i64_load32_u, 2), ?M128(i32_store, 2),
+         ?M128(i64_store, 3), ?M128(f32_store, 2), ?M128(f64_store, 3),
+         ?M128(i32_store8, 0), ?M128(i32_store16, 1), ?M128(i64_store8, 0),
+         ?M128(i64_store16, 1), ?M128(i64_store32, 2)}).
+
 %% Functions in a module, above which bodies are lowered on first call rather
 %% than at instantiation.
--define(LAZY_THRESHOLD, 256).
 
 %%% --------------------------------------------------------- instantiation ---
 
@@ -944,7 +1027,11 @@ publish_bodies(#pend{bodies = Bs0} = P, #inst{id = Id} = Inst) ->
             Done;
         _ ->
             Mine = P#pend.mine + P#pend.bytes,
-            try claim(Inst, P#pend.next, maps:from_list(Bs)) of
+            %% Not when the literal area cannot take it, which would abort the
+            %% node; see `wasm_literal_area'.
+            try wasm_literal_area:fits(P#pend.bytes) andalso
+                    claim(Inst, P#pend.next, maps:from_list(Bs)) of
+                false -> Done#pend{stop = true};
                 stop -> Done#pend{stop = true};
                 N -> adopt(Inst, N, Bs, Done#pend{mine = Mine, next = N + 1})
             catch
@@ -1064,12 +1151,287 @@ default_value({ref, _, _}) -> null.
 %% the type section, and `br' can slice the operand stack by counting alone.
 %% A peephole pass then fuses the most common adjacent sequences.
 ir({validated, Ann}, Ctx) -> ir(Ann, Ctx);
+%% A body kept as bytes is lowered from them, on its first call, in one pass:
+%% each instruction straight to its lowered form as it is read, so neither
+%% the decoded body nor an unfused one is built, and only the lowered body is
+%% kept. See `#func{}'. Unfused, for `fuse => false' and for the compiler, it
+%% is decoded first and lowered as instructions are.
+ir({code, Bytes} = Body, Ctx) ->
+    case get(wasm_no_fuse) of
+        true -> ir(wasm_validate_code:strip(Body), Ctx);
+        _ -> code(Bytes, [], [], Ctx)
+    end;
+ir({decoded, _Bytes, Instrs}, Ctx) -> ir(Instrs, Ctx);
 ir(Instrs, Ctx) ->
     Lowered = [ir_instr(unann(I), Ctx) || I <- Instrs],
     case get(wasm_no_fuse) of
         true -> Lowered;      % `fuse => false': benchmarking and bug isolation
         _ -> fuse(Lowered)
     end.
+
+%% What `ir/2' answers for the decoded body, read straight from its bytes.
+%% `Acc' is the open frame's body lowered so far, newest first, and `Fs' the
+%% frames around it, innermost first, each as its opening followed by the
+%% body it interrupted. An instruction is lowered and pushed with `push/2',
+%% which fuses it as `fuse/1' would; an `end' turns the frame's body around
+%% and builds the frame with the functions `ir_instr/2' uses.
+%%
+%% The instructions bodies are mostly made of are read in the clauses below,
+%% each lowered to what `ir_instr/2' answers for it, and an immediate under
+%% 128 answers a literal from a table, as a decoded body held literals of the
+%% module cache: building them cost more time in collections than reading
+%% the bytes did. The other instructions are read by
+%% `wasm_decode_code:next/1' and lowered by `ir_instr/2'. `wasm_body_SUITE'
+%% checks every clause against the decoder and against lowering what it
+%% decodes to.
+%%
+%% A `local.get' that does not fuse with one before it starts a rule of
+%% `fuse/1'. These clauses read as much of the rule as is one byte each and
+%% build the fused instruction once, where pushing its instructions one by
+%% one builds each shorter one on the way. What they leave unread, `push/2'
+%% fuses as it comes, so each may stop short of the longest rule.
+code(<<16#20, 0:1, I:7, R/binary>>, [{local_get, _} | _] = Acc, Fs, Ctx) ->
+    code(R, push(element(I + 1, ?LOCAL_GET), Acc), Fs, Ctx);
+code(<<16#20, 0:1, I:7, 16#41, 0:1, C:7/signed, 16#6A, 16#21, 0:1, T:7,
+       R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [{lg_const_add_set, I + 1, C, T + 1} | Acc], Fs, Ctx);
+code(<<16#20, 0:1, I:7, 16#41, 0:1, C:7/signed, 16#6A, 16#22, 0:1, T:7,
+       R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [{lg_const_add_tee, I + 1, C, T + 1} | Acc], Fs, Ctx);
+code(<<16#20, 0:1, I:7, 16#41, 0:1, C:7/signed, 16#6A, R/binary>>, Acc, Fs,
+     Ctx) ->
+    code(R, [{lg_const_add, I + 1, C} | Acc], Fs, Ctx);
+code(<<16#20, 0:1, I:7, 16#41, 0:1, C:7/signed, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [{lg_const, I + 1, C} | Acc], Fs, Ctx);
+%% The `i32.load' and `i32.store' a compiler writes, aligned to four bytes,
+%% fused only on a 32-bit memory: `fuse/1' leaves a 64-bit one's alone.
+code(<<16#20, 0:1, I:7, 16#20, 0:1, J:7, 16#36, 2, 0:1, O:7, R/binary>>, Acc,
+     Fs, Ctx) ->
+    Fused = case mem_ir(element(O + 1, element(15, ?MEM_LITERALS)), Ctx) of
+                {i32_store, {_, _, _} = MA} ->
+                    [{lg_lg_store, I + 1, J + 1, MA} | Acc];
+                Store ->
+                    [Store, {lg_lg, I + 1, J + 1} | Acc]
+            end,
+    code(R, Fused, Fs, Ctx);
+code(<<16#20, 0:1, I:7, 16#20, 0:1, J:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [{lg_lg, I + 1, J + 1} | Acc], Fs, Ctx);
+code(<<16#20, 0:1, I:7, 16#28, 2, 0:1, O:7, 16#22, 0:1, T:7, R/binary>>, Acc,
+     Fs, Ctx) ->
+    Fused = case mem_ir(element(O + 1, element(1, ?MEM_LITERALS)), Ctx) of
+                {i32_load, {_, _, _} = MA} ->
+                    [{lg_load_tee, I + 1, MA, T + 1} | Acc];
+                Load ->
+                    [element(T + 1, ?LOCAL_TEE), Load,
+                     element(I + 1, ?LOCAL_GET) | Acc]
+            end,
+    code(R, Fused, Fs, Ctx);
+code(<<16#20, 0:1, I:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [element(I + 1, ?LOCAL_GET) | Acc], Fs, Ctx);
+code(<<16#21, 0:1, I:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, push(element(I + 1, ?LOCAL_SET), Acc), Fs, Ctx);
+code(<<16#22, 0:1, I:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, push(element(I + 1, ?LOCAL_TEE), Acc), Fs, Ctx);
+code(<<16#41, 0:1, C:7/signed, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, push(element(C + 65, ?I32_CONST), Acc), Fs, Ctx);
+code(<<16#42, 0:1, C:7/signed, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [element(C + 65, ?I64_CONST) | Acc], Fs, Ctx);
+code(<<16#0C, 0:1, L:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [element(L + 1, ?BR) | Acc], Fs, Ctx);
+code(<<16#0D, 0:1, L:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, push(element(L + 1, ?BR_IF), Acc), Fs, Ctx);
+code(<<16#45, 16#0D, 0:1, L:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [{eqz_br_if, L} | Acc], Fs, Ctx);
+code(<<16#10, 0:1, F:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [element(F + 1, ?CALL) | Acc], Fs, Ctx);
+%% Two bytes: a function of a large module is called by one, its locals past
+%% 127 are read by one, and so is many an address.
+code(<<16#10, 1:1, Lo:7, 0:1, Hi:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [{call, Lo bor (Hi bsl 7)} | Acc], Fs, Ctx);
+code(<<16#20, 1:1, Lo:7, 0:1, Hi:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, push({local_get, Lo bor (Hi bsl 7)}, Acc), Fs, Ctx);
+code(<<16#21, 1:1, Lo:7, 0:1, Hi:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, push({local_set, Lo bor (Hi bsl 7)}, Acc), Fs, Ctx);
+code(<<16#22, 1:1, Lo:7, 0:1, Hi:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, push({local_tee, Lo bor (Hi bsl 7)}, Acc), Fs, Ctx);
+code(<<16#41, 1:1, Lo:7, 0:1, Hi:7/signed, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, push({i32_const, Lo bor (Hi bsl 7)}, Acc), Fs, Ctx);
+code(<<16#42, 1:1, Lo:7, 0:1, Hi:7/signed, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [{i64_const, Lo bor (Hi bsl 7)} | Acc], Fs, Ctx);
+%% Three bytes and more: an address, a constant a compiler folded, or a tag
+%% a guest boxes its values with. A body that validated holds no longer
+%% encoding, and its last byte's unused bits repeat its sign.
+code(<<16#41, 1:1, B0:7, 1:1, B1:7, 0:1, B2:7/signed, R/binary>>, Acc, Fs,
+     Ctx) ->
+    code(R, push({i32_const, B0 bor (B1 bsl 7) bor (B2 bsl 14)}, Acc), Fs,
+         Ctx);
+code(<<16#41, 1:1, B0:7, 1:1, B1:7, 1:1, B2:7, 0:1, B3:7/signed, R/binary>>,
+     Acc, Fs, Ctx) ->
+    C = B0 bor (B1 bsl 7) bor (B2 bsl 14) bor (B3 bsl 21),
+    code(R, push({i32_const, C}, Acc), Fs, Ctx);
+code(<<16#42, 1:1, B0:7, 1:1, B1:7, 0:1, B2:7/signed, R/binary>>, Acc, Fs,
+     Ctx) ->
+    code(R, [{i64_const, B0 bor (B1 bsl 7) bor (B2 bsl 14)} | Acc], Fs, Ctx);
+code(<<16#42, 1:1, B0:7, 1:1, B1:7, 1:1, B2:7, 0:1, B3:7/signed, R/binary>>,
+     Acc, Fs, Ctx) ->
+    C = B0 bor (B1 bsl 7) bor (B2 bsl 14) bor (B3 bsl 21),
+    code(R, [{i64_const, C} | Acc], Fs, Ctx);
+code(<<16#41, 1:1, B0:7, 1:1, B1:7, 1:1, B2:7, 1:1, B3:7,
+     0:1, B4:7/signed, R/binary>>, Acc, Fs, Ctx) ->
+    C = B0 bor (B1 bsl 7) bor (B2 bsl 14) bor (B3 bsl 21) bor (B4 bsl 28),
+    code(R, push({i32_const, C}, Acc), Fs, Ctx);
+code(<<16#42, 1:1, B0:7, 1:1, B1:7, 1:1, B2:7, 1:1, B3:7,
+     0:1, B4:7/signed, R/binary>>, Acc, Fs, Ctx) ->
+    C = B0 bor (B1 bsl 7) bor (B2 bsl 14) bor (B3 bsl 21) bor (B4 bsl 28),
+    code(R, [{i64_const, C} | Acc], Fs, Ctx);
+code(<<16#42, 1:1, B0:7, 1:1, B1:7, 1:1, B2:7, 1:1, B3:7, 1:1, B4:7,
+     0:1, B5:7/signed, R/binary>>, Acc, Fs, Ctx) ->
+    C = B0 bor (B1 bsl 7) bor (B2 bsl 14) bor (B3 bsl 21) bor (B4 bsl 28) bor
+        (B5 bsl 35),
+    code(R, [{i64_const, C} | Acc], Fs, Ctx);
+code(<<16#42, 1:1, B0:7, 1:1, B1:7, 1:1, B2:7, 1:1, B3:7, 1:1, B4:7,
+     1:1, B5:7, 0:1, B6:7/signed, R/binary>>, Acc, Fs, Ctx) ->
+    C = B0 bor (B1 bsl 7) bor (B2 bsl 14) bor (B3 bsl 21) bor (B4 bsl 28) bor
+        (B5 bsl 35) bor (B6 bsl 42),
+    code(R, [{i64_const, C} | Acc], Fs, Ctx);
+code(<<16#42, 1:1, B0:7, 1:1, B1:7, 1:1, B2:7, 1:1, B3:7, 1:1, B4:7,
+     1:1, B5:7, 1:1, B6:7, 0:1, B7:7/signed, R/binary>>, Acc, Fs, Ctx) ->
+    C = B0 bor (B1 bsl 7) bor (B2 bsl 14) bor (B3 bsl 21) bor (B4 bsl 28) bor
+        (B5 bsl 35) bor (B6 bsl 42) bor (B7 bsl 49),
+    code(R, [{i64_const, C} | Acc], Fs, Ctx);
+code(<<16#42, 1:1, B0:7, 1:1, B1:7, 1:1, B2:7, 1:1, B3:7, 1:1, B4:7,
+     1:1, B5:7, 1:1, B6:7, 1:1, B7:7, 0:1, B8:7/signed, R/binary>>,
+     Acc, Fs, Ctx) ->
+    C = B0 bor (B1 bsl 7) bor (B2 bsl 14) bor (B3 bsl 21) bor (B4 bsl 28) bor
+        (B5 bsl 35) bor (B6 bsl 42) bor (B7 bsl 49) bor (B8 bsl 56),
+    code(R, [{i64_const, C} | Acc], Fs, Ctx);
+code(<<16#42, 1:1, B0:7, 1:1, B1:7, 1:1, B2:7, 1:1, B3:7, 1:1, B4:7,
+     1:1, B5:7, 1:1, B6:7, 1:1, B7:7, 1:1, B8:7, 0:1, B9:7/signed, R/binary>>,
+     Acc, Fs, Ctx) ->
+    C = B0 bor (B1 bsl 7) bor (B2 bsl 14) bor (B3 bsl 21) bor (B4 bsl 28) bor
+        (B5 bsl 35) bor (B6 bsl 42) bor (B7 bsl 49) bor (B8 bsl 56) bor
+        (B9 bsl 63),
+    code(R, [{i64_const, C} | Acc], Fs, Ctx);
+code(<<16#0C, 1:1, Lo:7, 0:1, Hi:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [{br, Lo bor (Hi bsl 7)} | Acc], Fs, Ctx);
+code(<<16#0D, 1:1, Lo:7, 0:1, Hi:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, push({br_if, Lo bor (Hi bsl 7)}, Acc), Fs, Ctx);
+%% A global is lowered as `ir_instr/2' lowers it, from the instruction's
+%% literal.
+code(<<16#23, 0:1, I:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [ir_instr(element(I + 1, ?GLOBAL_GET), Ctx) | Acc], Fs, Ctx);
+code(<<16#24, 0:1, I:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [ir_instr(element(I + 1, ?GLOBAL_SET), Ctx) | Acc], Fs, Ctx);
+code(<<16#6A, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, push(i32_add, Acc), Fs, Ctx);
+code(<<16#00, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [unreachable | Acc], Fs, Ctx);
+code(<<16#01, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [nop | Acc], Fs, Ctx);
+code(<<16#0F, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [return | Acc], Fs, Ctx);
+code(<<16#1A, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [drop | Acc], Fs, Ctx);
+%% `select' with no type, as the decoder answers it.
+code(<<16#1B, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [{select, undefined} | Acc], Fs, Ctx);
+%% Read here rather than through the decoder, which would build the rest of
+%% the body as a new binary and two tuples for each of these.
+code(<<16#11, 0:1, T:7, 0:1, Tab:7, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [ir_instr({call_indirect, T, Tab}, Ctx) | Acc], Fs, Ctx);
+%% A float constant Erlang can hold is matched as one; an infinity or a NaN
+%% is not, and is read as its bits, as the decoder reads it.
+code(<<16#43, F:32/little-float, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [ir_instr({f32_const, F}, Ctx) | Acc], Fs, Ctx);
+code(<<16#44, F:64/little-float, R/binary>>, Acc, Fs, Ctx) ->
+    code(R, [ir_instr({f64_const, F}, Ctx) | Acc], Fs, Ctx);
+code(<<16#43, Bits:32/little, R/binary>>, Acc, Fs, Ctx) ->
+    I = {f32_const, wasm_num:f32_from_bits(Bits)},
+    code(R, [ir_instr(I, Ctx) | Acc], Fs, Ctx);
+code(<<16#44, Bits:64/little, R/binary>>, Acc, Fs, Ctx) ->
+    I = {f64_const, wasm_num:f64_from_bits(Bits)},
+    code(R, [ir_instr(I, Ctx) | Acc], Fs, Ctx);
+%% A `block', `loop' or `if' whose type is one byte: none or a number type,
+%% whose opening is a literal, or a type index under 64. The others are read
+%% by `wasm_decode_code:next/1'.
+code(<<Op, 16#40, R/binary>>, Acc, Fs, Ctx) when Op >= 16#02, Op =< 16#04 ->
+    code(R, [], [element(1, element(Op - 1, ?OPENINGS)), Acc | Fs], Ctx);
+code(<<Op, B, R/binary>>, Acc, Fs, Ctx)
+  when Op >= 16#02, Op =< 16#04, B >= 16#7C, B =< 16#7F ->
+    code(R, [], [element(16#81 - B, element(Op - 1, ?OPENINGS)), Acc | Fs],
+         Ctx);
+code(<<Op, 0:2, T:6, R/binary>>, Acc, Fs, Ctx) when Op >= 16#02, Op =< 16#04 ->
+    Open = {element(Op - 1, {'$block', '$loop', '$if'}), {typeidx, T}},
+    code(R, [], [Open, Acc | Fs], Ctx);
+code(<<16#05, R/binary>>, Then, [{'$if', BT}, Acc | Fs], Ctx) ->
+    code(R, [], [{'$else', BT, lists:reverse(Then)}, Acc | Fs], Ctx);
+code(<<16#0B, R/binary>>, Body, [Open, Acc | Fs], Ctx) ->
+    code(R, [closed(Open, lists:reverse(Body), Ctx) | Acc], Fs, Ctx);
+code(<<16#0B, _/binary>>, Body, [], _Ctx) ->
+    lists:reverse(Body);
+%% No immediate and no rule of `fuse/1' starts or extends with one of these,
+%% but `i32.eqz', which is pushed as it is and fused with the `br_if' after.
+code(<<Op, R/binary>>, Acc, Fs, Ctx) when Op >= 16#45, Op =< 16#C4 ->
+    code(R, [element(Op - 16#44, ?NUMERIC) | Acc], Fs, Ctx);
+%% A load or store on memory 0 with an offset in one byte, the literal when
+%% its alignment is the natural one, as compilers write it, and with an
+%% offset in two.
+code(<<Op, 0:2, A:6, 0:1, O:7, R/binary>>, Acc, Fs, Ctx)
+  when Op >= 16#28, Op =< 16#3E ->
+    K = Op - 16#27,
+    I = case element(K, ?NATURAL) of
+            A -> element(O + 1, element(K, ?MEM_LITERALS));
+            _ -> {element(K, ?MEMORY), {A, O, 0}}
+        end,
+    code(R, push(mem_ir(I, Ctx), Acc), Fs, Ctx);
+code(<<Op, 0:2, A:6, 1:1, Lo:7, 0:1, Hi:7, R/binary>>, Acc, Fs, Ctx)
+  when Op >= 16#28, Op =< 16#3E ->
+    I = {element(Op - 16#27, ?MEMORY), {A, Lo bor (Hi bsl 7), 0}},
+    code(R, push(mem_ir(I, Ctx), Acc), Fs, Ctx);
+code(Bin, Acc, Fs, Ctx) ->
+    case wasm_decode_code:next(Bin) of
+        {{'$block', _} = Open, R} -> code(R, [], [Open, Acc | Fs], Ctx);
+        {{'$loop', _} = Open, R} -> code(R, [], [Open, Acc | Fs], Ctx);
+        {{'$if', _} = Open, R} -> code(R, [], [Open, Acc | Fs], Ctx);
+        {{'$try_table', _, _} = Open, R} ->
+            code(R, [], [Open, Acc | Fs], Ctx);
+        {I, R} -> code(R, push(ir_instr(I, Ctx), Acc), Fs, Ctx)
+    end.
+
+%% A frame closed by its `end', from its body lowered.
+closed({'$block', BT}, Body, Ctx) -> frame_ir(block, BT, Body, Ctx);
+closed({'$loop', BT}, Body, Ctx) -> frame_ir(loop, BT, Body, Ctx);
+closed({'$if', BT}, Then, Ctx) -> if_ir(BT, Then, [], Ctx);
+closed({'$else', BT, Then}, Else, Ctx) -> if_ir(BT, Then, Else, Ctx);
+closed({'$try_table', BT, Catches}, Body, Ctx) ->
+    try_ir(BT, Catches, Body, Ctx).
+
+%% `fuse/1', one instruction at a time: an instruction is pushed onto the
+%% body lowered so far, newest first, and fused with the newest entry where
+%% `fuse/1' would fuse the two. Every longer rule of `fuse/1' extends a
+%% shorter one, so growing the newest entry as instructions come gives the
+%% longest match from the left, as `fuse/1' finds it. The rules are those of
+%% `fuse/1', in the same order.
+push(i32_add, [{lg_const, I, C} | Acc]) ->
+    [{lg_const_add, I, C} | Acc];
+push({local_set, T}, [{lg_const_add, I, C} | Acc]) ->
+    [{lg_const_add_set, I, C, T + 1} | Acc];
+push({local_tee, T}, [{lg_const_add, I, C} | Acc]) ->
+    [{lg_const_add_tee, I, C, T + 1} | Acc];
+push({i32_store, {_, _, _} = MA}, [{lg_lg, I, J} | Acc]) ->
+    [{lg_lg_store, I, J, MA} | Acc];
+push({local_tee, T}, [{lg_load, I, MA} | Acc]) ->
+    [{lg_load_tee, I, MA, T + 1} | Acc];
+push({i32_load, {_, _, _} = MA}, [{local_get, I} | Acc]) ->
+    [{lg_load, I + 1, MA} | Acc];
+push({local_get, J}, [{local_get, I} | Acc]) ->
+    [{lg_lg, I + 1, J + 1} | Acc];
+push({i32_const, C}, [{local_get, I} | Acc]) ->
+    [{lg_const, I + 1, C} | Acc];
+push({br_if, N}, [i32_eqz | Acc]) ->
+    [{eqz_br_if, N} | Acc];
+push(I, Acc) ->
+    [I | Acc].
 
 %% The validator's annotation, dropped here. The heights it carries are for a
 %% compiler assigning operands to slots; this interpreter reads its operands off
@@ -1152,17 +1514,13 @@ fuse([I | R]) -> [I | fuse(R)];
 fuse([]) -> [].
 
 ir_instr({block, BT, Body}, Ctx) ->
-    {NPar, NRes} = arity(BT, Ctx),
-    typed({block, NPar, NRes, ir(Body, Ctx)}, BT, Ctx);
+    frame_ir(block, BT, ir(Body, Ctx), Ctx);
 ir_instr({loop, BT, Body}, Ctx) ->
-    {NPar, NRes} = arity(BT, Ctx),
-    typed({loop, NPar, NRes, ir(Body, Ctx)}, BT, Ctx);
+    frame_ir(loop, BT, ir(Body, Ctx), Ctx);
 ir_instr({try_table, BT, Catches, Body}, Ctx) ->
-    {NPar, NRes} = arity(BT, Ctx),
-    {try_table, NPar, NRes, Catches, ir(Body, Ctx)};
+    try_ir(BT, Catches, ir(Body, Ctx), Ctx);
 ir_instr({if_, BT, Then, Else}, Ctx) ->
-    {NPar, NRes} = arity(BT, Ctx),
-    typed({if_, NPar, NRes, ir(Then, Ctx), ir(Else, Ctx)}, BT, Ctx);
+    if_ir(BT, ir(Then, Ctx), ir(Else, Ctx), Ctx);
 %% Memory instructions carry their memory's address width, resolved here
 %% because the interpreter must not pay a lookup per access. `i32' memories
 %% keep the three-element memarg they already had, so nothing changes for them.
@@ -1170,7 +1528,7 @@ ir_instr({if_, BT, Then, Else}, Ctx) ->
 %% A vector load or store shares this shape but not this handling: its result
 %% is a lane pattern rather than a scalar, so it is tagged with the number of
 %% bytes it touches and handed to `wasm_simd'.
-ir_instr({Op, {Align, Offset, M}}, Ctx) when is_atom(Op) ->
+ir_instr({Op, {_Align, Offset, M}} = I, Ctx) when is_atom(Op) ->
     case wasm_validate_simd:mem_op(Op) of
         {load, Natural} ->
             {simd_load, Op, Offset, M, addr_width(M, Ctx), 1 bsl Natural};
@@ -1184,10 +1542,7 @@ ir_instr({Op, {Align, Offset, M}}, Ctx) when is_atom(Op) ->
                 {Kind, T, Width} ->
                     {atomic, Kind, Width, T, Offset, M, addr_width(M, Ctx)};
                 false ->
-                    case addr_width(M, Ctx) of
-                        32 -> {Op, {Align, Offset, M}};
-                        64 -> {Op, {Align, Offset, M, 64}}
-                    end
+                    mem_ir(I, Ctx)
             end
     end;
 ir_instr({memory_grow, M} = I, Ctx) -> width_tagged(I, M, Ctx);
@@ -1269,12 +1624,33 @@ width_tagged(I, M, Ctx) ->
         64 -> erlang:append_element(I, 64)
     end.
 
+%% A scalar load or store: as it is on a 32-bit memory, which builds nothing,
+%% and with its memory argument tagged with the width on a 64-bit one.
+mem_ir({Op, {Align, Offset, M}} = I, Ctx) ->
+    case addr_width(M, Ctx) of
+        32 -> I;
+        64 -> {Op, {Align, Offset, M, 64}}
+    end.
+
 addr_width(M, #ctx{mems = Ms}) when M < tuple_size(Ms) ->
     #memtype{limits = #limits{index_type = T}} = element(M + 1, Ms),
     case T of i32 -> 32; i64 -> 64 end;
 addr_width(_, _) -> 32.
 
 %% For the compiler only (`compiler_ir/2'), the frame with its types appended.
+%% The four instructions that hold a body, from bodies already lowered.
+frame_ir(Kind, BT, Body, Ctx) ->
+    {NPar, NRes} = arity(BT, Ctx),
+    typed({Kind, NPar, NRes, Body}, BT, Ctx).
+
+try_ir(BT, Catches, Body, Ctx) ->
+    {NPar, NRes} = arity(BT, Ctx),
+    {try_table, NPar, NRes, Catches, Body}.
+
+if_ir(BT, Then, Else, Ctx) ->
+    {NPar, NRes} = arity(BT, Ctx),
+    typed({if_, NPar, NRes, Then, Else}, BT, Ctx).
+
 typed(Frame, BT, Ctx) ->
     case get(wasm_typed_frames) of
         true -> erlang:append_element(Frame, frame_types(BT, Ctx));

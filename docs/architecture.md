@@ -1,6 +1,6 @@
 # Architecture
 
-This page is the map of the runtime: what the hundred and seven modules are,
+This page is the map of the runtime: what the hundred and eight modules are,
 which ones depend on which, and where to start reading. Read it before you
 change anything. Each module documents itself, but no module describes how
 they fit together.
@@ -110,6 +110,7 @@ L1  wasm_code_cache  wasm_engine  wasm_leb128  wasm_num_float
     wasm_worker_reaper  wasm_script_v1  wasm_cleanup_steward_sup
     wasm_snapshot_storage_file  wasm_component_image_file
 L0  wasm_error  wasm_num  wasm_limits  wasm_code_slots  wasm_file_cache
+    wasm_literal_area
     wasm_snapshot_file  wasm_subsup  wasm_validate_simd  wasm_validate_atomic
     wasi_path  wasi_net  wasi_sock2  wasi_file_nif  wasm_worker_error
     wasm_worker_adapter  wasm_recipe  wasm_worker_fs  wasm_resources
@@ -271,6 +272,12 @@ change lowering, the module cache, or how processes share an instance.
 - A larger module is lowered one body at a time, the first time a process
   calls it (`wasm_instance:body_of/2`). The body is kept in that process's
   dictionary, because reading it there copies nothing.
+- Until then, a larger module decoded from bytes holds each body as its
+  bytes alone (`#func{}` in `wasm.hrl`), not as instruction terms about
+  thirty times that size. The first call lowers the body straight from its
+  bytes, in one pass, in `wasm_instance`: each instruction becomes its
+  lowered form as it is read, so the decoded body is never built.
+  `wasm_body_SUITE` checks both forms answer the same.
 - Several processes can call one instance, as a kernel's tasks or a
   component's threads do. If the module came from `wasm:load/1`, then once a
   second process takes a body, what they lower is published in

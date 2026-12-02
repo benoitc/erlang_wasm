@@ -43,6 +43,22 @@
   `wasm:load/1`, from a decoded or hand-made module record, looked the same
   to the compiled tier, so the second one compiled could run the first one's
   code. Such a module now always runs interpreted.
+- **Faster: a large module takes a fraction of the memory it took.** A
+  module of more than 256 functions decoded from bytes now keeps its function
+  bodies as their bytes, instead of a tree of terms about thirty times their
+  size, and reads each body from its bytes on its first call. That is what
+  `wasm:load/1` puts in the module cache: CPython's module went from 197 MB
+  in the cache to 22 MB, and loading it takes 36% of the time it took.
+  Putting an instance of such a module in `persistent_term` is about sixty
+  times faster, and a function's first call takes about a fifth less time
+  than it did. Code that reads `#func.body` through `wasm.hrl` reads a new
+  form; `docs/upgrading.md` says what to call instead.
+- **Fixed: loading more modules than the node's literal area holds aborted
+  the node.** Cached modules live in the literal area, 1 GiB unless the node
+  is started with `+MIscs`, and the cache allowed 2 GiB, so a node loading
+  large modules wrote a crash dump and stopped. The cache now holds at most
+  half of that area and refuses a load that would not fit with
+  `module_cache_full`. Start the node with a larger `+MIscs` to cache more.
 - **Fixed: an image file whose globals or tables are not its module's
   failed only when restored.** Such a file, which only a hand-made or
   damaged one can be, loaded, and its restore failed with `internal`. It is

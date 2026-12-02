@@ -16,7 +16,7 @@ operands visible at the point of decoding.
 
 -include("wasm.hrl").
 
--export([expr/1, instrs/1, blocktype/1]).
+-export([expr/1, instrs/1, next/1, blocktype/1]).
 -export([mem_arg/2]).
 
 %%% ---------------------------------------------------------- expressions ---
@@ -67,6 +67,44 @@ instrs(<<Op:8, Rest/binary>>, Acc) ->
     {I, Rest1} = instr(Op, Rest),
     instrs(Rest1, [I | Acc]);
 instrs(<<>>, _Acc) ->
+    wasm_error:malformed(unexpected_end,
+                         <<"unexpected end of section or function">>).
+
+-doc """
+The next instruction of a body and the bytes after it, for a caller that
+reads a body one instruction at a time instead of decoding it whole: lowering
+a body kept as bytes, on its first call, reads here the instructions it does
+not read itself, so the decoded body is never built.
+
+An instruction is answered whole, except the four that hold a body and the
+two that close one. `block`, `loop`, `if` and `try_table` answer
+`{'$block', BlockType}`, `{'$loop', BlockType}`, `{'$if', BlockType}` and
+`{'$try_table', BlockType, Catches}`, and their body follows; `else` answers
+`'$else'` and `end` answers `'$end'`. The body of the function itself ends
+with `'$end'`.
+
+The bytes must have decoded once already: a malformed byte raises as
+`instrs/1` does, which only happens for a body nobody validated.
+""".
+-spec next(binary()) -> {term(), binary()}.
+next(<<16#0B, Rest/binary>>) -> {'$end', Rest};
+next(<<16#05, Rest/binary>>) -> {'$else', Rest};
+next(<<16#02, R0/binary>>) ->
+    {BT, R1} = blocktype(R0),
+    {{'$block', BT}, R1};
+next(<<16#03, R0/binary>>) ->
+    {BT, R1} = blocktype(R0),
+    {{'$loop', BT}, R1};
+next(<<16#04, R0/binary>>) ->
+    {BT, R1} = blocktype(R0),
+    {{'$if', BT}, R1};
+next(<<16#1F, R0/binary>>) ->
+    {BT, R1} = blocktype(R0),
+    {Catches, R2} = vec_catch(R1),
+    {{'$try_table', BT, Catches}, R2};
+next(<<Op:8, Rest/binary>>) ->
+    instr(Op, Rest);
+next(<<>>) ->
     wasm_error:malformed(unexpected_end,
                          <<"unexpected end of section or function">>).
 
@@ -531,12 +569,17 @@ mem_arg(Bin, Op) ->
 vec_u32(Bin) ->
     {N, Rest} = wasm_leb128:u32(Bin),
     guard_count(N, Rest),
-    vec_u32(N, Rest, []).
+    vec_u32(Rest, N, []).
 
-vec_u32(0, Rest, Acc) -> {lists:reverse(Acc), Rest};
-vec_u32(N, Bin, Acc) ->
+%% A `br_table' of a `switch' is a vector of small labels: one byte each is
+%% read in this loop's own match, without the tuple and the rest of the
+%% binary `wasm_leb128:u32/1' answers.
+vec_u32(<<0:1, V:7, Rest/binary>>, N, Acc) when N > 0 ->
+    vec_u32(Rest, N - 1, [V | Acc]);
+vec_u32(Rest, 0, Acc) -> {lists:reverse(Acc), Rest};
+vec_u32(Bin, N, Acc) ->
     {V, Rest} = wasm_leb128:u32(Bin),
-    vec_u32(N - 1, Rest, [V | Acc]).
+    vec_u32(Rest, N - 1, [V | Acc]).
 
 vec_valtype(Bin) ->
     {N, Rest} = wasm_leb128:u32(Bin),

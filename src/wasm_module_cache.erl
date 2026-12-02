@@ -67,9 +67,10 @@ compiled artefact, with no coordination. It also means either of you can call
 %% that loading and unloading trigger.
 -define(DEFAULT_MAX_RESIDENT, 256).
 -define(DEFAULT_MAX_LOADS_PER_SECOND, 50).
-%% The total the resident modules may take, as measured when each is stored.
-%% CPython 3.12, the largest module this project runs, is 182 MB stored, so
-%% this holds eleven of them.
+%% The total the resident modules may take, as measured when each is stored:
+%% the terms `persistent_term' holds, not the binaries they share. CPython
+%% 3.12, the largest module this project runs, is about 9 MB stored, with 13
+%% MB of code and data beside it as binaries.
 -define(DEFAULT_MAX_RESIDENT_BYTES, 2 * 1024 * 1024 * 1024).
 
 %% Every call here is a map update; nothing expensive happens inside the
@@ -153,17 +154,31 @@ load_checked(Binary) ->
 %% waiting behind it.
 publish(Hash, Module) ->
     Entry = {Module, prep_of(Module)},
-    persistent_term:put(?PT_KEY(Hash), Entry),
     %% `size_shared/1', not `size/1'. They answer the same question, and on a
     %% real 1.8 MB module `size/1' measured 24 s against 34 ms because it walks
     %% shared subterms once per reference.
     Size = erts_debug:size_shared(Entry) * erlang:system_info(wordsize),
-    case call({stored, Hash, Size}) of
-        ok -> {ok, {wasm_module, Hash}};
-        {error, _} = Error ->
-            persistent_term:erase(?PT_KEY(Hash)),
+    %% Measured before the `put', because the `put' is what would abort the
+    %% node: see `wasm_literal_area'.
+    case wasm_literal_area:fits(Size) of
+        true ->
+            persistent_term:put(?PT_KEY(Hash), Entry),
+            case call({stored, Hash, Size}) of
+                ok -> {ok, {wasm_module, Hash}};
+                {error, _} = Error ->
+                    persistent_term:erase(?PT_KEY(Hash)),
+                    Error
+            end;
+        false ->
+            Error = {error, {module_cache_full, max_bytes()}},
+            _ = call({abandon, Hash, Error}),
             Error
     end.
+
+%% The cache's budget, held under the literal area; see `wasm_literal_area'.
+max_bytes() ->
+    wasm_literal_area:share(application:get_env(wasm, max_resident_module_bytes,
+                                                ?DEFAULT_MAX_RESIDENT_BYTES)).
 
 %% The module has validated, so this does not fail; if it did, the module is
 %% published without it and every instance builds its own, as before.
@@ -253,7 +268,13 @@ a module that is no longer resident is erased then.
 publish_ir({wasm_ir_shared, Hash, Fuse} = Key, IRs) ->
     case call({claim_ir, Hash, Fuse}) of
         ok ->
-            _ = try persistent_term:put(Key, IRs)
+            %% Not published when the literal area cannot take it: the bodies
+            %% stay with the processes that lowered them, which is correct and
+            %% only costs sharing. A `put' that did not fit would abort the
+            %% node; see `wasm_literal_area'.
+            Size = erts_debug:size_shared(IRs) * erlang:system_info(wordsize),
+            _ = wasm_literal_area:fits(Size) andalso
+                try persistent_term:put(Key, IRs)
                 catch error:_ -> false
                 end,
             _ = call({ir_stored, Hash, Fuse}),
@@ -464,7 +485,8 @@ handle_call(resident, _From, State) ->
 handle_call(stats, _From, State) ->
     {reply, #{resident => maps:size(State#state.resident),
               bytes => resident_bytes(State),
-              max_resident_bytes => State#state.max_resident_bytes,
+              max_resident_bytes =>
+                  wasm_literal_area:share(State#state.max_resident_bytes),
               max_resident => State#state.max_resident,
               max_loads_per_second => State#state.max_rate}, State};
 handle_call(_Req, _From, State) ->
@@ -663,9 +685,11 @@ admit(State) ->
             %% far more than a node has. A module is measured once stored, so
             %% the total can pass this by the one being compiled, itself
             %% bounded by `max_module_bytes'.
-            case resident_bytes(State) >= State#state.max_resident_bytes of
-                true -> {error, {module_cache_full,
-                                 State#state.max_resident_bytes}};
+            %% Under half the literal area as well, which is where the
+            %% modules live; see `wasm_literal_area'.
+            Max = wasm_literal_area:share(State#state.max_resident_bytes),
+            case resident_bytes(State) >= Max of
+                true -> {error, {module_cache_full, Max}};
                 false -> rate_limit(State)
             end
     end.

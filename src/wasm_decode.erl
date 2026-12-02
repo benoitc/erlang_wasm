@@ -36,6 +36,7 @@ in `include/wasm.hrl`, which is what `wasm_validate` then checks.
 """.
 
 -include("wasm.hrl").
+-include("wasm_body.hrl").
 
 -export([module/1, module_unchecked/1, interface_unchecked/1]).
 -export([valtype/1, reftype/1, heaptype/1, limits/1, name/1]).
@@ -208,8 +209,21 @@ decode_section(?SEC_ELEMENT, Body, M) ->
 decode_section(?SEC_DATACOUNT, Body, M) ->
     M#module{data_count = exact(Body, fun wasm_leb128:u32/1, data_count)};
 decode_section(?SEC_CODE, Body, M) ->
-    M#module{funcs = merge_code(M#module.funcs,
-                                exact(Body, fun(B) -> vec(B, fun code/1) end, code))};
+    %% A module of more functions than `?LAZY_THRESHOLD' keeps each body's
+    %% bytes beside its instructions, and validation drops the instructions;
+    %% see `#func{}'. The bytes are a copy of the section alone, so a body
+    %% does not keep the whole input alive: the rest of it, DWARF included,
+    %% can be most of a module.
+    case length(M#module.funcs) > ?LAZY_THRESHOLD of
+        true ->
+            Code = binary:copy(Body),
+            Fun = fun(B) -> vec(B, fun(F) -> code(F, keep) end) end,
+            M#module{funcs = merge_code(M#module.funcs,
+                                        exact(Code, Fun, code))};
+        false ->
+            Fun = fun(B) -> vec(B, fun(F) -> code(F, drop) end) end,
+            M#module{funcs = merge_code(M#module.funcs, exact(Body, Fun, code))}
+    end;
 decode_section(?SEC_DATA, Body, M) ->
     M#module{datas = exact(Body, fun(B) -> vec(B, fun data/1) end, data)}.
 
@@ -606,14 +620,17 @@ data(Flags, _) ->
                          #{flags => Flags}).
 
 %% Function body: a declared size, then locals and the expression, which
-%% together must consume exactly that many bytes.
-code(Bin0) ->
+%% together must consume exactly that many bytes. `keep' answers the
+%% expression's bytes as well, a sub-binary of the section.
+code(Bin0, Keep) ->
     {Size, Bin1} = wasm_leb128:u32(Bin0),
     case Bin1 of
         <<Body:Size/binary, Rest/binary>> ->
             {Locals, Body1} = vec(Body, fun locals_entry/1),
             {Expr, Body2} = wasm_decode_code:expr(Body1),
             case Body2 of
+                <<>> when Keep =:= keep ->
+                    {{expand_locals(Locals), {decoded, Body1, Expr}}, Rest};
                 <<>> -> {{expand_locals(Locals), Expr}, Rest};
                 _ ->
                     wasm_error:malformed(function_size_mismatch,
@@ -751,8 +768,16 @@ disagree. They did, three ways: one copy did not look inside a `try_table`,
 two did not know the GC instructions, and one stopped when a module had no
 segments.
 """.
--spec uses_data_index([instr()]) -> boolean().
-uses_data_index(Body) -> lists:any(fun names_data/1, Body).
+-spec uses_data_index(body()) -> boolean().
+uses_data_index({decoded, _Bytes, Body}) -> uses_data_index(Body);
+uses_data_index({code, Bytes}) -> uses_data_index(expr(Bytes));
+uses_data_index(Body) when is_list(Body) -> lists:any(fun names_data/1, Body).
+
+%% A body's bytes back to its instructions. They decoded once already, when
+%% the module was read, so this does not fail.
+expr(Bytes) ->
+    {Is, <<>>} = wasm_decode_code:expr(Bytes),
+    Is.
 
 names_data({memory_init, _, _}) -> true;
 names_data({data_drop, _}) -> true;

@@ -6,6 +6,14 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
+## Unreleased
+
+**Function bodies.**
+
+| what changed | what to change |
+| --- | --- |
+| a module decoded from bytes with more than 256 functions keeps each body in `#func.body` as `{code, Bytes}`, the bytes of the body, instead of `{validated, Annotated}`. Decoded but not yet validated, a body of such a module is `{decoded, Bytes, Instructions}`. Smaller modules and modules from text keep the forms they had | if you read `#func.body` through `wasm.hrl`, call `wasm_validate:body/1` on the `#func{}`: it answers the body's instructions whatever form it is in. For the stack heights, validate that body again with `wasm_validate_code:function/3`, which takes any form |
+
 ## 0.17.0
 
 **Snapshot images.**

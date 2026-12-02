@@ -360,14 +360,20 @@ data(D) ->
 %% only reason a body is built apart from the rest of the section.
 code(#func{locals = Locals, body = Body}) when is_list(Locals) ->
     Content = [vec(runs(Locals), fun({N, VT}) -> [u32(N), valtype(VT)] end),
-               expr(body(Body))],
+               expr_bytes(Body)],
     [u32(iolist_size(Content)), Content];
 code(F) ->
     unencodable(func, F).
 
+%% A body kept as bytes is written as it is: they are the expression,
+%% `end' included.
+expr_bytes({decoded, Bytes, _Is}) -> Bytes;
+expr_bytes({code, Bytes}) -> Bytes;
+expr_bytes(Body) -> expr(body(Body)).
+
 %% A validated body carries the operand-stack heights; the bytes do not.
-body({validated, _} = B) -> wasm_validate_code:strip(B);
-body(B) -> B.
+body(B) when is_list(B) -> B;
+body(B) -> wasm_validate_code:strip(B).
 
 %% Consecutive locals of one type, each run as long as it goes.
 runs([]) -> [];

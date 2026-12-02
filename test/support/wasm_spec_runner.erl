@@ -377,11 +377,11 @@ decoded(C, St) ->
 %% decoded one are given theirs later. The record that came back is what the
 %% later phases run, so they check the bytes too.
 round_trip(M) ->
-    Key = M#module{identity = undefined},
+    Key = comparable(M),
     maybe
         {ok, Bin} ?= wasm_encode:module(M),
         {ok, M2} ?= wasm_decode:module(Bin),
-        Back = M2#module{identity = undefined},
+        Back = comparable(M2),
         same ?= same_record(Key, Back),
         {ok, Bin} ?= stable(wasm_encode:module(M2), Bin),
         _ = put(?ENCODED, get(?ENCODED) + 1),
@@ -397,6 +397,14 @@ round_trip(M) ->
                       msg => <<"encode(decode(encode(M))) is not encode(M)">>,
                       ctx => #{second => Second}}}
     end.
+
+%% Bodies as their instructions: a module of more than 256 functions decoded
+%% from bytes keeps each body's bytes beside them, and a text module has no
+%% bytes, so the two records say the same thing in two forms.
+comparable(M) ->
+    M#module{identity = undefined,
+             funcs = [F#func{body = wasm_validate:body(F)}
+                      || F <- M#module.funcs]}.
 
 %% The encoder's own errors keep their kind, under a class no phase expects,
 %% so an `assert_invalid' module that does not encode is a failure and not a

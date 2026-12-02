@@ -1,0 +1,53 @@
+load start { 17.83 14.00 14.31 }
+wasm from /Users/benoitc/.cache/sqlp/ws-main2/_build/test/checkouts/wasm, OTP 29
+warm-up #{name => <<"compiled_tier_compile">>,ops => 1,
+          note => "601182 ms after the warm-up, full quality",us => 601182000}
+jit after warm-up #{failed => 0,compiled => 387,crashed => 0,refused => 0,
+                    cached => 0,entered => 0,reentered => 0}
+diag []
+rows from template
+jit #{failed => 0,compiled => 387,crashed => 0,refused => 0,cached => 0,
+      entered => 0,reentered => 0}
+check 77438165
+compiled functions: 387
+units [{wasm_code_7,387}]
+wasm_f_       253 calls per query, mean arity 5.3
+wasm_k_      2097 calls per query, mean arity 31.5
+wasm_m_       740 calls per query, mean arity 9.1
+wasm_i_        37 calls per query, mean arity 6.9
+continuation calls per query by arity:
+  0-9             6
+  10-19         917
+  20-29         319
+  30-39          96
+  40-49          72
+  50-59         654
+  60+            33
+atomics:put/3 2054 per query
+atomics:get/2 4536 per query
+wasm_memory:store/4 46 per query
+wasm_memory:fill_run/4 68 per query
+wasm_memory:collect_run/4 25 per query
+wasm_memory:chunk/2 114 per query
+wasm_memory:wchunk/2 127 per query
+wasm_memory:bytes/3 16 per query
+wasm_memory:words/4 10 per query
+wasm_memory:scatter/3 31 per query
+wasm_memory:splice/4 24 per query
+wasm_memory:scatter_run/3 480 per query
+wasm_memory:fill_loop/5 10 per query
+wasm_memory:copy/4 19 per query
+wasm_memory:copy_at/4 19 per query
+wasm_memory:wword_at/2 33 per query
+wasm_memory:run_words/3 15 per query
+wasm_memory:copy_blocks_up/4 31 per query
+wasm_memory:store_r/4 46 per query
+wasm_memory:refresh/1 25 per query
+wasm_memory:-run_words/3-lc$^0/1-0-/4 30 per query
+wasm_exec:store_at/6 46 per query
+wasm_exec:memory_copy_at/8 19 per query
+wasm_exec:op2/3 13 per query
+wasm_exec:op_kind/1 13 per query
+wasm_exec:fresh/2 25 per query
+wasm_exec:encode_stored/2 46 per query
+wasm_exec:unsigned/2 67 per query

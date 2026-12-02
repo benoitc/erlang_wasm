@@ -12931,3 +12931,57 @@ it: the fold's `cbrun-fold.py`,
 and `raw-bytes.json`, and the side table's `cbrun-side-table.py`,
 `results-side-table.txt`, `r1.py`, `results-r1.txt`, `raw.json` and
 `raw-r1.json`.
+
+## A loop's outside values in one tuple (2026-12-02)
+
+**The question.** Profiling a SQLite point select on the compiled tier found
+continuations to be 38% of the scheduler thread's samples. Moving values was a
+quarter of the time spent in generated code. The parser's main continuation
+passed 53 arguments at each of its 281 call sites, and an `atomics` call
+between two calls clobbers the registers, so the values go through the stack.
+Inside a loop, the values a continuation reads from outside the loop never
+change, yet every call passed them again. Does handing them over as one tuple,
+built where the loop is entered and read with `element/2`, make compiled code
+faster?
+
+**Screened first.** The Mac mini; base `main` `45e7f21`; three pairs per
+ordering unless said; SQLite is `sqlitebench time` (lowest round mean,
+µs per query), QuickJS is `realbench main qjs on`. Paired change/base
+medians:
+
+| variant | SQLite | QuickJS |
+| --- | --- | --- |
+| a per-iteration tuple as well, for a loop whose inner continuations need 16 or more of its starting values (P2, six pairs per ordering, gated) | 1.019 / 1.016 | 0.905 / 0.901 |
+| the same, each value taken out of the tuple once on entry (C) | 1.006 / 1.017 | 0.909 / 0.907 |
+| the outside values' tuple only (A, this change) | 0.995 / 1.007 | 0.912 / 0.893 |
+
+The QuickJS gain comes from the outside values. The per-iteration tuple costs
+SQLite more than the arguments it saves: an iteration builds it, and the
+values it holds are read with `element/2`. A variant building the
+per-iteration tuple from 32 values only (B) ran on the second host, the
+MacBook Pro M2, and is unreadable: most pairs started above the load bar
+(`screens/macbook/`).
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. `base` is `main`
+(`45e7f21`), `null` a second copy, `change` the `loop-env` branch; gates in
+`gates.md`, written before the runs; a fresh emulator per run, the load under
+2.5 at the start of each.
+
+| gate | measure | ab / ba | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| N0 | QuickJS, null against base | 1.010 / 0.993 | 53.15 ms | 53.15 ms | readable |
+| G1 | QuickJS, compiled | 0.907 / 0.902 | 53.0 ms | 47.9 ms | **at most 0.95, passes** |
+| G2 | SQLite point select | 0.988 / 0.994 | 101.9 µs | 101.0 µs | **at most 1.03, passes** |
+| G3 | SQLite hot set's compile | 1.012 / 1.027 | 235 s | 242 s | **at most 1.10, passes** |
+| G4 | the compiled fixture's `f` | 0.994 / 1.007 | 33.3 ms | 33.5 ms | **at most 1.03, passes** |
+
+**R1, reported.** Per SQLite query, 2,097 continuation calls on both. Their
+mean arity goes from 31.5 to 28.2, so about 66,100 arguments become about
+59,100. The calls at arity 50 or more go from 687 to 301 (`r1/`).
+
+**What it says.** Compiled QuickJS is about 9% faster, and SQLite, whose
+parser loop's arguments mostly change on every iteration, is unchanged. Most
+of SQLite's continuation arguments are values a loop rewrites, so this change
+does not reach them. Raw files: `test/audit/raw/loop-env/` (`gates.md`,
+`gates/`, `screens/`, `r1/`, `loopenv.sh`, `pairs.sh`, `rbpairs.sh`,
+`bcpairs.sh`, `pairs.py`).

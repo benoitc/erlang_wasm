@@ -1,0 +1,8 @@
+load start { 1.34 1.43 1.46 }
+#{file => "fixture",mode => "run",run_us => 32777,
+  counts =>
+      #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 2,
+        entered => 100001,reentered => 0},
+  core_nodes => 21842,quality => "baseline",stages_us => #{},
+  total_us => 107355,wasm_bytes => 2675}.
+load end { 1.34 1.43 1.46 }

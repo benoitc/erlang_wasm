@@ -185,7 +185,11 @@ moved, because even with all three a refusal still interprets.
 %% constant from 1 to 63 is not wrapped. A 22 unit would still be right; the
 %% number moved so that its larger code is rebuilt and not loaded, as at 15,
 %% and so that loading it does not intern the names its compiler made.
--define(ABI, 23).
+%%
+%% 24: a loop's continuations take the values the loop reads from outside it
+%% as one tuple built where the loop is entered, not one argument each. A 23
+%% unit would still be right; it is rebuilt for the faster code.
+-define(ABI, 24).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 

@@ -1247,20 +1247,28 @@ lift(Defs) ->
     {Fns, lists:reverse(Lifted)}.
 
 lift_fn(Fun, {Lifted0, Used0}) ->
-    {Body, #{defs := Defs, edges := Edges}} =
+    {Body, #{defs := Defs, edges := Edges, loops := Loops}} =
         scan(cerl:fun_body(Fun), #{}, [],
-             #{next => 0, defs => #{}, edges => #{}}),
+             #{next => 0, defs => #{}, edges => #{}, loops => #{}}),
     case map_size(Defs) of
         0 ->
             {Fun, {Lifted0, Used0}};
         _ ->
             {_, {Free, Top}} = free(Body, {#{}, 0}),
             Ids = lists:sort(maps:keys(Defs)),
-            Needs = needs(Ids, Edges, Free),
+            Needs0 = needs(Ids, Edges, Free),
+            Env = envs(Ids, Defs, Loops, Needs0, Top),
+            Needs = maps:map(fun(Id, Ns) ->
+                                     case Env of
+                                         #{Id := {E, S, _}} -> [E | Ns -- S];
+                                         _ -> Ns
+                                     end
+                             end, Needs0),
             {Names, Used} = lift_names(Ids, Needs, Defs, Used0),
             {Body1, Lifted} =
                 cerl_trees:mapfold(fun(N, Acc) ->
-                                           lift_node(N, Needs, Names, Top, Acc)
+                                           lift_node(N, Needs, Names, Top, Env,
+                                                     Acc)
                                    end, Lifted0, Body),
             {cerl:update_c_fun(Fun, cerl:fun_vars(Fun), Body1),
              {Lifted, Used}}
@@ -1290,7 +1298,7 @@ scan(Node, Scope, Stack, St) ->
             case cerl:is_c_fname(Op) andalso
                 maps:find(cerl:var_name(Op), Scope) of
                 {ok, Id} ->
-                    #{defs := Defs, edges := E} = St1,
+                    #{defs := Defs, edges := E, loops := Loops} = St1,
                     {Anc, _} = maps:get(Id, Defs),
                     E1 = lists:foldl(
                            fun(D, Acc) ->
@@ -1298,7 +1306,15 @@ scan(Node, Scope, Stack, St) ->
                                                     [Id], Acc)
                            end, E, [D || D <- Stack, D =/= Id,
                                          not lists:member(D, Anc)]),
-                    {cerl:add_ann([{call, Id}], N1), St1#{edges := E1}};
+                    %% A call from inside the continuation's own body, or
+                    %% from one defined in it, makes it a loop: `envs/5'.
+                    Inner = lists:member(Id, Stack),
+                    Loops1 = case Inner of
+                                 true -> Loops#{Id => true};
+                                 false -> Loops
+                             end,
+                    {cerl:add_ann([{call, Id}] ++ [inner || Inner], N1),
+                     St1#{edges := E1, loops := Loops1}};
                 _ ->
                     {N1, St1}
             end;
@@ -1397,7 +1413,7 @@ free_slot(Arity, Used) ->
         _ -> free_slot(Arity + 1, Used)
     end.
 
-lift_node(Node, Needs, Names, Top, Lifted) ->
+lift_node(Node, Needs, Names, Top, Env, Lifted) ->
     case cerl:type(Node) of
         letrec ->
             Id = lift_id(Node),
@@ -1406,14 +1422,23 @@ lift_node(Node, Needs, Names, Top, Lifted) ->
             Params = cerl:fun_vars(F)
                 ++ [cerl:c_var(V) || V <- maps:get(Id, Needs)]
                 ++ [cerl:c_var(Top + P) || P <- lists:seq(1, Pad)],
-            Def = {cerl:c_fname(Name, Arity), cerl:c_fun(Params, cerl:fun_body(F))},
+            Body = case Env of
+                       #{Id := {E, S, _}} ->
+                           env_subst(cerl:fun_body(F),
+                                     maps:from_list(
+                                       swap(lists:enumerate(1, S))), E);
+                       _ -> cerl:fun_body(F)
+                   end,
+            Def = {cerl:c_fname(Name, Arity), cerl:c_fun(Params, Body)},
             {cerl:letrec_body(Node), [Def | Lifted]};
         apply ->
             case lists:keyfind(call, 1, cerl:get_ann(Node)) of
                 {call, Id} ->
                     {Name, Arity, Pad} = maps:get(Id, Names),
+                    Inner = lists:member(inner, cerl:get_ann(Node)),
                     Args = cerl:apply_args(Node)
-                        ++ [cerl:c_var(V) || V <- maps:get(Id, Needs)]
+                        ++ [env_arg(V, Id, Inner, Env)
+                            || V <- maps:get(Id, Needs)]
                         ++ lists:duplicate(Pad, cerl:c_nil()),
                     {cerl:c_apply(cerl:c_fname(Name, Arity), Args), Lifted};
                 false ->
@@ -1421,6 +1446,104 @@ lift_node(Node, Needs, Names, Top, Lifted) ->
             end;
         _ ->
             {Node, Lifted}
+    end.
+
+%%% ---------------------------------------------------- loop environments ---
+%%
+%% A loop's continuations take what the loop reads from outside it as one
+%% tuple, built where the loop is entered, rather than one argument each.
+%%
+%% A lifted continuation takes every value it, or anything it calls, reads
+%% from outside as an argument after its own (`needs/3'). Inside a loop, some
+%% of those are values the loop never writes: the same on every iteration, yet
+%% passed again at every call, through the stack, because each `atomics' call
+%% in between clobbers the registers. The outermost loop of a nest takes them
+%% as one tuple, every continuation of the nest that needs any of them takes
+%% the tuple instead, and reads one with `element/2' where it is used. The
+%% tuple is built once each time the loop is entered from outside. Values that
+%% change each iteration are still passed one by one: a tuple of them built per
+%% iteration cost more than it saved (`test/audit/PERF.md', "A loop's outside
+%% values in one tuple").
+-define(ENV_MIN, 6).
+
+%% `#{Id => {EnvVar, Shared, Head}}' for each continuation that takes a
+%% loop's tuple. Only the outermost loop of a nest has one, and only when it
+%% reads at least `?ENV_MIN' values from outside.
+envs(Ids, Defs, Loops, Needs, Top) ->
+    Anc = fun(Id) -> element(1, maps:get(Id, Defs)) end,
+    Heads = [L || L <- Ids, is_map_key(L, Loops),
+                  not lists:any(fun(A) -> is_map_key(A, Loops) end, Anc(L)),
+                  length(maps:get(L, Needs)) >= ?ENV_MIN],
+    lists:foldl(
+      fun(L, Acc) ->
+              S = maps:get(L, Needs),
+              E = Top + 1000 + L,
+              Members = [M || M <- Ids,
+                              M =:= L orelse lists:member(L, Anc(M)),
+                              maps:get(M, Needs) -- S =/= maps:get(M, Needs)],
+              lists:foldl(fun(M, A) -> A#{M => {E, S, L}} end, Acc, Members)
+      end, #{}, Heads).
+
+%% The argument a call hands for one of the callee's needs: the loop's tuple,
+%% built here when this call enters the loop from outside it.
+env_arg(V, Id, Inner, Env) ->
+    case Env of
+        #{Id := {V, S, Id}} when not Inner ->
+            cerl:c_tuple([cerl:c_var(X) || X <- S]);
+        _ ->
+            cerl:c_var(V)
+    end.
+
+swap(Pairs) -> [{V, I} || {I, V} <- Pairs].
+
+%% A continuation's body with each value it reads from the loop's tuple
+%% replaced by its `element/2'. Binding occurrences are left alone, and a
+%% name bound again inside the body is not replaced under that binding.
+env_subst(Node, Ix, E) when map_size(Ix) =:= 0 ->
+    _ = E,
+    Node;
+env_subst(Node, Ix, E) ->
+    case cerl:type(Node) of
+        var ->
+            case maps:find(cerl:var_name(Node), Ix) of
+                {ok, I} ->
+                    cerl:c_call(cerl:c_atom(erlang), cerl:c_atom(element),
+                                [cerl:abstract(I), cerl:c_var(E)]);
+                error ->
+                    Node
+            end;
+        'let' ->
+            Ix1 = unbind(cerl:let_vars(Node), Ix),
+            cerl:update_c_let(Node, cerl:let_vars(Node),
+                              env_subst(cerl:let_arg(Node), Ix, E),
+                              env_subst(cerl:let_body(Node), Ix1, E));
+        clause ->
+            Ix1 = unbind(cerl:clause_vars(Node), Ix),
+            cerl:update_c_clause(Node, cerl:clause_pats(Node),
+                                 env_subst(cerl:clause_guard(Node), Ix1, E),
+                                 env_subst(cerl:clause_body(Node), Ix1, E));
+        'fun' ->
+            Ix1 = unbind(cerl:fun_vars(Node), Ix),
+            cerl:update_c_fun(Node, cerl:fun_vars(Node),
+                              env_subst(cerl:fun_body(Node), Ix1, E));
+        'try' ->
+            cerl:update_c_try(
+              Node, env_subst(cerl:try_arg(Node), Ix, E), cerl:try_vars(Node),
+              env_subst(cerl:try_body(Node),
+                        unbind(cerl:try_vars(Node), Ix), E),
+              cerl:try_evars(Node),
+              env_subst(cerl:try_handler(Node),
+                        unbind(cerl:try_evars(Node), Ix), E));
+        letrec ->
+            Defs = [{N, env_subst(F, Ix, E)} || {N, F} <- cerl:letrec_defs(Node)],
+            cerl:update_c_letrec(Node, Defs,
+                                 env_subst(cerl:letrec_body(Node), Ix, E));
+        _ ->
+            case cerl:subtrees(Node) of
+                [] -> Node;
+                Gs -> cerl:update_tree(Node, [[env_subst(N, Ix, E) || N <- G]
+                                              || G <- Gs])
+            end
     end.
 
 %%% -------------------------------------------------------------- control ---

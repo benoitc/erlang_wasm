@@ -1,0 +1,14 @@
+load start { 1.36 1.46 1.47 }
+wasm from /Users/benoitc/sqlp/ws-main2/_build/test/checkouts/wasm, OTP 29
+warm-up #{name => <<"compiled_tier_compile">>,ops => 1,
+          note => "230878 ms after the warm-up, full quality",us => 230878000}
+jit after warm-up #{failed => 0,compiled => 387,crashed => 0,refused => 0,
+                    cached => 0,entered => 0,reentered => 0}
+diag []
+rows from template
+jit #{failed => 0,compiled => 387,crashed => 0,refused => 0,cached => 0,
+      entered => 0,reentered => 0}
+check 77438165
+rounds [102.8,101.4,100.9,100.9,100.5,100.2]
+RESULT min 100.18 median 100.92 us per query; 14284 reductions per query
+load end { 1.31 1.46 1.47 }

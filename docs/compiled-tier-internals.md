@@ -385,6 +385,13 @@ guest JIT's block, with 70 locals, pass 70 values, about a third of its
 generated code. For the same reason a function is refused when it reads or
 writes more locals than `?MAX_ARITY` allows, not when it declares more.
 
+Inside a loop, the values a continuation reads from outside the loop are the
+same on every iteration, yet every call passed them again. The outermost loop
+of a nest takes them as one tuple, built where the loop is entered, and its
+continuations read each with `element/2` where they use it (`wasm_core`,
+"loop environments"). Values that change each iteration are still passed one
+by one: a tuple of them built per iteration cost more than it saved.
+
 The generator makes each continuation a function of the module itself, before
 the Erlang compiler runs, and names it with a frame name and its arity. Left
 to the compiler, a continuation is named after the function, its own arity and

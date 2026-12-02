@@ -1,0 +1,7 @@
+load start { 2.40 2.49 2.49 }
+qjs-30k-js-iterations run 1	80.5 ms
+qjs-30k-js-iterations run 2	76.8 ms
+qjs-30k-js-iterations run 3	79.6 ms
+  #{failed => 0,crashed => 0,refused => 0,cached => 0,compiled => 223,
+    entered => 3,reentered => 0}
+load end { 2.62 2.59 2.53 }

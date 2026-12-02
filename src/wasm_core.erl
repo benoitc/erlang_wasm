@@ -64,6 +64,16 @@ control frames needs far fewer than 1016 names, because Core `letrec` scoping
 puts a sibling frame's name out of scope: names have to be unique only along a
 nesting path, which is 257 deep at worst.
 
+**Continuations leave their function here, not in the OTP compiler.** A
+`letrec` left in the Core is lifted by the compiler, which names the function
+it makes after the enclosing function, the continuation's name and arity and a
+counter. Each such name is an atom, and the guest's code decides all of them:
+every block a guest JIT made added about sixty. `lift/1` makes each
+continuation a function of the module before the compiler runs, named by a
+frame name and an arity. A module holds up to `?MAX_FRAMES` continuations of
+one arity, and one past that takes the next arity up and is padded with `[]`,
+so no module is refused for the number of its continuations.
+
 A module or function past a bound is not compiled. That is the same answer as
 every other refusal here: interpret it.
 """.
@@ -731,10 +741,11 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
                                        maps:get(Idx, Cycles), i32_flags(F)}}
                                 || {Pos, Idx, F, _} <- Unit]),
         Disp = dispatchers(Unit, Known, Sigs, TSigs),
-        Defs = [{cerl:c_fname(fun_name(Pos), arity(F, S)),
-                 function(F, IR, S, {Known, Sigs, TSigs, Head, Elsewhere,
-                                     Stamp, Disp, Quality, Single})}
-                || {{Pos, _Idx, F, IR}, {Pos, S}} <- lists:zip(Unit, Shapes)],
+        {Defs, Conts} =
+            lift([{cerl:c_fname(fun_name(Pos), arity(F, S)),
+                   function(F, IR, S, {Known, Sigs, TSigs, Head, Elsewhere,
+                                       Stamp, Disp, Quality, Single})}
+                  || {{Pos, _Idx, F, IR}, {Pos, S}} <- lists:zip(Unit, Shapes)]),
         Dispatch = [dispatch_fn(Sh, Info, Head, Stamp)
                     || {Sh, Info} <- lists:sort(maps:to_list(Disp))],
         Invoke = invoke_fn(Unit, maps:from_list(Shapes), Stamp, Next),
@@ -743,7 +754,7 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
         %% `cached/8'.
         Misses = [miss_fn(Sp) || Sp <- miss_shapes(Unit)],
         {ok, cerl:c_module(cerl:c_atom(Name), Exports, [],
-                           [Invoke | Defs] ++ Misses ++ Dispatch)}
+                           [Invoke | Defs] ++ Conts ++ Misses ++ Dispatch)}
     catch
         %% `error:`, not `throw:`. `fun_name/1` and `frame_name/1` raise with
         %% `erlang:error/1`, and this clause spelled `throw:` for long enough
@@ -1182,7 +1193,8 @@ var(#g{n = N} = G) -> {cerl:c_var(N), G#g{n = N + 1}}.
 %% A continuation takes the locals in `Carry', the state, and the frame's
 %% results, and closes over everything else. Its name comes from the nesting
 %% depth, because `letrec' scoping puts a sibling's name out of scope and only
-%% a nesting path has to be unique.
+%% a nesting path has to be unique; `lift/1' names it again when it makes it a
+%% function of the module.
 frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G) ->
     NL = length(Carry),
     NCarried = case Mut of undefined -> NL; _ -> NL + 2 + ?TLB_SIZE end,
@@ -1210,6 +1222,206 @@ frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G)
     %% The frame's own i32 values, results or a loop's parameters, are `u32'.
     {Name, Vars, Env, {NewMut, NewTlb}, NewD, Res,
      mark_flagged(Res, RFlags, G1)}.
+
+%%% -------------------------------------------------------------- lifting ---
+
+%% Every continuation leaves its function and becomes a function of the
+%% module, named from the frame pool, before the OTP compiler sees the code.
+%% Left as a `letrec', the compiler lifts it itself and names it after the
+%% function, the continuation's name and arity and a counter
+%% (`'-wasm_f_0/7-wasm_k_5/9-23-''): an atom the node keeps for ever, and one
+%% that changes with the guest's code, so every new shape of code compiled
+%% added tens of atoms that nothing bounded.
+%%
+%% Lifted here, a continuation takes the variables it reads from outside as
+%% its leading arguments, which is what the compiler's own lifting gave it,
+%% and its name is a pool name and an arity. A module holds up to
+%% `?MAX_FRAMES' continuations of one arity; one past that takes the next
+%% arity up and is called with `[]' for each argument it does not read.
+lift(Defs) ->
+    {Fns, {Lifted, _Used}} =
+        lists:mapfoldl(fun({Name, Fun}, Acc) ->
+                               {Fun1, Acc1} = lift_fn(Fun, Acc),
+                               {{Name, Fun1}, Acc1}
+                       end, {[], #{}}, Defs),
+    {Fns, lists:reverse(Lifted)}.
+
+lift_fn(Fun, {Lifted0, Used0}) ->
+    {Body, #{defs := Defs, edges := Edges}} =
+        scan(cerl:fun_body(Fun), #{}, [],
+             #{next => 0, defs => #{}, edges => #{}}),
+    case map_size(Defs) of
+        0 ->
+            {Fun, {Lifted0, Used0}};
+        _ ->
+            {_, {Free, Top}} = free(Body, {#{}, 0}),
+            Ids = lists:sort(maps:keys(Defs)),
+            Needs = needs(Ids, Edges, Free),
+            {Names, Used} = lift_names(Ids, Needs, Defs, Used0),
+            {Body1, Lifted} =
+                cerl_trees:mapfold(fun(N, Acc) ->
+                                           lift_node(N, Needs, Names, Top, Acc)
+                                   end, Lifted0, Body),
+            {cerl:update_c_fun(Fun, cerl:fun_vars(Fun), Body1),
+             {Lifted, Used}}
+    end.
+
+%% Numbers each continuation, outer before inner, and marks it and every call
+%% to it with its number. A call made inside another continuation that does not
+%% contain the callee's definition is an edge: the caller has to be handed what
+%% the callee reads, because it cannot bind it.
+scan(Node, Scope, Stack, St) ->
+    case cerl:type(Node) of
+        letrec ->
+            [{V, F}] = cerl:letrec_defs(Node),
+            #{next := Id, defs := Defs} = St,
+            Scope1 = Scope#{cerl:var_name(V) => Id},
+            St1 = St#{next := Id + 1,
+                      defs := Defs#{Id => {Stack, length(cerl:fun_vars(F))}}},
+            {FB, St2} = scan(cerl:fun_body(F), Scope1, [Id | Stack], St1),
+            {B, St3} = scan(cerl:letrec_body(Node), Scope1, Stack, St2),
+            F1 = cerl:update_c_fun(F, cerl:fun_vars(F), FB),
+            {cerl:add_ann([{lift, Id}],
+                          cerl:update_c_letrec(Node, [{V, F1}], B)), St3};
+        apply ->
+            Op = cerl:apply_op(Node),
+            {As, St1} = scan_all(cerl:apply_args(Node), Scope, Stack, St),
+            N1 = cerl:update_c_apply(Node, Op, As),
+            case cerl:is_c_fname(Op) andalso
+                maps:find(cerl:var_name(Op), Scope) of
+                {ok, Id} ->
+                    #{defs := Defs, edges := E} = St1,
+                    {Anc, _} = maps:get(Id, Defs),
+                    E1 = lists:foldl(
+                           fun(D, Acc) ->
+                                   maps:update_with(D, fun(L) -> [Id | L] end,
+                                                    [Id], Acc)
+                           end, E, [D || D <- Stack, D =/= Id,
+                                         not lists:member(D, Anc)]),
+                    {cerl:add_ann([{call, Id}], N1), St1#{edges := E1}};
+                _ ->
+                    {N1, St1}
+            end;
+        _ ->
+            case cerl:subtrees(Node) of
+                [] ->
+                    {Node, St};
+                Gs ->
+                    {Gs1, St1} =
+                        lists:mapfoldl(fun(Ns, S) ->
+                                               scan_all(Ns, Scope, Stack, S)
+                                       end, St, Gs),
+                    {cerl:update_tree(Node, Gs1), St1}
+            end
+    end.
+
+scan_all(Ns, Scope, Stack, St) ->
+    lists:mapfoldl(fun(N, S) -> scan(N, Scope, Stack, S) end, St, Ns).
+
+%% The variables a tree reads and does not bind, as a map used as a set, with
+%% each continuation's own recorded on the way and the largest variable number
+%% seen, so that the padding a lifted continuation takes is named apart.
+free(Node, {Rec, Top} = Acc) ->
+    case cerl:type(Node) of
+        var ->
+            case cerl:var_name(Node) of
+                {_, _} -> {#{}, Acc};
+                V when is_integer(V) -> {#{V => []}, {Rec, max(V, Top)}};
+                V -> {#{V => []}, Acc}
+            end;
+        'fun' ->
+            {B, Acc1} = free(cerl:fun_body(Node), Acc),
+            {unbind(cerl:fun_vars(Node), B), Acc1};
+        'let' ->
+            {A, Acc1} = free(cerl:let_arg(Node), Acc),
+            {B, Acc2} = free(cerl:let_body(Node), Acc1),
+            {maps:merge(A, unbind(cerl:let_vars(Node), B)), Acc2};
+        letrec ->
+            [{_, F}] = cerl:letrec_defs(Node),
+            {FF, {Rec1, Top1}} = free(F, Acc),
+            {B, Acc2} = free(cerl:letrec_body(Node),
+                             {Rec1#{lift_id(Node) => FF}, Top1}),
+            {maps:merge(FF, B), Acc2};
+        clause ->
+            {G, Acc1} = free(cerl:clause_guard(Node), Acc),
+            {B, Acc2} = free(cerl:clause_body(Node), Acc1),
+            {unbind(cerl:clause_vars(Node), maps:merge(G, B)), Acc2};
+        _ ->
+            lists:foldl(fun(N, {S, A}) ->
+                                {S1, A1} = free(N, A),
+                                {maps:merge(S, S1), A1}
+                        end, {#{}, Acc}, lists:append(cerl:subtrees(Node)))
+    end.
+
+unbind(Vars, Set) -> maps:without([cerl:var_name(V) || V <- Vars], Set).
+
+lift_id(Node) ->
+    {lift, Id} = lists:keyfind(lift, 1, cerl:get_ann(Node)),
+    Id.
+
+%% What each continuation has to be handed: what it reads from outside, and
+%% what every continuation it calls has to be handed and it cannot bind. Until
+%% nothing grows, since a loop calls itself and an inner exit calls out.
+needs(Ids, Edges, Free) ->
+    Next = lists:foldl(
+             fun(Id, Acc) ->
+                     Own = maps:get(Id, Acc),
+                     All = lists:foldl(fun(G, S) -> maps:merge(S, maps:get(G, Acc)) end,
+                                       Own, maps:get(Id, Edges, [])),
+                     Acc#{Id := All}
+             end, Free, Ids),
+    case [Id || Id <- Ids,
+                map_size(maps:get(Id, Next)) =/= map_size(maps:get(Id, Free))] of
+        [] -> maps:map(fun(_, S) -> lists:sort(maps:keys(S)) end, Next);
+        _ -> needs(Ids, Edges, Next)
+    end.
+
+%% A pool name and an arity for each continuation of the module, with the
+%% arguments it is padded by. Outer before inner and function by function, so
+%% the same module is named the same way every time.
+lift_names(Ids, Needs, Defs, Used0) ->
+    lists:foldl(
+      fun(Id, {Acc, Used}) ->
+              {_, NParams} = maps:get(Id, Defs),
+              Natural = length(maps:get(Id, Needs)) + NParams,
+              {Arity, N} = free_slot(Natural, Used),
+              {Acc#{Id => {frame_name(N), Arity, Arity - Natural}},
+               Used#{Arity => N + 1}}
+      end, {#{}, Used0}, Ids).
+
+free_slot(Arity, _Used) when Arity > 255 ->
+    erlang:error({limit, too_many_locals});
+free_slot(Arity, Used) ->
+    case maps:get(Arity, Used, 0) of
+        N when N < ?MAX_FRAMES -> {Arity, N};
+        _ -> free_slot(Arity + 1, Used)
+    end.
+
+lift_node(Node, Needs, Names, Top, Lifted) ->
+    case cerl:type(Node) of
+        letrec ->
+            Id = lift_id(Node),
+            [{_, F}] = cerl:letrec_defs(Node),
+            {Name, Arity, Pad} = maps:get(Id, Names),
+            Params = [cerl:c_var(V) || V <- maps:get(Id, Needs)]
+                ++ cerl:fun_vars(F)
+                ++ [cerl:c_var(Top + P) || P <- lists:seq(1, Pad)],
+            Def = {cerl:c_fname(Name, Arity), cerl:c_fun(Params, cerl:fun_body(F))},
+            {cerl:letrec_body(Node), [Def | Lifted]};
+        apply ->
+            case lists:keyfind(call, 1, cerl:get_ann(Node)) of
+                {call, Id} ->
+                    {Name, Arity, Pad} = maps:get(Id, Names),
+                    Args = [cerl:c_var(V) || V <- maps:get(Id, Needs)]
+                        ++ cerl:apply_args(Node)
+                        ++ lists:duplicate(Pad, cerl:c_nil()),
+                    {cerl:c_apply(cerl:c_fname(Name, Arity), Args), Lifted};
+                false ->
+                    {Node, Lifted}
+            end;
+        _ ->
+            {Node, Lifted}
+    end.
 
 %%% -------------------------------------------------------------- control ---
 

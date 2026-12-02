@@ -24,6 +24,12 @@
   many locals but uses few of them, which was left to the interpreter, now
   compiles. Compiled code cached by an earlier version is compiled again, and
   unit files built by an earlier version must be built again.
+- **Fixed: compiled code added atoms that depended on the guest's code.**
+  Each function the compiled tier compiled left behind atoms named after the
+  shape of its code, and a node never frees an atom. Compiling many different
+  modules, or a guest that keeps making code as a guest JIT does (about sixty
+  atoms for each block), grew the atom table without bound until the node
+  could stop. Compiled code now takes its names from a fixed set.
 - **Fixed: a module that was never validated could run another module's
   compiled code.** Every module built without `wasm:compile/1` or
   `wasm:load/1`, from a decoded or hand-made module record, looked the same

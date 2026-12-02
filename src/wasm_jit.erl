@@ -180,9 +180,11 @@ moved, because even with all three a refusal still interprets.
 %% call. A 21 unit is correct and calls its miss function for that entry.
 %%
 %% 23: a continuation takes the locals its `block', `loop' or `if' writes,
-%% not every local, and an `i64.shr_u' by a constant from 1 to 63 is not
-%% wrapped. A 22 unit would still be right; the number moved so that its
-%% larger code is rebuilt and not loaded, as at 15.
+%% not every local, and is a function of the module named from the frame pool
+%% rather than one the OTP compiler lifts and names; an `i64.shr_u' by a
+%% constant from 1 to 63 is not wrapped. A 22 unit would still be right; the
+%% number moved so that its larger code is rebuilt and not loaded, as at 15,
+%% and so that loading it does not intern the names its compiler made.
 -define(ABI, 23).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).

@@ -39,6 +39,7 @@ all() ->
      every_name_is_distinct,
      a_name_past_the_bound_is_refused_rather_than_created,
      naming_every_slot_of_every_pool_creates_no_further_atoms,
+     compiling_new_shapes_of_code_creates_no_atoms,
      the_bounds_cover_the_real_modules,
      every_supported_operation_reaches_an_implementation,
      a_refusal_says_which_kind_of_refusal_it_is,
@@ -115,6 +116,43 @@ naming_every_slot_of_every_pool_creates_no_further_atoms(_) ->
     [_ = wasm_core:fun_name(N) || N <- lists:seq(0, F - 1)],
     [_ = wasm_core:frame_name(N) || N <- lists:seq(0, K - 1)],
     ?assertEqual(Before, erlang:system_info(atom_count)).
+
+%% The same property through the OTP compiler, over code of many shapes. A
+%% guest's code decides how many continuations a function has and how many
+%% arguments each takes. The compiler names what it lifts out of a function
+%% after those and a counter, and each name is an atom the node keeps, so while
+%% the compiler did the lifting every new shape compiled added atoms: about 60
+%% for each block a guest JIT made, with nothing bounding the total. The
+%% generator lifts them itself now, under pool names.
+compiling_new_shapes_of_code_creates_no_atoms(_) ->
+    Compile = fun(K) ->
+                      {I, Unit, Sigs, TSigs} = unit_of(blocks_in_a_row(K)),
+                      {ok, _} = wasm_core:module('wasm_code_0', Unit, Sigs,
+                                                 TSigs),
+                      ok = wasm:destroy(I)
+              end,
+    ok = Compile(1),                 % the compiler's own atoms, loaded once
+    Before = erlang:system_info(atom_count),
+    [ok = Compile(K) || K <- lists:seq(2, 30)],
+    Grew = erlang:system_info(atom_count) - Before,
+    ct:log("atoms added over 29 shapes: ~b", [Grew]),
+    %% Some slack for whatever else the node interns meanwhile.
+    ?assert(Grew < 5).
+
+%% A function of `K' blocks in a row, the Jth writing J locals, so that each
+%% continuation takes a different number of them.
+blocks_in_a_row(K) ->
+    I = fun integer_to_list/1,
+    Blocks = [["block\n",
+               [["local.get 0 i64.const ", I(J), " i64.add local.set ", I(L),
+                 "\n"] || L <- lists:seq(1, J)],
+               "local.get 0 i64.eqz br_if 0\nend\n"]
+              || J <- lists:seq(1, K)],
+    Sum = [["local.get ", I(L), " i64.add\n"] || L <- lists:seq(1, K)],
+    iolist_to_binary(
+      ["(module (func (export \"f\") (param i64) (result i64) (local",
+       lists:duplicate(K, " i64"), ")\n", Blocks, "local.get 0\n", Sum,
+       "))"]).
 
 the_bounds_cover_the_real_modules(_) ->
     %% The bounds came from `bench/paths/subset.erl' over these two modules, and
@@ -1124,11 +1162,13 @@ a_frame_that_ends_its_body_builds_no_continuation(_) ->
                               {below, Below, [[0], [1], [-1], [5]]}]],
     ok.
 
-%% A continuation takes the locals its construct writes, and closes over the
-%% rest. Before, every continuation took every local, so a function of 40
-%% locals made each one take 41 arguments; a guest JIT's blocks declare 70 and
-%% write a dozen per branch, and those arguments were a third of their code.
-%% The answers stay the interpreter's, with branches out of nested frames.
+%% A continuation takes the locals its construct writes and the ones it reads
+%% from outside, and nothing else. Before, every continuation took every local,
+%% so a function of 40 locals made each one take 41 arguments; a guest JIT's
+%% blocks declare 70 and write a dozen per branch, and those arguments were a
+%% third of their code. This function touches six locals and each frame has at
+%% most one result, so no continuation takes more than seven. The answers stay
+%% the interpreter's, with branches out of nested frames.
 a_continuation_takes_only_the_locals_its_construct_writes(_) ->
     Locals = lists:duplicate(40, " i64"),
     Wat = iolist_to_binary(
@@ -1159,7 +1199,7 @@ a_continuation_takes_only_the_locals_its_construct_writes(_) ->
     Arities = cont_arities(Wat),
     ct:log("continuation arities: ~p", [Arities]),
     ?assertNotEqual([], Arities),
-    ?assert(lists:max(Arities) =< 2),
+    ?assert(lists:max(Arities) =< 7),
     check_module(locals_written, Wat, [[0], [1], [2], [7], [12]]).
 
 %% The locals a function reads or writes bound it, and the ones it only

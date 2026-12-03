@@ -1417,3 +1417,14 @@ passing them. Taking each value out once on entry did not save it (1.006 /
 1.017). `PERF.md`, "A loop's outside values in one tuple". **What would
 reopen it**: a way to keep a loop's changing values in registers across the
 `atomics` calls that clobber them.
+
+## Reducing load memory by changing only the heap or the decoded bodies
+
+On the Mac mini, capping the loader's heap floor at 1,048,576 words while
+retaining all instruction trees made the kernel's cold load take 2.51 to
+2.53 times as long and its uncached warm reload 3.51 to 3.52 times as long.
+Dropping the trees with the old floor increased cold peak RSS from 1,358 to
+1,884 MiB on the kernel and from 263 to 370 MiB on QuickJS. Keep the two
+changes together. A workload where a larger floor also lowers peak RSS
+would reopen the choice of floor. `PERF.md`, "Peak memory during a binary
+module load", has both orderings and the combination.

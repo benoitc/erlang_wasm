@@ -25,7 +25,7 @@ faces hostile input directly:
 | you want | look at |
 | --- | --- |
 | the entry point and the section loop | `module/1`, `%%% api`, `%%% sections` |
-| **section order, and which may repeat** | `section/5` and its ordering check in `%%% sections` |
+| **section order, and which may repeat** | `section/6` and its ordering check in `%%% sections` |
 | custom sections, and which of them are kept | `custom/3` |
 | types, and the recursive shapes GC adds | `%%% types` |
 | data and element segments | `%%% segments` |
@@ -41,6 +41,7 @@ in `include/wasm.hrl`, which is what `wasm_validate` then checks.
 -include("wasm_body.hrl").
 
 -export([module/1, module_unchecked/1, interface_unchecked/1]).
+-export([for_validation/1]).
 -export([valtype/1, reftype/1, heaptype/1, limits/1, name/1]).
 -export([imports/1, uses_data_index/1]).
 
@@ -67,16 +68,28 @@ module(_) ->
 
 -doc "Decode, letting the internal throw escape. For use inside a `capture`.".
 -spec module_unchecked(binary()) -> #module{}.
-module_unchecked(<<"\0asm", 1:32/little, Rest/binary>>) ->
-    {M, Seen} = sections(Rest, 0, #{}, #module{}),
+module_unchecked(Bin) ->
+    decode(Bin, decoded).
+
+%% The loader needs each instruction tree only while checking its syntax.
+%% The validator reads the checked bytes one function at a time.
+-doc false.
+-spec for_validation(binary()) -> {ok, #module{}} | {error, wasm_error:error()}.
+for_validation(Bin) when is_binary(Bin) ->
+    wasm_error:capture(fun() -> {ok, decode(Bin, bytes)} end);
+for_validation(Other) ->
+    module(Other).
+
+decode(<<"\0asm", 1:32/little, Rest/binary>>, Form) ->
+    {M, Seen} = sections(Rest, 0, #{}, #module{}, Form),
     post_check(M, Seen);
-module_unchecked(<<"\0asm", V:32/little, _/binary>>) ->
+decode(<<"\0asm", V:32/little, _/binary>>, _) ->
     wasm_error:malformed(unknown_binary_version, <<"unknown binary version">>,
                          #{version => V});
-module_unchecked(Bin) when byte_size(Bin) < 8 ->
+decode(Bin, _) when byte_size(Bin) < 8 ->
     wasm_error:malformed(unexpected_end, <<"unexpected end">>,
                          #{size => byte_size(Bin)});
-module_unchecked(_) ->
+decode(_, _) ->
     wasm_error:malformed(magic_header_not_detected,
                          <<"magic header not detected">>).
 
@@ -115,14 +128,14 @@ interface_sections(<<Id:8, Rest0/binary>>, M) ->
 
 %%% ------------------------------------------------------------- sections ---
 
-sections(<<>>, _Rank, Seen, M) ->
+sections(<<>>, _Rank, Seen, M, _Form) ->
     {M, Seen};
-sections(<<Id:8, Rest0/binary>>, Rank, Seen, M) ->
+sections(<<Id:8, Rest0/binary>>, Rank, Seen, M, Form) ->
     {Size, Rest1} = wasm_leb128:u32(Rest0),
     case Rest1 of
         <<Body:Size/binary, Rest2/binary>> ->
-            {M1, Rank1, Seen1} = section(Id, Body, Rank, Seen, M),
-            sections(Rest2, Rank1, Seen1, M1);
+            {M1, Rank1, Seen1} = section(Id, Body, Rank, Seen, M, Form),
+            sections(Rest2, Rank1, Seen1, M1, Form);
         _ ->
             wasm_error:malformed(unexpected_end,
                                  <<"unexpected end of section or function">>,
@@ -130,12 +143,12 @@ sections(<<Id:8, Rest0/binary>>, Rank, Seen, M) ->
                                    remaining => byte_size(Rest1)})
     end.
 
-section(?SEC_CUSTOM, Body, Rank, Seen, M) ->
+section(?SEC_CUSTOM, Body, Rank, Seen, M, _Form) ->
     %% Custom sections may appear anywhere and repeat, so they do not advance
     %% the ordering rank.
     {Name, Payload} = name(Body),
     {custom(Name, Payload, M), Rank, Seen};
-section(Id, Body, Rank, Seen, M) ->
+section(Id, Body, Rank, Seen, M, Form) ->
     NewRank = order_rank(Id),
     case NewRank > Rank of
         false ->
@@ -143,8 +156,14 @@ section(Id, Body, Rank, Seen, M) ->
                                  <<"junk after last section">>,
                                  #{section => Id, previous_rank => Rank});
         true ->
-            M1 = decode_section(Id, Body, M),
-            {M1, NewRank, Seen#{Id => true}}
+            {M1, NeedsCount} =
+                case Id of
+                    ?SEC_CODE -> decode_code(Body, M, Form);
+                    _ -> {decode_section(Id, Body, M), false}
+                end,
+            %% Presence is the key. For code, remember a missing data count
+            %% until all sections and their lengths have been checked.
+            {M1, NewRank, Seen#{Id => NeedsCount}}
     end.
 
 %% Nothing in the runtime reads a custom section today, but the name section,
@@ -210,24 +229,21 @@ decode_section(?SEC_ELEMENT, Body, M) ->
     M#module{elems = exact(Body, fun(B) -> vec(B, fun elem/1) end, element)};
 decode_section(?SEC_DATACOUNT, Body, M) ->
     M#module{data_count = exact(Body, fun wasm_leb128:u32/1, data_count)};
-decode_section(?SEC_CODE, Body, M) ->
-    %% A module of more functions than `?LAZY_THRESHOLD' keeps each body's
-    %% bytes beside its instructions, and validation drops the instructions;
-    %% see `#func{}'. The bytes are a copy of the section alone, so a body
-    %% does not keep the whole input alive: the rest of it, DWARF included,
-    %% can be most of a module.
-    case length(M#module.funcs) > ?LAZY_THRESHOLD of
-        true ->
-            Code = binary:copy(Body),
-            Fun = fun(B) -> vec(B, fun(F) -> code(F, keep) end) end,
-            M#module{funcs = merge_code(M#module.funcs,
-                                        exact(Code, Fun, code))};
-        false ->
-            Fun = fun(B) -> vec(B, fun(F) -> code(F, drop) end) end,
-            M#module{funcs = merge_code(M#module.funcs, exact(Body, Fun, code))}
-    end;
 decode_section(?SEC_DATA, Body, M) ->
     M#module{datas = exact(Body, fun(B) -> vec(B, fun data/1) end, data)}.
+
+%% Large modules keep slices of a copy of the code section so a cached
+%% body does not pin the whole input, including any discarded DWARF.
+decode_code(Body, M, Form) ->
+    {Code, How} = case length(M#module.funcs) > ?LAZY_THRESHOLD of
+                      true -> {binary:copy(Body), Form};
+                      false -> {Body, instructions}
+                  end,
+    CheckData = M#module.data_count =:= undefined,
+    Read = fun(B) -> vec(B, fun(F) -> code(F, How, CheckData) end) end,
+    Bodies = exact(Code, Read, code),
+    {M#module{funcs = merge_code(M#module.funcs, Bodies)},
+     CheckData andalso lists:keymember(true, 3, Bodies)}.
 
 %% A section body must be consumed exactly. Trailing bytes mean the declared
 %% size disagrees with the content, which is malformed rather than ignorable.
@@ -622,18 +638,18 @@ data(Flags, _) ->
                          #{flags => Flags}).
 
 %% Function body: a declared size, then locals and the expression, which
-%% together must consume exactly that many bytes. `keep' answers the
-%% expression's bytes as well, a sub-binary of the section.
-code(Bin0, Keep) ->
+%% together must consume exactly that many bytes, whichever form is kept.
+code(Bin0, Form, CheckData) ->
     {Size, Bin1} = wasm_leb128:u32(Bin0),
     case Bin1 of
         <<Body:Size/binary, Rest/binary>> ->
             {Locals, Body1} = vec(Body, fun locals_entry/1),
             {Expr, Body2} = wasm_decode_code:expr(Body1),
             case Body2 of
-                <<>> when Keep =:= keep ->
-                    {{expand_locals(Locals), {decoded, Body1, Expr}}, Rest};
-                <<>> -> {{expand_locals(Locals), Expr}, Rest};
+                <<>> ->
+                    NeedsCount = CheckData andalso uses_data_index(Expr),
+                    {{expand_locals(Locals), body(Form, Body1, Expr),
+                      NeedsCount}, Rest};
                 _ ->
                     wasm_error:malformed(function_size_mismatch,
                                          <<"section size mismatch">>,
@@ -645,6 +661,10 @@ code(Bin0, Keep) ->
                                  #{declared_size => Size,
                                    remaining => byte_size(Bin1)})
     end.
+
+body(bytes, Bytes, _Expr) -> {code, Bytes};
+body(decoded, Bytes, Expr) -> {decoded, Bytes, Expr};
+body(instructions, _Bytes, Expr) -> Expr.
 
 locals_entry(Bin0) ->
     {N, Bin1} = wasm_leb128:u32(Bin0),
@@ -726,7 +746,8 @@ vec(N, Bin, Fun, Acc) ->
 %%% ---------------------------------------------------------- post-checks ---
 
 merge_code(Funcs, Bodies) when length(Funcs) =:= length(Bodies) ->
-    [F#func{locals = L, body = B} || {F, {L, B}} <- lists:zip(Funcs, Bodies)];
+    [F#func{locals = L, body = B}
+     || {F, {L, B, _}} <- lists:zip(Funcs, Bodies)];
 merge_code(Funcs, Bodies) ->
     wasm_error:malformed(function_code_mismatch,
                          <<"function and code section have inconsistent lengths">>,
@@ -738,23 +759,8 @@ merge_code(Funcs, Bodies) ->
 post_check(M, Seen) ->
     check_func_code_pairing(M, Seen),
     check_data_count(M),
-    check_data_count_required(M),
-    M.
-
-%% `memory.init' and `data.drop' name a data segment by index, and the binary
-%% format requires the data count section to be present whenever either
-%% appears. The specification classes a missing one as malformed rather than
-%% invalid, because the code section cannot be decoded into a well-formed
-%% module without knowing how many segments to expect.
-%%
-%% The scan only runs for modules that declare no data count, and stops at the
-%% first offending instruction, so modules that use bulk memory correctly never
-%% pay for it.
-check_data_count_required(#module{data_count = N}) when N =/= undefined ->
-    ok;
-check_data_count_required(#module{funcs = Funcs}) ->
-    case lists:any(fun(#func{body = B}) -> uses_data_index(B) end, Funcs) of
-        false -> ok;
+    case maps:get(?SEC_CODE, Seen, false) of
+        false -> M;
         true ->
             wasm_error:malformed(data_count_section_required,
                                  <<"data count section required">>, #{})

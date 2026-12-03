@@ -21,7 +21,7 @@ are in this order in the file.
 | banner | you want | look at |
 | --- | --- | --- |
 | lifecycle | a module from bytes or text, cached or not | `load/1`, `load/2`, `load_file/1`, `compile/1`, `compile/2` |
-| lifecycle | validation, and dropping a cached module | `validate/1`, `compile_with/3`, `unload/1` |
+| lifecycle | validation, and dropping a cached module | `validate/1`, `compile_with/4`, `unload/1` |
 | lifecycle | a new instance, and the limits it gets | `instantiate/2`, `instantiate/3`, `check_limits/1`, `defaults/1` |
 | lifecycle | checking a call's arguments | `check_args/3` |
 | lifecycle | the start function | `run_start/3` |
@@ -221,20 +221,23 @@ share. Nothing hashes on this path: five milliseconds on the 1.8 MB QuickJS
 module is not worth paying to buy sharing the inline API does not promise.
 """.
 -spec compile(source(), map()) -> {ok, module_()} | {error, wasm_error:error()}.
-compile({wat, Source}, Opts) -> compile_with(Source, Opts, fun wasm_wat:module/1);
-compile(Bin, Opts) -> compile_with(Bin, Opts, fun wasm_decode:module/1).
+compile({wat, Source}, Opts) ->
+    compile_with(Source, Opts, byte_size(Source) * 2, fun wasm_wat:module/1);
+compile(Bin, Opts) ->
+    Words = min(byte_size(Bin) * 2, 1_048_576),
+    compile_with(Bin, Opts, Words, fun wasm_decode:for_validation/1).
 
 %% Both front ends answer a `#module{}` or an error value -- `wasm_wat:module/1`
 %% through `wasm_error:capture/1` -- so validation and the identity are the same
 %% two lines either way and neither path raises.
-compile_with(Src, Opts, Front) ->
+compile_with(Src, Opts, Words, Front) ->
     Identity = maps:get(identity, Opts, undefined),
     Bytes = byte_size(Src),
     case check_module_bytes(Bytes) of
         {error, _} = Refused ->
             Refused;
         ok ->
-            with_room(Bytes, fun() ->
+            with_room(Words, fun() ->
                 case Front(Src) of
                     {error, _} = E -> E;
                     {ok, M} -> wasm_validate:module(M#module{identity = Identity})
@@ -256,23 +259,15 @@ check_module_bytes(Bytes) ->
                             #{bytes => Bytes, limit => Max})}
     end.
 
-%% Size the heap for the module before building it.
-%%
-%% A validated module is a large, long-lived structure grown incrementally, and
-%% the collector copies the live part of it again at every collection along the
-%% way. On the 1.8 MB QuickJS fixture that was 244 ms of which about 190 was
-%% collection. Two words per byte of input, with a collection to make the new
-%% size take effect immediately, brings the same work to 55 ms.
-%%
-%% The flag is restored afterwards; the enlarged heap goes back on its own at
-%% the next collection, which is ordinary behaviour. Below 16 KB the whole
-%% question is worth microseconds and is not asked.
-with_room(Bytes, F) when Bytes < 16384 -> F();
-with_room(Bytes, F) ->
-    Old = erlang:process_flag(min_heap_size, Bytes * 2),
-    %% `min_heap_size' takes effect at the next collection, and by then the
-    %% thrashing has already happened: setting it without this recovered a
-    %% third of the time rather than three quarters.
+%% Pre-size the caller's heap before decoding and validating. Small heaps
+%% repeatedly copied the growing QuickJS module. Binary loads can now drop
+%% a large module's decoded bodies as they go, and custom sections can be
+%% most of the input, so cap their floor. Text keeps its instruction trees.
+%% See test/audit/PERF.md, "Peak memory during a binary module load".
+with_room(Words, F) when Words < 32768 -> F();
+with_room(Words, F) ->
+    Old = erlang:process_flag(min_heap_size, Words),
+    %% The new floor takes effect on collection.
     erlang:garbage_collect(),
     try F()
     after erlang:process_flag(min_heap_size, Old)

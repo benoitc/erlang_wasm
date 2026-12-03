@@ -19,6 +19,8 @@ is the code section and not the whole input.
 
 all() ->
     [a_large_module_keeps_only_its_bodies_bytes,
+     decoding_for_validation_keeps_only_the_checked_bytes,
+     a_missing_data_count_needs_no_second_syntax_pass,
      validating_a_kept_body_again_gives_its_heights,
      a_body_keeps_the_code_section_not_the_input,
      a_small_module_and_text_keep_the_annotated_form,
@@ -50,6 +52,50 @@ a_large_module_keeps_only_its_bodies_bytes(_) ->
     ?assert(lists:all(fun({code, Bytes}) -> is_binary(Bytes);
                          (_) -> false
                       end, Bodies)).
+
+%% Even a late syntax error takes precedence over an earlier type error.
+%% Both decoders must check exactly the declared body, and must see data
+%% indices inside structured instructions before the validator runs.
+decoding_for_validation_keeps_only_the_checked_bytes(_) ->
+    Bin = large(257, #{}, false),
+    {ok, Public} = wasm_decode:module(Bin),
+    {ok, Compact} = wasm_decode:for_validation(Bin),
+    ?assertEqual(257, length(Compact#module.funcs)),
+    [begin
+         #func{body = {decoded, Bytes, _}} = F,
+         ?assertEqual(F#func{body = {code, Bytes}}, G)
+     end || {F, G} <- lists:zip(Public#module.funcs, Compact#module.funcs)],
+    [begin
+         Bad = large(257, #{0 => invalid, 256 => Body}, false),
+         Error = wasm_decode:module(Bad),
+         ?assertMatch({error, #{class := malformed, kind := Kind}}, Error),
+         ?assertEqual(Error, wasm:load(Bad))
+     end || {Kind, Body} <-
+                [{function_size_mismatch, <<16#0B, 0>>},
+                 {unexpected_end, <<1>>},
+                 {illegal_opcode, <<16#FF, 16#0B>>},
+                 {data_count_section_required,
+                  <<2, 16#40, 16#FC, 9, 0, 16#0B, 16#0B>>}]].
+
+%% Its only expressions are its 257 bodies, read once to check the syntax
+%% and once to validate. Retaining every tree gives 257 calls, and reading
+%% the compact bytes again to look for data indices gives 771.
+a_missing_data_count_needs_no_second_syntax_pass(_) ->
+    Bin = large(257, #{}, false),
+    MFA = {wasm_decode_code, expr, 1},
+    {module, wasm_decode_code} = code:ensure_loaded(wasm_decode_code),
+    1 = erlang:trace_pattern(MFA, true, [call_count]),
+    try
+        {ok, H} = wasm:load(Bin),
+        ok = wasm:unload(H),
+        ?assertEqual({call_count, 514}, erlang:trace_info(MFA, call_count))
+    after
+        erlang:trace_pattern(MFA, false, [call_count])
+    end,
+    Missing = large(257, #{1 => <<16#FC, 9, 0, 16#0B>>}, false),
+    %% A truncated section after the code wins over the missing count.
+    ?assertMatch({error, #{class := malformed, kind := unexpected_end}},
+                 wasm:load(<<Missing/binary, 11, 5, 0>>)).
 
 %% The heights are not kept: nothing reads them after validation. Whoever
 %% wants them validates the body again, which answers what validating the
@@ -429,6 +475,7 @@ large(N, Overrides) -> large(N, Overrides, true).
 large(N, Overrides, Pad) ->
     Body = fun(K) ->
                    case maps:get(K, Overrides, valid) of
+                       Bytes when is_binary(Bytes) -> Bytes;
                        invalid -> <<16#20, 0, 16#6A, 16#0B>>;
                        blocks ->
                            <<16#02, 16#40,

@@ -376,19 +376,9 @@ wait_for_restart(Old, Ms) ->
 %% before the compile finishes, so granting it a claim afterwards puts back one
 %% that nothing will ever remove and the module stays resident for the life of
 %% the node.
-%%
-%% The window needs a compile long enough to die inside, which is what the
-%% 1.8 MB QuickJS build is for: 300 ms rather than the 1 ms the small fixture
-%% takes. With the small one the waiter cannot get in at all and the case
-%% passes against a cache that has the defect.
 a_waiter_that_dies_before_the_compile_lands_leaves_no_claim(Config) ->
-    Bin = unique(big_module(Config)),
-    Hash = crypto:hash(sha256, Bin),
+    {Bin, Hash} = begin_compile(Config),
     Self = self(),
-    Compiler = spawn(fun() -> {ok, _} = wasm:load(Bin), Self ! loaded,
-                              receive never -> ok end end),
-    %% Once somebody is compiling these bytes, anybody else asking waits.
-    wait_until(fun() -> compiling(Hash) end, 5000),
     Waiter = spawn(fun() -> _ = wasm:load(Bin), Self ! waited end),
     wait_until(fun() -> waiting_on(Hash) >= 1 end, 5000),
 
@@ -396,13 +386,8 @@ a_waiter_that_dies_before_the_compile_lands_leaves_no_claim(Config) ->
     exit(Waiter, kill),
     receive {'DOWN', Ref, _, _, _} -> ok after 5000 -> ct:fail(alive) end,
 
-    receive loaded -> ok after 30000 -> ct:fail(no_load) end,
-    timer:sleep(200),
-    %% One holder, the compiler. A claim for the dead waiter would make it two,
-    %% and nothing would ever take it back.
-    ?assertEqual(1, holders(Bin)),
-    exit(Compiler, kill),
-    wait_until(fun() -> holders(Bin) =:= absent end, 5000).
+    stored(Hash),
+    release_last_claim(Bin, Hash).
 
 %% Dying is not the only way to stop waiting. `wasm_module_cache:load/1` has a
 %% thirty-second deadline, and a caller that reaches it is very much alive: it
@@ -414,12 +399,12 @@ a_waiter_that_dies_before_the_compile_lands_leaves_no_claim(Config) ->
 %% out thirty seconds, and the two orders that message can arrive in are the
 %% two this asserts: before the compile lands, and after it.
 a_waiter_that_gave_up_leaves_no_claim(Config) ->
-    Bin = unique(big_module(Config)),
-    Hash = crypto:hash(sha256, Bin),
+    waiter_gives_up(Config, before_store),
+    waiter_gives_up(Config, after_store).
+
+waiter_gives_up(Config, Order) ->
+    {Bin, Hash} = begin_compile(Config),
     Self = self(),
-    Compiler = spawn(fun() -> {ok, _} = wasm:load(Bin), Self ! loaded,
-                              receive never -> ok end end),
-    wait_until(fun() -> compiling(Hash) end, 5000),
 
     %% `send_request/2` puts this process in the server's waiting list exactly
     %% as a call does, and then lets the test decide when it gives up. Shortening
@@ -442,34 +427,42 @@ a_waiter_that_gave_up_leaves_no_claim(Config) ->
                        Self ! {waiter, gave_up},
                        receive never -> ok end
                    end),
-    receive registered -> ok after 5000 -> ct:fail(never_registered) end,
-    wait_until(fun() -> waiting_on(Hash) >= 1 end, 5000),
-    Waiter ! give_up,
-    receive {waiter, gave_up} -> ok
-    after 5000 -> ct:fail(never_gave_up)
-    end,
-
-    receive loaded -> ok after 60000 -> ct:fail(no_load) end,
-    timer:sleep(200),
-    %% One holder, the compiler. The waiter is alive and has no handle, so a
-    %% claim for it is one nothing will ever take back and the module would stay
-    %% resident for the life of the node.
-    ?assertEqual(1, holders(Bin)),
-    exit(Waiter, kill),
-    exit(Compiler, kill),
-    wait_until(fun() -> holders(Bin) =:= absent end, 5000).
-
-big_module(_Config) ->
-    Path = filename:join([wasm_spec_runner:fixtures_dir(), "lang", "qjs.wasm"]),
-    case file:read_file(Path) of
-        {ok, Bin} -> Bin;
-        {error, _} -> ct:fail({no_qjs_fixture, Path})
+    try
+        receive registered -> ok after 5000 -> ct:fail(never_registered) end,
+        wait_until(fun() -> waiting_on(Hash) >= 1 end, 5000),
+        case Order of
+            before_store ->
+                give_up(Waiter),
+                stored(Hash);
+            after_store ->
+                stored(Hash),
+                ?assertEqual(2, holders(Bin)),
+                give_up(Waiter)
+        end,
+        release_last_claim(Bin, Hash)
+    after
+        exit(Waiter, kill)
     end.
 
-%% Straight off the server's state: whether these bytes are being compiled, and
-%% how many callers are parked behind that compile.
-compiling(Hash) ->
-    maps:is_key(Hash, element(3, sys:get_state(wasm_module_cache))).
+give_up(Waiter) ->
+    Waiter ! give_up,
+    receive {waiter, gave_up} -> ok after 5000 -> ct:fail(never_gave_up) end.
+
+%% Drive the compiling caller's two cache messages explicitly. The waiter
+%% can die or give up between them however fast a real load finishes.
+begin_compile(Config) ->
+    Bin = unique(?config(small, Config)),
+    Hash = crypto:hash(sha256, Bin),
+    {ok, compile_it} = gen_server:call(wasm_module_cache, {acquire, Hash}),
+    {Bin, Hash}.
+
+stored(Hash) ->
+    ok = gen_server:call(wasm_module_cache, {stored, Hash, 0}).
+
+release_last_claim(Bin, Hash) ->
+    ?assertEqual(1, holders(Bin)),
+    ok = wasm:unload({wasm_module, Hash}),
+    ?assertEqual(absent, holders(Bin)).
 
 waiting_on(Hash) ->
     case maps:find(Hash, element(3, sys:get_state(wasm_module_cache))) of

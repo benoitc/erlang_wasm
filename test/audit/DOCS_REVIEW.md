@@ -2642,3 +2642,29 @@ release pull request: `## Unreleased` renamed to 0.18.0 in the changelog and
 in Upgrading, the intro P52 describes, `vsn` bumped. Then the tag and the
 GitHub release, and the Hex publish, which is the maintainer's. N12's first
 case before the release if Q56 says so; M2 after, if Q55 says so.
+
+## Release review after 0.18.0 (2026-12-03)
+
+Compared tag `0.18.0` with `main` at `2b5efc5`. Two changes merged:
+#216 reduces peak memory when loading a large binary module, and #217
+batches table writes when restoring references between a component's
+cores. Reviewed the changelog, Upgrading, Tuning, the decoder and snapshot
+module docs, the function-body record, and both entries in PERF.md.
+
+**P63. Add the binary loader to the release notes.** The Unreleased section
+covers only component image restore. Add a sentence explaining that large
+binary modules now validate one function body at a time. On the Mac mini,
+a cold load of the Linux kernel dropped from 1,357 MiB peak process RSS
+to 176 MiB. The public decoder still returns decoded instructions. [Loader
+measurements](PERF.md#peak-memory-during-a-binary-module-load).
+
+Tuning already gives the process heap floor and cap for binary modules.
+The existing restore note describes the affected tables; the measured 326.6 to 72.4 ms
+is the full calculator call using a restored image. The compiled-code
+ABI is still 24. Neither change alters the image format or requires an
+embedder to migrate. [Component restore
+measurements](PERF.md#restoring-a-components-references-to-sibling-functions).
+
+**Decision.** The maintainer approved P63 and requested all changes since
+0.18.0 in the changelog. The release notes cover both runtime changes and
+the module cache test update.

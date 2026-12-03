@@ -40,7 +40,8 @@ exited, and `call_indirect` through it found nothing.
 
 -export([lookup/2]).
 -export([new/2, new/3, size/1, limits/1, elemtype/1, is_table/1, get/2, set/3,
-         grow/3, fill/4, copy/5, init/3, init_funcrefs/3, to_list/1]).
+         set_many/2, grow/3, fill/4, copy/5, init/3, init_funcrefs/3,
+         to_list/1]).
 -export([acquire/3, release/2, resource/1, forget_local/1]).
 
 -doc """
@@ -179,6 +180,14 @@ lookup(T, Idx) ->
 
 -spec set(table(), non_neg_integer(), term()) -> ok.
 set(T, Idx, Value) -> store(T, array:set(Idx, Value, array_of(T))).
+
+-doc "Set the indexed slots in order and publish the resulting array once.".
+-spec set_many(table(), [{non_neg_integer(), term()}]) -> ok.
+set_many(_T, []) -> ok;
+set_many(T, Sets) ->
+    Array = lists:foldl(fun({Idx, Value}, A) -> array:set(Idx, Value, A) end,
+                        array_of(T), Sets),
+    store(T, Array).
 
 -doc """
 Grow by `Delta`, returning the previous size.

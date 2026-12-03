@@ -1,0 +1,10 @@
+mini01
+Apple M5 Pro
+29.1.3
+base
+{wasm_table,set,3} {call_count,5756}
+{wasm_engine,table_put,2} {call_count,7065}
+change
+{wasm_table,set,3} {call_count,0}
+{wasm_table,set_many,2} {call_count,2}
+{wasm_engine,table_put,2} {call_count,1311}

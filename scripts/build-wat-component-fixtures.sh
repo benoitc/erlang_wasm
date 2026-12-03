@@ -16,7 +16,7 @@ for src in asyncabi/asyncabi wasi3keys/wasi3keys wasi3keys/asyncping \
            asynctasks/asynctasks composedasync/composedasync \
            ifaceexports/ifaceexports asynclifts/asynclifts \
            composedfunc/composedfunc threadleft/threadleft \
-           forwardref/forwardref resinit/resinit \
+           forwardref/forwardref restore-tables/restore-tables resinit/resinit \
            stdioinit/stdioinit latedtor/latedtor \
            syncrun/syncrun coopthreads/coopthreads choosepath/choosepath \
            tworesinit/tworesinit samecore/samecore \

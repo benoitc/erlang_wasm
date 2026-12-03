@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.18.0
 
 A guest that runs its own JIT, such as an emulator, now keeps the blocks it
 makes compiled and calls them compiled, and a module only called from
 another instance gets compiled. A large module takes a fraction of the
-memory it took and loads faster, and compiled code runs faster. Compiled
+memory it took and loads faster, and compiled code runs faster. Also fixed:
+compiled code no longer adds atoms that depend on the guest's code, a node
+no longer aborts when the module cache fills its literal area, and on Linux
+a UDP socket talks from the right address after it reconnects. Compiled
 code cached by 0.17.0 is compiled again and unit files must be built again;
 core and component images stay valid. The module cache now holds at most
 half the node's literal area, 512 MiB on a node started without `+MIscs`,

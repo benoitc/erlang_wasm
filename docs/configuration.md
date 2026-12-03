@@ -19,7 +19,9 @@ Most nodes need only two settings. Put them in your release's `sys.config`:
 `scratch_roots` is where request files live. When a node restarts after a
 crash, it cleans up there what the crashed node left behind. `code_cache_dir`
 keeps compiled code across restarts. Make both directories writable only by
-the node's user: see [Security](security.md).
+the node's user: see [Security](security.md). On Debian or Ubuntu, read
+[When a cache directory is refused](#when-a-cache-directory-is-refused)
+first.
 
 ## The application environment
 
@@ -37,7 +39,7 @@ module cache and the page budget read theirs when the application starts.
 | `max_module_bytes` | 64 MiB | the size of one module's input, checked before it is decoded | [Security](security.md#what-limits-bound) |
 | `max_module_loads_per_second` | 50 | new modules the module cache decodes in one second. Past it: `{error, {load_rate_exceeded, 50}}` | [Design principles](design-principles.md#modules-are-loaded-once) |
 | `max_resident_modules` | 256 | modules the cache holds at once, counting those being decoded. Past it: `{error, {too_many_modules, 256}}` | [Design principles](design-principles.md#modules-are-loaded-once) |
-| `max_resident_module_bytes` | 2 GiB | the memory the cached modules hold together, as stored; function bodies that processes share come on top. Never more than half the node's literal area, 1 GiB unless you start the node with `+MIscs <MB>`. Past it: `{error, {module_cache_full, Bytes}}` | [Security](security.md#what-limits-bound) |
+| `max_resident_module_bytes` | 2 GiB, and at most half the literal area: 512 MiB unless you start the node with `+MIscs` | the memory the cached modules hold together, as stored; function bodies that processes share come on top. Never more than half the node's literal area, which is 1 GiB unless you start the node with `+MIscs <MB>`. Past it: `{error, {module_cache_full, Bytes}}` | [Security](security.md#what-limits-bound) |
 
 ### Files and WASI
 
@@ -87,6 +89,41 @@ steps.
 The last four protect the node from a damaged or planted image file. A
 value that is not a positive integer refuses the read with
 `snapshot_config_invalid`.
+
+### When a cache directory is refused
+
+The runtime keeps compiled code in `code_cache_dir`, and images in the
+snapshot directory, only when nobody but the node's user can change them.
+That directory, and every directory above it, must have no group or other
+write bit; the full rules are in
+[The compiled tier](compiled-tier.md#keep-compiled-code-across-restarts). A
+directory that fails them is not used. The node logs one warning for it and
+goes on without it: the compiled tier compiles again at every start, and
+workers keep no images across restarts.
+
+On Debian and Ubuntu the default umask is `002`, so the directories you make
+are group-writable, and the runtime refuses them. The warning names the
+directory at fault: `leaf` is the directory itself, `ancestor` one above it.
+
+```text
+wasm: code_cache_dir /srv/app/code is not usable ({ancestor,"/srv/app"}); ...
+```
+
+To fix it, take the group write bit off the directories above, and create
+the directory with mode `0700`:
+
+```sh
+chmod g-w /srv/app
+mkdir -m 0700 /srv/app/code
+```
+
+You can also leave the last directory missing: the runtime creates it, at
+`0700`. Or set `umask 022` for the user the node runs as, before anything
+makes these directories. A umask only changes the directories made after
+it, so the ones that already exist still need the `chmod`.
+
+The default snapshot directory usually needs nothing: `~/.cache` is created
+private, and the runtime creates its own directory under it private too.
 
 ### Internal settings
 
@@ -140,7 +177,7 @@ adds its own output limits; see
 | --- | ---: | --- | --- |
 | `profile` | none | `plugin` or `script`: sets the compile options below for that kind of workload. An option you set yourself wins | [The compiled tier](compiled-tier.md#choose-a-profile-instead-of-setting-each-option) |
 | `compile` | `false` | `true` turns on the compiled tier for this instance | [The compiled tier](compiled-tier.md#turn-it-on) |
-| `compile_after` | 32 | how many calls of the module before its hot functions compile, calls from another instance included; `0` compiles a module of 256 functions or fewer when it is instantiated | [The compiled tier](compiled-tier.md#turn-it-on) |
+| `compile_after` | 32 | how many calls of the module before its hot functions compile, calls from another instance included for a module of 256 functions or fewer; `0` compiles a module of 256 functions or fewer when it is instantiated | [The compiled tier](compiled-tier.md#turn-it-on) |
 | `compile_quality` | `full` | `baseline` compiles about twice as fast and ran about 14% slower before 0.16.0, which made `full` faster still | [The compiled tier](compiled-tier.md#short-notes) |
 | `link` | none | an instance to share a garbage-collected object store with | `wasm:instantiate/3` |
 | `snapshotable` | `false` | `true` makes the instance capturable with `wasm:snapshot/1` | [Snapshots](snapshots.md#capture-one) |

@@ -144,12 +144,7 @@ a_killed_reaper_comes_back_on_the_same_root(_Config) ->
 reaper_options_reach_the_reaper(_Config) ->
     Opts = #{max_cleanup_jobs => 1, cleanup_queue_len => 0},
     with_peer(#{reaper_options => Opts}, fun(H) ->
-        ok = on(H, fun() ->
-            {ok, W} = wasm_script_worker:start_link(fake_reactor_adapter, #{}),
-            put(worker, W),
-            {ok, _} = wasm_script_worker:submit(W, runaway()),
-            ok
-        end),
+        ok = on(H, fun in_flight/0),
         {error, #{kind := cleanup_saturated}} =
             on(H, fun() -> serves_a_request(#{}, fun(R) -> R end) end)
     end).
@@ -175,13 +170,7 @@ generated_cannot_be_set_through_reaper_options(Config) ->
 
 cleanup_requests_names_the_guardian(_Config) ->
     with_peer(#{}, fun(H) ->
-        ok = on(H, fun() ->
-            {ok, W} = wasm_script_worker:start_link(
-                       fake_reactor_adapter, #{limits => #{timeout => 60_000}}),
-            put(worker, W),
-            {ok, _Ref} = wasm_script_worker:submit(W, runaway()),
-            ok
-        end),
+        ok = on(H, fun in_flight/0),
         [#{guardian := G}] = on(H, fun() -> some_requests(50) end),
         true = is_pid(G)
     end).
@@ -195,12 +184,7 @@ cleanup_requests_names_the_guardian(_Config) ->
 %% recovers under a supervised kill.
 a_supervised_reaper_kill_is_survived(_Config) ->
     with_peer(#{}, fun(H) ->
-        ok = on(H, fun() ->
-            {ok, W} = wasm_script_worker:start_link(fake_reactor_adapter, #{}),
-            put(worker, W),
-            {ok, _Ref} = wasm_script_worker:submit(W, runaway()),
-            ok
-        end),
+        ok = on(H, fun in_flight/0),
         [#{id := _}] = on(H, fun() -> some_requests(50) end),
         Old = on(H, fun() -> whereis(wasm_worker_reaper) end),
         on(H, fun() -> exit(whereis(wasm_worker_reaper), kill) end),
@@ -242,13 +226,7 @@ a_manager_restart_is_survived(_Config) ->
 %% answers.
 the_operator_view_answers_while_the_reaper_is_wedged(_Config) ->
     with_peer(#{}, fun(H) ->
-        ok = on(H, fun() ->
-            {ok, W} = wasm_script_worker:start_link(
-                       fake_reactor_adapter, #{limits => #{timeout => 60_000}}),
-            put(worker, W),
-            {ok, _Ref} = wasm_script_worker:submit(W, runaway()),
-            ok
-        end),
+        ok = on(H, fun in_flight/0),
         [#{guardian := _}] = on(H, fun() -> some_requests(50) end),
         ok = on(H, fun() -> sys:suspend(wasm_worker_reaper), ok end),
         try
@@ -280,13 +258,7 @@ a_configured_root_is_never_removed(Config) ->
 
 a_root_with_work_left_survives_shutdown(_Config) ->
     with_peer(#{}, fun(H) ->
-        ok = on(H, fun() ->
-            {ok, W} = wasm_script_worker:start_link(
-                       fake_reactor_adapter, #{limits => #{timeout => 60_000}}),
-            put(worker, W),
-            {ok, _Ref} = wasm_script_worker:submit(W, runaway()),
-            ok
-        end),
+        ok = on(H, fun in_flight/0),
         Root = on(H, fun fallback_root/0),
         [_] = on(H, fun() -> some_requests(50) end),
         ok = on(H, fun() -> application:stop(wasm) end),
@@ -302,21 +274,12 @@ two_nodes_never_share_a_fallback_root(_Config) ->
     {PeerA, HA} = start_peer(#{}),
     {PeerB, HB} = start_peer(#{}),
     try
-        [ok = on(H, fun() ->
-                    {ok, W} = wasm_script_worker:start_link(
-                                fake_reactor_adapter,
-                                #{limits => #{timeout => 15000,
-                                              fuel => infinity}}),
-                    put(worker, W),
-                    {ok, Ref} = wasm_script_worker:submit(W, runaway()),
-                    put(ref, Ref),
-                    ok
-                 end) || H <- [HA, HB]],
+        [ok = on(H, fun() -> in_flight(15000) end) || H <- [HA, HB]],
         RootA = on(HA, fun fallback_root/0),
         RootB = on(HB, fun fallback_root/0),
         true = RootA =/= RootB,
         [#{id := IdB}] = on(HB, fun() -> some_requests(50) end),
-        ok = has_record_or_say_why(HB, RootB, IdB),
+        ok = on_disk_or_say_why(HB, RootB, IdB),
         quiet(fun() -> peer:call(PeerA, erlang, halt, [0], 2000) end),
         {PeerA2, HA2} = start_peer(#{}),
         try
@@ -352,6 +315,22 @@ serves_a_request(Opts, Check) ->
             Error
     end.
 
+%% A request that stays in flight until the case is done with it. `runaway'
+%% spins until something stops it, and under the worker's default limits that
+%% is the fuel ceiling, about 70 ms in: by then its record and its directory
+%% are gone, sooner than a loaded node gets round to looking at them. No fuel
+%% ceiling and a deadline of the case's choosing leave the case to end it.
+in_flight() -> in_flight(60_000).
+
+in_flight(Timeout) ->
+    {ok, W} = wasm_script_worker:start_link(
+                fake_reactor_adapter,
+                #{limits => #{timeout => Timeout, fuel => infinity}}),
+    put(worker, W),
+    {ok, Ref} = wasm_script_worker:submit(W, runaway()),
+    put(ref, Ref),
+    ok.
+
 echo()    -> fixture(echo).
 runaway() -> fixture(runaway).
 
@@ -381,23 +360,12 @@ fallback_root() ->
 orphaned_request(Config) ->
     Dir = dir(Config, "orphan"),
     {Peer, H} = start_peer(#{scratch_roots => #{scratch => Dir}}),
-    ok = on(H, fun() ->
-        {ok, W} = wasm_script_worker:start_link(fake_reactor_adapter, #{}),
-        put(worker, W),
-        {ok, _} = wasm_script_worker:submit(W, runaway()),
-        ok
-    end),
+    ok = on(H, fun in_flight/0),
     [#{id := Id}] = on(H, fun() -> some_requests(50) end),
-    %% The request is in the operator view before its record and its
-    %% directory are on disk, and halting then left nothing for `plant/2' to
-    %% move: an intermittent `enoent' in CI. Both are what the case needs.
-    Orphan = #{dir => Dir, id => Id},
-    ok = until(fun() -> has_record(Dir, Id)
-                            andalso filelib:is_dir(request_dir(Orphan, Dir))
-               end),
+    ok = on_disk_or_say_why(H, Dir, Id),
     quiet(fun() -> peer:call(Peer, erlang, halt, [0], 2000) end),
     quiet(fun() -> peer:stop(Peer) end),
-    Orphan.
+    #{dir => Dir, id => Id}.
 
 %% Moves an orphaned request into another root. The record names the root by
 %% id and the path relative to it, so it is valid there as it was.
@@ -418,17 +386,19 @@ records(Root) ->
 has_record(Root, Id) ->
     lists:member(binary_to_list(Id) ++ ".rec", records(Root)).
 
-%% The record is on disk before `submit/2' returns: the reservation is
-%% acknowledged only once the record is renamed into place. So a missing one
-%% means the request ended or the record moved, and the failure says which.
-%% This failed once in a full run under load and not in 28 runs alone.
-has_record_or_say_why(H, Root, Id) ->
-    case has_record(Root, Id) of
+%% The record and the directory are on disk before `submit/2' returns: the
+%% reservation is acknowledged only once the record is renamed into place, and
+%% the guardian makes the directory before it answers. So a missing one means
+%% the request ended or its files moved, and the failure says which. A request
+%% that ran out of fuel before the case looked made `orphaned_request/1' fail
+%% this way; the request `in_flight/1' submits has no fuel to run out of.
+on_disk_or_say_why(H, Root, Id) ->
+    ReqDir = request_dir(#{id => Id}, Root),
+    case has_record(Root, Id) andalso filelib:is_dir(ReqDir) of
         true -> ok;
         false ->
             Journal = filename:join(Root, ".journal"),
-            ReqDir = request_dir(#{id => Id}, Root),
-            ct:fail({no_record,
+            ct:fail({not_on_disk,
                      #{id => Id, root => Root,
                        view => on(H, fun wasm_script_worker:cleanup_requests/0),
                        journal => file:list_dir(Journal),

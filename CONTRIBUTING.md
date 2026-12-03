@@ -68,6 +68,11 @@ rebar3 dialyzer
 rebar3 ct           # every suite under test/
 ```
 
+On Debian or Ubuntu, read
+[Run the suites](docs/contributing/testing.md#run-the-suites) first: under
+their default umask of `002` the cache, snapshot and worker-kernel suites
+fail.
+
 Two shortcuts run part of that list:
 
 - `make check` runs `rebar3 lint`, `rebar3 xref`, `rebar3 dialyzer` and
@@ -161,11 +166,12 @@ Facts the jobs depend on:
   for some workloads, pick it from what the runtime can observe, or record the
   trade-off in `ATTEMPTS.md` and ship one default.
 - **Use documented OTP APIs only.** A behaviour that holds only through an
-  undocumented call can change under an upgrade without notice; remove the
-  need for it instead. The measured exceptions are listed, with their
-  reasons, in `wasm_architecture_SUITE`, which fails on any other call.
-- **No new module cycle.** `wasm_architecture_SUITE` pins the three that
-  exist; a new cross-module call can add a fourth.
+  undocumented call, or through an answer OTP calls implementation-dependent,
+  can change under an upgrade without notice; remove the need for it
+  instead. The measured exceptions are listed, with their reasons, in
+  `wasm_architecture_SUITE`, which fails on any other call.
+- **No new module cycle.** `wasm_architecture_SUITE` pins the four that
+  exist; a new cross-module call can add a fifth.
 
 ## Write code that reads like the code around it
 

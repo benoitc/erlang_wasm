@@ -55,10 +55,12 @@ Anything you add on those three goes through `bench/paths/realbench.erl` on
 QuickJS, five interleaved pairs, both orderings, before you believe it.
 
 The rest by banner: `%%% api` and `%%% call entry` are where an invocation
-starts and a function's frame is made, and generated code is entered from
-`do_call/4`, in `%%% calls`, when the invocation carries a compiled unit (the
-outermost entry is `wasm_jit:entry/3`, called from `wasm`); `%%% bounded
-operand cache` is the operand stack;
+starts and a function's frame is made. Generated code is entered from three
+places: `wasm_jit:entry/3`, called from `wasm`, for an outermost call;
+`do_call/4`, in `%%% calls`, when the invocation carries a compiled unit; and
+`cross/6`, also in `%%% calls`, which hands a call into another instance to
+`wasm_jit:crossing/8` when nothing about the invocation rules it out.
+`%%% bounded operand cache` is the operand stack;
 `%%% operations, for generated code` holds the helpers `wasm_core` emits calls
 to, so the interpreted and compiled paths cannot disagree; `%%% exceptions`,
 `%%% gc`, `%%% simd memory` and `%%% bulk memory` are the proposals.

@@ -24,6 +24,19 @@ absent, so a run without them proves nothing about conformance:
 make suites
 ```
 
+Run the suites with a umask of `022`. The cache, snapshot and worker-kernel
+suites keep files in directories under the run's `priv_dir`, and the runtime
+refuses a directory when it, or any directory above it, is group-writable.
+On Debian and Ubuntu the default umask is `002`, which makes the checkout,
+`_build` and each run's directories group-writable, and those suites fail.
+Set the umask in the shell you run the tests from, and take the group write
+bit off a checkout made under `002`, and off the directories above it, once:
+
+```sh
+umask 022
+chmod -R g-w .
+```
+
 ## Find the suites for an area
 
 [Where things are](../map.md) has a row for each area of the runtime, with
@@ -94,6 +107,7 @@ need something a fresh clone does not have:
 | `wasm_core_SUITE`, `wasm_annotate_SUITE`, `wasm_examples_SUITE` | `qjs.wasm` for some cases | those cases skip |
 | `wasm_module_cache_SUITE` | `qjs.wasm` for one case | that case **fails** |
 | `wasm_worker_lang_SUITE` | `qjs.wasm`, then `qjs_reactor.wasm` and `lua_reactor.wasm` for their groups | skips, or the group skips |
+| `wasm_body_SUITE` | `lua_reactor.wasm` for its real-guest case | that case skips |
 | `wasm_worker_lang_SUITE`, the `python_*` groups | `python.wasm` or `py_reactor.wasm`; not in `all/0`, so run them with `--group` | not run |
 | `wasm_wasi2_p2_SUITE`, `wasm_wasi2_serve_SUITE`, `wasm_wasi2_http_limits_SUITE`, `wasm_wasi3_p3_SUITE`, `wasm_wasi2_nn_wasmtime_SUITE`, `wasm_wasi2_config_SUITE` | wasmtime's programs | skips; fails with `WASM_REQUIRE_WASMTIME_FIXTURES` set |
 | `wasm_go_SUITE` | `test/fixtures/go/calculator.component.wasm`, which `scripts/build-go-fixture.sh` builds with Go | skips; fails with `WASM_REQUIRE_GO_FIXTURE` set |

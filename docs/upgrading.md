@@ -12,7 +12,22 @@ not on this page needs no change in your code.
 
 | what changed | what to change |
 | --- | --- |
-| a module decoded from bytes with more than 256 functions keeps each body in `#func.body` as `{code, Bytes}`, the bytes of the body, instead of `{validated, Annotated}`. Decoded but not yet validated, a body of such a module is `{decoded, Bytes, Instructions}`. Smaller modules and modules from text keep the forms they had | if you read `#func.body` through `wasm.hrl`, call `wasm_validate:body/1` on the `#func{}`: it answers the body's instructions whatever form it is in. For the stack heights, validate that body again with `wasm_validate_code:function/3`, which takes any form |
+| a module decoded from bytes with more than 256 functions keeps each body in `#func.body` as `{code, Bytes}`, the bytes of the body, instead of `{validated, Annotated}`. Decoded but not yet validated, a body of such a module is `{decoded, Bytes, Instructions}`. Smaller modules, and a module compiled from text with `wasm:compile({wat, Source})`, keep the forms they had. `wasm:load({wat, Source})` encodes the text and decodes the bytes, so its module is one decoded from bytes | if you read `#func.body` through `wasm.hrl`, call `wasm_validate:body/1` on the `#func{}`: it answers the body's instructions whatever form it is in. For the stack heights, validate that body again with `wasm_validate_code:function/3`, which takes any form |
+
+**Module cache.**
+
+| what changed | what to change |
+| --- | --- |
+| the cache holds at most half the node's literal area, 512 MiB on a node started without `+MIscs`, whatever `max_resident_module_bytes` says (2 GiB by default). A load past it answers `{error, {module_cache_full, Bytes}}`. It used to be accepted up to 2 GiB, and a node whose literal area filled wrote a crash dump and stopped | start the node with a larger literal area, `+MIscs <MB>`: with `+MIscs 4096` the cache can hold its 2 GiB |
+
+**Compiled tier.**
+
+| what changed | what to change |
+| --- | --- |
+| generated code changed shape (ABI 24). What the tier cached on disk under 0.17.0 is compiled again once, and a unit file built by 0.17.0 is `{miss, abi}`: the module interprets until the tier compiles it | build your unit files again with this release; the build hook that writes them at compile time rebuilds its own |
+| a module record you build yourself, without `wasm:compile/1` or `wasm:load/1`, always runs interpreted. It could run another such module's compiled code | build the module through `wasm:compile/1` or `wasm:load/1` to keep it compiled |
+| `compile_after => 0` compiles a module of 256 functions or fewer when it is instantiated, in the background. It used to compile it at the end of its first call | nothing, for a module you call; set `compile_after` to 1 or more if you instantiate many such modules you never call, so they take no compiler and no slot |
+| `wasm_jit:counts()` counts a call from another instance into compiled code as `entered`, as it counts an outermost call | if you read `entered` as outermost calls only, expect it to rise with calls through tables too |
 
 ## 0.17.0
 

@@ -56,8 +56,10 @@ one `atomics` increment on a per-slot counter, about 20 ns, the same shape
     end,
     ...
     case wasm_code_slots:lease_call(Mod, Key) of
-        ok    -> try Mod:F(Args) after wasm_code_slots:release_call(Mod) end;
-        stale -> interpret
+        {ok, _Gen} ->
+            try Mod:F(Args) after wasm_code_slots:release_call(Mod) end;
+        stale ->
+            interpret
     end,
     ...
     ok = wasm_code_slots:release(Key, {instance, Ref}).
@@ -67,8 +69,9 @@ stays at its exclusive value for the whole reservation, which is what stops a
 second caller running the slot's previous occupant while the new binary is
 still being compiled.
 
-`claim_loading/3` answers `{error, no_slot}` when every slot is held, and
-`loading` when somebody else is already filling this key in. **Neither is a
+`claim_loading/3` answers `{error, no_slot}` when every general slot is held
+(`claim_loading/4` with `small` looks in the small pool first), and `loading`
+when somebody else is already filling this key in. **Neither is a
 failure**, both are the signal to interpret this module instead. A compiler
 that cannot fall back has to either kill a caller or grow the atom table, and
 both are worse than being slower.
@@ -79,6 +82,23 @@ when it is free or holds code nobody leases, and never a second row for a key
 already resident or loading. `publish/2` records the function indexes the
 code holds, which `functions/1` answers and `wasm_jit:compiled_functions/1`
 reads.
+
+## What else it holds
+
+The server owns the tier's tables, so a few jobs that read or write them
+live here too. You normally reach all of them through `wasm_jit`; this table
+says where each one is when you need to change it.
+
+| job | functions |
+| --- | --- |
+| claiming a slot and publishing its code | `claim_loading/3,4`, `claim_slot/4`, `publish/1,2`, `abort/1` |
+| instance and call leases | `lease/3`, `release/2`, `lease_ref/1`, `lease_at/2`, `release_at/2`, `lease_call/1,2`, `release_call/1`, `calls_in/1` |
+| finding a key's slot and what it holds | `lookup/1`, `resident_module/1`, `resident/0`, `home/1`, `slot_module/1`, `functions/1`, `slots/0,1` |
+| counting calls toward `compile_after` | `hot/2` |
+| how many compiles run at once, and the heap words they may take together | `compilers/0`, `acquire/2`, `release_budget/0`, `budget/0` |
+| the verdict on a cache directory, given once per path for `wasm_code_cache` and `wasm_snapshot_storage_file` | `cache_verdict/2`, `forget_cache_verdicts/0` |
+| why recent compiles did not happen | `record_diagnostic/4`, `diagnostics/0`, `clear_diagnostics/0` |
+| a warning about a bad tier setting, given once | `observe_config/1,2` |
 
 ## What it deliberately does not do
 

@@ -15,7 +15,7 @@ notes](design-notes.md#generated-code-checks-a-stamp-and-does-not-hold-a-lease).
 | --- | --- |
 | **unit** | one generated BEAM module. It holds the compiled functions of one guest module, or of part of one. |
 | **shard** | the code's word for one unit of a guest module that was split into several units. |
-| **slot** | one of the 16 places a unit can be loaded into. Each slot has a fixed module name, `wasm_code_0` to `wasm_code_15`. |
+| **slot** | one of the 256 places a unit can be loaded into. Each slot has a fixed module name, `wasm_code_0` to `wasm_code_255`. The first 16 take any unit, the other 240 only a small one. |
 | **slot** (of a global) | one word of an instance's counter array, `#inst.version`, that holds a mutable i32 or i64 global no other module can see. Not a place for a unit; see [How compiled code holds a global](#how-compiled-code-holds-a-global). |
 | **key** | how the tier names a guest module: its content hash (or, for a module built from text, a reference) together with the ABI. |
 | **generation** | a counter of a slot, increased each time the slot is reserved. |
@@ -83,7 +83,10 @@ owner ends. So a compiler that crashes or is killed loses only its work.
       |  each call: take a call lease, call Name:invoke(..., Stamp)
       |    the unit compares Stamp with the one it was built for
       |      same      -> run the compiled code
-      |      different -> {error, stale}: interpret this call
+      |      different -> {error, stale}: interpret this call, and
+      |                   if the slot now holds another module's code,
+      |                   forget it (lost/2): the next call adopts the
+      |                   code again or counts toward a new compile
       v
   released           wasm:destroy/1 calls wasm_jit:release/1, which
       |              gives the instance lease back; a holder that dies
@@ -549,7 +552,9 @@ and the number moved so that its larger code is rebuilt and not loaded. ABI
 arity, return shape and i32 representation changed. ABI 23 is continuations
 taking only the locals their construct writes, lifted by the generator under
 pool names: an older artifact would still be right, and it is rebuilt for its
-larger code and for the atoms loading its names would make.
+larger code and for the atoms loading its names would make. ABI 24 is a
+loop's values from outside it handed to its continuations as one tuple: a 23
+artifact would still be right, and it is rebuilt for the faster code.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

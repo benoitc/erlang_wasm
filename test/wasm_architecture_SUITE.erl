@@ -258,16 +258,23 @@ every_module_is_on_the_map(_) ->
 %% An undocumented call can change under an upgrade without notice. Each
 %% exception names its reason, and `test/audit/PERF.md' has the numbers.
 %% A call into `erts_debug', `erts_internal' or a `prim_*' module that is not
-%% listed fails this case.
+%% listed fails this case, and so does a documented call whose answer OTP
+%% calls implementation-dependent, `erlang:system_info/1' for an allocator,
+%% read where `implementation_dependent/0' does not list it.
 %% Fail-first: on the parent it named `wasm_jit''s `erts_debug:flat_size/1',
-%% which compile sharding no longer calls.
+%% which compile sharding no longer calls; without its entry in
+%% `implementation_dependent/0', it names `wasm_literal_area'.
 only_documented_otp_calls_are_made(_) ->
     Calls = lists:usort(
               [{M, MFA} || M <- modules(),
                            MFA <- imports(M),
                            undocumented(element(1, MFA)),
                            not lists:member(MFA, compiler_emitted())]),
-    ?assertEqual([], Calls -- [{M, MFA} || {M, MFA, _Why} <- otp_exceptions()]).
+    ?assertEqual([], Calls -- [{M, MFA} || {M, MFA, _Why} <- otp_exceptions()]),
+    Readings = lists:usort([{M, What} || M <- modules(),
+                                         What <- allocator_readings(M)]),
+    Listed = [{M, What} || {M, What, _Why} <- implementation_dependent()],
+    ?assertEqual([], Readings -- Listed).
 
 %% `size_shared/1' is what a cached module really costs: `persistent_term'
 %% keeps a term's sharing, and the documented `erlang:external_size/1' counts
@@ -289,6 +296,45 @@ otp_exceptions() ->
                          {wasm_worker_fs, list_dir_all, 1},
                          {wasm_worker_fs, make_dir, 1},
                          {wasm_worker_fs, rename, 2}]]].
+
+%% `erlang:system_info/1' is documented, but what it answers for an allocator
+%% is not: OTP calls that answer implementation-dependent, so its shape can
+%% change under an upgrade as an undocumented call's can. Listed by argument.
+%%
+%% `{allocator, erts_mmap}' is the only reading of how large the literal area
+%% is and how much of it is used. A `persistent_term' put that finds the area
+%% full aborts the node, and nothing documented says how full it is. If the
+%% answer changes shape, `wasm_literal_area:size/0' answers `undefined', the
+%% module cache loses its cap, and `wasm_module_cache_SUITE''s
+%% `a_load_the_literal_area_cannot_hold_is_refused' fails.
+implementation_dependent() ->
+    [{wasm_literal_area, {allocator, erts_mmap},
+      "the only reading of the literal area's size and use"}].
+
+%% Every literal argument a module hands `erlang:system_info/1' that asks
+%% about an allocator.
+allocator_readings(M) ->
+    Beam = filename:join(ebin(), atom_to_list(M) ++ ".beam"),
+    {ok, {M, [{abstract_code, {raw_abstract_v1, Forms}}]}} =
+        beam_lib:chunks(Beam, [abstract_code]),
+    lists:usort(readings(Forms)).
+
+readings({call, _, {remote, _, {atom, _, erlang}, {atom, _, system_info}},
+          [Arg]}) ->
+    try erl_parse:normalise(Arg) of
+        What -> [What || allocator_info(What)]
+    catch
+        _:_ -> []
+    end;
+readings(T) when is_tuple(T) -> readings(tuple_to_list(T));
+readings(L) when is_list(L) -> lists:flatmap(fun readings/1, L);
+readings(_) -> [].
+
+allocator_info({allocator, _}) -> true;
+allocator_info({allocator_sizes, _}) -> true;
+allocator_info(allocator) -> true;
+allocator_info(alloc_util_allocators) -> true;
+allocator_info(_) -> false.
 
 %% What the compiler writes for a map generator, `K := V <- Map': no source
 %% calls these, and they come and go with the compiler that emits them.

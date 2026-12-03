@@ -18,6 +18,8 @@ is inside the subset at all, and `wasm_jit` asks them before building anything.
 | a whole function's forms | `function/4`, `forms/5` |
 | the module around them, and the compiler run | `module/4`, `run_compiler/4` |
 | the atoms a name can be | `fun_name/1`, `frame_name/1`, `atoms/0` |
+| continuations made functions of the module, and the values they take | `lift/1`, `needs/3`, under `%%% lifting` |
+| a loop's outside values handed on as one tuple | `envs/5`, under `%%% loop environments` |
 | the bounds a generator refuses past | `limits/0`, and the table below |
 | a load or store generated inline | `access/7`, under `%%% inline memory access` and the banners after it: `%%% translation cache`, `%%% miss functions`, `%%% answers and their order`, `%%% image regions`, `%%% words in bounds`, `%%% word splicing`, `%%% widening` |
 
@@ -54,8 +56,11 @@ Rust plugin and over QuickJS:
 would generate a 71-argument continuation against the BEAM's limit of 255, so
 `?MAX_ARITY` costs no coverage at all and exists to refuse the pathological
 rather than to shape the common case. It bounds the locals a function reads or
-writes, since a continuation takes the ones its construct writes and the
-compiler adds the ones it reads. The decoder admits a million locals, which
+writes, since a continuation takes the ones its construct writes and `lift/1`
+adds the ones it reads. `subset.erl` counts every parameter, local and stack
+value a continuation could take, so the table's arity row is an upper bound:
+a continuation takes only what it reads and writes, and a loop's values from
+outside it travel in one tuple. The decoder admits a million locals, which
 `wasm_decode` expands, and that is what a bound has to survive rather than what
 it has to accommodate.
 
@@ -346,8 +351,8 @@ can_compile(#fn{nparams = NP, defaults = Defaults}, IR) ->
             Referenced = referenced(NP, IR),
             if
                 %% A continuation takes the locals its construct writes, and
-                %% the OTP compiler turns the locals it reads from outside into
-                %% arguments when it lifts it to a function of the module. So
+                %% `lift/1' adds the locals it reads from outside as arguments
+                %% when it makes it a function of the module. So
                 %% the locals a function reads or writes bound the arity of
                 %% every continuation it makes, where the locals it declares
                 %% bound nothing: a guest JIT's block declares hundreds and
@@ -1235,9 +1240,10 @@ frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G)
 %%
 %% Lifted here, a continuation takes the variables it reads from outside after
 %% its own arguments, as the compiler's own lifting gave them, so the code is
-%% the code the compiler made, and its name is a pool name and an arity. A module holds up to
-%% `?MAX_FRAMES' continuations of one arity; one past that takes the next
-%% arity up and is called with `[]' for each argument it does not read.
+%% the code the compiler made, and its name is a pool name and an arity. A
+%% module holds up to `?MAX_FRAMES' continuations of one arity; one past that
+%% takes the next arity up and is called with `[]' for each argument it does
+%% not read.
 lift(Defs) ->
     {Fns, {Lifted, _Used}} =
         lists:mapfoldl(fun({Name, Fun}, Acc) ->

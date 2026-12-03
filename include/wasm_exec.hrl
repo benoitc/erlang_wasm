@@ -52,18 +52,20 @@
     %% copies nothing. `defaults' cannot tell an i32 from an i64 (both start at
     %% 0), and the compiler holds the two differently.
     locals    = [] :: [term()],
-    %% Either the execution IR, or `{lazy, Body}' holding the decoded
-    %% instructions until the function is first called. Building IR for every
-    %% function of a module cost 21.7 MB on a real 1.8 MB one, most of it for
-    %% functions nothing ever calls, and it was paid again per instance.
-    body      = [] :: [tuple() | atom()] | {lazy, [term()]},
+    %% Either the execution IR, or `{lazy, Body}' holding the function's
+    %% `#func.body' until the function is first called: its instructions, or
+    %% `{code, Bytes}' for a module that keeps its bodies as bytes. Building
+    %% IR for every function of a module cost 21.7 MB on a real 1.8 MB one,
+    %% most of it for functions nothing ever calls, and it was paid again per
+    %% instance.
+    body      = [] :: [tuple() | atom()] | {lazy, term()},
     %% The validated body, before lowering. One word per function, pointing at
     %% the term `#module{}' already holds, so it copies nothing.
     %%
     %% Kept because the *compiler* needs a source that laziness does not change.
-    %% A module below `?LAZY_THRESHOLD' is lowered up front and its `body' is
-    %% fused IR by then, which cannot be unfused, and fusion exists to save the
-    %% interpreter a dispatch that a compiler does not have.
+    %% A module at or below `?LAZY_THRESHOLD' is lowered up front and its
+    %% `body' is fused IR by then, which cannot be unfused, and fusion exists
+    %% to save the interpreter a dispatch that a compiler does not have.
     raw       = [] :: [term()],
     %% This function's index, which is what the compiled body is cached under.
     idx       = 0  :: non_neg_integer(),

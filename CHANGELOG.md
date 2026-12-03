@@ -2,40 +2,23 @@
 
 ## Unreleased
 
+A guest that runs its own JIT, such as an emulator, now keeps the blocks it
+makes compiled and calls them compiled, and a module only called from
+another instance gets compiled. A large module takes a fraction of the
+memory it took and loads faster, and compiled code runs faster. Compiled
+code cached by 0.17.0 is compiled again and unit files must be built again;
+core and component images stay valid. The module cache now holds at most
+half the node's literal area, 512 MiB on a node started without `+MIscs`,
+and code that reads `#func.body` reads a new form. The upgrading page has
+what to change.
+
 ### Changes
 
-- **Faster: compiled loops pass fewer values.** A loop's compiled code passed
-  every value it reads from outside the loop again at every step. Those values
-  now travel together, so compiled QuickJS runs about 9% faster, and SQLite
-  is unchanged. Compiled code cached by an earlier version is compiled again.
-- **Faster: a guest that makes many small modules keeps them compiled.** At
-  most 16 modules could have compiled code at once, and each new one took the
-  slot of one nobody was running at that moment, which then ran interpreted
-  for good. Small modules, compiled whole and of modest size like a guest
-  JIT's blocks, now have 240 slots of their own; a free slot is used before
-  any module's code is replaced; and a module whose code was replaced compiles
-  again. At most 16 compiles still run at once, and the code the small slots
-  can hold together stays under about 270 MB.
-- **Faster: a call into another instance runs its compiled code.** A
-  function reached through a table from another instance, such as a block a
-  guest's own JIT made and placed in the guest's table, always ran
-  interpreted, even when its module was compiled, and so did a call back into
-  the caller. Such a call now runs the callee's compiled code at the caller's
-  depth, unless the call is metered or the callee's `max_depth` is not the
-  caller's. `wasm_jit:counts()` counts it as `entered`.
-- **New: a module only called from another instance gets compiled.** Calls
-  through a table now count toward `compile_after`, so such a module compiles
-  like one called directly, and `compile_after => 0` compiles a module of 256
-  functions or fewer as soon as it is instantiated. Before, a module nothing
-  called directly was never compiled.
-- **Faster: compiling is quicker and compiled code runs faster.** The
-  compiled tier generates less code for each block, loop and branch, so a
-  small module compiles in a little over half the time (0.56 times as long
-  for the blocks a guest JIT makes), and the code it makes runs faster
-  (QuickJS 6%, a tight loop about twice as fast). A function that declares
-  many locals but uses few of them, which was left to the interpreter, now
-  compiles. Compiled code cached by an earlier version is compiled again, and
-  unit files built by an earlier version must be built again.
+- **New: a module only called from another instance gets compiled.** A
+  module nothing called directly was never compiled, however often it ran.
+  For a module of 256 functions or fewer, calls from another instance now
+  count toward `compile_after`, so it compiles like one called directly,
+  and `compile_after => 0` compiles it as soon as it is instantiated.
 - **Fixed: compiled code added atoms that depended on the guest's code.**
   Each function the compiled tier compiled left behind atoms named after the
   shape of its code, and a node never frees an atom. Compiling many different
@@ -47,16 +30,6 @@
   `wasm:load/1`, from a decoded or hand-made module record, looked the same
   to the compiled tier, so the second one compiled could run the first one's
   code. Such a module now always runs interpreted.
-- **Faster: a large module takes a fraction of the memory it took.** A
-  module of more than 256 functions decoded from bytes now keeps its function
-  bodies as their bytes, instead of a tree of terms about thirty times their
-  size, and reads each body from its bytes on its first call. That is what
-  `wasm:load/1` puts in the module cache: CPython's module went from 197 MB
-  in the cache to 22 MB, and loading it takes 36% of the time it took.
-  Putting an instance of such a module in `persistent_term` is about sixty
-  times faster, and a function's first call takes about a fifth less time
-  than it did. Code that reads `#func.body` through `wasm.hrl` reads a new
-  form; `docs/upgrading.md` says what to call instead.
 - **Fixed: loading more modules than the node's literal area holds aborted
   the node.** Cached modules live in the literal area, 1 GiB unless the node
   is started with `+MIscs`, and the cache allowed 2 GiB, so a node loading
@@ -76,6 +49,46 @@
   what was sent to it. Each connect now takes the local address of the route
   to its peer and keeps the port, and a connect that fails leaves the socket
   with the peer it had.
+- **Faster: a call into another instance runs its compiled code.** A
+  function reached through a table or a function reference from another
+  instance, such as a block a guest's own JIT made and placed in the guest's
+  table, always ran interpreted, even when its module was compiled, and so
+  did a call back into the caller. Such a call now runs the callee's
+  compiled code at the caller's depth, unless the call is metered or the
+  callee's `max_depth` differs from the outermost call's.
+  `wasm_jit:counts()` counts it as `entered`.
+- **Faster: a guest that makes many small modules keeps them compiled.** At
+  most 16 modules could have compiled code at once, and each new one took the
+  slot of one nobody was running at that moment, which then ran interpreted
+  for good. Small modules, compiled whole and of modest size like a guest
+  JIT's blocks, now have 240 slots of their own; a free slot is used before
+  any module's code is replaced; and a module whose code was replaced compiles
+  again. An emulator guest with its JIT on now runs a sort in 45 s instead of
+  101 s, a loop in 39 s instead of 109 s and a hash in 4.5 s instead of
+  6.8 s. At most 16 compiles still run
+  at once, and each small module's code is bounded in size, so the small
+  slots hold about 270 MB at most by estimate.
+- **Faster: compiling is quicker and compiled code runs faster.** The
+  compiled tier generates less code for each block, loop and branch, so a
+  small module compiles in a little over half the time (0.56 times as long
+  for the blocks a guest JIT makes), and the code it makes runs faster
+  (QuickJS 6%, a tight loop about twice as fast). A function that declares
+  many locals but uses few of them, which was left to the interpreter, now
+  compiles.
+- **Faster: a large module takes a fraction of the memory it took.** A
+  module of more than 256 functions decoded from bytes now keeps its function
+  bodies as their bytes, instead of a tree of terms about thirty times their
+  size, and reads each body from its bytes on its first call. That is what
+  `wasm:load/1` puts in the module cache: CPython's module went from 194 MB
+  in the cache to 22 MB, and loading it takes 36% of the time it took.
+  Putting an instance of such a module in `persistent_term` is about sixty
+  times faster, and a function's first call takes about a fifth less time
+  than it did. Code that reads `#func.body` through `wasm.hrl` reads a new
+  form; `docs/upgrading.md` says what to call instead.
+- **Faster: compiled loops pass fewer values.** A loop's compiled code passed
+  every value it reads from outside the loop again at every step. Those values
+  now travel together, so compiled QuickJS runs about 9% faster, and SQLite
+  is unchanged.
 
 ## 0.17.0
 

@@ -552,7 +552,8 @@ maximum, is `snapshot_wrong_shape`.
 
 A file's memories are checked against the module before any page is built:
 there must be as many as the module defines, each within its declared limits,
-with its runs in order, not overlapping, and inside the memory. An image over
+or the file is `snapshot_wrong_shape` too, and each memory's runs must be in
+order, not overlapping, and inside the memory. An image over
 `max_snapshot_bytes`, or a memory that maps more than 2^20 pages, is refused
 as `exhaustion` / `snapshot_budget`. The node page budget is not used when
 loading. A sparse image loads even on a node too small to hold its whole

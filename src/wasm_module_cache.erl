@@ -33,7 +33,10 @@ table would carry a second copy of every function body, twice the module.
 
 And the bodies requests actually lower, under `{wasm_ir_shared, Hash, Fuse}`.
 Those are not known at load, so the first instance destroyed publishes them,
-and the key is new, which starts no global scan.
+and the key is new, which starts no global scan. It publishes only when
+`wasm_literal_area:fits/1` says the literal area has room: a `persistent_term`
+put that finds the area full aborts the node. The cache itself holds at most
+half of that area, whatever `max_resident_module_bytes` says.
 
 And what processes sharing one instance lower, as a kernel's tasks or a
 component's threads do: they publish it as they go, under generations

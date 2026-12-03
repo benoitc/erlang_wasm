@@ -12985,3 +12985,93 @@ of SQLite's continuation arguments are values a loop rewrites, so this change
 does not reach them. Raw files: `test/audit/raw/loop-env/` (`gates.md`,
 `gates/`, `screens/`, `r1/`, `loopenv.sh`, `pairs.sh`, `rbpairs.sh`,
 `bcpairs.sh`, `pairs.py`).
+
+## Peak memory during a binary module load
+
+On `main` at `9079075` (the 0.18.0 tree), decoding retained every
+function's instruction tree until validation. The loader's heap floor also
+grew by two words per byte of input, including the kernel's initrd.
+
+For binaries defining more than 256 functions, the loader checks the syntax
+of one body at a time and keeps only its bytes. It checks for data indices
+while the instructions are live if the module has no data-count section.
+The validator reads those bytes one body at a time. The public decoder
+still returns the decoded instructions. Binary compilation requests at most
+1,048,576 words for its heap floor. Text compilation keeps its old floor.
+
+**Gates set before measuring.** Kernel cold peak RSS at most 0.50 of base.
+Kernel and QuickJS cold and uncached repeat load times at most 1.03 of base
+in each ordering. Six pairs per ordering, a fresh OS process per side. The
+null against base passed on its first set. For cold and repeat times its
+median paired ratios ranged from 0.991 to 1.004. Five-minute load averages
+were 0.88 to 2.12 on the Mac mini, Apple M5 Pro, macOS 27.0.1, OTP 29.1.3.
+
+Read the input and start the application before timing `wasm:load/1` with
+`timer:tc/3`. Cold runs stop after their first load. The OS reports the
+whole emulator's peak resident bytes through `wait4`. A separate warm run
+loads the bytes from the same Erlang process, times a resident hit,
+releases both claims, verifies eviction, and times another load. Its RSS
+is the high-water mark over all three calls. No forced collections between
+calls. Times and RSS below are medians, in ms and MiB.
+
+| Module | Build | Cold ms | Cold MiB | Hit ms | Reload ms | Warm MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Linux kernel | 0.18.0 | 499.4 | 1,357 | 3.76 | 541.9 | 2,384 |
+| Linux kernel | Drop trees | 374.7 | 1,884 | 3.74 | 361.3 | 1,931 |
+| Linux kernel | Cap heap | 1,264.6 | 821 | 3.74 | 1,903.0 | 867 |
+| Linux kernel | Both | 349.8 | 176 | 3.77 | 483.8 | 213 |
+| QuickJS | 0.18.0 | 94.9 | 263 | 0.57 | 53.1 | 331 |
+| QuickJS | Drop trees | 67.7 | 370 | 0.56 | 54.1 | 374 |
+| QuickJS | Cap heap | 97.8 | 193 | 0.57 | 150.2 | 242 |
+| QuickJS | Both | 57.0 | 104 | 0.57 | 40.3 | 103 |
+| CPython reactor | 0.18.0 | 251.4 | 1,002 | 9.11 | 174.0 | 1,441 |
+| CPython reactor | Drop trees | 202.9 | 1,175 | 9.10 | 178.7 | 1,728 |
+| CPython reactor | Cap heap | 465.1 | 485 | 9.12 | 837.4 | 591 |
+| CPython reactor | Both | 166.8 | 158 | 9.10 | 151.0 | 168 |
+
+Each variant had its own paired baseline. The baseline displayed is the
+one paired with the combination. Median paired ratios for the combination,
+base first / change first, were:
+
+| Module | Cold time | Cold RSS | Reload time | Warm RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Linux kernel | 0.699 / 0.700 | 0.130 / 0.129 | 0.894 / 0.893 | 0.089 / 0.090 |
+| QuickJS | 0.600 / 0.599 | 0.395 / 0.394 | 0.759 / 0.761 | 0.311 / 0.314 |
+| CPython reactor | 0.666 / 0.663 | 0.158 / 0.158 | 0.868 / 0.869 | 0.115 / 0.118 |
+
+Only the combination passed every gate. Dropping trees alone increased cold
+peak RSS on all three fixtures. The cap alone slowed uncached reloads on all
+three. Resident cache hits still hash every input byte and differed from
+base by less than 0.01 ms in the combination.
+
+The kernel (12,692,003 bytes) and QuickJS (1,840,749 bytes) both declare a
+data count. The CPython reactor (30,935,478 bytes) exercises the missing
+section path. The first combination decoded its bodies a third time to
+look for a data index. Although its cold load improved, its uncached reload
+regressed from 174.1 to 186.1 ms, ratios 1.067 / 1.071. Collecting that
+information during syntax checking brought the reload to 151.0 ms.
+`python-null.tsv` and `python-both.tsv` record the first implementation.
+
+The kernel was unkernel `0.3.0-261130-3ef745b`, SHA-256
+`a0a4efd7c0d321fab7fb1d287659550586fc7aad0cd41c645fe0e3f090ba12ab`.
+
+From the repository root, with the three fixtures available:
+
+```sh
+out=$(mktemp -d)
+raw=test/audit/raw/load-peak
+kernel=/Users/benoitc/Projects/unkernel_beam/priv/unkernel.wasm
+qjs=test/fixtures/lang/qjs.wasm
+python=test/fixtures/lang/py_reactor.wasm
+sh "$raw/build.sh" "$out"
+for variant in null body cap both
+do
+    python3 "$raw/pairs.py" "$out" "$variant" \
+        kernel="$kernel" qjs="$qjs" python="$python" > "$out/$variant.tsv"
+done
+```
+
+All pairs, including each side's absolute times, peak RSS in bytes, order
+and load averages, are in `test/audit/raw/load-peak/`. The Linux guest
+also booted interpreted with the changed runtime. In the base image
+`uname -s` returned `Linux` and exited with status 0.

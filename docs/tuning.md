@@ -207,8 +207,9 @@ values with `erlang:process_info(Pid, garbage_collection)`, and the node's
 with `erlang:system_info(min_heap_size)`, which returns the tuple
 `{min_heap_size, 233}`.
 
-Do not set what the runtime already sizes: `wasm:compile/1` gives itself a
-floor of two words per input byte, the process that owns an instance applies
+For inputs of 16 KiB or more, `wasm:compile/1` requests a temporary heap
+floor of two words per input byte, capped at 1,048,576 words for binary
+modules. The process that owns an instance applies
 `max_heap_words` at `spawn_opt` ([Worker internals](worker-internals.md)), and
 `compile_max_heap_words` bounds a compiler ([the compiled
 tier](compiled-tier.md)).

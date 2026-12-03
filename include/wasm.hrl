@@ -131,11 +131,10 @@
 %%                                 decoded from bytes, in a module of more
 %%                                 than 256 functions: the expression's bytes,
 %%                                 and what they decode to until validation
-%%   {code, binary()}              validated, in such a module: the
-%%                                 expression's bytes, nothing decoded kept
+%%   {code, binary()}              the syntax-checked expression bytes alone,
+%%                                 before and after the loader validates them
 %%
-%% Only the validated forms have been type-checked. `wasm_validate:body/1'
-%% answers the instructions of any of them, and
+%% `wasm_validate:body/1' answers the instructions of any of them, and
 %% `wasm_validate_code:function/3' the annotated body, from any of them.
 -record(func, {type   :: typeidx(),
                locals = [] :: [valtype()],       % expanded, not run-length

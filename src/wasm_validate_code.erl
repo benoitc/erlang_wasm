@@ -103,8 +103,8 @@ re-validation idempotent instead of annotating the annotations.
 """.
 -spec strip(body()) -> [tuple() | atom()].
 strip({validated, Ann}) -> unann_all(Ann);
-%% Bytes kept beside the instructions until validation, or instead of them
-%% after it: the instructions are what the bytes decode to.
+%% The public decoder kept the instructions. The binary loader kept their
+%% syntax-checked bytes, which it also hands back after validation.
 strip({decoded, _Bytes, Is}) -> Is;
 strip({code, Bytes}) ->
     {Is, <<>>} = wasm_decode_code:expr(Bytes),

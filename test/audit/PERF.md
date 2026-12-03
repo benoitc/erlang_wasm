@@ -13075,3 +13075,69 @@ All pairs, including each side's absolute times, peak RSS in bytes, order
 and load averages, are in `test/audit/raw/load-peak/`. The Linux guest
 also booted interpreted with the changed runtime. In the base image
 `uname -s` returned `Linux` and exited with status 0.
+
+## Restoring a component's references to sibling functions
+
+A component image restores each core's own tables before every core exists.
+Once they all exist, it can install references to their functions. Each
+installation used to publish the entire table to ETS. The new code collects
+those slots by table and publishes each affected table once. The existing
+bulk operations already do this for a core's own captured entries,
+including packed and relocated function references, and for element
+segment initialization.
+
+**Gates set before measuring.** One store per affected table in the sibling
+phase. For a tool call on the Python calculator, median paired time at most
+0.75 of base using an image and at most 1.03 using a fresh instance, in both
+orderings. The base was `570effe`, the change built in a separate checkout.
+Mac mini, Apple M5 Pro, OTP 29.1.3, five-minute load average 3.84 to 5.20.
+The baseline against itself passed the first null set. The ratios were
+0.991 / 1.028 fresh and 1.008 / 1.012 restored.
+
+The componentize-py 0.25.1 calculator was 18,320,057 bytes, SHA-256
+`6e267eff9e82a17e5c95346a02d14a88ca4b88db6c00c75068f896b583c97f7e`.
+`wasm_tools` at `d86ecdc` loads it first for fresh instances and then
+with `snapshot => true`. Time the public call to `multiply(6, 7)`, checking
+that every call returns 42. Each row uses six pairs per ordering and a
+fresh emulator per side. Each launch warms up once and takes the median of
+the next nine calls in each mode. Loading and capturing are outside the
+timed call.
+
+| Call | Base median | Change median | Change/base, base first / change first |
+| --- | ---: | ---: | ---: |
+| Fresh instance | 88.7 ms | 87.6 ms | 0.997 / 0.992 |
+| Restored image | 326.6 ms | 72.4 ms | 0.220 / 0.221 |
+
+In a separate traced launch, a restored call went from 5,756 calls to
+`wasm_table:set/3` to two calls to `set_many/2`. Total calls to
+`wasm_engine:table_put/2` fell by the same 5,754, from 7,065 to 1,311.
+That total includes the whole tool call and shared global cell writes.
+
+The regression fixture has two tables, each with two sibling slots. A full
+restore went from eight table writes to six. Four create the tables and
+lay their initial contents. The remaining two lay the sibling slots. Calls
+through all four restored slots and an intervening local slot check the
+values.
+
+The individual pairs, trace counts, and drivers are in
+`test/audit/raw/restore-table-writes/`. To reproduce, set `TOOLS` to a
+compiled erlang_wasm_tools checkout and `CALCULATOR` to the absolute path
+of the Python component. From the changed runtime's repository root:
+
+```sh
+out=$(mktemp -d)
+raw="$PWD/test/audit/raw/restore-table-writes"
+mkdir -p "$out/base" "$out/lib" "$out/change"
+git archive 570effe | tar -xf - -C "$out/base"
+(cd "$out/base" && rebar3 compile)
+rebar3 compile
+for app in h1 h2 wasm
+do
+    ln -s "$out/base/_build/default/lib/$app" "$out/lib/$app"
+done
+ln -s "$TOOLS/_build/default/lib/wasm_tools" "$out/lib/wasm_tools"
+cp _build/default/lib/wasm/ebin/wasm_snapshot.beam "$out/change/"
+cp _build/default/lib/wasm/ebin/wasm_table.beam "$out/change/"
+erlc -o "$out" "$raw/restore_bench.erl" "$raw/restore_counts.erl"
+(cd "$out" && python3 "$raw/pairs.py" "$CALCULATOR" > pairs.tsv)
+```

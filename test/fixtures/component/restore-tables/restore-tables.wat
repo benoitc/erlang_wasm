@@ -1,0 +1,31 @@
+;; The second core writes four of its function references into two tables
+;; owned by the first. A local reference between them must survive restore.
+(component
+  (core module $A
+    (type $t (func (result i32)))
+    (table $a (export "a") 3 funcref)
+    (table $b (export "b") 2 funcref)
+    (func $three (result i32) (i32.const 3))
+    (elem (table $a) (i32.const 1) func $three)
+    (func (export "read-a") (param i32) (result i32)
+      (call_indirect $a (type $t) (local.get 0)))
+    (func (export "read-b") (param i32) (result i32)
+      (call_indirect $b (type $t) (local.get 0))))
+  (core instance $a (instantiate $A))
+  (core module $B
+    (import "owner" "a" (table $a 3 funcref))
+    (import "owner" "b" (table $b 2 funcref))
+    (func $seven (result i32) (i32.const 7))
+    (func $nine (result i32) (i32.const 9))
+    (elem declare func $seven $nine)
+    (func (export "setup")
+      (table.set $a (i32.const 0) (ref.func $seven))
+      (table.set $a (i32.const 2) (ref.func $nine))
+      (table.set $b (i32.const 0) (ref.func $nine))
+      (table.set $b (i32.const 1) (ref.func $seven))))
+  (core instance $b (instantiate $B (with "owner" (instance $a))))
+  (func (export "setup") (canon lift (core func $b "setup")))
+  (func (export "read-a") (param "slot" u32) (result u32)
+    (canon lift (core func $a "read-a")))
+  (func (export "read-b") (param "slot" u32) (result u32)
+    (canon lift (core func $a "read-b"))))

@@ -875,10 +875,13 @@ lay_siblings(_Inst, [], _Cores) ->
 lay_siblings(Inst, Pending, Cores) ->
     Ref = fun(Core, F) -> {funcref, (maps:get(Core, Cores))#inst.id, F} end,
     #mut{tables = Tables, globals = Gs} = Current = wasm_instance:mut(Inst),
-    lists:foreach(fun({table, TI, Slot, Core, F}) ->
-                          ok = wasm_table:set(element(TI + 1, Tables), Slot, Ref(Core, F));
-                     (_) -> ok
-                  end, Pending),
+    ByTable = maps:groups_from_list(
+                fun({table, TI, _, _, _}) -> TI end,
+                fun({table, _, Slot, Core, F}) -> {Slot, Ref(Core, F)} end,
+                [E || {table, _, _, _, _} = E <- Pending]),
+    maps:foreach(fun(TI, Sets) ->
+                        ok = wasm_table:set_many(element(TI + 1, Tables), Sets)
+                 end, ByTable),
     Gs1 = lists:foldl(
             fun({global, GI, Core, F}, Acc) ->
                     G = element(GI + 1, Acc),

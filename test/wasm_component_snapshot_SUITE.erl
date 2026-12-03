@@ -24,6 +24,7 @@ replayed the link answers 42.
          a_released_image_cannot_be_restored/1,
          a_wrong_key_is_refused/1,
          references_to_a_later_core_are_laid_once_it_exists/1,
+         sibling_references_write_each_table_once/1,
          a_restore_that_fails_at_a_later_core_leaves_nothing/1,
          an_image_past_the_budget_is_refused_and_charges_nothing/1,
          an_image_no_one_holds_gives_its_charge_back/1,
@@ -53,6 +54,7 @@ all() ->
      a_released_image_cannot_be_restored,
      a_wrong_key_is_refused,
      references_to_a_later_core_are_laid_once_it_exists,
+     sibling_references_write_each_table_once,
      a_restore_that_fails_at_a_later_core_leaves_nothing,
      an_image_past_the_budget_is_refused_and_charges_nothing,
      an_image_no_one_holds_gives_its_charge_back,
@@ -216,6 +218,34 @@ references_to_a_later_core_are_laid_once_it_exists(_Config) ->
     ?assertEqual({ok, 7}, call(R, ~"via-global")),
     ?assertEqual({ok, 3}, call(R, ~"count")),
     ok = wasm_component:destroy(R).
+
+%% Each of two tables is created, filled with its own entries, then filled
+%% with its sibling references. One store per phase and table makes six.
+sibling_references_write_each_table_once(_Config) ->
+    {ok, I} = wasm_component:instantiate(fixture("restore-tables"), #{}, ?SNAP),
+    {ok, _} = wasm_component:call(I, ~"setup", {[], none}, []),
+    {ok, Image} = wasm_component:snapshot(I, #{}),
+    ok = wasm_component:destroy(I),
+    MFA = {wasm_engine, table_put, 2},
+    Session = trace:session_create(?MODULE, self(), []),
+    try
+        1 = trace:function(Session, MFA, true, [call_count]),
+        {ok, R} = wasm_component:restore(Image, #{}, #{}),
+        try
+            {call_count, Writes} = trace:info(Session, MFA, call_count),
+            [?assertEqual({ok, Want},
+                          wasm_component:call(R, Name, {[u32], u32}, [Slot]))
+             || {Name, Slot, Want} <- [{~"read-a", 0, 7}, {~"read-a", 1, 3},
+                                       {~"read-a", 2, 9}, {~"read-b", 0, 9},
+                                       {~"read-b", 1, 7}]],
+            ?assertEqual(6, Writes)
+        after
+            ok = wasm_component:destroy(R)
+        end
+    after
+        trace:session_destroy(Session),
+        ok = wasm_component:release(Image)
+    end.
 
 %% `twocore''s second core has a memory, which no page may hold here: its
 %% restore fails after the first core is built, and neither is left.

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Restoring a component image writes each table once when reconnecting its
+  references to functions in other cores. Previously every such reference
+  copied the whole table.
+
 ## 0.18.0
 
 A guest that runs its own JIT, such as an emulator, now keeps the blocks it

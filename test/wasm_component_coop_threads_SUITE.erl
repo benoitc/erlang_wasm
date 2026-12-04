@@ -16,6 +16,7 @@ names: none of them ran on 0.10.2.
 -export([all/0, init_per_suite/1, end_per_suite/1,
          init_per_testcase/2, end_per_testcase/2]).
 -export([a_run_lifted_without_async_is_called/1,
+         a_command_runs_compiled_from_a_unit/1,
          an_async_import_lowered_without_async_blocks/1,
          a_suspending_import_lowered_without_async_blocks/1,
          a_blocking_import_reads_its_string/1,
@@ -30,6 +31,7 @@ names: none of them ran on 0.10.2.
 
 all() ->
     [a_run_lifted_without_async_is_called,
+     a_command_runs_compiled_from_a_unit,
      an_async_import_lowered_without_async_blocks,
      a_suspending_import_lowered_without_async_blocks,
      a_blocking_import_reads_its_string,
@@ -59,11 +61,17 @@ end_per_suite(_) -> ok.
 init_per_testcase(Case, Config) when Case =:= a_run_lifted_without_async_is_called;
                                      Case =:= destroy_forgets_the_kept_host_functions ->
     Config;
+init_per_testcase(a_command_runs_compiled_from_a_unit, Config) ->
+    ok = wasm_test_slots:reset(),
+    wasm_jit:reset_counts(),
+    Config;
 init_per_testcase(_, Config) ->
     {ok, I} = wasm_component:instantiate(?config(coop, Config), imports(self()),
                                          #{loader => compile}),
     [{inst, I} | Config].
 
+end_per_testcase(a_command_runs_compiled_from_a_unit, _Config) ->
+    ok = wasm_test_slots:reset();
 end_per_testcase(_, Config) ->
     case ?config(inst, Config) of
         undefined -> ok;
@@ -78,6 +86,20 @@ a_run_lifted_without_async_is_called(Config) ->
     ?assertMatch({ok, #{exit_code := 0}},
                  wasi_preview3:run_command(?config(run, Config), <<>>,
                                            #{compile => true})).
+
+%% A command whose `run' never returns can run compiled only from a unit
+%% file, and only with the tier on for its cores. Fail-first: the runner
+%% passed its cores the execution limits alone and dropped `profile'.
+a_command_runs_compiled_from_a_unit(Config) ->
+    Run = ?config(run, Config),
+    ok = wasm:preload(unit_file(Config, Run)),
+    ?assertMatch({ok, #{exit_code := 0}},
+                 wasi_preview3:run_command(Run, <<>>, #{})),
+    ?assertMatch(#{entered := 0}, wasm_jit:counts()),
+    ?assertMatch({ok, #{exit_code := 0}},
+                 wasi_preview3:run_command(Run, <<>>, #{profile => plugin})),
+    #{entered := Entered} = wasm_jit:counts(),
+    ?assert(Entered >= 1).
 
 %% Fail-first: an async import was always bound in its async form, which
 %% reads a return-area pointer the guest did not pass.
@@ -183,6 +205,18 @@ imports(Test) ->
                                                     fun([]) -> ~"guest" end),
       {?HOST, ~"note"} => wasm_component:import_fun({[u32], none},
                                                     fun([X]) -> Test ! {note, X}, ok end)}.
+
+%% A unit file of the component's largest core, built from the bytes the
+%% runner loads.
+unit_file(Config, Component) ->
+    {ok, #{core := Core}} = wasm_component:decode(Component),
+    {ok, H} = wasm:load(Core),
+    {ok, Unit, _} = wasm:precompile(H, #{}),
+    Path = filename:join(?config(priv_dir, Config),
+                         integer_to_list(erlang:unique_integer([positive]))
+                         ++ ".unit"),
+    ok = file:write_file(Path, Unit),
+    Path.
 
 fixture(Name) ->
     filename:join([code:lib_dir(wasm), "..", "..", "..", "..", "test", "fixtures",

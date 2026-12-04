@@ -60,6 +60,9 @@ in its options. `docs/components.md` shows both from the caller's side.
 %% The limits a run's caller may set on the guest it runs.
 -define(EXEC_LIMITS, [fuel, max_depth, max_memory_pages, max_heap_words,
                       max_host_calls]).
+%% The compiled tier's options a run's caller may set on the guest it runs.
+%% The runner's own `compile' is not one of them: it picks the loader.
+-define(TIER_OPTS, [profile, compile_quality, compile_after]).
 -define(STREAM_ERROR,
         {variant, [{<<"last-operation-failed">>, handle}, {<<"closed">>, none}]}).
 -define(WRITE_RESULT, {result, none, ?STREAM_ERROR}).
@@ -466,7 +469,10 @@ give the command a directory to read (a mount), or `network => Grant` to grant t
                     preopens => [{binary(), file:filename_all(), boolean()}],
                     initial_cwd => binary(),
                     network => term(),
-                    compile => boolean()}) ->
+                    compile => boolean(),
+                    profile => plugin | script,
+                    compile_quality => baseline | full,
+                    compile_after => non_neg_integer()}) ->
           {ok, #{stdout := binary(), stderr := binary(),
                  exit_code := integer()}} | {error, term()}.
 run_command(Bin, Stdin, Extra) ->
@@ -500,12 +506,12 @@ run_command_with(Bin, Stdin, Extra, Host) ->
     %% Stdin redirected from a directory reads as an operation failure, not bytes.
     Source = case maps:get(stdin_dir, Extra, false) of true -> eisdir; false -> Stdin end,
     Opts = (maps:without([compile, stdout_limit, stdin_dir, resource_limit
-                          | ?EXEC_LIMITS], Extra))#{
+                          | ?EXEC_LIMITS ++ ?TIER_OPTS], Extra))#{
              stdin => Source,
              stdout => Stdout,
              stderr => fun(B) -> Self ! {ErrRef, B}, ok end},
     Loader = case maps:get(compile, Extra, false) of true -> compile; false -> load end,
-    InstOpts = (exec_limits(Extra))#{
+    InstOpts = (core_opts(Extra))#{
                  loader => Loader,
                  resource_closer => fun close_resource/1,
                  resource_predrop => fun stream_predrop/1,
@@ -586,6 +592,9 @@ options (a `network` grant lets the reactor make its own outbound requests).
                   max_memory_pages => non_neg_integer(),
                   max_heap_words => pos_integer(),
                   max_host_calls => non_neg_integer() | infinity,
+                  profile => plugin | script,
+                  compile_quality => baseline | full,
+                  compile_after => non_neg_integer(),
                   config => wasi_config:values()}) ->
           {ok, 0..65535, [{binary(), binary()}], binary()} | {error, term()}.
 run_serve(Bin, Request, Extra) ->
@@ -602,7 +611,7 @@ run_serve_with(Bin, Request, Extra, Host, Serve) ->
     _ = erase(?EXIT_STATUS),
     _ = erase(?INSECURE_SEED),
     Loader = case maps:get(compile, Extra, false) of true -> compile; false -> load end,
-    InstOpts = (exec_limits(Extra))#{
+    InstOpts = (core_opts(Extra))#{
                  loader => Loader, resource_closer => fun close_resource/1,
                  resource_predrop => fun stream_predrop/1,
                  resource_limit => maps:get(resource_limit, Extra, infinity)},
@@ -618,15 +627,16 @@ run_serve_with(Bin, Request, Extra, Host, Serve) ->
             E
     end.
 
-%% The execution limits a run passes to instantiation. Before, they went to
-%% the WASI import builder with everything else, which ignored them, so a
-%% `fuel' or `max_memory_pages' set here bounded nothing.
-exec_limits(Extra) -> maps:with(?EXEC_LIMITS, Extra).
+%% The execution limits and tier options a run passes to instantiation, and
+%% so to every core. Before, they went to the WASI import builder with
+%% everything else, which ignored them, so a `fuel' or `max_memory_pages' set
+%% here bounded nothing and a `profile' could not turn the tier on.
+core_opts(Extra) -> maps:with(?EXEC_LIMITS ++ ?TIER_OPTS, Extra).
 
 -doc "The options of `run_serve/3`'s `Extra` that shape its imports, not its instance.".
 -spec serve_options(map()) -> map().
 serve_options(Extra) ->
-    maps:without([compile, resource_limit | ?EXEC_LIMITS], Extra).
+    maps:without([compile, resource_limit | ?EXEC_LIMITS ++ ?TIER_OPTS], Extra).
 
 -doc "Serve `Request` through the 0.2 `incoming-handler` export of `Instance`.".
 -spec serve(wasm_component:instance(), map()) -> term().

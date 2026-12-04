@@ -1,0 +1,10 @@
+SAMPLE update sweeps=15987 without_active_task=59
+HIT update 195 {wasm_exec,indirect_entry} no_kernel_frame
+HIT update 185 {wasm_exec,indirect_target} no_kernel_frame
+HIT update 89 {wasm_simd,pick} no_kernel_frame
+HIT update 87 {wasm_jit,cross_invoke} no_kernel_frame
+SAMPLE install sweeps=15970 without_active_task=82
+HIT install 166 {wasm_exec,indirect_target} no_kernel_frame
+HIT install 144 {wasm_exec,indirect_entry} no_kernel_frame
+HIT install 71 {wasm_jit,cross_invoke} no_kernel_frame
+HIT install 44 {wasm_simd,pick} no_kernel_frame

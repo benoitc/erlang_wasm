@@ -1,0 +1,72 @@
+0 AB A 1.72021484375 1.7490234375 qjs-30k-js-iterations run 1	1324.3 ms
+qjs-30k-js-iterations run 2	1325.4 ms
+qjs-30k-js-iterations run 3	1403.8 ms
+0 AB B 1.7490234375 1.82568359375 qjs-30k-js-iterations run 1	1351.7 ms
+qjs-30k-js-iterations run 2	1417.2 ms
+qjs-30k-js-iterations run 3	1324.3 ms
+1 BA B 1.82568359375 1.90087890625 qjs-30k-js-iterations run 1	1424.1 ms
+qjs-30k-js-iterations run 2	1332.0 ms
+qjs-30k-js-iterations run 3	1313.9 ms
+1 BA A 1.90087890625 1.970703125 qjs-30k-js-iterations run 1	1327.8 ms
+qjs-30k-js-iterations run 2	1431.5 ms
+qjs-30k-js-iterations run 3	1368.6 ms
+2 AB A 1.970703125 2.0517578125 qjs-30k-js-iterations run 1	2310.9 ms
+qjs-30k-js-iterations run 2	2308.8 ms
+qjs-30k-js-iterations run 3	2322.9 ms
+2 AB B 2.0517578125 2.048828125 qjs-30k-js-iterations run 1	1314.1 ms
+qjs-30k-js-iterations run 2	1398.1 ms
+qjs-30k-js-iterations run 3	1288.7 ms
+3 BA B 2.048828125 2.0615234375 qjs-30k-js-iterations run 1	1319.5 ms
+qjs-30k-js-iterations run 2	1418.0 ms
+qjs-30k-js-iterations run 3	1397.2 ms
+3 BA A 2.0615234375 2.0888671875 qjs-30k-js-iterations run 1	1332.1 ms
+qjs-30k-js-iterations run 2	1337.5 ms
+qjs-30k-js-iterations run 3	1347.2 ms
+4 AB A 2.0888671875 2.083984375 qjs-30k-js-iterations run 1	1313.9 ms
+qjs-30k-js-iterations run 2	1303.5 ms
+qjs-30k-js-iterations run 3	1318.2 ms
+4 AB B 2.083984375 2.09619140625 qjs-30k-js-iterations run 1	1406.2 ms
+qjs-30k-js-iterations run 2	1326.9 ms
+qjs-30k-js-iterations run 3	1304.9 ms
+5 BA B 2.09619140625 2.15673828125 qjs-30k-js-iterations run 1	1329.5 ms
+qjs-30k-js-iterations run 2	1297.3 ms
+qjs-30k-js-iterations run 3	1321.2 ms
+5 BA A 2.15673828125 2.14501953125 qjs-30k-js-iterations run 1	1422.8 ms
+qjs-30k-js-iterations run 2	1368.8 ms
+qjs-30k-js-iterations run 3	1766.5 ms
+6 AB A 2.14501953125 2.1376953125 qjs-30k-js-iterations run 1	1321.3 ms
+qjs-30k-js-iterations run 2	1312.6 ms
+qjs-30k-js-iterations run 3	1328.4 ms
+6 AB B 2.1376953125 2.0810546875 qjs-30k-js-iterations run 1	1293.5 ms
+qjs-30k-js-iterations run 2	1295.5 ms
+qjs-30k-js-iterations run 3	1306.6 ms
+7 BA B 2.0810546875 2.06005859375 qjs-30k-js-iterations run 1	1294.3 ms
+qjs-30k-js-iterations run 2	1286.9 ms
+qjs-30k-js-iterations run 3	1365.4 ms
+7 BA A 2.06005859375 2.00732421875 qjs-30k-js-iterations run 1	1382.0 ms
+qjs-30k-js-iterations run 2	1362.8 ms
+qjs-30k-js-iterations run 3	1375.7 ms
+8 AB A 2.00732421875 2.005859375 qjs-30k-js-iterations run 1	1279.3 ms
+qjs-30k-js-iterations run 2	1360.3 ms
+qjs-30k-js-iterations run 3	1355.2 ms
+8 AB B 2.005859375 1.97119140625 qjs-30k-js-iterations run 1	1284.5 ms
+qjs-30k-js-iterations run 2	1354.8 ms
+qjs-30k-js-iterations run 3	1267.5 ms
+9 BA B 1.97119140625 1.9228515625 qjs-30k-js-iterations run 1	2294.1 ms
+qjs-30k-js-iterations run 2	2396.7 ms
+qjs-30k-js-iterations run 3	2308.3 ms
+9 BA A 1.9228515625 1.876953125 qjs-30k-js-iterations run 1	1256.0 ms
+qjs-30k-js-iterations run 2	1264.8 ms
+qjs-30k-js-iterations run 3	1257.7 ms
+10 AB A 1.876953125 1.91552734375 qjs-30k-js-iterations run 1	1269.8 ms
+qjs-30k-js-iterations run 2	1285.7 ms
+qjs-30k-js-iterations run 3	1289.1 ms
+10 AB B 1.91552734375 1.88623046875 qjs-30k-js-iterations run 1	1296.3 ms
+qjs-30k-js-iterations run 2	1356.7 ms
+qjs-30k-js-iterations run 3	1243.9 ms
+11 BA B 1.88623046875 1.8740234375 qjs-30k-js-iterations run 1	1360.4 ms
+qjs-30k-js-iterations run 2	1250.7 ms
+qjs-30k-js-iterations run 3	1352.9 ms
+11 BA A 1.8740234375 1.865234375 qjs-30k-js-iterations run 1	1357.2 ms
+qjs-30k-js-iterations run 2	1371.4 ms
+qjs-30k-js-iterations run 3	1344.8 ms

@@ -13178,3 +13178,63 @@ candidate to the baseline (0.899 and 0.899). The five-minute load average
 was below 8 at both ends of each run.
 
 [Fresh-VM pairs in execution order](raw/eight-word-stores/fresh-vms.csv)
+
+## Dynamic indirect calls into guest-generated blocks (0.18.1)
+
+Main and 0.18.1 were both `6021c70` at the start. In the Alpine apk sampler,
+table resolution appeared in guest execution. On the synthetic kernel/block
+round trip, 20 calls from the kernel to a block and 20 calls back to a
+helper did 80 checked resolutions on that revision. Dynamic generated
+dispatch looked up the target to decide whether to enter a local function,
+discarded a foreign target, then resolved and type-checked the slot again.
+Passing the checked callee to the existing crossing reduced the count to 40.
+Each new instruction still reads its table. There is no target cache.
+ABI 25 rebuilds old units. See [measurements and commands](raw/guest-crossing/README.md).
+
+On an M4 Pro, OTP 29.1.3, the median time per 20,000 round trips moved from
+15.80 to 12.93 ms at baseline quality and from 15.96 to 12.80 ms at full
+quality. Paired change/base medians in AB and BA order were 0.817/0.823 and
+0.810/0.806 respectively. Peak emulator RSS stayed within the 3% gate.
+These are synthetic execution measurements. Four complete Alpine boots on
+the M5 Pro verified shell, sort, OpenSSL AES-GCM and SHA-256, apk update and
+installation of jq. The shell and sort timings changed direction across
+orderings. The guest runs do not establish an application-wide speedup.
+
+The same paired fixture on the M5 Pro took 14.36 to 11.98 ms at baseline
+quality and 14.74 to 11.74 ms at full. Baseline quality passed the warm,
+compile-wait and RSS gates. Full quality missed two gates: compile wait
+was 1.078 in AB order, and peak RSS was 1.032 in BA order. A separate
+trace placed most of the additional compiler time in OTP compile:forms.
+[Mini comparison](raw/guest-crossing/mini-change.txt),
+[phase trace](raw/guest-crossing/mini-full-phases.txt).
+
+## Foreign indirect tail transfers (independent experiment against 0.18.1)
+
+A call to a foreign return_call_indirect formerly made an ordinary nested
+call, then returned. At max_depth 4 the million-hop control exhausted in
+all three tiers. The experiment transfers control at the original depth
+and releases each hop's lease before the next. Generated code can return
+one transfer to the crossing loop. An ordinary local caller still receives
+the function's regular result shape.
+
+On the M5 Pro, one million alternating transfers completed in all tiers.
+Baseline and full each counted 1,000,001 compiled entries. For 100,000
+versus one million hops the sampled process memory was 88,848 bytes at
+both lengths in the interpreter and 143,416 bytes at both lengths in
+generated code. Maximum sampled stack was 98 words interpreted and at
+most 145 words compiled. Checkpoint, handler, replacement, fuel and
+mixed-tier cases are in wasm_tailcall_SUITE. The timing comparison is
+synthetic; there is no guest chaining recommendation.
+[Commands and measurements](raw/guest-tail/README.md).
+
+The final QuickJS interpreter control on the M5 Pro passed its null and
+no-slowdown gates. Across six pairs per ordering, the largest median
+change/base ratio among the three realbench rounds was 1.012 in AB and
+0.999 in BA. [Null](raw/guest-tail/null-final-1.txt) and
+[comparison](raw/guest-tail/change-final.txt).
+
+On the combined branch, the M5 Pro booted Linux with a kernel that emits
+calls between translated blocks. The guest verified shell, sort, AES-GCM
+and SHA-256 with chaining on and off. The diagnostic counted 800,797
+foreign block-to-block tail transfers with chaining on and zero with it
+off. [Kernel and counter details](raw/guest-tail/README.md#combined-runtime-on-a-linux-guest).

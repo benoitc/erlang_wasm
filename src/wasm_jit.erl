@@ -189,7 +189,13 @@ moved, because even with all three a refusal still interprets.
 %% 24: a loop's continuations take the values the loop reads from outside it
 %% as one tuple built where the loop is entered, not one argument each. A 23
 %% unit would still be right; it is rebuilt for the faster code.
--define(ABI, 24).
+%%
+%% 25: dynamic indirect dispatch passes the checked foreign callee to
+%% `foreign_out/5'. Rebuild cached units to use the single table lookup.
+%%
+%% 26: a step entry for a function with return_call_indirect can return a
+%% transfer to the crossing loop instead of retaining the caller's lease.
+-define(ABI, 26).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 
@@ -454,9 +460,9 @@ started in.
 An entry from here counts as `entered` in `counts/0`, as an outermost one
 does.
 """.
--spec crossing(#inst{}, #mut{}, non_neg_integer(), [term()], map(),
+-spec crossing(#inst{}, #mut{}, non_neg_integer(), [term()] | {tail_step,[term()]}, map(),
                non_neg_integer(), non_neg_integer(), fun()) ->
-          {ok, [term()], #mut{}}.
+          {ok, [term()], #mut{}} | {tail_step, #mut{}, #inst{}, non_neg_integer(), [term()]}.
 crossing(FInst, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
     case element(F + 1, FInst#inst.funcs) of
         #fn{} = Fn when FInst#inst.identity =/= undefined ->
@@ -622,7 +628,11 @@ cross_into(FInst, Slot, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
 %% What `hashed_entry` and `generational_entry` do with an outermost call, at
 %% the crossing's depth rather than zero.
 cross_invoke(Mod, Stamp, FInst, FMut, F, Args, Opts, Depth, Interp, Slot) ->
-    try Mod:invoke(FInst, FMut, F, Args, Depth, Stamp) of
+    {Index, Values} = case Args of
+                          {tail_step, Vs} -> {{tail_step, F}, Vs};
+                          _ -> {F, Args}
+                      end,
+    try Mod:invoke(FInst, FMut, Index, Values, Depth, Stamp) of
         {error, not_compiled} ->
             Interp(FInst, FMut, F, Args, Opts#{code_module => {Mod, Stamp}});
         {error, stale} ->

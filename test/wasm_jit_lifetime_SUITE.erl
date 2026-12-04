@@ -51,6 +51,7 @@ all() ->
      a_per_call_max_depth_is_honoured_by_a_compiled_module,
      a_crossing_does_not_roll_back_host_calls,
      cross_instance_recursion_is_bounded,
+     a_compiled_crossing_resolves_the_table_once,
      a_call_into_another_instance_enters_its_compiled_code,
      a_compiled_crossing_keeps_max_depth,
      a_crossing_adopts_a_preloaded_unit,
@@ -984,11 +985,11 @@ cross_instance_recursion_is_bounded(_) ->
                              {compiled, depth_opts()}]],
     %% And the compiled arm reached the branch it names. Without this it could
     %% fall back to `foreign_call/5`, still fail on the parent, still pass here,
-    %% and never touch `indirect_out/9`.
+    %% and never touch `foreign_out/5`.
     wasm_test_slots:reset(),
     wasm_jit:reset_counts(),
     {module, _} = code:ensure_loaded(wasm_exec),
-    1 = erlang:trace_pattern({wasm_exec, indirect_out, 9}, true, [call_count]),
+    1 = erlang:trace_pattern({wasm_exec, foreign_out, 5}, true, [call_count]),
     try
         {IA, IB} = linked_pair(depth_opts()),
         try
@@ -996,15 +997,31 @@ cross_instance_recursion_is_bounded(_) ->
             {ok, _} = wasm:call(IA, ~"a", [2]),
             ?assert(map_get(entered, wasm_jit:counts()) >= 1,
                     "the compiled arm never entered generated code"),
-            {call_count, N} = erlang:trace_info({wasm_exec, indirect_out, 9},
+            {call_count, N} = erlang:trace_info({wasm_exec, foreign_out, 5},
                                                 call_count),
-            ?assert(N > 0, "generated code never reached indirect_out/9")
+            ?assert(N > 0, "generated code never reached foreign_out/5")
         after
             ok = wasm:destroy(IB), ok = wasm:destroy(IA)
         end
     after
-        _ = erlang:trace_pattern({wasm_exec, indirect_out, 9}, false,
+        _ = erlang:trace_pattern({wasm_exec, foreign_out, 5}, false,
                                  [call_count])
+    end.
+
+%% a(6) alternates between two compiled instances. Re-reading a checked
+%% target used to double both the resolution count and the type checks.
+a_compiled_crossing_resolves_the_table_once(_) ->
+    {A, B} = compiled_pair(#{}, #{}),
+    MFA = {wasm_exec, indirect_target, 5},
+    S = trace:session_create(crossings, self(), []),
+    try
+        1 = trace:function(S, MFA, true, [call_count]),
+        ?assertEqual({{ok, [6]}, 7}, counting_entries(A, ~"a", [6], #{})),
+        ?assertEqual({call_count, 6}, trace:info(S, MFA, call_count))
+    after
+        trace:session_destroy(S),
+        ok = wasm:destroy(B),
+        ok = wasm:destroy(A)
     end.
 
 %% A call into another instance enters that instance's compiled code, and a

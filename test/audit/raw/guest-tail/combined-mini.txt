@@ -1,0 +1,29 @@
+afc466ff6a95373c20806ca3f78def37481f80556c396cddfec0cf6cd9e80fae  priv/unkernel.wasm
+796e16d5772c874e67f954c313b1b9a4d2b195eacba325b997c09da6b9dbca32  priv/unkernel.hot
+2826402c876e22d1ac0fa07d9324eb66273234aaaf8e81b8b8521db517e3c395  priv/alpine.erofs
+samples 143 peak_stack_words 143 peak_process_bytes 143416
+full sample requested 1000000 us 283420 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+wasm-units: priv/unkernel.wasm: functions compiled 367, left out 0; 16642273 bytes, slot 10
+
+18:04  up 9 days,  2:08, 1 user, load averages: 0.36 1.10 1.33
+verified gcm f0bb00cf0390938fe97e244038d5e343
+verified sha256 bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+caps 691 stats #{failed => 0,bytes => 963160,live => 76,compiled => 80,
+                 freed => 4,compile_us => 504476} counts [{interp_from,146737},
+                                                          {compiled_from,
+                                                           654060},
+                                                          {interp_step,140712},
+                                                          {compiled_step,
+                                                           660085},
+                                                          {reused_slot,0},
+                                                          {replaced_live,0}]
+18:05  up 9 days,  2:09, 1 user, load averages: 2.25 1.54 1.47
+verified gcm f0bb00cf0390938fe97e244038d5e343
+verified sha256 bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+caps 179 stats #{failed => 0,bytes => 948963,live => 76,compiled => 81,
+                 freed => 5,compile_us => 508234} counts [{interp_from,0},
+                                                          {compiled_from,0},
+                                                          {interp_step,0},
+                                                          {compiled_step,0},
+                                                          {reused_slot,0},
+                                                          {replaced_live,0}]

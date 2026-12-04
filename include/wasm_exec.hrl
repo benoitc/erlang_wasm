@@ -237,7 +237,7 @@
     locals      :: tuple(),
     %% `toplevel' marks the outermost invocation, so returning from it
     %% terminates instead of unwinding into a caller that does not exist.
-    frames = [] :: [tuple() | toplevel],
+    frames = [] :: [tuple() | toplevel | tail_step],
     inst        :: #inst{},
     mut         :: #mut{},
     fuel        :: non_neg_integer() | infinity,

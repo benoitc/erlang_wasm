@@ -110,9 +110,9 @@ compiled paths cannot disagree.
 %% access are decided once and in one place.
 -export([load_spec/1, store_spec/1]).
 -export([max_depth/1, depth_exhausted/0]).
--export([table_func/3]).
+-export([table_func/3, tail_target/6, finish_tail/3]).
 -export([call_out/7, shard_call/8, check_depth/2, indirect_out/9,
-         indirect_index/5,
+         indirect_index/5, indirect_index_checked/5, foreign_out/5,
          unreachable_at/7]).
 -export([memory_size_at/2, memory_grow_at/5, memory_fill_at/6, memory_copy_at/8,
          memory_init_at/8, data_drop_at/3]).
@@ -142,15 +142,22 @@ compiled paths cannot disagree.
 
 %%% ----------------------------------------------------------------- api ---
 
+-type tail_step() :: {tail_step, #mut{}, #inst{}, non_neg_integer(), [term()]}.
+
 -doc "Invoke function `FuncIdx` with `Args`.".
--spec call(#inst{}, #mut{}, non_neg_integer(), [term()], map()) ->
-          {ok, [term()], #mut{}}.
+-spec call(#inst{}, #mut{}, non_neg_integer(), [term()] | {tail_step,[term()]},
+           map()) -> {ok, [term()], #mut{}} | tail_step().
+call(Inst, Mut, FuncIdx, {tail_step, Args}, Opts) ->
+    call_frame(Inst, Mut, FuncIdx, Args, Opts, tail_step);
 call(Inst, Mut, FuncIdx, Args, Opts) ->
+    call_frame(Inst, Mut, FuncIdx, Args, Opts, toplevel).
+
+call_frame(Inst, Mut, FuncIdx, Args, Opts, Frame) ->
     St = init_state(Inst, Mut, Args, Opts),
     case element(FuncIdx + 1, Inst#inst.funcs) of
         #fn{} = F ->
             check_arity(F#fn.nparams, Args),
-            enter_top(F, Args, St);
+            enter_top(F, Args, St#st{frames = [Frame]});
         #hostfn{} = H ->
             {Results, St1} = call_host(H, Args, St),
             {ok, Results, St1#st.mut}
@@ -258,14 +265,13 @@ enter_top(#fn{} = F, Args, #st{depth = Base, max_depth = Max} = St) ->
     %% going out through an import and back in is as deep as one that recursed
     %% directly, and `max_depth` has to see it that way.
     run(case F#fn.body of {lazy, _} -> body_of(F, St); B -> B end, [F#fn.frame],
-        St#st{stack = [], locals = Locals, depth = Base + 1,
-              frames = [toplevel]}).
+        St#st{stack = [], locals = Locals, depth = Base + 1}).
 
 %% Leaving a function pops the caller's continuation back off `frames'.
 leave(NRes, #st{stack = Stack, frames = Frames, depth = D} = St) ->
     Results = take(NRes, Stack),
     case Frames of
-        [toplevel] ->
+        [Top] when Top =:= toplevel; Top =:= tail_step ->
             ok = publish_fuel(St#st.fuel),
             {ok, lists:reverse(Results), St#st.mut};
         [] ->
@@ -353,16 +359,12 @@ run([{call, F} | Rest], Ctrl, St) ->
 run([{return_call, F} | _], _Ctrl, St) ->
     do_return_call(F, charge(?FUEL_PER_CALL, St));
 
-run([{return_call_indirect, TypeIdx, TableIdx} | _], Ctrl,
+run([{return_call_indirect, TypeIdx, TableIdx} | _], _Ctrl,
     #st{stack = [I | S]} = St0) ->
     St = charge(?FUEL_PER_CALL, St0#st{stack = S}),
     case indirect_target(TypeIdx, TableIdx, I, St) of
         {same, F} -> do_return_call(F, St);
-        %% A callee in another instance cannot reuse this frame, because it
-        %% runs against its own state. It is called normally and this function
-        %% then returns its results, which is observably the same thing apart
-        %% from not being space-safe across the boundary.
-        {foreign, FInst, F} -> foreign_call(FInst, F, [return], Ctrl, St)
+        {foreign, FInst, F} -> foreign_tail(FInst, F, St)
     end;
 
 run([{call_indirect, TypeIdx, TableIdx} | Rest], Ctrl,
@@ -1194,9 +1196,19 @@ unit directly from the index, and hands anything else to `indirect_out/9`.
 -spec indirect_index(non_neg_integer(), non_neg_integer(), term(), #inst{},
                      #mut{}) -> non_neg_integer() | foreign.
 indirect_index(TypeIdx, TableIdx, I, Inst, Mut) ->
+    case indirect_index_checked(TypeIdx, TableIdx, I, Inst, Mut) of
+        {foreign, _, _} -> foreign;
+        F -> F
+    end.
+
+-doc "Resolve a dynamic table slot for compiled dispatch, retaining its checked callee.".
+-spec indirect_index_checked(non_neg_integer(), non_neg_integer(), term(),
+                             #inst{}, #mut{}) ->
+          non_neg_integer() | {foreign, #inst{}, non_neg_integer()}.
+indirect_index_checked(TypeIdx, TableIdx, I, Inst, Mut) ->
     case indirect_target(TypeIdx, TableIdx, I, Inst, Mut) of
         {same, F} -> F;
-        {foreign, _, _} -> foreign
+        Target -> Target
     end.
 
 -doc """
@@ -1208,9 +1220,9 @@ instance from one in another, so it is reused rather than restated and the three
 traps it raises stay identical. It wants an `#st{}`, and the two fields it reads
 are the two given here.
 
-A target compiled in the caller's own unit does not come here: generated code
-resolves it with `indirect_index/5` and calls it through a dispatcher local to
-the module. This takes what is left, a foreign target, and is the fallback.
+Generated code uses this when it has no local dispatcher or a static table
+literal cannot settle the call. A dynamic dispatcher has already checked
+its target and hands a foreign one directly to `foreign_out/5`.
 """.
 -spec indirect_out(#inst{}, #mut{}, non_neg_integer(), non_neg_integer(),
                    term(), [term()], non_neg_integer(), module(),
@@ -1227,35 +1239,36 @@ indirect_out(Inst, Mut, TypeIdx, TableIdx, I, Args, Depth, Mod, Gen) ->
                 {ok, Results, Mut1} -> {Results, Mut1};
                 {error, _} -> call_out(Inst, Mut, F, Args, Depth, Mod, Gen)
             end;
-        %% A callee in another instance runs against its own state, exactly as
-        %% `foreign_call/5' has it: its mutable half is read, threaded and
-        %% written back if the call changed it, and this instance's is
-        %% untouched.
-        {foreign, FInst, F} ->
-            FMut = wasm_instance:mut(FInst),
-            %% Through `with_depth/2` like every other nested invocation: this
-            %% branch ignored its `Depth` entirely, so two instances calling
-            %% each other through a shared table evaded `max_depth` the same way
-            %% a mixed tier did.
-            try with_depth(Depth,
-                           fun(Extra) ->
-                               cross(FInst, FMut, F, Args,
-                                     maps:merge(FInst#inst.limits, Extra),
-                                     Depth)
-                           end) of
-                {ok, Results, FMut1} ->
-                    ok = store_changed(FInst, FMut, FMut1),
-                    {Results, Mut}
-            catch
-                %% As in `foreign_call/5', the callee's state at the throw is
-                %% stored. This instance's is the one the compiled frames
-                %% carried here, and it goes to the checkpoint for the frame
-                %% that catches the exception above them.
-                throw:{wasm_exception, _} = E ->
-                    ok = left_callee(FInst, FMut),
-                    _ = put(Inst#inst.ckpt, Mut),
-                    erlang:throw(E)
-            end
+        Foreign -> foreign_out(Inst, Mut, Foreign, Args, Depth)
+    end.
+
+-doc "Enter a foreign callee checked by the current indirect call.".
+-spec foreign_out(#inst{}, #mut{}, {foreign, #inst{}, non_neg_integer()},
+                  [term()], non_neg_integer()) -> {[term()], #mut{}}.
+foreign_out(Inst, Mut, {foreign, FInst, F}, Args, Depth) ->
+    FMut = wasm_instance:mut(FInst),
+    %% Through `with_depth/2` like every other nested invocation: this
+    %% branch ignored its `Depth` entirely, so two instances calling
+    %% each other through a shared table evaded `max_depth` the same way
+    %% a mixed tier did.
+    try with_depth(Depth,
+                   fun(Extra) ->
+                       cross(FInst, FMut, F, Args,
+                             maps:merge(FInst#inst.limits, Extra),
+                             Depth)
+                   end) of
+        {ok, Results, FMut1} ->
+            ok = store_changed(FInst, FMut, FMut1),
+            {Results, Mut}
+    catch
+        %% As in `foreign_call/5', the callee's state at the throw is
+        %% stored. This instance's is the one the compiled frames
+        %% carried here, and it goes to the checkpoint for the frame
+        %% that catches the exception above them.
+        throw:{wasm_exception, _} = E ->
+            ok = left_callee(FInst, FMut),
+            _ = put(Inst#inst.ckpt, Mut),
+            erlang:throw(E)
     end.
 
 -doc "A memory load, for generated code. Bounds-checks and traps as the interpreter does.".
@@ -1654,7 +1667,7 @@ match_catch(E, [{catch_all_ref, _, L} | _], _Tags) -> {ok, L, [E]}.
 %% embedder sees rather than something a module can observe.
 unwind_frame(Exn, #st{frames = Frames} = St) ->
     case Frames of
-        [toplevel] -> uncaught(Exn, St);
+        [Top] when Top =:= toplevel; Top =:= tail_step -> uncaught(Exn, St);
         [] -> uncaught(Exn, St);
         [{_Cont, CallerCtrl, Locals, CallerStack} | Rest] ->
             throw_exn(Exn, CallerCtrl,
@@ -2034,6 +2047,91 @@ do_return_call(F, St) ->
             {Results, St1} = call_host(H, lists:reverse(RevArgs),
                                        St#st{stack = Stack1}),
             leave(length(Results), St1#st{stack = lists:reverse(Results)})
+    end.
+
+%% A foreign tail call discards the current handler and operand stack.
+%% A local, non-tail caller still has a continuation in frames. Only a
+%% top-level trampoline step can hand the transfer straight to its caller.
+foreign_tail(FInst, F, St) ->
+    NP = case element(F + 1, FInst#inst.funcs) of
+             #fn{nparams = N} -> N;
+             #hostfn{nparams = N} -> N
+         end,
+    {Rev, _} = split(NP, St#st.stack),
+    Step = {tail_step, St#st.mut, FInst, F, lists:reverse(Rev)},
+    ok = publish_fuel(St#st.fuel),
+    case St#st.frames of
+        [tail_step] -> Step;
+        _ ->
+            try finish_tail(St#st.inst, Step, St#st.depth - 1) of
+                {Rs, Mut} ->
+                    Fuel = case get(?BUDGET) of
+                               {Remaining, _, _, _, _} -> Remaining;
+                               _ -> St#st.fuel
+                           end,
+                    leave(length(Rs), St#st{stack = lists:reverse(Rs),
+                                             mut = Mut, fuel = Fuel})
+            catch
+                throw:{wasm_exception, E} -> unwind_frame(E, resumed(St))
+            end
+    end.
+
+-doc "Resolve an indirect tail transfer from generated code.".
+-spec tail_target(#inst{}, #mut{}, non_neg_integer(), non_neg_integer(),
+                  term(), [term()]) -> tail_step().
+tail_target(Inst, Mut, Type, Table, I, Args) ->
+    case indirect_target(Type, Table, I, Inst, Mut) of
+        {same, F} -> {tail_step, Mut, Inst, F, Args};
+        {foreign, Other, F} -> {tail_step, Mut, Other, F, Args}
+    end.
+
+-doc "Complete a chain of tail transfers at its original caller's depth.".
+-spec finish_tail(#inst{}, tail_step(), non_neg_integer()) -> {[term()], #mut{}}.
+finish_tail(Inst, {tail_step, Mut, Other, F, Args}, Base) ->
+    ok = store_changed(Inst, wasm_instance:mut(Inst), Mut),
+    try with_depth(Base, fun(Extra) ->
+                                 tail_loop(Other, F, Args, Base, Extra)
+                         end) of
+        Rs ->
+            Latest = wasm_instance:mut(Inst),
+            case get(Inst#inst.ckpt) of
+                undefined -> ok;
+                _ -> put(Inst#inst.ckpt, Latest)
+            end,
+            {Rs, Latest}
+    catch Class:Reason:Stack ->
+        %% The chain may have revisited its caller. The outer handler or
+        %% embedder must settle that instance's latest committed state.
+        _ = put(Inst#inst.ckpt, wasm_instance:mut(Inst)),
+        erlang:raise(Class, Reason, Stack)
+    end.
+
+tail_loop(Inst, F, Args, Base, Extra) ->
+    Mut = wasm_instance:mut(Inst),
+    Opts = maps:merge(Inst#inst.limits, Extra),
+    %% Release each crossing's lease and settle its state before transferring
+    %% to the next instance. No try or invocation frame spans the next hop.
+    Key = Inst#inst.ckpt,
+    Previous = erase(Key),
+    Step = try cross(Inst, Mut, F, {tail_step, Args}, Opts, Base)
+           catch Class:Reason:Stack ->
+               ok = left_callee(Inst, Mut),
+               erlang:raise(Class, Reason, Stack)
+           after
+               %% Do not retain checkpoints for blocks which the kernel can
+               %% replace. An ordinary frame may own an older one here.
+               case Previous of
+                   undefined -> erase(Key);
+                   _ -> put(Key, Previous)
+               end
+           end,
+    case Step of
+        {tail_step, Changed, Next, Index, Values} ->
+            ok = store_changed(Inst, Mut, Changed),
+            tail_loop(Next, Index, Values, Base, Extra);
+        {ok, Results, Changed} ->
+            ok = store_changed(Inst, Mut, Changed),
+            Results
     end.
 
 %% Call a function belonging to another instance.

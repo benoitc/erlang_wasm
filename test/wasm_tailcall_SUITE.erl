@@ -12,6 +12,7 @@
 
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("wasm/include/wasm_exec.hrl").
 
 -define(I32, 16#7F).
 -define(I64, 16#7E).
@@ -21,6 +22,9 @@ all() ->
     [self_tail_recursion_runs_in_constant_space,
      mutual_tail_recursion_runs_in_constant_space,
      indirect_tail_call_is_space_safe,
+     a_tail_call_replaces_its_instance_frame,
+     a_tail_call_discards_its_handler,
+     a_tail_callee_releases_its_checkpoint,
      a_plain_call_still_exhausts_the_depth_limit,
      tail_call_results_must_match_the_caller].
 
@@ -77,6 +81,118 @@ tail_call_results_must_match_the_caller(_Config) ->
     ?assertMatch({error, #{class := invalid, kind := type_mismatch,
                            ctx := #{reason := tail_call_results}}},
                  wasm:load(mismatched_module())).
+
+%% Both sides import the same table. A normal caller remains above the tail
+%% chain. Its live i32 and each instance's private counter survive every hop.
+a_tail_call_replaces_its_instance_frame(_) ->
+    Compile = #{compile => true, compile_after => 0, compile_sync => true,
+                compile_whole => true},
+    [tail_pair(A, B) || {A, B} <- [{#{}, #{}}, {Compile, #{}},
+                                   {#{}, Compile}, {Compile, Compile}]],
+    ok.
+
+tail_pair(OptsA, OptsB) ->
+    {ok, P} = wasm:compile({wat, ~"(module (table (export \"t\") 2 funcref))"}),
+    {ok, Provider} = wasm:instantiate(P, #{}, #{}),
+    {ok, T} = wasm:extern(Provider, ~"t"),
+    New = fun(Slot, Tag, Opts) ->
+                  {ok, M} = wasm:compile({wat, peer(Slot, Tag)}),
+                  {ok, I} = wasm:instantiate(M, #{{~"env", ~"t"} => T},
+                                Opts#{max_depth => 4, link => Provider}),
+                  I
+          end,
+    A = New(0, 7, OptsA),
+    B = New(1, 23, OptsB),
+    try
+        E = map_get(entered, wasm_jit:counts()),
+        ?assertEqual({ok, [26]}, wasm:call(A, ~"outer", [1001])),
+        %% The compiled arms entered actual functions across the chain.
+        Delta = map_get(entered, wasm_jit:counts()) - E,
+        case {OptsA, OptsB} of
+            {#{compile := true}, #{compile := true}} -> ?assert(Delta >= 1001);
+            {#{compile := true}, _} -> ?assert(Delta >= 500);
+            {_, #{compile := true}} -> ?assert(Delta >= 500);
+            _ -> ?assertEqual(0, Delta)
+        end,
+        ?assertEqual({ok, [501]}, wasm:call(A, ~"count", [])),
+        ?assertEqual({ok, [501]}, wasm:call(B, ~"count", [])),
+        C = New(1, 31, OptsB),
+        try
+            ?assertEqual({ok, [34]}, wasm:call(A, ~"outer", [3])),
+            ?assertEqual({ok, [2]}, wasm:call(C, ~"count", [])),
+            ?assertEqual({ok, [501]}, wasm:call(B, ~"count", [])),
+            ?assertMatch({error, #{kind := out_of_fuel}},
+                         wasm:call(A, ~"outer", [1001], #{fuel => 50}))
+        after wasm:destroy(C) end
+    after
+        wasm:destroy(B), wasm:destroy(A), wasm:destroy(Provider)
+    end.
+
+%% The tail caller's handler is gone when the foreign function throws.
+%% The outer caller's handler must still be there.
+a_tail_call_discards_its_handler(_) ->
+    AWat = ~"(module
+        (type $t (func))
+        (table (export \"t\") 1 funcref)
+        (func $mid
+          (block $caught
+            (try_table (catch_all $caught)
+              i32.const 0 return_call_indirect (type $t))
+            return)
+          unreachable)
+        (func (export \"outer\") (result i32)
+          (block $caught (try_table (catch_all $caught) call $mid)
+            unreachable)
+          i32.const 42))",
+    BWat = ~"(module
+        (import \"env\" \"t\" (table 1 funcref))
+        (tag $e)
+        (elem (i32.const 0) func $b)
+        (func $b throw $e))",
+    {ok, MA} = wasm:compile({wat, AWat}),
+    {ok, MB} = wasm:compile({wat, BWat}),
+    {ok, A} = wasm:instantiate(MA, #{}),
+    {ok, T} = wasm:extern(A, ~"t"),
+    {ok, B} = wasm:instantiate(MB, #{{~"env", ~"t"} => T}, #{link => A}),
+    try
+        ?assertEqual({ok, [42]}, wasm:call(A, ~"outer", []))
+    after wasm:destroy(B), wasm:destroy(A) end.
+
+%% A dropped passive segment changes the callee's mutable record. Its
+%% checkpoint belongs to that invocation, even if a different instance
+%% ultimately returns the result to the embedder.
+a_tail_callee_releases_its_checkpoint(_) ->
+    AWat = ~"(module (type $t (func))
+       (table (export \"t\") 1 funcref)
+       (func (export \"f\") i32.const 0 return_call_indirect (type $t)))",
+    BWat = ~"(module (import \"env\" \"t\" (table 1 funcref))
+       (data $d \"text\")
+       (elem (i32.const 0) func $b)
+       (func $b data.drop $d))",
+    {ok, MA} = wasm:compile({wat, AWat}),
+    {ok, MB} = wasm:compile({wat, BWat}),
+    {ok, A} = wasm:instantiate(MA, #{}),
+    {ok, T} = wasm:extern(A, ~"t"),
+    {ok, B} = wasm:instantiate(MB, #{{~"env", ~"t"} => T}, #{link => A}),
+    try
+        ?assertEqual({ok, []}, wasm:call(A, ~"f", [])),
+        ?assertEqual(undefined, get(B#inst.ckpt))
+    after wasm:destroy(B), wasm:destroy(A) end.
+
+peer(Slot, Tag) ->
+    iolist_to_binary(["(module
+      (type $t (func (param i32) (result i32)))
+      (import \"env\" \"t\" (table 2 funcref))
+      (global $n (mut i32) (i32.const 0))
+      (func (export \"count\") (result i32) global.get $n)
+      (func (export \"outer\") (param i32) (result i32)
+        i32.const 3 local.get 0 call $f i32.add)
+      (elem (i32.const ", integer_to_list(Slot), ") func $f)
+      (func $f (param i32) (result i32)
+        global.get $n i32.const 1 i32.add global.set $n
+        local.get 0 i32.eqz if (result i32) i32.const ", integer_to_list(Tag),
+        " else local.get 0 i32.const 1 i32.sub i32.const ",
+        integer_to_list(1-Slot), " return_call_indirect (type $t) end))"]).
 
 %%% --------------------------------------------------------- module builder ---
 

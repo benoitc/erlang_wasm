@@ -506,13 +506,15 @@ Where the target comes from depends on the table:
   (`static_tables/2` in `wasm_jit`), so the site reads the target from a
   literal holding, per slot, the unit function whose type is exactly the
   call's. Nothing is looked up or checked at run time.
-- **Any other table** is resolved by `wasm_exec:indirect_index/5`, which
+- **Any other table** goes through `wasm_exec:indirect_index_checked/5`. It
   reads the table once and checks the exact type before the supertypes.
 
 A slot the literal cannot settle (empty, another type, a subtype, a function
-outside the unit) and a target in another instance go to
+outside the unit) goes to
 `wasm_exec:indirect_out/9`, which traps or calls exactly as the interpreter
-does.
+does. A dynamic lookup that found a foreign instance passes the checked
+callee to `wasm_exec:foreign_out/5`. It reads the slot once per call, so
+the next call observes any intervening replacement.
 
 A target in another instance runs in that instance's compiled code when it has
 some, from generated code and from the interpreter alike:
@@ -554,7 +556,8 @@ taking only the locals their construct writes, lifted by the generator under
 pool names: an older artifact would still be right, and it is rebuilt for its
 larger code and for the atoms loading its names would make. ABI 24 is a
 loop's values from outside it handed to its continuations as one tuple: a 23
-artifact would still be right, and it is rebuilt for the faster code.
+artifact would still be right, and it is rebuilt for the faster code. ABI 25
+passes the checked callee across a foreign indirect call.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different
@@ -640,3 +643,21 @@ Some `wasm_core_SUITE` cases need the QuickJS build and skip without it
 [Memory](memory.md) for the page table that compiled accesses read, and
 [Design notes](design-notes.md) for the reasons behind the stamp and the fixed
 names.
+
+## Indirect tail calls across instances
+
+Generated ABI 26 includes the foreign-tail entry. A
+function containing `return_call_indirect` has an ordinary entry and a
+single-step entry. Both execute the same generated body. The ordinary
+entry returns Wasm results to its caller. The single-step entry can return
+the checked target, arguments and departing mutable state to a loop in
+`wasm_exec`. Its slot lease ends before the next instance is entered.
+A stamp mismatch, a function outside the unit, or a metered invocation can
+take the corresponding interpreter step.
+
+The loop keeps the depth of the replaced frame. Mutable state and
+checkpoints belong to the instance which produced them. An ordinary call
+beneath the chain keeps its continuation and handlers. The handler in a
+frame replaced by a tail transfer ends with that frame. Measurements and
+the table-replacement test are described in the
+[foreign tail report](../test/audit/raw/guest-tail/README.md).

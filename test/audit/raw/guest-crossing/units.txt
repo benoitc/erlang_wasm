@@ -1,0 +1,2 @@
+wasm-units: priv/unkernel.wasm: functions compiled 329, left out 0; 16319609 bytes, slot 1
+wasm-units: priv/freebsd.wasm: functions compiled 243, left out 0; 20031801 bytes, slot 2

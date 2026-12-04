@@ -25,11 +25,11 @@ remember.
 
 ## What is published beside a module
 
-Everything instantiating derives from the module alone: its validation context
-and, for a module large enough to defer lowering, its function table. Both go
-into the same term as the module, in the same `put`, because a term shares
-subterms only within itself: published under a key of their own, the function
-table would carry a second copy of every function body, twice the module.
+The validation context and the module's own function table are published with
+the module in one term. Its size, including the table, counts against the
+resident byte budget. The table contains the default fused bodies for small
+modules and deferred bodies for larger ones. Keeping it in the module's
+entry also shares the source instructions the functions refer back to.
 
 And the bodies requests actually lower, under `{wasm_ir_shared, Hash, Fuse}`.
 Those are not known at load, so the first instance destroyed publishes them,

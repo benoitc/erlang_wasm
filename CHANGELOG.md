@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A cached module with up to 256 defined functions now shares its prepared
+  functions across requests. Loading it does the default instruction
+  lowering once, so a fresh Erlang process can use those functions directly.
+  [Measurements](https://github.com/benoitc/erlang_wasm/blob/main/test/audit/PERF.md#sharing-a-small-modules-lowered-functions).
+
 ## 0.18.1
 
 Large binary modules use less memory during loading, and component images

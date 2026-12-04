@@ -33,6 +33,8 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [The second audit's fixes, held against QuickJS](#the-second-audits-fixes-held-against-quickjs)
 - [The stress run's fixes, held against QuickJS](#the-stress-runs-fixes-held-against-quickjs)
 
+- [Sharing a small module's lowered functions](#sharing-a-small-modules-lowered-functions)
+
 **Decoding and loading**
 
 - [`load/1` is 4.6x slower than `compile/1` on a large guest](#load1-is-46x-slower-than-compile1-on-a-large-guest)
@@ -13238,3 +13240,39 @@ calls between translated blocks. The guest verified shell, sort, AES-GCM
 and SHA-256 with chaining on and off. The diagnostic counted 800,797
 foreign block-to-block tail transfers with chaining on and zero with it
 off. [Kernel and counter details](raw/guest-tail/README.md#combined-runtime-on-a-linux-guest).
+
+## Sharing a small module's lowered functions
+
+An embedder that runs each request in a fresh process used to translate a
+small cached module to interpreter instructions again on every request.
+On an M5 Pro Mac mini with OTP 29.1.3, the cache now pays that cost once
+at load for the default fused instructions. Each instance still owns its
+imports and state. Unfused instances keep their process-local cache.
+
+| Fresh-process request, µs | Merged main (24b49d5) | Prepared at load | Paired ratios AB / BA |
+| --- | ---: | ---: | ---: |
+| 25 core functions | 20.46 | 5.25 | 0.256 / 0.256 |
+| 200 core functions | 113.81 | 5.58 | 0.049 / 0.049 |
+| wasm_tools calculator add | 190.46 | 98.00 | 0.514 / 0.513 |
+| wasm_tools data_transform normalize | 666.76 | 188.10 | 0.281 / 0.286 |
+
+Each core request spawns a process, instantiates, calls and destroys.
+The component rows use wasm_tools 0.3.0's public call. Each fresh VM took
+the median of 2,000 requests after 300 warm-ups. Each row summarizes
+twelve pairs, six in each order. Five-minute load ranged from 0.71 to
+1.31, including repeat controls. The calculator baseline had a second
+timing cluster near 209 µs in all three control sets. Its row is an
+observation. Both core fixtures and data_transform passed the timing gates.
+
+| Core functions | Cold load, µs before / after | First request, µs before / after | Cache bytes before / after |
+| ---: | ---: | ---: | ---: |
+| 25 | 316.56 / 347.77 | 36.94 / 15.69 | 46,368 / 63,992 |
+| 200 | 891.02 / 1,078.27 | 138.19 / 16.81 | 364,168 / 504,992 |
+
+Loading and keeping a module that is never called costs more. Including
+the first request, the median added cost was recovered within two further
+requests in both orderings. The cache's byte budget includes the table.
+Publication on first use also sped up warm requests, but its first
+25-function request took 214 µs and it retained a second copy of shared
+source in a separate literal. It missed the ten-request payback gate.
+[Protocol, raw data, alternative and commands](raw/small-module-ir/README.md).

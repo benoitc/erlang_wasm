@@ -17,6 +17,7 @@ what a single-caller test cannot see.
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("wasm/include/wasm.hrl").
+-include_lib("wasm/include/wasm_exec.hrl").
 
 all() ->
     [a_dead_holder_gives_its_claim_back,
@@ -31,6 +32,7 @@ all() ->
      a_holder_that_dies_after_the_compile_lands_leaves_no_claim,
      two_loads_of_the_same_bytes_share_an_identity,
      a_module_without_bytes_still_has_an_identity,
+     a_small_module_shares_its_lowered_functions,
      a_second_request_lowers_nothing,
      the_tier_still_learns_what_ran,
      a_lone_process_lets_compiled_bodies_go,
@@ -521,6 +523,57 @@ a_module_without_bytes_still_has_an_identity(_Config) ->
     {ok, B} = wasm_validate:module(P),
     ?assert(is_reference(A#module.identity)),
     ?assertNotEqual(A#module.identity, B#module.identity).
+
+%% Reproduce three request processes: one loads, two instantiate. Start the
+%% loader in unfused mode to catch preparation inheriting its caller's flag.
+a_small_module_shares_its_lowered_functions(_) ->
+    Bin = wasm_asm:module([
+        wasm_asm:type_section([{[16#7F], [16#7F]}]),
+        wasm_asm:func_section([0]),
+        wasm_asm:export_section([{~"go", 0, 0}]),
+        wasm_asm:code_section([<<16#20, 0, 16#41, 1, 16#6A, 16#0B>>])]),
+    put(wasm_no_fuse, true),
+    {ok, H} = try
+                  Loaded = wasm:load(Bin),
+                  ?assertEqual(true, get(wasm_no_fuse)),
+                  Loaded
+              after erase(wasm_no_fuse) end,
+    MFA = {wasm_instance, ir, 2},
+    try
+        Fused = [{lg_const_add, 1, 1}],
+        Plain = [{local_get, 0}, {i32_const, 1}, i32_add],
+        {Fused, _} = small_request(H, true),
+        %% Check the public call-count probe against a private module first.
+        {ok, Inline} = wasm:compile(Bin),
+        1 = erlang:trace_pattern(MFA, true, [call_count]),
+        {Plain, true} = small_request(Inline, false),
+        {call_count, Positive} = erlang:trace_info(MFA, call_count),
+        ?assert(Positive > 0),
+        1 = erlang:trace_pattern(MFA, restart, [call_count]),
+        {Body, Private} = small_request(H, true),
+        ?assertEqual({call_count, 0}, erlang:trace_info(MFA, call_count)),
+        ?assertEqual({Fused, false}, {Body, Private}),
+        {Plain, _} = small_request(H, false),
+        {Fused, false} = small_request(H, true)
+    after
+        erlang:trace_pattern(MFA, false, [call_count]),
+        ok = wasm:unload(H)
+    end.
+
+small_request(M, Fuse) ->
+    {P, Ref} = spawn_monitor(fun() ->
+        {ok, I} = wasm:instantiate(M, #{}, #{fuse => Fuse}),
+        ok = wasm_instance:drop_compiled(I, [0]),
+        {ok, [42]} = wasm:call(I, ~"go", [41]),
+        {Fn} = I#inst.funcs,
+        ok = wasm:destroy(I),
+        exit({result, Fn#fn.body, get(wasm_funcs_cache) =/= undefined})
+    end),
+    receive
+        {'DOWN', Ref, process, P, {result, Body, Cached}} -> {Body, Cached};
+        {'DOWN', Ref, process, P, Why} -> ct:fail(Why)
+    after 10000 -> ct:fail(timeout)
+    end.
 
 %%% ------------------------------------------------------ shared lowering ---
 %%

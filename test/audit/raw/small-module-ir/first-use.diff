@@ -1,0 +1,37 @@
+--- a/src/wasm_instance.erl
++++ b/src/wasm_instance.erl
+@@ -323 +323,7 @@
+-                {C, Own, ?SHARED_IR_KEY(Hash, Fuse)};
++                Key = ?SHARED_IR_KEY(Hash, Fuse),
++                Shared = case Own of
++                             Publish when is_function(Publish, 2) ->
++                                 {Key, Publish};
++                             _ -> Own
++                         end,
++                {C, Shared, Key};
+@@ -389,0 +396,8 @@
++              {Key, Publish} ->
++                  case persistent_term:get(Key, undefined) of
++                      #{functions := Fs} -> Fs;
++                      _ ->
++                          Fs = own_funcs(Funcs, Ctx, length(Host), false),
++                          ok = Publish(Key, #{functions => Fs}),
++                          Fs
++                  end;
+@@ -436 +450 @@
+-          {ok, {term(), undefined | [#fn{}]}, binary()} | error.
++          {ok, {term(), undefined | function() | [#fn{}]}, binary()} | error.
+@@ -468 +482,2 @@
+-              undefined -> own_funcs(Funcs, Ctx, length(Host), true);
++              P when P =:= undefined; is_function(P, 2) ->
++                  own_funcs(Funcs, Ctx, length(Host), true);
+@@ -492 +507 @@
+--spec prep(#module{}) -> {term(), undefined | [#fn{}]}.
++-spec prep(#module{}) -> {term(), undefined | function() | [#fn{}]}.
+--- a/src/wasm_module_cache.erl
++++ b/src/wasm_module_cache.erl
+@@ -189 +189,3 @@
+-    try wasm_instance:prep(Module)
++    try wasm_instance:prep(Module) of
++        {Ctx, undefined} -> {Ctx, fun ?MODULE:publish_ir/2};
++        Prepared -> Prepared

@@ -320,7 +320,7 @@ build(#module{} = M, Imports, Opts, Heap, Build, Store) ->
         case shared_prep(M) of
             {ok, {C, Own}, Hash} ->
                 %% `Fuse' is what `lower/2' reads back off the limits.
-                {C, Own, ?SHARED_IR_KEY(Hash, Fuse)};
+                {C, prepared_own(Own, Fuse), ?SHARED_IR_KEY(Hash, Fuse)};
             error ->
                 {wasm_validate:cached_context(M), undefined, undefined}
         end,
@@ -422,6 +422,9 @@ cached_own(M, Ctx, Funcs, NHost, Fuse) ->
             Own
     end.
 
+%% Releases before small function tables were shared stored undefined.
+-type prepared_functions() :: undefined | {fused, [#fn{}]} | [#fn{}].
+
 -doc """
 What the module cache derived from this module when it loaded it, if it is the
 module the cache holds: `{ok, {Ctx, Own}, Hash}`, else `error`.
@@ -433,7 +436,7 @@ exists for: a module read from the cache is the very term published, and
 `=:=` answers on the pointer before walking anything.
 """.
 -spec shared_prep(#module{}) ->
-          {ok, {term(), undefined | [#fn{}]}, binary()} | error.
+          {ok, {term(), prepared_functions()}, binary()} | error.
 shared_prep(#module{identity = {sha256, Hash}} = M) ->
     case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
         {M, {_, _} = Prep} -> {ok, Prep, Hash};
@@ -441,6 +444,11 @@ shared_prep(#module{identity = {sha256, Hash}} = M) ->
     end;
 shared_prep(#module{}) ->
     error.
+
+%% Deferred functions carry source bytes and work in either mode.
+prepared_own({fused, Own}, true) -> Own;
+prepared_own({fused, _}, false) -> undefined;
+prepared_own(Own, _) -> Own.
 
 own_funcs(Funcs, Ctx, NHost, Lazy) ->
     [compile_fn(F, Ctx, Idx, Lazy)
@@ -460,8 +468,9 @@ state, and is never registered, so it cannot be called or found.
 -spec compile_view(#module{}) -> #inst{}.
 compile_view(#module{imports = Imports, funcs = Funcs, identity = Id} = M) ->
     {Ctx, Shared} = case shared_prep(M) of
-                        {ok, Prep, _Hash} -> Prep;
-                        error -> prep(M)
+                        {ok, {C, Fs}, _} when is_list(Fs) -> {C, Fs};
+                        {ok, {C, _}, _} -> {C, undefined};
+                        error -> {wasm_validate:context(M), undefined}
                     end,
     Host = [view_import(I, Ctx) || #import{desc = {func, _}} = I <- Imports],
     Own = case Shared of
@@ -483,32 +492,33 @@ view_import(#import{module = Mod, name = Name, desc = {func, TypeIdx}}, Ctx) ->
 -doc """
 What instantiating a module derives from it alone, for the module cache to
 publish with it: `{Ctx, Own}`, the validation context and the module's own
-functions, or `Own = undefined` below the deferral threshold.
-
-Only a deferred table is shared. It holds raw bodies, which are the same under
-either `fuse` setting, where a small module's table holds lowered ones that
-are not; those stay in the per-process cache, which is keyed on `fuse`.
+functions. A deferred table holds raw bodies for either fusion setting.
+A small module has a table tagged `{fused, Own}` for default instances.
+An unfused instance of that module builds its own table in the caller.
 """.
--spec prep(#module{}) -> {term(), undefined | [#fn{}]}.
+-spec prep(#module{}) -> {term(), prepared_functions()}.
 prep(#module{imports = Imports, funcs = Funcs} = M) ->
     Ctx = wasm_validate:context(M),
     NHost = length([1 || #import{desc = {func, _}} <- Imports]),
     case worth_deferring(Funcs) of
         true -> {Ctx, own_funcs(Funcs, Ctx, NHost, true)};
-        false -> {Ctx, undefined}
+        false ->
+            %% Loading can follow an unfused instantiation in this process.
+            Prev = erase(wasm_no_fuse),
+            try {Ctx, {fused, own_funcs(Funcs, Ctx, NHost, false)}}
+            after
+                case Prev of
+                    undefined -> ok;
+                    _ -> put(wasm_no_fuse, Prev)
+                end
+            end
     end.
 
-%% Deferring costs a dictionary read on every call, and saves lowering code
-%% that is never reached. Which way that trades depends entirely on size: a
-%% module of a few dozen functions is lowered in microseconds and every one of
-%% them is probably called, while a real language runtime has sixteen hundred
-%% and a script touches a fraction of them.
-%%
-%% Measured on a small module, deferring cost a few percent of a call round
-%% trip; on a 1.8 MB QuickJS build it cut instantiation from 78 ms to 12 ms and
-%% a script from 752 ms to 238 ms. So small modules are lowered up front and
-%% large ones are not. The count is the test rather than the total code size,
-%% because deciding must not itself walk every body.
+%% Small modules run directly from a table of lowered functions. A cached
+%% module shares its default table across request processes. Larger modules
+%% defer each body so loading one does not lower functions never called.
+%% On QuickJS deferral cut instantiation from 78 ms to 12 ms. Counting the
+%% functions decides this without walking their bodies.
 worth_deferring(Funcs) -> length(Funcs) > ?LAZY_THRESHOLD.
 
 resolve_import(#import{module = Mod, name = Name, desc = {func, TypeIdx}},

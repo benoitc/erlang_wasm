@@ -256,6 +256,29 @@ To build at compile time instead, declare the modules in your application's
 
 A `.hot` file holds one function index per line.
 
+**For a component**, build the unit of its core module and run it with
+`profile => plugin`. `wasm_component:decode/1` gives you the largest core
+module's bytes as `core`; load those, build the unit, preload it, and pass
+the profile to the runner, which gives it to every core module:
+
+```erlang
+{ok, #{core := Core}} = wasm_component:decode(Component),
+{ok, Handle} = wasm:load(Core),
+{ok, Unit, _} = wasm:precompile(Handle, #{functions => Functions}),
+ok = file:write_file("priv/guest.core.unit", Unit),
+ok = wasm:preload("priv/guest.core.unit"),
+{ok, #{exit_code := Code}} =
+    wasi_preview3:run_command(Component, <<>>, #{profile => plugin}).
+```
+
+Do not pass `compile => true` to `run_command/3` or `run_serve/3`. There it
+picks how the core modules are built, not whether the tier is on, and a core
+built that way never uses a unit.
+
+A thread the guest starts with `thread.new-indirect`, as wasi-libc's
+cooperative threads do, runs in a process of its own. Its code enters the
+unit as the caller's does.
+
 Short notes:
 
 - **A unit is built for one runtime**: the module's bytes, this version's

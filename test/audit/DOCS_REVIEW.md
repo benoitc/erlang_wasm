@@ -2668,3 +2668,33 @@ measurements](PERF.md#restoring-a-components-references-to-sibling-functions).
 **Decision.** The maintainer approved P63 and requested all changes since
 0.18.0 in the changelog. The release notes cover both runtime changes and
 the module cache test update.
+
+## Release review after 0.18.1 (2026-12-04)
+
+Compared 0.18.1 with main at 2aa5952. PR #219 batches aligned writes
+into guest memory. PR #220 changes how an indirect call enters another
+instance and how an indirect tail call replaces its frame. PR #221
+prepares a small cached module's default instruction form at load.
+Reviewed the corresponding measurements, feature guide, architecture,
+compiled-tier guides, unit loader, changelog and upgrade instructions.
+
+- The feature guide still described an indirect tail call into another
+  instance as an ordinary call that grows the stack. Describe the
+  callee's state, the discarded frame and exception handlers.
+- The upgrade guide needs the action for embedders shipping unit files.
+  The generated ABI moved from 24 to 26. The preload header check
+  returns `{miss, abi}` for a 0.18.1 unit. Document the rebuild hook
+  and distinguish shipped units from the runtime's on-disk cache.
+- The changelog only mentioned small cached modules. Include all three
+  PRs and the cold-load and cache-size cost of sharing small functions.
+  Scope the memory-write and indirect-call numbers to the operations
+  measured. SQLite and the Linux guest gave mixed application results.
+
+The release documentation addresses all three findings. The release
+recipe calls for a minor version when generated code changes ABI.
+
+Verified the upgrade in two fresh OTP 29 VMs. The first, on 0.18.1,
+wrote a compiled unit and captured a core and component after each
+incremented its counter once. On 0.19.0 the old unit returned
+`{miss, abi}`, the rebuilt unit preloaded, and each restored counter
+returned two on the next call. The maintainer will handle Hex publication.

@@ -181,14 +181,11 @@ module can rely on.
 
 ### Tail calls
 
-`return_call` and `return_call_indirect` do not grow the call depth: the
-callee returns straight to the original caller, so a million-deep tail call
-does not exhaust `max_depth`.
-
-A tail call into *another instance* can still grow the stack. The callee uses
-its own memory and globals, so it cannot reuse this frame. It is called
-normally, and its results become the caller's results. The behaviour is the
-same, except for the stack space.
+`return_call` and `return_call_indirect` replace the current function's
+frame. The callee returns to the original caller. An indirect tail call
+through a shared table can therefore transfer control to another instance
+repeatedly at the same call depth. Each callee uses its own globals and
+memory. Exception handlers in the replaced frame end with that frame.
 
 ### memory64
 

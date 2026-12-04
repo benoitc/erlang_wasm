@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- A WASI command run with `run_command/3`, 0.2 or 0.3, could not run
+  compiled, because the runner did not pass the compiled tier's options to
+  the guest's modules. It now takes `profile`, `compile_quality` and
+  `compile_after`. With a unit file preloaded and `profile => plugin`, a
+  command whose run never returns, such as a language runtime that boots
+  and then waits, runs compiled from its first instruction.
+  `run_serve/3` takes the same options.
+
 ## 0.19.0
 
 Small cached modules now prepare their functions once for use across

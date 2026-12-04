@@ -1864,7 +1864,7 @@ a_table_call_into_the_unit_is_a_local_dispatch(_) ->
 %% exported, never written, filled by constant segments) is static: a call
 %% through it reads its target from a literal, with no lookup at run time.
 %% The same table made writable, or exported, is not, and goes through
-%% `wasm_exec:indirect_index/5'. Answers agree with the interpreter either
+%% `wasm_exec:indirect_index_checked/5'. Answers agree with the interpreter either
 %% way, including an empty slot, a slot past the end and a wrong type, and a
 %% slot rewritten before the call.
 a_table_nothing_can_change_is_resolved_when_compiled(_) ->
@@ -1892,9 +1892,9 @@ a_table_nothing_can_change_is_resolved_when_compiled(_) ->
                    ok = wasm:destroy(I),
                    T
            end,
-    ?assertEqual(nomatch, string:find(Dump(Static), "indirect_index")),
-    ?assertNotEqual(nomatch, string:find(Dump(Written), "indirect_index")),
-    ?assertNotEqual(nomatch, string:find(Dump(Exported), "indirect_index")),
+    ?assertEqual(nomatch, string:find(Dump(Static), "indirect_index_checked")),
+    ?assertNotEqual(nomatch, string:find(Dump(Written), "indirect_index_checked")),
+    ?assertNotEqual(nomatch, string:find(Dump(Exported), "indirect_index_checked")),
     [check(Name, Src, Args, same)
      || {Name, Src} <- [{"static", Static}, {"written", Written},
                         {"exported", Exported}]],

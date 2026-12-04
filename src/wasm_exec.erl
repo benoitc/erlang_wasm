@@ -112,7 +112,7 @@ compiled paths cannot disagree.
 -export([max_depth/1, depth_exhausted/0]).
 -export([table_func/3]).
 -export([call_out/7, shard_call/8, check_depth/2, indirect_out/9,
-         indirect_index/5,
+         indirect_index/5, indirect_index_checked/5, foreign_out/5,
          unreachable_at/7]).
 -export([memory_size_at/2, memory_grow_at/5, memory_fill_at/6, memory_copy_at/8,
          memory_init_at/8, data_drop_at/3]).
@@ -1194,9 +1194,19 @@ unit directly from the index, and hands anything else to `indirect_out/9`.
 -spec indirect_index(non_neg_integer(), non_neg_integer(), term(), #inst{},
                      #mut{}) -> non_neg_integer() | foreign.
 indirect_index(TypeIdx, TableIdx, I, Inst, Mut) ->
+    case indirect_index_checked(TypeIdx, TableIdx, I, Inst, Mut) of
+        {foreign, _, _} -> foreign;
+        F -> F
+    end.
+
+-doc "Resolve a dynamic table slot for compiled dispatch, retaining its checked callee.".
+-spec indirect_index_checked(non_neg_integer(), non_neg_integer(), term(),
+                             #inst{}, #mut{}) ->
+          non_neg_integer() | {foreign, #inst{}, non_neg_integer()}.
+indirect_index_checked(TypeIdx, TableIdx, I, Inst, Mut) ->
     case indirect_target(TypeIdx, TableIdx, I, Inst, Mut) of
         {same, F} -> F;
-        {foreign, _, _} -> foreign
+        Target -> Target
     end.
 
 -doc """
@@ -1208,9 +1218,9 @@ instance from one in another, so it is reused rather than restated and the three
 traps it raises stay identical. It wants an `#st{}`, and the two fields it reads
 are the two given here.
 
-A target compiled in the caller's own unit does not come here: generated code
-resolves it with `indirect_index/5` and calls it through a dispatcher local to
-the module. This takes what is left, a foreign target, and is the fallback.
+Generated code uses this when it has no local dispatcher or a static table
+literal cannot settle the call. A dynamic dispatcher has already checked
+its target and hands a foreign one directly to `foreign_out/5`.
 """.
 -spec indirect_out(#inst{}, #mut{}, non_neg_integer(), non_neg_integer(),
                    term(), [term()], non_neg_integer(), module(),
@@ -1227,35 +1237,36 @@ indirect_out(Inst, Mut, TypeIdx, TableIdx, I, Args, Depth, Mod, Gen) ->
                 {ok, Results, Mut1} -> {Results, Mut1};
                 {error, _} -> call_out(Inst, Mut, F, Args, Depth, Mod, Gen)
             end;
-        %% A callee in another instance runs against its own state, exactly as
-        %% `foreign_call/5' has it: its mutable half is read, threaded and
-        %% written back if the call changed it, and this instance's is
-        %% untouched.
-        {foreign, FInst, F} ->
-            FMut = wasm_instance:mut(FInst),
-            %% Through `with_depth/2` like every other nested invocation: this
-            %% branch ignored its `Depth` entirely, so two instances calling
-            %% each other through a shared table evaded `max_depth` the same way
-            %% a mixed tier did.
-            try with_depth(Depth,
-                           fun(Extra) ->
-                               cross(FInst, FMut, F, Args,
-                                     maps:merge(FInst#inst.limits, Extra),
-                                     Depth)
-                           end) of
-                {ok, Results, FMut1} ->
-                    ok = store_changed(FInst, FMut, FMut1),
-                    {Results, Mut}
-            catch
-                %% As in `foreign_call/5', the callee's state at the throw is
-                %% stored. This instance's is the one the compiled frames
-                %% carried here, and it goes to the checkpoint for the frame
-                %% that catches the exception above them.
-                throw:{wasm_exception, _} = E ->
-                    ok = left_callee(FInst, FMut),
-                    _ = put(Inst#inst.ckpt, Mut),
-                    erlang:throw(E)
-            end
+        Foreign -> foreign_out(Inst, Mut, Foreign, Args, Depth)
+    end.
+
+-doc "Enter a foreign callee checked by the current indirect call.".
+-spec foreign_out(#inst{}, #mut{}, {foreign, #inst{}, non_neg_integer()},
+                  [term()], non_neg_integer()) -> {[term()], #mut{}}.
+foreign_out(Inst, Mut, {foreign, FInst, F}, Args, Depth) ->
+    FMut = wasm_instance:mut(FInst),
+    %% Through `with_depth/2` like every other nested invocation: this
+    %% branch ignored its `Depth` entirely, so two instances calling
+    %% each other through a shared table evaded `max_depth` the same way
+    %% a mixed tier did.
+    try with_depth(Depth,
+                   fun(Extra) ->
+                       cross(FInst, FMut, F, Args,
+                             maps:merge(FInst#inst.limits, Extra),
+                             Depth)
+                   end) of
+        {ok, Results, FMut1} ->
+            ok = store_changed(FInst, FMut, FMut1),
+            {Results, Mut}
+    catch
+        %% As in `foreign_call/5', the callee's state at the throw is
+        %% stored. This instance's is the one the compiled frames
+        %% carried here, and it goes to the checkpoint for the frame
+        %% that catches the exception above them.
+        throw:{wasm_exception, _} = E ->
+            ok = left_callee(FInst, FMut),
+            _ = put(Inst#inst.ckpt, Mut),
+            erlang:throw(E)
     end.
 
 -doc "A memory load, for generated code. Bounds-checks and traps as the interpreter does.".

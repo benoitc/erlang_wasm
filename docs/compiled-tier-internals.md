@@ -506,13 +506,15 @@ Where the target comes from depends on the table:
   (`static_tables/2` in `wasm_jit`), so the site reads the target from a
   literal holding, per slot, the unit function whose type is exactly the
   call's. Nothing is looked up or checked at run time.
-- **Any other table** is resolved by `wasm_exec:indirect_index/5`, which
+- **Any other table** goes through `wasm_exec:indirect_index_checked/5`. It
   reads the table once and checks the exact type before the supertypes.
 
 A slot the literal cannot settle (empty, another type, a subtype, a function
-outside the unit) and a target in another instance go to
+outside the unit) goes to
 `wasm_exec:indirect_out/9`, which traps or calls exactly as the interpreter
-does.
+does. A dynamic lookup that found a foreign instance passes the checked
+callee to `wasm_exec:foreign_out/5`. It reads the slot once per call, so
+the next call observes any intervening replacement.
 
 A target in another instance runs in that instance's compiled code when it has
 some, from generated code and from the interpreter alike:
@@ -554,7 +556,8 @@ taking only the locals their construct writes, lifted by the generator under
 pool names: an older artifact would still be right, and it is rebuilt for its
 larger code and for the atoms loading its names would make. ABI 24 is a
 loop's values from outside it handed to its continuations as one tuple: a 23
-artifact would still be right, and it is rebuilt for the faster code.
+artifact would still be right, and it is rebuilt for the faster code. ABI 25
+passes the checked callee across a foreign indirect call.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

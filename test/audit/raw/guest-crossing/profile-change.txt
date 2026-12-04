@@ -1,0 +1,44 @@
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 163}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 43}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 253}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 200}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 118}
+baseline profile 34 1023 3132 14903
+phase_us {wasm_validate,module,1} 26
+phase_us {wasm_jit,compile,4} 9053
+phase_us {wasm_validate,module,1} 31
+phase_us {wasm_jit,compile,4} 7191
+phase_us {wasm_validate,module,1} 28
+phase_us {wasm_jit,compile,4} 6935
+phase_us {wasm_validate,module,1} 25
+phase_us {wasm_jit,compile,4} 7169
+phase_us {wasm_validate,module,1} 35
+phase_us {wasm_jit,compile,4} 6908
+baseline phases 44 6913 43 14415
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 51}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 121}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 248}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 29}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 17}
+full profile 39 8517 2937 15320
+phase_us {wasm_validate,module,1} 24
+phase_us {wasm_jit,compile,4} 11814
+phase_us {wasm_validate,module,1} 26
+phase_us {wasm_jit,compile,4} 12616
+phase_us {wasm_validate,module,1} 28
+phase_us {wasm_jit,compile,4} 9768
+phase_us {wasm_validate,module,1} 27
+phase_us {wasm_jit,compile,4} 9837
+phase_us {wasm_validate,module,1} 29
+phase_us {wasm_jit,compile,4} 11087
+full phases 47 9769 44 14991

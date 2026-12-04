@@ -1,0 +1,36 @@
+CONTENT /v3.24/main/aarch64/APKINDEX.tar.gz 529921 520049a8ec4c73e938c69b7472db2482d00682829c68a8a28b78907a813910e8
+127.0.0.1 - - [04/Dec/2026 09:40:43] "GET /v3.24/main/aarch64/APKINDEX.tar.gz HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/APKINDEX.tar.gz 529921 0.395
+CONTENT /v3.24/community/aarch64/APKINDEX.tar.gz 2506840 5179673e16065f1eeb02379f147bdd249f79a2fc59e19848dcb368254499d8ee
+127.0.0.1 - - [04/Dec/2026 09:41:16] "GET /v3.24/community/aarch64/APKINDEX.tar.gz HTTP/1.1" 200 -
+SERVED /v3.24/community/aarch64/APKINDEX.tar.gz 2506840 2.018
+CONTENT /v3.24/main/aarch64/oniguruma-6.9.10-r0.apk 186461 df2b17f23b16edb362db6cc4750c4e51afe91573616c2c123365b94fdec29036
+127.0.0.1 - - [04/Dec/2026 09:47:34] "GET /v3.24/main/aarch64/oniguruma-6.9.10-r0.apk HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/oniguruma-6.9.10-r0.apk 186461 0.302
+CONTENT /v3.24/main/aarch64/jq-1.8.2-r0.apk 151467 1c146410d19ea643e81414352bc259ef9d2bf75d8c7208334614cca124a13f43
+127.0.0.1 - - [04/Dec/2026 09:47:38] "GET /v3.24/main/aarch64/jq-1.8.2-r0.apk HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/jq-1.8.2-r0.apk 151467 0.163
+127.0.0.1 - - [04/Dec/2026 09:54:46] "GET /v3.24/main/aarch64/APKINDEX.tar.gz HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/APKINDEX.tar.gz 529921 0.0
+127.0.0.1 - - [04/Dec/2026 09:55:14] "GET /v3.24/community/aarch64/APKINDEX.tar.gz HTTP/1.1" 200 -
+SERVED /v3.24/community/aarch64/APKINDEX.tar.gz 2506840 0.041
+127.0.0.1 - - [04/Dec/2026 10:00:21] "GET /v3.24/main/aarch64/oniguruma-6.9.10-r0.apk HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/oniguruma-6.9.10-r0.apk 186461 0.0
+127.0.0.1 - - [04/Dec/2026 10:00:23] "GET /v3.24/main/aarch64/jq-1.8.2-r0.apk HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/jq-1.8.2-r0.apk 151467 0.0
+127.0.0.1 - - [04/Dec/2026 10:05:41] "GET /v3.24/main/aarch64/APKINDEX.tar.gz HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/APKINDEX.tar.gz 529921 0.0
+127.0.0.1 - - [04/Dec/2026 10:06:10] "GET /v3.24/community/aarch64/APKINDEX.tar.gz HTTP/1.1" 200 -
+SERVED /v3.24/community/aarch64/APKINDEX.tar.gz 2506840 0.058
+127.0.0.1 - - [04/Dec/2026 10:11:09] "GET /v3.24/main/aarch64/oniguruma-6.9.10-r0.apk HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/oniguruma-6.9.10-r0.apk 186461 0.0
+127.0.0.1 - - [04/Dec/2026 10:11:11] "GET /v3.24/main/aarch64/jq-1.8.2-r0.apk HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/jq-1.8.2-r0.apk 151467 0.0
+127.0.0.1 - - [04/Dec/2026 10:17:05] "GET /v3.24/main/aarch64/APKINDEX.tar.gz HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/APKINDEX.tar.gz 529921 0.0
+127.0.0.1 - - [04/Dec/2026 10:17:36] "GET /v3.24/community/aarch64/APKINDEX.tar.gz HTTP/1.1" 200 -
+SERVED /v3.24/community/aarch64/APKINDEX.tar.gz 2506840 0.056
+127.0.0.1 - - [04/Dec/2026 10:23:40] "GET /v3.24/main/aarch64/oniguruma-6.9.10-r0.apk HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/oniguruma-6.9.10-r0.apk 186461 0.0
+127.0.0.1 - - [04/Dec/2026 10:23:42] "GET /v3.24/main/aarch64/jq-1.8.2-r0.apk HTTP/1.1" 200 -
+SERVED /v3.24/main/aarch64/jq-1.8.2-r0.apk 151467 0.0

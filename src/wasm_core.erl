@@ -2097,9 +2097,9 @@ static_slots(TypeIdx, TableIdx, Cands, TSigs) ->
     end.
 
 %% A `call_indirect' whose signature some function of the unit has. The target
-%% is resolved by `wasm_exec:indirect_index/5', which traps exactly as the
+%% is resolved by `wasm_exec:indirect_index_checked/5', which traps as the
 %% interpreter does; a target in this instance goes to the dispatcher for the
-%% signature, `dispatch_fn/4', and a foreign one to `indirect_out/9'.
+%% signature, `dispatch_fn/4'. A foreign target is already type-checked.
 %%
 %% Both answer `{R1, ..., Rn, Mut}', a tuple, which the OTP note on
 %% multi-value joins asks for (`docs/compiled-tier-internals.md', "Values a
@@ -2115,12 +2115,15 @@ indirect_local(TypeIdx, TableIdx, {NP, NR}, {Name, AF, RF, Cands}, Rest,
     {M1, G5} = var(G4),
     {Xs, G6} = vars(NR, G5),
     {M2, G7} = var(G6),
-    Index =
+    Target = cerl:c_var('ForeignTarget'),
+    Args = cerl:make_list([canon(V, G0) || V <- Raw]),
+    {Index, Miss} =
         case static_slots(TypeIdx, TableIdx, Cands, G0#g.tsigs) of
             none ->
-                call_op(indirect_index,
+                {call_op(indirect_index_checked,
                         [cerl:abstract(TypeIdx), cerl:abstract(TableIdx), I,
-                         Inst, Mut]);
+                         Inst, Mut]),
+                 call_op(foreign_out, [Inst, Mut, Target, Args, absolute(G0)])};
             Slots ->
                 %% The slot's function, read from a literal: no lookup, no
                 %% type check at run time, both done when this was generated.
@@ -2128,27 +2131,28 @@ indirect_local(TypeIdx, TableIdx, {NP, NR}, {Name, AF, RF, Cands}, Rest,
                 InRange = bif('<', [Iv, cerl:abstract(tuple_size(Slots))]),
                 Slot = bif(element, [bif('+', [Iv, cerl:abstract(1)]),
                                      cerl:abstract(Slots)]),
-                cerl:c_let([Iv], u32(RawI, G0),
+                {cerl:c_let([Iv], u32(RawI, G0),
                            cerl:c_case(InRange,
                                        [cerl:c_clause([cerl:abstract(true)],
                                                       Slot),
                                         cerl:c_clause([cerl:abstract(false)],
-                                                      cerl:abstract(none))]))
+                                                      cerl:abstract(none))])),
+                 call_op(indirect_out,
+                         [Inst, Mut, cerl:abstract(TypeIdx),
+                          cerl:abstract(TableIdx), I, Args, absolute(G0),
+                          cerl:c_atom(Mod), cerl:abstract(Stamp)])}
         end,
     Local = cerl:c_apply(cerl:c_fname(Name, 4 + NP),
                          [Inst, Mut, bif('-', [G0#g.d, cerl:abstract(1)]), Fv
                           | as_slots(Raw, AF, G0)]),
     Foreign =
         cerl:c_case(
-          call_op(indirect_out,
-                  [Inst, Mut, cerl:abstract(TypeIdx), cerl:abstract(TableIdx),
-                   I, cerl:make_list([canon(V, G0) || V <- Raw]),
-                   absolute(G0), cerl:c_atom(Mod), cerl:abstract(Stamp)]),
+          Miss,
           [cerl:c_clause([cerl:c_tuple([list_pat(Xs), M2])],
                          cerl:c_tuple(as_slots(Xs, RF, G0) ++ [M2]))]),
     Call = cerl:c_case(Index,
                        [cerl:c_clause([Fv], bif(is_integer, [Fv]), Local),
-                        cerl:c_clause([cerl:c_var('_Foreign')], Foreign)]),
+                        cerl:c_clause([Target], Foreign)]),
     G8 = mark_flagged(Rs, RF, G7),
     Stack = lists:reverse(Rs) ++ G2#g.stack,
     Clause = cerl:c_clause([cerl:c_tuple(Rs ++ [M1])],

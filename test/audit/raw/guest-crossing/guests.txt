@@ -1,0 +1,144 @@
+base start  9:35  up 8 days, 17:38, 1 user, load averages: 0.54 1.03 0.95
+ash_ms 97040 sort_ms 167512
+gcm host_ms 30075 library=OpenSSL 3.5.9 29 Sep 2026 provider=default hwcap=2209fb
+code ffffaff50000-ffffb033f000 r-xp 00000000 00:15 255                        /usr/lib/libcrypto.so.3
+algorithm=gcm pass=0 bytes=262144 seconds=1.808222 result=1c566a60a978a81878881ccaf3fd0e9c
+algorithm=gcm pass=1 bytes=4194304 seconds=8.378815 result=f0bb00cf0390938fe97e244038d5e343
+algorithm=gcm pass=2 bytes=4194304 seconds=6.833878 result=f0bb00cf0390938fe97e244038d5e343
+algorithm=gcm pass=3 bytes=4194304 seconds=6.690508 result=f0bb00cf0390938fe97e244038d5e343
+
+sha256 host_ms 16352 library=OpenSSL 3.5.9 29 Sep 2026 provider=default hwcap=2209fb
+code ffff8e540000-ffff8e92f000 r-xp 00000000 00:15 255                        /usr/lib/libcrypto.so.3
+algorithm=sha256 pass=0 bytes=262144 seconds=0.988335 result=8a39d2abd3999ab73c34db2476849cddf303ce389b35826850f9a700589b4a90
+algorithm=sha256 pass=1 bytes=4194304 seconds=4.365576 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+algorithm=sha256 pass=2 bytes=4194304 seconds=4.266667 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+algorithm=sha256 pass=3 bytes=4194304 seconds=4.175410 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+
+update_ms 213257 install_ms 213192 check 42 stats #{failed => 0,bytes => 4970281,live => 406,compiled => 681,freed => 275,compile_us => 6079845}
+      751.10 real      1189.65 user        36.91 sys
+          1915731968  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             8835978  page reclaims
+                  32  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   4  messages sent
+                 369  messages received
+                   0  signals received
+              391540  voluntary context switches
+             2088349  involuntary context switches
+      22780234789259  instructions retired
+       5173023942103  cycles elapsed
+          2168736408  peak memory footprint
+base end  9:47  up 8 days, 17:51, 1 user, load averages: 6.45 5.02 3.18
+candidate start  9:47  up 8 days, 17:51, 1 user, load averages: 6.45 5.02 3.18
+ash_ms 155525 sort_ms 199635
+gcm host_ms 30556 library=OpenSSL 3.5.9 29 Sep 2026 provider=default hwcap=2209fb
+code ffff96c6e000-ffff9705d000 r-xp 00000000 00:15 255                        /usr/lib/libcrypto.so.3
+algorithm=gcm pass=0 bytes=262144 seconds=1.953302 result=1c566a60a978a81878881ccaf3fd0e9c
+algorithm=gcm pass=1 bytes=4194304 seconds=8.544951 result=f0bb00cf0390938fe97e244038d5e343
+algorithm=gcm pass=2 bytes=4194304 seconds=6.761226 result=f0bb00cf0390938fe97e244038d5e343
+algorithm=gcm pass=3 bytes=4194304 seconds=6.763444 result=f0bb00cf0390938fe97e244038d5e343
+
+sha256 host_ms 16488 library=OpenSSL 3.5.9 29 Sep 2026 provider=default hwcap=2209fb
+code ffffbe644000-ffffbea33000 r-xp 00000000 00:15 255                        /usr/lib/libcrypto.so.3
+algorithm=sha256 pass=0 bytes=262144 seconds=1.016638 result=8a39d2abd3999ab73c34db2476849cddf303ce389b35826850f9a700589b4a90
+algorithm=sha256 pass=1 bytes=4194304 seconds=4.403472 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+algorithm=sha256 pass=2 bytes=4194304 seconds=4.201259 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+algorithm=sha256 pass=3 bytes=4194304 seconds=4.178327 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+
+update_ms 170769 install_ms 176066 check 42 stats #{failed => 0,bytes => 4904190,live => 403,compiled => 689,freed => 286,compile_us => 6272189}
+      762.97 real      1181.90 user        35.59 sys
+          1628798976  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             9965946  page reclaims
+                  48  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   4  messages sent
+                 371  messages received
+                   0  signals received
+              408915  voluntary context switches
+             1630001  involuntary context switches
+      21583564543072  instructions retired
+       5123492000181  cycles elapsed
+          2168244792  peak memory footprint
+candidate end 10:00  up 8 days, 18:03, 1 user, load averages: 3.47 4.23 4.03
+candidate start 10:00  up 8 days, 18:03, 1 user, load averages: 3.47 4.23 4.03
+ash_ms 86868 sort_ms 162804
+gcm host_ms 29864 library=OpenSSL 3.5.9 29 Sep 2026 provider=default hwcap=2209fb
+code ffff93df2000-ffff941e1000 r-xp 00000000 00:15 255                        /usr/lib/libcrypto.so.3
+algorithm=gcm pass=0 bytes=262144 seconds=1.794989 result=1c566a60a978a81878881ccaf3fd0e9c
+algorithm=gcm pass=1 bytes=4194304 seconds=8.336039 result=f0bb00cf0390938fe97e244038d5e343
+algorithm=gcm pass=2 bytes=4194304 seconds=6.702208 result=f0bb00cf0390938fe97e244038d5e343
+algorithm=gcm pass=3 bytes=4194304 seconds=6.680387 result=f0bb00cf0390938fe97e244038d5e343
+
+sha256 host_ms 15682 library=OpenSSL 3.5.9 29 Sep 2026 provider=default hwcap=2209fb
+code ffff86829000-ffff86c18000 r-xp 00000000 00:15 255                        /usr/lib/libcrypto.so.3
+algorithm=sha256 pass=0 bytes=262144 seconds=0.786894 result=8a39d2abd3999ab73c34db2476849cddf303ce389b35826850f9a700589b4a90
+algorithm=sha256 pass=1 bytes=4194304 seconds=4.356830 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+algorithm=sha256 pass=2 bytes=4194304 seconds=4.101155 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+algorithm=sha256 pass=3 bytes=4194304 seconds=4.101666 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+
+update_ms 162245 install_ms 178821 check 42 stats #{failed => 0,bytes => 4839197,live => 400,compiled => 647,freed => 247,compile_us => 6184207}
+      649.81 real      1033.36 user        28.09 sys
+          2168635392  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             8518925  page reclaims
+                  17  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   4  messages sent
+                 371  messages received
+                   0  signals received
+              359807  voluntary context switches
+             1468842  involuntary context switches
+      20806624483430  instructions retired
+       4530194983099  cycles elapsed
+          2137934416  peak memory footprint
+candidate end 10:11  up 8 days, 18:14, 1 user, load averages: 4.47 3.15 3.28
+base start 10:11  up 8 days, 18:14, 1 user, load averages: 4.47 3.15 3.28
+ash_ms 105164 sort_ms 177880
+gcm host_ms 29934 library=OpenSSL 3.5.9 29 Sep 2026 provider=default hwcap=2209fb
+code ffff82695000-ffff82a84000 r-xp 00000000 00:15 255                        /usr/lib/libcrypto.so.3
+algorithm=gcm pass=0 bytes=262144 seconds=2.164918 result=1c566a60a978a81878881ccaf3fd0e9c
+algorithm=gcm pass=1 bytes=4194304 seconds=8.281789 result=f0bb00cf0390938fe97e244038d5e343
+algorithm=gcm pass=2 bytes=4194304 seconds=6.605389 result=f0bb00cf0390938fe97e244038d5e343
+algorithm=gcm pass=3 bytes=4194304 seconds=6.601890 result=f0bb00cf0390938fe97e244038d5e343
+
+sha256 host_ms 15843 library=OpenSSL 3.5.9 29 Sep 2026 provider=default hwcap=2209fb
+code ffff9008f000-ffff9047e000 r-xp 00000000 00:15 255                        /usr/lib/libcrypto.so.3
+algorithm=sha256 pass=0 bytes=262144 seconds=0.949307 result=8a39d2abd3999ab73c34db2476849cddf303ce389b35826850f9a700589b4a90
+algorithm=sha256 pass=1 bytes=4194304 seconds=4.244967 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+algorithm=sha256 pass=2 bytes=4194304 seconds=4.059941 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+algorithm=sha256 pass=3 bytes=4194304 seconds=4.051295 result=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+
+update_ms 176964 install_ms 229878 check 42 stats #{failed => 0,bytes => 4774219,live => 398,compiled => 655,freed => 257,compile_us => 5495083}
+      749.28 real      1147.19 user        32.99 sys
+          2447720448  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+            13822231  page reclaims
+                  17  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   4  messages sent
+                 370  messages received
+                   0  signals received
+              381239  voluntary context switches
+             1606369  involuntary context switches
+      22550859756514  instructions retired
+       5028477903563  cycles elapsed
+          2417298408  peak memory footprint
+base end 10:23  up 8 days, 18:27, 1 user, load averages: 2.74 2.45 2.77

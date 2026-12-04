@@ -1018,3 +1018,12 @@ before measuring, then run every metric on every arm:
 
 The scripts and results of the shared-pages arbitration are under
 `test/audit/raw/shared-pages/arbitration/`, and the outcome is in `PERF.md`.
+### Guest-generated blocks
+
+`guestcross.erl` exercises both directions of an indirect call between a
+kernel and replaceable blocks which share its memory and table. Its
+`diagnose/2` traces one stateful block in the caller's process, including
+fallbacks before publication. `guestblocks.erl` reports eligibility for
+captured modules without executing them. `guestfma.erl` runs the numerical
+fused multiply-add capability probe in all three tiers. The commands,
+inputs and results are in the [crossing report](../../test/audit/raw/guest-crossing/README.md).

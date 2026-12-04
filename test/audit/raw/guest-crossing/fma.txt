@@ -1,0 +1,12 @@
+interp f32_madd result 0.0 compiled_entries 0 zero_bits 80000000
+interp f32_nmadd result 0.0 compiled_entries 0 zero_bits 0
+interp f64_madd result 0.0 compiled_entries 0 zero_bits 8000000000000000
+interp f64_nmadd result 0.0 compiled_entries 0 zero_bits 0
+baseline f32_madd result 0.0 compiled_entries 5 zero_bits 80000000
+baseline f32_nmadd result 0.0 compiled_entries 5 zero_bits 0
+baseline f64_madd result 0.0 compiled_entries 5 zero_bits 8000000000000000
+baseline f64_nmadd result 0.0 compiled_entries 5 zero_bits 0
+full f32_madd result 0.0 compiled_entries 5 zero_bits 80000000
+full f32_nmadd result 0.0 compiled_entries 5 zero_bits 0
+full f64_madd result 0.0 compiled_entries 5 zero_bits 8000000000000000
+full f64_nmadd result 0.0 compiled_entries 5 zero_bits 0

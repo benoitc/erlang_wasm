@@ -189,7 +189,10 @@ moved, because even with all three a refusal still interprets.
 %% 24: a loop's continuations take the values the loop reads from outside it
 %% as one tuple built where the loop is entered, not one argument each. A 23
 %% unit would still be right; it is rebuilt for the faster code.
--define(ABI, 24).
+%%
+%% 25: dynamic indirect dispatch passes the checked foreign callee to
+%% `foreign_out/5'. Rebuild cached units to use the single table lookup.
+-define(ABI, 25).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 

@@ -6,6 +6,25 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
+## 0.19.0
+
+**Rebuild precompiled unit files when upgrading from 0.18.x.** If your
+application ships a `.wasm.unit` file, regenerate it with 0.19.0 before
+packaging the application. The generated-code ABI changed from 24 to 26.
+The build hook rebuilds the units your application declares. If you build
+units manually, rerun `wasm:precompile/2` and ship the new output.
+[Build compiled code ahead of time](compiled-tier.md#build-compiled-code-ahead-of-time).
+
+When `wasm:preload/1` reads an old unit, it returns `{miss, abi}`.
+Applications that match on `ok` at boot need the rebuilt unit at that
+point. The compiled tier rebuilds its own disk-cache entries on demand.
+Core and component snapshot images from 0.18.1 remain compatible.
+
+If you run near `max_resident_module_bytes`, check the `bytes` field of
+`wasm_module_cache:stats/0` after loading your usual modules. The cache
+now counts the prepared functions of modules with up to 256 defined
+functions. A node at its byte limit can refuse the next module load.
+
 ## 0.18.0
 
 **Function bodies.**

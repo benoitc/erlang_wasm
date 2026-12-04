@@ -17,6 +17,7 @@ names: none of them ran on 0.10.2.
          init_per_testcase/2, end_per_testcase/2]).
 -export([a_run_lifted_without_async_is_called/1,
          a_command_runs_compiled_from_a_unit/1,
+         a_thread_runs_compiled_from_a_unit/1,
          an_async_import_lowered_without_async_blocks/1,
          a_suspending_import_lowered_without_async_blocks/1,
          a_blocking_import_reads_its_string/1,
@@ -32,6 +33,7 @@ names: none of them ran on 0.10.2.
 all() ->
     [a_run_lifted_without_async_is_called,
      a_command_runs_compiled_from_a_unit,
+     a_thread_runs_compiled_from_a_unit,
      an_async_import_lowered_without_async_blocks,
      a_suspending_import_lowered_without_async_blocks,
      a_blocking_import_reads_its_string,
@@ -61,7 +63,8 @@ end_per_suite(_) -> ok.
 init_per_testcase(Case, Config) when Case =:= a_run_lifted_without_async_is_called;
                                      Case =:= destroy_forgets_the_kept_host_functions ->
     Config;
-init_per_testcase(a_command_runs_compiled_from_a_unit, Config) ->
+init_per_testcase(Case, Config) when Case =:= a_command_runs_compiled_from_a_unit;
+                                     Case =:= a_thread_runs_compiled_from_a_unit ->
     ok = wasm_test_slots:reset(),
     wasm_jit:reset_counts(),
     Config;
@@ -70,7 +73,8 @@ init_per_testcase(_, Config) ->
                                          #{loader => compile}),
     [{inst, I} | Config].
 
-end_per_testcase(a_command_runs_compiled_from_a_unit, _Config) ->
+end_per_testcase(Case, _Config) when Case =:= a_command_runs_compiled_from_a_unit;
+                                     Case =:= a_thread_runs_compiled_from_a_unit ->
     ok = wasm_test_slots:reset();
 end_per_testcase(_, Config) ->
     case ?config(inst, Config) of
@@ -100,6 +104,29 @@ a_command_runs_compiled_from_a_unit(Config) ->
                  wasi_preview3:run_command(Run, <<>>, #{profile => plugin})),
     #{entered := Entered} = wasm_jit:counts(),
     ?assert(Entered >= 1).
+
+%% A `thread.new-indirect' thread is a process of its own whose call is
+%% outermost there, so it enters the unit as the caller does. A call that
+%% starts no thread enters once; one whose thread runs the core's code
+%% enters once more, and the caller's call returns only after the thread
+%% has run. Checked by making the thread's process interpret: it fails.
+a_thread_runs_compiled_from_a_unit(Config) ->
+    Coop = ?config(coop, Config),
+    ok = wasm:preload(unit_file(Config, Coop)),
+    {ok, I} = wasm_component:instantiate(Coop, imports(self()),
+                                         #{loader => load, profile => plugin}),
+    try
+        C = [{inst, I}],
+        ?assertEqual({ok, 6}, call(C, ~"double", [3])),
+        #{entered := Caller} = wasm_jit:counts(),
+        ?assert(Caller >= 1),
+        wasm_jit:reset_counts(),
+        ?assertEqual({ok, 99}, call(C, ~"wait-for-thread", [])),
+        #{entered := WithThread} = wasm_jit:counts(),
+        ?assertEqual(Caller + 1, WithThread)
+    after
+        ok = wasm_component:destroy(I)
+    end.
 
 %% Fail-first: an async import was always bound in its async form, which
 %% reads a return-area pointer the guest did not pass.

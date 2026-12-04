@@ -45,6 +45,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [Compiled-code lifetime, before any of it is generated](#compiled-code-lifetime-before-any-of-it-is-generated)
 - [The QuickJS arm was measuring a usage error](#the-quickjs-arm-was-measuring-a-usage-error)
 - [`call_indirect` was 64% of the refusals](#call_indirect-was-64-of-the-refusals)
+- [Eight-word stores into guest memory](#eight-word-stores-into-guest-memory)
 - [Bulk memory finishes the plugin, and the tier gate fails](#bulk-memory-finishes-the-plugin-and-the-tier-gate-fails)
 - [The boundary was a one-way door, and the hot function is refused for floats](#the-boundary-was-a-one-way-door-and-the-hot-function-is-refused-for-floats)
 - [Floats compile, and the tier is still not faster on QuickJS](#floats-compile-and-the-tier-is-still-not-faster-on-quickjs)
@@ -13141,3 +13142,39 @@ cp _build/default/lib/wasm/ebin/wasm_table.beam "$out/change/"
 erlc -o "$out" "$raw/restore_bench.erl" "$raw/restore_counts.erl"
 (cd "$out" && python3 "$raw/pairs.py" "$CALCULATOR" > pairs.tsv)
 ```
+
+## Eight-word stores into guest memory
+
+A host callback writing an aligned SQLite page into guest memory went through
+one Erlang loop call per eight bytes on `6021c70` (0.18.1). Matching eight
+words at once still does one `atomics:put/3` per word. It reduces the time
+spent matching and looping on runs of at least 64 bytes.
+
+Mac mini, Apple M5 Pro, macOS arm64, OTP 29. Each side ran in its own warm
+VM. Six paired trials alternated which side ran first. For the copy probe
+each trial measured five batches of 2,000 writes through
+`wasm:write_memory/3` and took the median after 150 warm-up writes.
+
+| Bytes per write | Before, µs | After, µs |
+| ---: | ---: | ---: |
+| 4,096 | 2.95 | 2.55 |
+| 8,192 | 5.84 | 5.11 |
+| 16,384 | 11.68 | 10.26 |
+
+The table shows medians across the six trials. For 16 KiB, the median paired
+time ratios in the two orderings were 0.884 and 0.882. On the same compiled
+SQLite 3.54.1 guest, no SQL workload reached the predeclared 5% improvement
+in both orderings. Batched insert ratios were 0.984 and 0.982, and point
+select ratios were 0.994 and 0.999. The reason to keep the change is the
+measured host-to-guest write cost. The earlier CPython result is recorded in
+`ATTEMPTS.md`, under "Eight words a clause".
+
+[Individual copy and SQL measurements](raw/eight-word-stores/sqlite.csv)
+
+A second run isolated the 16 KiB write in a fresh VM for each arm. The gate
+was a paired median at or below 0.95 in both orderings. Six pairs per
+ordering compared the baseline to itself first (0.983 and 0.994), then the
+candidate to the baseline (0.899 and 0.899). The five-minute load average
+was below 8 at both ends of each run.
+
+[Fresh-VM pairs in execution order](raw/eight-word-stores/fresh-vms.csv)

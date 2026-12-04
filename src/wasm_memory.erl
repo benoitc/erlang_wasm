@@ -912,6 +912,18 @@ splice(M, Addr, N, V) ->
                       bor ((Old bsr Hi) bsl Hi)).
 
 scatter_run(_C, _I, <<>>) -> ok;
+scatter_run(C, I, <<W1:64/little, W2:64/little, W3:64/little, W4:64/little,
+                    W5:64/little, W6:64/little, W7:64/little, W8:64/little,
+                    Rest/binary>>) ->
+    atomics:put(C, I, W1),
+    atomics:put(C, I + 1, W2),
+    atomics:put(C, I + 2, W3),
+    atomics:put(C, I + 3, W4),
+    atomics:put(C, I + 4, W5),
+    atomics:put(C, I + 5, W6),
+    atomics:put(C, I + 6, W7),
+    atomics:put(C, I + 7, W8),
+    scatter_run(C, I + 8, Rest);
 scatter_run(C, I, <<W:64/little, Rest/binary>>) ->
     atomics:put(C, I, W),
     scatter_run(C, I + 1, Rest).

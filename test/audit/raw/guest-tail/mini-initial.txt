@@ -1,0 +1,137 @@
+===> Verifying dependencies...
+===> Analyzing applications...
+===> Compiling wasm
+===> Running Common Test suites...
+%%% wasm_core_SUITE: ...........................................
+%%% wasm_jit_lifetime_SUITE: .........................................................
+%%% wasm_code_slots_SUITE: ...................
+%%% wasm_relaxed_simd_SUITE: .........
+All 128 tests passed.
+===> Verifying dependencies...
+===> Fetching proper v1.4.0
+===> Fetching covertool v2.0.7
+===> Analyzing applications...
+===> Compiling covertool
+===> Analyzing applications...
+===> Compiling proper
+/private/tmp/wasm-crossing.9dK5zT/checks/tail/_build/test/lib/proper/src/proper_statem.erl:770:46: Warning: 'catch ...' is deprecated; please use 'try ... catch ... end' instead.
+Compile directive 'nowarn_deprecated_catch' can be used to suppress
+warnings in selected modules.
+%  770|     [spawn_link_cp(fun() -> Parent ! {self(),catch {ok,F(X)}} end) || X <- L].
+%     |                                              ^
+
+     ┌─ _build/test/lib/proper/src/proper_statem.erl:
+     │
+ 770 │      [spawn_link_cp(fun() -> Parent ! {self(),catch {ok,F(X)}} end) || X <- L].
+     │                                               ╰── Warning: 'catch ...' is deprecated; please use 'try ... catch ... end' instead.
+Compile directive 'nowarn_deprecated_catch' can be used to suppress
+warnings in selected modules.
+
+
+/private/tmp/wasm-crossing.9dK5zT/checks/tail/_build/test/lib/proper/src/proper.erl:2406:10: Warning: slave:start_link/2 is deprecated and will be removed in OTP 31; use the 'peer' module instead
+% 2406|     case slave:start_link(HostName, SlaveName) of
+%     |          ^
+
+/private/tmp/wasm-crossing.9dK5zT/checks/tail/_build/test/lib/proper/src/proper.erl:2478:64: Warning: slave:stop/1 is deprecated and will be removed in OTP 31; use the 'peer' module instead
+% 2478|             StopFun = fun({Node, {already_running, false}}) -> slave:stop(Node);
+%     |                                                                ^
+
+      ┌─ _build/test/lib/proper/src/proper.erl:
+      │
+ 2406 │      case slave:start_link(HostName, SlaveName) of
+      │           ╰── Warning: slave:start_link/2 is deprecated and will be removed in OTP 31; use the 'peer' module instead
+
+      ┌─ _build/test/lib/proper/src/proper.erl:
+      │
+ 2478 │              StopFun = fun({Node, {already_running, false}}) -> slave:stop(Node);
+      │                                                                 ╰── Warning: slave:stop/1 is deprecated and will be removed in OTP 31; use the 'peer' module instead
+
+
+/private/tmp/wasm-crossing.9dK5zT/checks/tail/_build/test/lib/proper/src/proper_erlang_abstract_code.erl:2138:29: Warning: ambiguous call of overridden auto-imported BIF is_record/1 --
+use erlang:is_record/1 or "-compile({no_auto_import,[is_record/1]})." to resolve name clash
+% 2138|         lists:all(fun(R) -> is_record(R) end, Term)
+%     |                             ^
+
+      ┌─ _build/test/lib/proper/src/proper_erlang_abstract_code.erl:
+      │
+ 2138 │          lists:all(fun(R) -> is_record(R) end, Term)
+      │                              ╰── Warning: ambiguous call of overridden auto-imported BIF is_record/1 --
+use erlang:is_record/1 or "-compile({no_auto_import,[is_record/1]})." to resolve name clash
+
+
+===> Analyzing applications...
+===> Compiling wasm
+===> Running Common Test suites...
+%%% wasm_tailcall_SUITE: ......
+%%% wasm_exception_SUITE: ....................
+%%% wasm_core_SUITE: ...........................................
+%%% wasm_jit_lifetime_SUITE: ........................................................
+All 125 tests passed.
+samples 11 peak_stack_words 88 peak_process_bytes 88848
+interp sample requested 100000 us 20762 answer {ok,[10]} entered 0 globals {50002,50001} replacement 33
+samples 98 peak_stack_words 94 peak_process_bytes 88848
+interp sample requested 1000000 us 195235 answer {ok,[10]} entered 0 globals {500002,500001} replacement 33
+samples 13 peak_stack_words 138 peak_process_bytes 143416
+baseline sample requested 100000 us 25542 answer {ok,[10]} entered 100001 globals {50002,50001} replacement 33
+samples 131 peak_stack_words 141 peak_process_bytes 143416
+baseline sample requested 1000000 us 259030 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+samples 13 peak_stack_words 138 peak_process_bytes 143416
+full sample requested 100000 us 25061 answer {ok,[10]} entered 100001 globals {50002,50001} replacement 33
+samples 122 peak_stack_words 141 peak_process_bytes 143416
+full sample requested 1000000 us 242134 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+interp f32_madd result 0.0 compiled_entries 0 zero_bits 80000000
+interp f32_nmadd result 0.0 compiled_entries 0 zero_bits 0
+interp f64_madd result 0.0 compiled_entries 0 zero_bits 8000000000000000
+interp f64_nmadd result 0.0 compiled_entries 0 zero_bits 0
+baseline f32_madd result 0.0 compiled_entries 5 zero_bits 80000000
+baseline f32_nmadd result 0.0 compiled_entries 5 zero_bits 0
+baseline f64_madd result 0.0 compiled_entries 5 zero_bits 8000000000000000
+baseline f64_nmadd result 0.0 compiled_entries 5 zero_bits 0
+full f32_madd result 0.0 compiled_entries 5 zero_bits 80000000
+full f32_nmadd result 0.0 compiled_entries 5 zero_bits 0
+full f64_madd result 0.0 compiled_entries 5 zero_bits 8000000000000000
+full f64_nmadd result 0.0 compiled_entries 5 zero_bits 0
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 80 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 88}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 80 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 206}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 80 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 204}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 80 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 30}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 80 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 167}
+baseline profile 18 4202 1590 13591
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 80 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 249}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 80 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 127}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 80 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 115}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 80 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 172}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 80 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 66}
+full profile 16 6268 1652 13622
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 238}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 99}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 22}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 226}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 195}
+baseline profile 10 4278 1677 11535
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 122}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 17}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 225}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 61}
+cold #{compiled_entries => unobserved,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 1,slot_at_start => undefined}
+warm resolutions 40 #{compiled_entries => 20,eligibility => {ok,#{locals => 1,nesting => 0,shape => writes}},interpreter_entries => 0,slot_at_start => 28}
+full profile 14 6464 1622 10830

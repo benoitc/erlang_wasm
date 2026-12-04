@@ -643,3 +643,21 @@ Some `wasm_core_SUITE` cases need the QuickJS build and skip without it
 [Memory](memory.md) for the page table that compiled accesses read, and
 [Design notes](design-notes.md) for the reasons behind the stamp and the fixed
 names.
+
+## Indirect tail calls across instances
+
+Generated ABI 26 includes the foreign-tail entry. A
+function containing `return_call_indirect` has an ordinary entry and a
+single-step entry. Both execute the same generated body. The ordinary
+entry returns Wasm results to its caller. The single-step entry can return
+the checked target, arguments and departing mutable state to a loop in
+`wasm_exec`. Its slot lease ends before the next instance is entered.
+A stamp mismatch, a function outside the unit, or a metered invocation can
+take the corresponding interpreter step.
+
+The loop keeps the depth of the replaced frame. Mutable state and
+checkpoints belong to the instance which produced them. An ordinary call
+beneath the chain keeps its continuation and handlers. The handler in a
+frame replaced by a tail transfer ends with that frame. Measurements and
+the table-replacement test are described in the
+[foreign tail report](../test/audit/raw/guest-tail/README.md).

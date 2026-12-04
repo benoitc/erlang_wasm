@@ -1,0 +1,36 @@
+samples 12 peak_stack_words 98 peak_process_bytes 88848
+interp sample requested 100000 us 22319 answer {ok,[10]} entered 0 globals {50002,50001} replacement 33
+samples 115 peak_stack_words 98 peak_process_bytes 88848
+interp sample requested 1000000 us 228226 answer {ok,[10]} entered 0 globals {500002,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.31 4.35 2.97
+interp tail requested 1000000 us 232430 answer {ok,[10]} entered 0 globals {500002,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.31 4.35 2.97
+interp ordinary requested 1000000 us 274504 answer {ok,[]} entered 0 globals {500001,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.31 4.35 2.97
+interp ordinary requested 1000000 us 278918 answer {ok,[]} entered 0 globals {500001,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.31 4.35 2.97
+interp tail requested 1000000 us 224829 answer {ok,[10]} entered 0 globals {500002,500001} replacement 33
+samples 15 peak_stack_words 143 peak_process_bytes 143416
+baseline sample requested 100000 us 26926 answer {ok,[10]} entered 100001 globals {50002,50001} replacement 33
+samples 147 peak_stack_words 145 peak_process_bytes 143416
+baseline sample requested 1000000 us 293344 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.31 4.35 2.97
+baseline tail requested 1000000 us 278915 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.31 4.35 2.97
+baseline ordinary requested 1000000 us 375916 answer {ok,[]} entered 1000001 globals {500001,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.31 4.35 2.97
+baseline ordinary requested 1000000 us 383185 answer {ok,[]} entered 1000001 globals {500001,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.31 4.35 2.97
+baseline tail requested 1000000 us 280960 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+samples 16 peak_stack_words 142 peak_process_bytes 143416
+full sample requested 100000 us 30135 answer {ok,[10]} entered 100001 globals {50002,50001} replacement 33
+samples 152 peak_stack_words 145 peak_process_bytes 143416
+full sample requested 1000000 us 301439 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.13 4.31 2.97
+full tail requested 1000000 us 276000 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.13 4.31 2.97
+full ordinary requested 1000000 us 381390 answer {ok,[]} entered 1000001 globals {500001,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.13 4.31 2.97
+full ordinary requested 1000000 us 394313 answer {ok,[]} entered 1000001 globals {500001,500001} replacement 33
+12:16  up 8 days, 20:19, 1 user, load averages: 4.13 4.31 2.97
+full tail requested 1000000 us 291014 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33

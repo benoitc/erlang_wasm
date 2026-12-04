@@ -1018,6 +1018,7 @@ before measuring, then run every metric on every arm:
 
 The scripts and results of the shared-pages arbitration are under
 `test/audit/raw/shared-pages/arbitration/`, and the outcome is in `PERF.md`.
+
 ### Guest-generated blocks
 
 `guestcross.erl` exercises both directions of an indirect call between a
@@ -1027,3 +1028,10 @@ fallbacks before publication. `guestblocks.erl` reports eligibility for
 captured modules without executing them. `guestfma.erl` runs the numerical
 fused multiply-add capability probe in all three tiers. The commands,
 inputs and results are in the [crossing report](../../test/audit/raw/guest-crossing/README.md).
+
+### Foreign tail calls
+
+`guesttail.erl` alternates between two instances with private counters and
+an imported table, then replaces one slot. It measures a long tail chain,
+a flat sequence of ordinary foreign calls, or the execution process's
+stack and memory while the chain runs. See the [commands and results](../../test/audit/raw/guest-tail/README.md).

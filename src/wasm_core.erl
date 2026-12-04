@@ -285,13 +285,10 @@ supported({global_set_slot, _}) -> true;
 %% `select' carries its optional type annotation, which the interpreter ignores
 %% and so does this: the operands are already the right shape.
 supported({select, _}) -> true;
-%% A direct call. `call_indirect', `return_call' and the rest stay out: they are
-%% refused and interpreted, which is not a coverage disaster and is the honest
-%% first answer.
 supported({call, _}) -> true;
-%% Indirect calls resolve and cross at run time. `return_call' and the rest stay
-%% out and are interpreted.
+%% Indirect calls resolve and cross at run time.
 supported({call_indirect, _, _}) -> true;
+supported({return_call_indirect, _, _}) -> true;
 supported({Op, {_Align, _Off, _Mem}}) ->
     lists:member(Op, ?LOADS) orelse lists:member(Op, ?STORES);
 %% Bulk memory. The memory64 forms carry a trailing width tag and so are four
@@ -384,6 +381,7 @@ shape(IR) ->
 %% half, and for real compiler output the answer is almost always yes.
 touches({call, _}) -> 2;
 touches({call_indirect, _, _}) -> 2;
+touches({return_call_indirect, _, _}) -> 2;
 touches({global_set, _}) -> 2;
 touches({global_get, _}) -> 1;
 touches({global_set_ref, _}) -> 2;
@@ -746,11 +744,11 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
                                        maps:get(Idx, Cycles), i32_flags(F)}}
                                 || {Pos, Idx, F, _} <- Unit]),
         Disp = dispatchers(Unit, Known, Sigs, TSigs),
-        {Defs, Conts} =
-            lift([{cerl:c_fname(fun_name(Pos), arity(F, S)),
-                   function(F, IR, S, {Known, Sigs, TSigs, Head, Elsewhere,
-                                       Stamp, Disp, Quality, Single})}
-                  || {{Pos, _Idx, F, IR}, {Pos, S}} <- lists:zip(Unit, Shapes)]),
+        Env = {Known, Sigs, TSigs, Head, Elsewhere, Stamp, Disp, Quality,
+               Single},
+        {Defs, Conts} = lift(lists:append(
+            [function_defs(Pos, F, IR, S, Env)
+             || {{Pos, _, F, IR}, {Pos, S}} <- lists:zip(Unit, Shapes)])),
         Dispatch = [dispatch_fn(Sh, Info, Head, Stamp)
                     || {Sh, Info} <- lists:sort(maps:to_list(Disp))],
         Invoke = invoke_fn(Unit, maps:from_list(Shapes), Stamp, Next),
@@ -916,6 +914,8 @@ invoke_fn(Unit, Shapes, Stamp, Next) ->
     Clauses = [invoke_clause(Pos, I, F, maps:get(Pos, Shapes), Inst, Mut,
                              Left)
                || {Pos, I, F, _} <- Unit]
+        ++ [invoke_clause(Pos, {tail_step, I}, F, tail_step, Inst, Mut, Left)
+            || {Pos, I, F, IR} <- Unit, has_tail(IR)]
         ++ [cerl:c_clause([cerl:c_var('_Other')],
                           miss(Next, Inst, Mut, Idx, Args, Depth))],
     %% Both are non-negative integers by construction: the depth is counted
@@ -992,7 +992,8 @@ miss(Next, Inst, Mut, Idx, Args, Depth) ->
 invoke_clause(Pos, Idx, #fn{nparams = NP, nresults = NR} = F, Shape, Inst, Mut,
               Left) ->
     Vs = [cerl:c_var(N) || N <- lists:seq(1, NP)],
-    Name = cerl:c_fname(fun_name(Pos), arity(F, Shape)),
+    Arity = case Shape of tail_step -> NP + 4; _ -> arity(F, Shape) end,
+    Name = cerl:c_fname(fun_name(Pos), Arity),
     M1 = cerl:c_var('M1'),
     %% The interpreter's i32 arguments are `canon' and the function takes them
     %% `u32'; its i32 results come back `u32' and leave `canon'.
@@ -1011,6 +1012,12 @@ invoke_clause(Pos, Idx, #fn{nparams = NP, nresults = NR} = F, Shape, Inst, Mut,
             calls_only ->
                 cerl:c_case(cerl:c_apply(Name, [Left | In]),
                             [cerl:c_clause([Pat], ok_tuple(Out, Mut))]);
+            tail_step ->
+                Call = cerl:c_apply(Name, [cerl:c_atom(step),Inst,Mut,Left|In]),
+                Step = cerl:c_var('Step'),
+                cerl:c_case(Call, [
+                  cerl:c_clause([cerl:c_tuple([Pat, M1])], ok_tuple(Out, M1)),
+                  cerl:c_clause([Step], Step)]);
             stateful ->
                 cerl:c_case(cerl:c_apply(Name, [Inst, Mut, Left | In]),
                             [cerl:c_clause([cerl:c_tuple([Pat, M1])],
@@ -1073,6 +1080,43 @@ list_pat([V | Vs]) -> cerl:c_cons(V, list_pat(Vs)).
             u32 = #{}, i32l = #{}, rflags = [], disp = #{}, bounds = #{},
             tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag,
             quality = full}).
+
+has_tail(IR) ->
+    fold(IR, fun({return_call_indirect, _, _}, _) -> true;
+                (_, Acc) -> Acc
+             end, false).
+
+%% Ordinary callers need Wasm results. A trampoline takes a single step and
+%% releases the slot lease before it enters the next instance. Both entries
+%% execute the same generated body.
+function_defs(Pos, F, IR, Shape, Env) ->
+    Name = fun_name(Pos),
+    N = arity(F, Shape),
+    Fn = function(F, IR, Shape, Env),
+    Normal = cerl:c_fname(Name, N),
+    case has_tail(IR) of
+        false -> [{Normal, Fn}];
+        true ->
+            Vars = [Inst, _, Left | _] = cerl:fun_vars(Fn),
+            Raw = cerl:c_fname(Name, N + 1),
+            Call = cerl:c_apply(Raw, [cerl:c_atom(step) | Vars]),
+            Step = cerl:c_var('Step'), Ok = cerl:c_var('Ok'),
+            D = bif('-', [call_op(max_depth, [Inst]), Left]),
+            Done = call_op(finish_tail, [Inst, Step, D]),
+            {_, RF} = i32_flags(F),
+            Rs = [cerl:c_var(N + I) || I <- lists:seq(1, length(RF))],
+            M = cerl:c_var('AfterTail'),
+            Out = results([case B of true -> mask32(R); false -> R end
+                           || {R, B} <- lists:zip(Rs, RF)]),
+            Wrap = cerl:c_case(Call, [
+                cerl:c_clause([cerl:c_alias(Ok, cerl:c_tuple(
+                                [cerl:c_var('_R'),cerl:c_var('_M')]))], Ok),
+                cerl:c_clause([Step], cerl:c_case(Done, [
+                    cerl:c_clause([cerl:c_tuple([list_pat(Rs), M])],
+                                  cerl:c_tuple([Out,M]))]))]),
+            [{Normal, cerl:c_fun(Vars, Wrap)},
+             {Raw, cerl:c_fun([cerl:c_var('_Step') | Vars], cerl:fun_body(Fn))}]
+    end.
 
 %% Two shapes, not three. `pure' keeps what the spike measured -- locals as Core
 %% variables, nothing threaded, a loop that carries no state. Anything touching
@@ -2027,6 +2071,13 @@ instr({call, F}, Rest, #g{unit = Unit, sigs = Sigs} = G0, Exit) ->
         {ok, {_, pure, _, _}} -> Call;
         _ -> depth_checked(G0, Call)
     end;
+
+instr({return_call_indirect, T, Table}, _, G, _) ->
+    {NP, _} = maps:get(T, G#g.tsigs),
+    {I, G1} = pop(G),
+    {Args, _} = take(NP, G1),
+    call_op(tail_target, [G#g.inst, G#g.mut, cerl:abstract(T),
+                          cerl:abstract(Table), I, cerl:make_list(Args)]);
 
 instr({call_indirect, TypeIdx, TableIdx}, Rest,
       #g{tsigs = TSigs, disp = Disp} = G0, Exit) ->

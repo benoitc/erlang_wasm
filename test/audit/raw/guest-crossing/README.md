@@ -167,8 +167,8 @@ Update the runtime dependency and regenerate the kernel unit. Block
 installation, memory/table imports, and guest capability flags need no
 changes. At 0.18.1 the foreign indirect tail-call test requested one million
 transfers at max_depth 4 and exhausted the stack in all three modes.
-[Tail control](tail-before.txt). The separate tail experiment has its own
-branch, tests and measurements.
+[Tail control](tail-before.txt). The [tail-call experiment](../guest-tail/README.md) records its tests
+and independent measurements. Rebuild the combined runtime's units for ABI 26.
 
 The four upstream relaxed multiply-add probes returned zero with the
 interpreter, baseline and full compilation. Both signed zero cases,
@@ -187,3 +187,23 @@ rerun used the installed rustup compiler and passed. On the M5 Pro, all
 128 cases in wasm_core, wasm_jit_lifetime, wasm_code_slots and
 wasm_relaxed_simd passed. The new single-resolution regression counted
 12 on the parent and six on the candidate for six indirect calls.
+
+## Hot OpenSSL functions from the Mac mini
+
+The combined baseline and full compiler accepted the one function in
+each of the named AES-GCM (49453cf4) and SHA-256 (28969a2c) captures.
+The host sampler saw those blocks in generated code 289 and 330 times
+respectively. Both generated units import wasm_exec:op2/3 for arithmetic
+and wasm_simd functions including extract, replace, shift and shuffle.
+Neither imports wasm_exec:run/3. In the whole-guest profiles, run itself
+had 382 GCM and 118 SHA leaves, op2 had 298 and 82, and SIMD extract
+had 293 and 41. Run is interpreter dispatch. A helper leaf alone does
+not identify its caller. The sampler recorded leaves, so it cannot
+divide the helper samples between generated and interpreted callers.
+[Host profiles](https://github.com/benoitc/unkernel_beam/tree/2fbf33c/bench/crypto)
+and [combined compiler imports](openssl-imports.txt).
+
+To inspect the helper set, load each file with wasm:load_file/1, get its
+module with wasm_module_cache:get/1, and pass it to wasm_jit:precompile/3
+with functions set to all, the desired quality and slot 0. Decode the unit
+with wasm_unit_file:decode/1 and read the BEAM imports with beam_lib:chunks/2.

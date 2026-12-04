@@ -1,0 +1,24 @@
+samples 14 peak_stack_words 88 peak_process_bytes 88848
+interp sample requested 100000 us 26581 answer {ok,[10]} entered 0 globals {50002,50001} replacement 33
+samples 129 peak_stack_words 91 peak_process_bytes 88848
+interp sample requested 1000000 us 255770 answer {ok,[10]} entered 0 globals {500002,500001} replacement 33
+interp tail requested 1000000 us 262566 answer {ok,[10]} entered 0 globals {500002,500001} replacement 33
+interp ordinary requested 1000000 us 348090 answer {ok,[]} entered 0 globals {500001,500001} replacement 33
+interp ordinary requested 1000000 us 328292 answer {ok,[]} entered 0 globals {500001,500001} replacement 33
+interp tail requested 1000000 us 254614 answer {ok,[10]} entered 0 globals {500002,500001} replacement 33
+samples 17 peak_stack_words 134 peak_process_bytes 143416
+baseline sample requested 100000 us 31904 answer {ok,[10]} entered 100001 globals {50002,50001} replacement 33
+samples 163 peak_stack_words 141 peak_process_bytes 143416
+baseline sample requested 1000000 us 322863 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+baseline tail requested 1000000 us 316676 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+baseline ordinary requested 1000000 us 474150 answer {ok,[]} entered 1000001 globals {500001,500001} replacement 33
+baseline ordinary requested 1000000 us 427351 answer {ok,[]} entered 1000001 globals {500001,500001} replacement 33
+baseline tail requested 1000000 us 298427 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+samples 17 peak_stack_words 141 peak_process_bytes 143416
+full sample requested 100000 us 31303 answer {ok,[10]} entered 100001 globals {50002,50001} replacement 33
+samples 157 peak_stack_words 141 peak_process_bytes 143416
+full sample requested 1000000 us 312056 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+full tail requested 1000000 us 301617 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33
+full ordinary requested 1000000 us 438401 answer {ok,[]} entered 1000001 globals {500001,500001} replacement 33
+full ordinary requested 1000000 us 436231 answer {ok,[]} entered 1000001 globals {500001,500001} replacement 33
+full tail requested 1000000 us 444520 answer {ok,[10]} entered 1000001 globals {500002,500001} replacement 33

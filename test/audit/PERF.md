@@ -13207,3 +13207,34 @@ was 1.078 in AB order, and peak RSS was 1.032 in BA order. A separate
 trace placed most of the additional compiler time in OTP compile:forms.
 [Mini comparison](raw/guest-crossing/mini-change.txt),
 [phase trace](raw/guest-crossing/mini-full-phases.txt).
+
+## Foreign indirect tail transfers (independent experiment against 0.18.1)
+
+A call to a foreign return_call_indirect formerly made an ordinary nested
+call, then returned. At max_depth 4 the million-hop control exhausted in
+all three tiers. The experiment transfers control at the original depth
+and releases each hop's lease before the next. Generated code can return
+one transfer to the crossing loop. An ordinary local caller still receives
+the function's regular result shape.
+
+On the M5 Pro, one million alternating transfers completed in all tiers.
+Baseline and full each counted 1,000,001 compiled entries. For 100,000
+versus one million hops the sampled process memory was 88,848 bytes at
+both lengths in the interpreter and 143,416 bytes at both lengths in
+generated code. Maximum sampled stack was 98 words interpreted and at
+most 145 words compiled. Checkpoint, handler, replacement, fuel and
+mixed-tier cases are in wasm_tailcall_SUITE. The timing comparison is
+synthetic; there is no guest chaining recommendation.
+[Commands and measurements](raw/guest-tail/README.md).
+
+The final QuickJS interpreter control on the M5 Pro passed its null and
+no-slowdown gates. Across six pairs per ordering, the largest median
+change/base ratio among the three realbench rounds was 1.012 in AB and
+0.999 in BA. [Null](raw/guest-tail/null-final-1.txt) and
+[comparison](raw/guest-tail/change-final.txt).
+
+On the combined branch, the M5 Pro booted Linux with a kernel that emits
+calls between translated blocks. The guest verified shell, sort, AES-GCM
+and SHA-256 with chaining on and off. The diagnostic counted 800,797
+foreign block-to-block tail transfers with chaining on and zero with it
+off. [Kernel and counter details](raw/guest-tail/README.md#combined-runtime-on-a-linux-guest).

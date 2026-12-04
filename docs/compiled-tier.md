@@ -289,6 +289,10 @@ Do not pass `compile => true` to `run_command/3` or `run_serve/3`. There it
 picks how the core modules are built, not whether the tier is on, and a core
 built that way never uses a unit.
 
+A thread the guest starts with `thread.new-indirect`, as wasi-libc's
+cooperative threads do, runs in a process of its own. Its code enters the
+unit as the caller's does.
+
 Short notes:
 
 - **A unit is built for one runtime**: the module's bytes, this version's

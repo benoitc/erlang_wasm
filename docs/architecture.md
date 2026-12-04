@@ -268,7 +268,10 @@ The interpreter does not run the binary format. It runs each function body in
 a lowered form, the IR, which `wasm_instance` builds. Read this before you
 change lowering, the module cache, or how processes share an instance.
 
-- A module with 256 functions or fewer is lowered when it is instantiated.
+- For a module with 256 defined functions or fewer, the module cache lowers
+  the default fused functions once at load. Each instance supplies its own
+  imports. Uncached modules and small instances requesting unfused bodies
+  lower them at instantiation and can reuse them in the same process.
 - A larger module is lowered one body at a time, the first time a process
   calls it (`wasm_instance:body_of/2`). The body is kept in that process's
   dictionary, because reading it there copies nothing.

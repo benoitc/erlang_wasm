@@ -1428,3 +1428,18 @@ Dropping the trees with the old floor increased cold peak RSS from 1,358 to
 changes together. A workload where a larger floor also lowers peak RSS
 would reopen the choice of floor. `PERF.md`, "Peak memory during a binary
 module load", has both orderings and the combination.
+
+## Publishing a small module's functions on first use
+
+The first instance built the table for its fusion setting and published it
+through the module cache's existing once-per-setting body publisher.
+Fresh processes then used that table. On the M5 Pro the warm request with
+25 functions took 6.08 µs, but the first request took 214 µs and the
+module's persistent terms grew from 46,432 to 119,816 bytes after use.
+Publishing the table separately copies source terms already held by the
+module. The 25-function case needed 13.7 / 14.1 further requests to repay
+the load and first request in AB / BA order, past the ten-request gate.
+Preparing the fused table in the module's original cache entry uses one
+publication, byte charge and eviction. Revisit first-use publication if
+many small modules are loaded and rarely used, with a way to avoid the
+duplicate source. [Measurements](raw/small-module-ir/README.md).

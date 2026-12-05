@@ -1,0 +1,125 @@
+
+== sqlite_all: 1408 functions
+memory 0 accesses: 51008 loads, 28415 stores
+  i32_load           35606  44.8%
+  i32_store          19535  24.6%
+  i32_load8_u         8744  11.0%
+  i64_store           3821   4.8%
+  i32_store8          2904   3.7%
+  i32_load16_u        2168   2.7%
+  i64_load            2153   2.7%
+  i32_store16         1842   2.3%
+  i32_load8_s          574   0.7%
+  i32_load16_s         496   0.6%
+  f64_load             413   0.5%
+  i64_load8_u          295   0.4%
+  i64_load32_u         182   0.2%
+  f64_store            179   0.2%
+  i64_load32_s         178   0.2%
+  f32_load              98   0.1%
+  i64_store32           86   0.1%
+  i64_load16_u          53   0.1%
+  i64_load8_s           39   0.0%
+  i64_store8            31   0.0%
+  f32_store             14   0.0%
+  i64_load16_s           9   0.0%
+  i64_store16            3   0.0%
+pairs (two of one kind in a row, nothing but arithmetic between; each access in at most one pair)
+  f32_load     contiguous        23    46.9% of its accesses
+  f32_load     two_address       24    49.0% of its accesses
+  f64_load     contiguous        24    11.6% of its accesses
+  f64_load     same_base          3     1.5% of its accesses
+  f64_load     two_address       72    34.9% of its accesses
+  f64_store    contiguous        10    11.2% of its accesses
+  f64_store    same_base          1     1.1% of its accesses
+  f64_store    two_address        1     1.1% of its accesses
+  i32_load     contiguous       997     5.6% of its accesses
+  i32_load     same_base        564     3.2% of its accesses
+  i32_load     two_address     3574    20.1% of its accesses
+  i32_load16_s same_base          1     0.4% of its accesses
+  i32_load16_s two_address       23     9.3% of its accesses
+  i32_load16_u contiguous         2     0.2% of its accesses
+  i32_load16_u same_base         16     1.5% of its accesses
+  i32_load16_u two_address       73     6.7% of its accesses
+  i32_load8_s  two_address        9     3.1% of its accesses
+  i32_load8_u  same_base        149     3.4% of its accesses
+  i32_load8_u  two_address      956    21.9% of its accesses
+  i32_store    contiguous      1925    19.7% of its accesses
+  i32_store    same_base        401     4.1% of its accesses
+  i32_store    two_address     1379    14.1% of its accesses
+  i32_store16  contiguous         2     0.2% of its accesses
+  i32_store16  same_base         27     2.9% of its accesses
+  i32_store16  two_address       29     3.1% of its accesses
+  i32_store8   contiguous         7     0.5% of its accesses
+  i32_store8   same_base        218    15.0% of its accesses
+  i32_store8   two_address       25     1.7% of its accesses
+  i64_load     contiguous        76     7.1% of its accesses
+  i64_load     same_base          7     0.7% of its accesses
+  i64_load     two_address       94     8.7% of its accesses
+  i64_load32_s contiguous        23    25.8% of its accesses
+  i64_load32_s two_address        4     4.5% of its accesses
+  i64_load32_u same_base         14    15.4% of its accesses
+  i64_load32_u two_address        1     1.1% of its accesses
+  i64_load8_s  two_address       12    61.5% of its accesses
+  i64_load8_u  contiguous        55    37.3% of its accesses
+  i64_load8_u  same_base         12     8.1% of its accesses
+  i64_load8_u  two_address       68    46.1% of its accesses
+  i64_store    contiguous       469    24.5% of its accesses
+  i64_store    same_base        254    13.3% of its accesses
+  i64_store    two_address       46     2.4% of its accesses
+  i64_store8   contiguous         3    19.4% of its accesses
+  i64_store8   two_address        1     6.5% of its accesses
+pairs a fused call could take: the first result not used before the second access, no trap and no global written between
+  f32_load            30    61.2% of its accesses
+  f64_load            36    17.4% of its accesses
+  f64_store           12    13.4% of its accesses
+  i32_load          1103     6.2% of its accesses
+  i32_load16_s         9     3.6% of its accesses
+  i32_load16_u        19     1.8% of its accesses
+  i32_load8_s          1     0.3% of its accesses
+  i32_load8_u        393     9.0% of its accesses
+  i32_store         3550    36.3% of its accesses
+  i32_store16         47     5.1% of its accesses
+  i32_store8         186    12.8% of its accesses
+  i64_load            72     6.7% of its accesses
+  i64_load32_s        27    30.3% of its accesses
+  i64_load32_u        12    13.2% of its accesses
+  i64_load8_u         15    10.2% of its accesses
+  i64_store          632    33.1% of its accesses
+  i64_store8           3    19.4% of its accesses
+  mixed_loads        241     0.0% of its accesses
+  mixed_stores      2302     0.0% of its accesses
+the same, the first load's result put in a local the second address does not read
+  f64_load            12     5.8% of its accesses
+  i32_load           847     4.8% of its accesses
+  i32_load16_s         1     0.4% of its accesses
+  i32_load16_u         6     0.6% of its accesses
+  i32_load8_u         30     0.7% of its accesses
+  i64_load            29     2.7% of its accesses
+  i64_load32_u         1     1.1% of its accesses
+  i64_load8_u         12     8.1% of its accesses
+  mixed_loads        339     0.0% of its accesses
+load, add or subtract, store to the same cell
+  f64_store    add_value        1     0.6% of its stores
+  i32_store    add_const     1235     6.3% of its stores
+  i32_store    add_value      844     4.3% of its stores
+  i32_store    other_op       265     1.4% of its stores
+  i32_store16  add_const       19     1.0% of its stores
+  i32_store16  add_value        4     0.2% of its stores
+  i32_store16  other_op       283    15.4% of its stores
+  i32_store8   add_const       26     0.9% of its stores
+  i32_store8   add_value        5     0.2% of its stores
+  i32_store8   other_op       108     3.7% of its stores
+  i64_store    add_const       91     2.4% of its stores
+  i64_store    add_value       60     1.6% of its stores
+  i64_store    other_op        21     0.5% of its stores
+if: 14169 in all, 344 last in their body (no continuation), 13825 lifted
+  lifted and branched to by label: 0
+  lifted and reached only by falling off an arm: 13825
+    of those with no nested construct: 10849 (instructions in both arms: up to 8: 7656, 9 to 16: 1682, 17 to 32: 1428, more: 83)
+    of those with a memory access in an arm: 8608, holding 59380 accesses
+  lifted with no way out of an arm but its end: 3637, holding 8786 accesses
+    instructions in both arms: up to 8: 1992, 9 to 16: 459, 17 to 32: 1130, 33 to 64: 53, more: 3
+    locals written in the arms: none: 2045, 1: 1437, 2: 110, 3 to 4: 37, 5 to 8: 8, more: 0
+blocks: 13749, loops: 3470
+other boundaries (calls, bulk, unknown): 15845

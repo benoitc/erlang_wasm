@@ -1,0 +1,79 @@
+
+== decode_exec: 1 functions
+memory 0 accesses: 1245 loads, 1069 stores
+  i64_load             733  31.7%
+  i64_store            568  24.5%
+  i32_load8_u          270  11.7%
+  i32_store            246  10.6%
+  i32_store8           145   6.3%
+  i32_load             109   4.7%
+  i32_store16           94   4.1%
+  i32_load16_u          79   3.4%
+  i64_load32_u          15   0.6%
+  i32_load8_s           14   0.6%
+  i64_load8_u           11   0.5%
+  i64_load16_u           9   0.4%
+  i64_store16            8   0.3%
+  i64_store32            6   0.3%
+  i32_load16_s           4   0.2%
+  i64_store8             2   0.1%
+  i64_load32_s           1   0.0%
+pairs (two of one kind in a row, nothing but arithmetic between; each access in at most one pair)
+  i32_load     contiguous         4     7.3% of its accesses
+  i32_load     two_address       19    34.9% of its accesses
+  i32_load16_s two_address        2   100.0% of its accesses
+  i32_load16_u contiguous         2     5.1% of its accesses
+  i32_load16_u same_base          1     2.5% of its accesses
+  i32_load16_u two_address        6    15.2% of its accesses
+  i32_load8_s  two_address        2    28.6% of its accesses
+  i32_load8_u  same_base         56    41.5% of its accesses
+  i32_load8_u  two_address        6     4.4% of its accesses
+  i32_store    contiguous         5     4.1% of its accesses
+  i32_store    same_base          1     0.8% of its accesses
+  i32_store    two_address        2     1.6% of its accesses
+  i32_store16  contiguous         4     8.5% of its accesses
+  i32_store16  same_base         14    29.8% of its accesses
+  i32_store16  two_address        3     6.4% of its accesses
+  i32_store8   same_base          2     2.8% of its accesses
+  i64_load     contiguous        73    19.9% of its accesses
+  i64_load     two_address       73    19.9% of its accesses
+  i64_store    contiguous       104    36.6% of its accesses
+  i64_store    same_base          2     0.7% of its accesses
+  i64_store    two_address       34    12.0% of its accesses
+  i64_store16  two_address        3    75.0% of its accesses
+  i64_store32  two_address        2    66.7% of its accesses
+pairs a fused call could take: the first result not used before the second access, no trap and no global written between
+  i32_load            15    27.5% of its accesses
+  i32_load16_s         2   100.0% of its accesses
+  i32_load16_u         3     7.6% of its accesses
+  i32_load8_s          2    28.6% of its accesses
+  i32_load8_u         28    20.7% of its accesses
+  i32_store            7     5.7% of its accesses
+  i32_store16         21    44.7% of its accesses
+  i32_store8           2     2.8% of its accesses
+  i64_load            13     3.5% of its accesses
+  i64_store          139    48.9% of its accesses
+  i64_store16          3    75.0% of its accesses
+  i64_store32          2    66.7% of its accesses
+  mixed_loads          1     0.0% of its accesses
+  mixed_stores       178     0.0% of its accesses
+the same, the first load's result put in a local the second address does not read
+  i32_load             3     5.5% of its accesses
+  i32_load16_u         2     5.1% of its accesses
+  i32_load8_u         12     8.9% of its accesses
+  i64_load            82    22.4% of its accesses
+  mixed_loads         14     0.0% of its accesses
+load, add or subtract, store to the same cell
+  i32_store    other_op        20     8.1% of its stores
+  i64_store    add_const        1     0.2% of its stores
+  i64_store    add_value        4     0.7% of its stores
+if: 305 in all, 2 last in their body (no continuation), 303 lifted
+  lifted and branched to by label: 0
+  lifted and reached only by falling off an arm: 303
+    of those with no nested construct: 219 (instructions in both arms: up to 8: 42, 9 to 16: 91, 17 to 32: 69, more: 17)
+    of those with a memory access in an arm: 232, holding 1807 accesses
+  lifted with no way out of an arm but its end: 58, holding 67 accesses
+    instructions in both arms: up to 8: 2, 9 to 16: 48, 17 to 32: 5, 33 to 64: 3, more: 0
+    locals written in the arms: none: 11, 1: 42, 2: 1, 3 to 4: 1, 5 to 8: 3, more: 0
+blocks: 886, loops: 38
+other boundaries (calls, bulk, unknown): 431

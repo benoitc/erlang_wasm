@@ -190,12 +190,23 @@ who holds the memory and releases it when they are all gone.
     %% its own size where its own code looks: `pages32' is that place for
     %% `words32', and 0 in every other handle for the same reason.
     kind = words64 :: kind(),
-    pages32 = 0 :: non_neg_integer()
+    pages32 = 0 :: non_neg_integer(),
+    %% The bytes of a `native' memory: a region `wasm_mem_nif' owns, which
+    %% never moves, so every handle on the memory holds the same one for good.
+    %% Its size is the region's, published in `pages_ref' as for any memory
+    %% another instance can see. `undefined' in a handle of any other kind,
+    %% which is what sends code built for `native' to the helper on it: the
+    %% library answers `oob' for what is not a region.
+    nif :: undefined | wasm_mem_nif:mem()
 }).
 
 -doc """
 How a memory holds its bytes: `words64`, an `atomics` array of 64-bit words,
-is the only one a memory can be made with here.
+unless asked for. `native` is a region the optional memory library owns
+(`wasm_mem_nif`), read and written a byte at a time, so that no access makes
+a bignum of a word with its high bits set. It is for a memory with 32-bit
+addresses that one agent writes at a time, and cannot be made where the
+library is not built.
 """.
 -type kind() :: words64 | words32 | native.
 
@@ -259,6 +270,7 @@ create(#limits{min = Min, shared = Shared} = Limits, Opts) ->
     Image = image_opt(Opts),
     case kind_opt(Opts, Shared, Image) of
         {error, _} = E -> E;
+        native -> create_native(Limits, Opts, Min);
         words64 when Image =:= undefined -> create(Limits, Opts, Min, undefined);
         words64 -> create(Limits, Opts, max(Min, tuple_size(Image)), Image)
     end.
@@ -274,7 +286,39 @@ kind_opt(Opts, Shared, Image) ->
                 false -> {error, {memory_kind, Kind}};
                 true when Shared -> {error, {memory_kind, Kind, shared}};
                 true when Image =/= undefined -> {error, {memory_kind, Kind, image}};
+                true when Kind =:= native ->
+                    case wasm_mem_nif:available() of
+                        true -> native;
+                        false -> {error, {memory_kind, native, unavailable}}
+                    end;
                 true -> {error, {memory_kind, Kind, unavailable}}
+            end
+    end.
+
+%% A memory whose bytes the memory library holds. The whole range the memory
+%% may grow to is reserved now, and costs nothing until it is written.
+create_native(#limits{index_type = i64}, _Opts, _Pages) ->
+    {error, {memory_kind, native, memory64}};
+create_native(#limits{max = Max, index_type = IdxType}, Opts, Pages) ->
+    {Token, Owner} = maps:get(holder, Opts, default_holder(false)),
+    Held = case maps:is_key(holder, Opts) of true -> none; false -> Token end,
+    PagesRef = atomics:new(1, [{signed, false}]),
+    Meta = {memory, undefined, PagesRef, undefined, undefined, {0, 1}},
+    case wasm_keeper:reserve(Pages, Meta, Token, Owner) of
+        {error, Why} ->
+            {error, page_error(Why)};
+        {ok, Res} ->
+            Reserve = case Max of undefined -> 65536; _ -> Max end,
+            case wasm_mem_nif:new(Pages * ?PAGE_SIZE, Reserve * ?PAGE_SIZE) of
+                {ok, Nif} ->
+                    ok = atomics:put(PagesRef, 1, Pages),
+                    {ok, #mem{id = Res, chunks = {}, max = Max,
+                              index_type = IdxType, shift = ?PAGE_SIZE_SHIFT,
+                              token = Held, pages_ref = PagesRef,
+                              kind = native, nif = Nif}};
+                {error, Why} ->
+                    ok = wasm_keeper:release(Res, Token),
+                    {error, {memory_kind, native, Why}}
             end
     end.
 
@@ -743,6 +787,44 @@ id(#mem{id = Id}) -> Id.
 -spec is_shared(mem()) -> boolean().
 is_shared(#mem{shared = S}) -> S.
 
+%% One value in a region, unsigned, the caller having checked the bounds
+%% against the size it read. The region checks again against its own, which a
+%% release can have brought to nothing since: that is the same trap.
+native_read(Nif, Addr, Nbytes) ->
+    R = case Nbytes of
+            1 -> wasm_mem_nif:ld8(Nif, Addr);
+            2 -> wasm_mem_nif:ld16(Nif, Addr);
+            4 -> wasm_mem_nif:ld32(Nif, Addr);
+            8 -> wasm_mem_nif:ld64(Nif, Addr);
+            _ ->
+                case wasm_mem_nif:read(Nif, Addr, Nbytes) of
+                    Bin when is_binary(Bin) -> binary:decode_unsigned(Bin, little);
+                    Other -> Other
+                end
+        end,
+    case is_integer(R) of
+        true -> R;
+        false -> native_gone(Nif, Addr, Nbytes)
+    end.
+
+native_write(Nif, Addr, Nbytes, Value) ->
+    R = case Nbytes of
+            1 -> wasm_mem_nif:st8(Nif, Addr, Value);
+            2 -> wasm_mem_nif:st16(Nif, Addr, Value);
+            4 -> wasm_mem_nif:st32(Nif, Addr, Value);
+            8 -> wasm_mem_nif:st64(Nif, Addr, Value);
+            _ -> wasm_mem_nif:write(Nif, Addr, <<Value:(Nbytes * 8)/little>>)
+        end,
+    case R of
+        ok -> ok;
+        _ -> native_gone(Nif, Addr, Nbytes)
+    end.
+
+native_gone(Nif, Addr, Nbytes) ->
+    wasm_error:trap(out_of_bounds_memory_access,
+                    #{addr => Addr, size => Nbytes,
+                      limit => wasm_mem_nif:size(Nif)}).
+
 check_bounds(Addr, Nbytes, Pages) ->
     case Addr >= 0 andalso Addr + Nbytes =< Pages * ?PAGE_SIZE of
         true -> ok;
@@ -753,6 +835,8 @@ check_bounds(Addr, Nbytes, Pages) ->
 
 %% An 8-byte access that is 8-byte aligned is a single `atomics:get', the 6 ns
 %% case. Everything else assembles from one or two words.
+read(#mem{kind = native, nif = Nif}, Addr, Nbytes) ->
+    native_read(Nif, Addr, Nbytes);
 read(M, Addr, 8) when Addr band 7 =:= 0 ->
     word(M, Addr);
 read(M, Addr, Nbytes) ->
@@ -769,6 +853,8 @@ read(M, Addr, Nbytes) ->
             ((High bsl (64 - Shift)) bor Low) band mask(Nbytes)
     end.
 
+write(#mem{kind = native, nif = Nif}, Addr, Nbytes, Value) ->
+    native_write(Nif, Addr, Nbytes, Value);
 write(M, Addr, 8, Value) when Addr band 7 =:= 0 ->
     put_word(M, Addr, Value);
 write(M, Addr, Nbytes, Value) ->
@@ -1553,4 +1639,4 @@ field_indices() ->
       chunks_ref => #mem.chunks_ref, shift => #mem.shift,
       img_bytes => #mem.img_bytes, image => #mem.image, tab => #mem.tab,
       arena => #mem.arena, kind => #mem.kind, pages32 => #mem.pages32,
-      size => record_info(size, mem)}.
+      nif => #mem.nif, size => record_info(size, mem)}.

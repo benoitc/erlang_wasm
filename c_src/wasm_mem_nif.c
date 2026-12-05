@@ -37,6 +37,12 @@
 #ifndef MAP_ANONYMOUS
 #define MAP_ANONYMOUS MAP_ANON
 #endif
+/* Every mapping here is made with it, the readable pages included: a guest
+ * declares far more memory than it touches, and without the flag a host that
+ * accounts for commit strictly charges each page when it is mapped and not
+ * when it is written. The page budget of `wasm_keeper' is what bounds a
+ * memory; the host refusing a page that was mapped is then a fault at the
+ * write, as it is for any process that overcommits. */
 #ifndef MAP_NORESERVE
 #define MAP_NORESERVE 0
 #endif
@@ -226,7 +232,8 @@ static ERL_NIF_TERM mem_new(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
         if (res < n) res = n;
     }
     if (n && mmap(base, n, PROT_READ | PROT_WRITE,
-                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0)
+                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE,
+                  -1, 0)
              == MAP_FAILED) {
         munmap(base, res);
         return mk_error(env, A_ENOMEM);
@@ -292,7 +299,8 @@ static ERL_NIF_TERM grow_stage(ErlNifEnv *env, int argc,
     else if (n > m->mapped
              && mmap(m->base + m->mapped, n - m->mapped,
                      PROT_READ | PROT_WRITE,
-                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0)
+                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE,
+                     -1, 0)
                 == MAP_FAILED)
         r = mk_error(env, A_ENOMEM);
     else {

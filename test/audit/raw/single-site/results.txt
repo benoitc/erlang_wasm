@@ -1,0 +1,74 @@
+# A-G4, first run: blockcompile fixture, total_us in ms
+5-minute load over all runs: 0.94 to 1.09
+base: n=10 median 99.9
+none: n=10 median 99.8 none/base: base first 0.998 (n=5) / none first 1.001 (n=5)
+wide: n=10 median 100.1 wide/base: base first 0.991 (n=5) / wide first 1.126 (n=5)
+narrow: n=10 median 101.9 narrow/base: base first 1.000 (n=5) / narrow first 1.035 (n=5)
+
+# A-G4, second run, with a null
+5-minute load over all runs: 1.26 to 1.58
+base: n=30 median 102.2
+null: n=30 median 102.2 null/base: base first 0.997 (n=15) / null first 1.003 (n=15)
+none: n=30 median 102.3 none/base: base first 1.001 (n=15) / none first 0.996 (n=15)
+wide: n=30 median 102.4 wide/base: base first 1.001 (n=15) / wide first 1.000 (n=15)
+narrow: n=30 median 102.6 narrow/base: base first 1.006 (n=15) / narrow first 1.004 (n=15)
+
+# A-G5, A-G6: the kernel's 329-function unit (ordinary memory): build s, bytes, peak resident MB
+5-minute load over all runs: 1.09 to 1.55
+base: n=3 median 115.5
+none: n=3 median 119.9 none/base: base first 1.040 (n=2) / none first 1.034 (n=1)
+wide: n=3 median 114.7 wide/base: base first 0.997 (n=2) / wide first 0.993 (n=1)
+narrow: n=3 median 114.5 narrow/base: base first 0.991 (n=2) / narrow first 0.986 (n=1)
+5-minute load over all runs: 1.09 to 1.55
+base: n=3 median 14680589.0
+none: n=3 median 14138137.0 none/base: base first 0.963 (n=2) / none first 0.963 (n=1)
+wide: n=3 median 14207713.0 wide/base: base first 0.968 (n=2) / wide first 0.968 (n=1)
+narrow: n=3 median 14387005.0 narrow/base: base first 0.980 (n=2) / narrow first 0.980 (n=1)
+5-minute load over all runs: 1.09 to 1.55
+base: n=3 median 9488.5
+none: n=3 median 9563.4 none/base: base first 1.009 (n=2) / none first 1.008 (n=1)
+wide: n=3 median 9639.4 wide/base: base first 1.018 (n=2) / wide first 1.015 (n=1)
+narrow: n=3 median 9655.7 narrow/base: base first 0.981 (n=2) / narrow first 1.018 (n=1)
+
+# A-G3, A-G6: QuickJS hot set: first run to await, s; the wait alone, s; peak resident MB
+5-minute load over all runs: 1.27 to 1.78
+base: n=6 median 106.1
+none: n=6 median 113.0 none/base: base first 1.065 (n=3) / none first 1.070 (n=3)
+wide: n=6 median 107.6 wide/base: base first 1.015 (n=3) / wide first 1.014 (n=3)
+narrow: n=6 median 107.0 narrow/base: base first 1.004 (n=3) / narrow first 1.010 (n=3)
+5-minute load over all runs: 1.27 to 1.78
+base: n=6 median 95.2
+none: n=6 median 102.1 none/base: base first 1.072 (n=3) / none first 1.073 (n=3)
+wide: n=6 median 96.5 wide/base: base first 1.015 (n=3) / wide first 1.014 (n=3)
+narrow: n=6 median 96.0 narrow/base: base first 1.004 (n=3) / narrow first 1.011 (n=3)
+5-minute load over all runs: 1.27 to 1.78
+base: n=6 median 8047.8
+none: n=6 median 7796.0 none/base: base first 0.957 (n=3) / none first 0.973 (n=3)
+wide: n=6 median 7934.3 wide/base: base first 0.970 (n=3) / wide first 0.986 (n=3)
+narrow: n=6 median 7954.0 narrow/base: base first 0.964 (n=3) / narrow first 0.982 (n=3)
+
+# A-G3: SQLite hot set compile, ms, second host
+base: n=4 median 298936.500 min 295451.000 max 300453.000
+none: n=4 median 311119.500 min 306999.000 max 314513.000
+wide: n=4 median 293079.500 min 292262.000 max 293979.000
+narrow: n=4 median 294053.500 min 292670.000 max 294984.000
+none/base: base first 1.045 (n=2) / none first 1.039 (n=2)
+wide/base: base first 0.989 (n=2) / wide first 0.975 (n=2)
+narrow/base: base first 0.990 (n=2) / narrow first 0.980 (n=2)
+5-minute load over all runs: 2.48 to 4.45; counted below 4.5
+
+# A-U (int/native), and with the paired load (int2): the kernel's lookup, native memory, wide setting
+5-minute load over all runs: 1.31 to 1.47
+native: n=6 later lookups median 20.810 s (20.66 to 20.86), first lookup median 23.845 s
+int: n=6 later lookups median 20.429 s (20.19 to 20.64), first lookup median 23.482 s
+int2: n=6 later lookups median 19.867 s (19.66 to 20.04), first lookup median 22.973 s
+int/native: native first 0.986 (n=3, 0.971 to 0.987) / int first 0.981 (n=3, 0.979 to 0.990)
+int2/int: int first 0.973 (n=3, 0.966 to 0.987) / int2 first 0.974 (n=3, 0.965 to 0.976)
+int2/native: native first 0.958 (n=3, 0.953 to 0.960) / int2 first 0.954 (n=3, 0.947 to 0.966)
+
+# A-R: one later lookup under call_count
+native: memory calls 1197783678 (ld64s 768976362, ld64s_2 0, st64 225935867), continuation entries 836877745, mean arity 18.3, continuations entered 3535, function entries 2888471
+int: memory calls 1195749516 (ld64s 768513129, ld64s_2 0, st64 225517362), continuation entries 727734315, mean arity 16.3, continuations entered 2401, function entries 2553648
+int2: memory calls 1062963001 (ld64s 503111572, ld64s_2 132546314, st64 225526842), continuation entries 727448774, mean arity 16.4, continuations entered 2406, function entries 2556488
+
+# The kernel's hot set, continuations: 9,329; with one call 3,516; put in place with no limit 3,426, with the wide setting 3,067

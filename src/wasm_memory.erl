@@ -588,9 +588,7 @@ grow(#mem{id = Res, max = Max, index_type = IdxType} = M, Delta) ->
             %% growth back. A refused `memory.grow' is a legal -1.
             ok = wasm_keeper:ack(Res, OpId),
             {error, grow_error(gone)};
-        {ok, Pages} when M#mem.kind =:= native ->
-            grow_native(M, OpId, Pages, Pages + Delta);
-        {ok, Pages} ->
+        {ok, Pages} when M#mem.kind =:= words64 ->
             New = Pages + Delta,
             try extend(M, Pages, New) of
                 Chunks ->
@@ -617,7 +615,9 @@ grow(#mem{id = Res, max = Max, index_type = IdxType} = M, Delta) ->
                     ok = keeper(fun() -> wasm_keeper:grow_abort(Res, OpId) end),
                     ok = wasm_keeper:ack(Res, OpId),
                     erlang:raise(Class, Reason, Stack)
-            end
+            end;
+        {ok, Pages} when M#mem.kind =:= native ->
+            grow_native(M, OpId, Pages, Pages + Delta)
     end.
 
 %% The grower's half of a `native' growth: the pages are mapped here, which is
@@ -626,28 +626,45 @@ grow(#mem{id = Res, max = Max, index_type = IdxType} = M, Delta) ->
 %% A growth the keeper gave back leaves pages mapped past the size, and they
 %% go back unless a later growth already counts on them.
 grow_native(#mem{id = Res, nif = Nif} = M, OpId, Pages, New) ->
-    try wasm_mem_nif:grow_stage(Nif, New * ?PAGE_SIZE) of
+    GiveBack = fun() ->
+                       ok = keeper(fun() -> wasm_keeper:grow_abort(Res, OpId) end),
+                       ok = wasm_keeper:ack(Res, OpId)
+               end,
+    Staged = try wasm_mem_nif:grow_stage(Nif, New * ?PAGE_SIZE)
+             catch
+                 Class:Reason:Stack ->
+                     GiveBack(),
+                     erlang:raise(Class, Reason, Stack)
+             end,
+    case Staged of
         {ok, Ticket} ->
-            Committed = keeper(fun() ->
-                                   wasm_keeper:grow_commit(Res, OpId, {})
-                               end),
-            ok = wasm_keeper:ack(Res, OpId),
-            case Committed of
+            %% From here pages are mapped that only a commit makes reachable.
+            %% Surviving a failure before the keeper's answer is read gives
+            %% them back with the growth, as a refused commit does: a `try'
+            %% does not cover its own `of', so the commit is inside this one.
+            try
+                Committed = keeper(fun() ->
+                                       wasm_keeper:grow_commit(Res, OpId, {})
+                                   end),
+                ok = wasm_keeper:ack(Res, OpId),
+                Committed
+            of
                 {ok, Pages} ->
                     {ok, Pages, M};
                 _ ->
                     ok = wasm_mem_nif:grow_unstage(Nif, Ticket),
                     {error, grow_error(gone)}
+            catch
+                Class1:Reason1:Stack1 ->
+                    %% Pages a commit published are not unstaged: the region
+                    %% refuses, and they stay with the size that counts them.
+                    _ = wasm_mem_nif:grow_unstage(Nif, Ticket),
+                    GiveBack(),
+                    erlang:raise(Class1, Reason1, Stack1)
             end;
         Refused ->
-            ok = keeper(fun() -> wasm_keeper:grow_abort(Res, OpId) end),
-            ok = wasm_keeper:ack(Res, OpId),
+            GiveBack(),
             {error, stage_error(Refused)}
-    catch
-        Class:Reason:Stack ->
-            ok = keeper(fun() -> wasm_keeper:grow_abort(Res, OpId) end),
-            ok = wasm_keeper:ack(Res, OpId),
-            erlang:raise(Class, Reason, Stack)
     end.
 
 %% The host gave less address space than the maximum asks for, the memory was
@@ -716,10 +733,13 @@ fits(M, Addr, Nbytes) ->
     Addr >= 0 andalso Addr + Nbytes =< size_pages(M) * ?PAGE_SIZE.
 
 -spec store(mem(), non_neg_integer(), 1..8, integer()) -> ok.
-store(M, Addr, Nbytes, Value) ->
+store(#mem{kind = words64} = M, Addr, Nbytes, Value) ->
     Pages = size_pages(M),
     check_bounds(Addr, Nbytes, Pages),
-    write(M, Addr, Nbytes, Value band mask(Nbytes)).
+    write(M, Addr, Nbytes, Value band mask(Nbytes));
+store(#mem{kind = native, nif = Nif} = M, Addr, Nbytes, Value) ->
+    check_bounds(Addr, Nbytes, size_pages(M)),
+    native_write(Nif, Addr, Nbytes, for_region(Value, Nbytes)).
 
 -doc """
 Atomic access.
@@ -737,39 +757,39 @@ with the arithmetic inside it, which is what makes `i32.atomic.rmw.add` a
 single indivisible step rather than a load and a store that usually work.
 """.
 -spec atomic_load(mem(), non_neg_integer(), 1..8) -> non_neg_integer().
+atomic_load(#mem{kind = words64} = M, Addr, Nbytes) ->
+    check_atomic(M, Addr, Nbytes),
+    read(M, Addr, Nbytes);
 atomic_load(#mem{kind = native, nif = Nif} = M, Addr, Nbytes) ->
     check_atomic(M, Addr, Nbytes),
-    native_atomic(wasm_mem_nif:aload(Nif, Addr, Nbytes), Nif, Addr, Nbytes);
-atomic_load(M, Addr, Nbytes) ->
-    check_atomic(M, Addr, Nbytes),
-    read(M, Addr, Nbytes).
+    native_atomic(wasm_mem_nif:aload(Nif, Addr, Nbytes), Nif, Addr, Nbytes).
 
 -spec atomic_store(mem(), non_neg_integer(), 1..8, integer()) -> ok.
+atomic_store(#mem{kind = words64} = M, Addr, 8, Value) when Addr band 7 =:= 0 ->
+    check_atomic(M, Addr, 8),
+    put_word(M, Addr, Value);
+atomic_store(#mem{kind = words64} = M, Addr, Nbytes, Value) ->
+    check_atomic(M, Addr, Nbytes),
+    _ = update_word(M, Addr, Nbytes, fun(_Old) -> Value band mask(Nbytes) end),
+    ok;
 atomic_store(#mem{kind = native, nif = Nif} = M, Addr, Nbytes, Value) ->
     check_atomic(M, Addr, Nbytes),
     native_atomic(wasm_mem_nif:astore(Nif, Addr, Nbytes,
-                                      Value band mask(Nbytes)),
-                  Nif, Addr, Nbytes);
-atomic_store(M, Addr, 8, Value) when Addr band 7 =:= 0 ->
-    check_atomic(M, Addr, 8),
-    put_word(M, Addr, Value);
-atomic_store(M, Addr, Nbytes, Value) ->
-    check_atomic(M, Addr, Nbytes),
-    _ = update_word(M, Addr, Nbytes, fun(_Old) -> Value band mask(Nbytes) end),
-    ok.
+                                      for_region(Value, Nbytes)),
+                  Nif, Addr, Nbytes).
 
 -doc "Apply `Fun` to the value at `Addr` indivisibly, answering the old value.".
 -spec atomic_rmw(mem(), non_neg_integer(), 1..8, atom(), integer()) ->
           non_neg_integer().
+atomic_rmw(#mem{kind = words64} = M, Addr, Nbytes, Op, Operand) ->
+    check_atomic(M, Addr, Nbytes),
+    update_word(M, Addr, Nbytes,
+                fun(Old) -> rmw_apply(Op, Old, Operand, Nbytes) end);
 atomic_rmw(#mem{kind = native, nif = Nif} = M, Addr, Nbytes, Op, Operand) ->
     check_atomic(M, Addr, Nbytes),
     native_atomic(wasm_mem_nif:rmw(Nif, Addr, Nbytes, Op,
-                                   Operand band mask(Nbytes)),
-                  Nif, Addr, Nbytes);
-atomic_rmw(M, Addr, Nbytes, Op, Operand) ->
-    check_atomic(M, Addr, Nbytes),
-    update_word(M, Addr, Nbytes,
-                fun(Old) -> rmw_apply(Op, Old, Operand, Nbytes) end).
+                                   for_region(Operand, Nbytes)),
+                  Nif, Addr, Nbytes).
 
 -doc """
 Replace the value at `Addr` only if it is `Expected`, answering what was there.
@@ -780,20 +800,20 @@ interface, and it is why this cannot be built from a load and a store.
 """.
 -spec atomic_cmpxchg(mem(), non_neg_integer(), 1..8, integer(), integer()) ->
           non_neg_integer().
-atomic_cmpxchg(#mem{kind = native, nif = Nif} = M, Addr, Nbytes, Expected,
-               Replacement) ->
-    check_atomic(M, Addr, Nbytes),
-    native_atomic(wasm_mem_nif:cmpxchg(Nif, Addr, Nbytes,
-                                       Expected band mask(Nbytes),
-                                       Replacement band mask(Nbytes)),
-                  Nif, Addr, Nbytes);
-atomic_cmpxchg(M, Addr, Nbytes, Expected, Replacement) ->
+atomic_cmpxchg(#mem{kind = words64} = M, Addr, Nbytes, Expected, Replacement) ->
     check_atomic(M, Addr, Nbytes),
     Want = Expected band mask(Nbytes),
     update_word(M, Addr, Nbytes,
                 fun(Old) when Old =:= Want -> Replacement band mask(Nbytes);
                    (Old) -> Old
-                end).
+                end);
+atomic_cmpxchg(#mem{kind = native, nif = Nif} = M, Addr, Nbytes, Expected,
+               Replacement) ->
+    check_atomic(M, Addr, Nbytes),
+    native_atomic(wasm_mem_nif:cmpxchg(Nif, Addr, Nbytes,
+                                       for_region(Expected, Nbytes),
+                                       for_region(Replacement, Nbytes)),
+                  Nif, Addr, Nbytes).
 
 rmw_apply(add, Old, X, N) -> (Old + X) band mask(N);
 rmw_apply(sub, Old, X, N) -> (Old - X) band mask(N);
@@ -893,6 +913,18 @@ native_write(Nif, Addr, Nbytes, Value) ->
         _ -> native_gone(Nif, Addr, Nbytes)
     end.
 
+%% A value as the region is handed it. The region cuts what it stores to the
+%% width itself, so a value that is an immediate, which every value a guest
+%% stores but a large i64 is, goes as it is: masking it first was a shift, a
+%% subtraction and a `band', on bignums at eight bytes. Anything else is cut
+%% here, as the other kind cuts it, because the region takes no integer past
+%% 64 bits.
+for_region(Value, _Nbytes)
+  when Value >= -16#800000000000000, Value < 16#800000000000000 ->
+    Value;
+for_region(Value, Nbytes) ->
+    Value band mask(Nbytes).
+
 native_gone(Nif, Addr, Nbytes) ->
     wasm_error:trap(out_of_bounds_memory_access,
                     #{addr => Addr, size => Nbytes,
@@ -930,10 +962,10 @@ check_bounds(Addr, Nbytes, Pages) ->
 
 %% An 8-byte access that is 8-byte aligned is a single `atomics:get', the 6 ns
 %% case. Everything else assembles from one or two words.
+read(#mem{kind = words64} = M, Addr, 8) when Addr band 7 =:= 0 ->
+    word(M, Addr);
 read(#mem{kind = native, nif = Nif}, Addr, Nbytes) ->
     native_read(Nif, Addr, Nbytes);
-read(M, Addr, 8) when Addr band 7 =:= 0 ->
-    word(M, Addr);
 read(M, Addr, Nbytes) ->
     Shift = (Addr band 7) * 8,
     Base = Addr band (bnot 7),
@@ -948,10 +980,10 @@ read(M, Addr, Nbytes) ->
             ((High bsl (64 - Shift)) bor Low) band mask(Nbytes)
     end.
 
+write(#mem{kind = words64} = M, Addr, 8, Value) when Addr band 7 =:= 0 ->
+    put_word(M, Addr, Value);
 write(#mem{kind = native, nif = Nif}, Addr, Nbytes, Value) ->
     native_write(Nif, Addr, Nbytes, Value);
-write(M, Addr, 8, Value) when Addr band 7 =:= 0 ->
-    put_word(M, Addr, Value);
 write(M, Addr, Nbytes, Value) ->
     Shift = (Addr band 7) * 8,
     Base = Addr band (bnot 7),
@@ -1052,13 +1084,13 @@ bytes have to be assembled from atomic words. A range that does not start or
 end on a word costs a word at each end, not a read per byte.
 """.
 -spec load_bytes(mem(), non_neg_integer(), non_neg_integer()) -> binary().
-load_bytes(#mem{kind = native, nif = Nif} = M, Addr, Len) ->
-    check_bounds(Addr, Len, size_pages(M)),
-    native_bytes(Nif, Addr, Len);
-load_bytes(M, Addr, Len) ->
+load_bytes(#mem{kind = words64} = M, Addr, Len) ->
     Pages = size_pages(M),
     check_bounds(Addr, Len, Pages),
-    bytes(M, Addr, Len).
+    bytes(M, Addr, Len);
+load_bytes(#mem{kind = native, nif = Nif} = M, Addr, Len) ->
+    check_bounds(Addr, Len, size_pages(M)),
+    native_bytes(Nif, Addr, Len).
 
 %% The bytes of a range: the whole words that cover it, read into one binary,
 %% and the range cut out of that. A word costs one `atomics:get' however few
@@ -1097,14 +1129,14 @@ words(M, Addr, N, Acc) ->
     words(M, Addr + R * 8, N - R, collect_src(src_at(M, Addr), R, Acc)).
 
 -spec store_bytes(mem(), non_neg_integer(), binary()) -> ok.
-store_bytes(#mem{kind = native, nif = Nif} = M, Addr, Bin) ->
-    check_bounds(Addr, byte_size(Bin), size_pages(M)),
-    native_done(wasm_mem_nif:write(Nif, Addr, Bin), Nif, Addr, byte_size(Bin));
-store_bytes(M, Addr, Bin) ->
+store_bytes(#mem{kind = words64} = M, Addr, Bin) ->
     Pages = size_pages(M),
     check_bounds(Addr, byte_size(Bin), Pages),
     ok = prepare(M, Addr, byte_size(Bin)),
-    scatter(M, Addr, Bin).
+    scatter(M, Addr, Bin);
+store_bytes(#mem{kind = native, nif = Nif} = M, Addr, Bin) ->
+    check_bounds(Addr, byte_size(Bin), size_pages(M)),
+    native_done(wasm_mem_nif:write(Nif, Addr, Bin), Nif, Addr, byte_size(Bin)).
 
 %% Whole words a run at a time, and a word the range covers only in part
 %% spliced: read once, changed and written once, rather than read and written
@@ -1181,14 +1213,14 @@ to_binary(M) -> load_bytes(M, 0, size_pages(M) * ?PAGE_SIZE).
 %% that has not itself grown a shared memory carries a stale count, and
 %% checking against that trapped on addresses another agent had already made
 %% valid.
+fill(#mem{kind = words64} = M, Addr, Byte, Len) ->
+    check_bounds(Addr, Len, size_pages(M)),
+    ok = prepare(M, Addr, Len),
+    fill_at(M, Addr, Byte, Len);
 fill(#mem{kind = native, nif = Nif} = M, Addr, Byte, Len) ->
     check_bounds(Addr, Len, size_pages(M)),
     native_done(wasm_mem_nif:fill(Nif, Addr, Byte band 16#FF, Len),
-                Nif, Addr, Len);
-fill(M, Addr, Byte, Len) ->
-    check_bounds(Addr, Len, size_pages(M)),
-    ok = prepare(M, Addr, Len),
-    fill_at(M, Addr, Byte, Len).
+                Nif, Addr, Len).
 
 fill_at(_M, _Addr, _Byte, 0) -> ok;
 fill_at(M, Addr, Byte, Len) ->
@@ -1223,11 +1255,12 @@ copy(M, Dst, Src, Len) ->
         true -> wasm_error:trap(out_of_bounds_memory_access,
                                 #{dst => Dst, src => Src, size => Len,
                                   limit => Pages * ?PAGE_SIZE});
+        false when M#mem.kind =:= words64 ->
+            ok = prepare(M, Dst, Len), copy_at(M, Dst, Src, Len);
         false when M#mem.kind =:= native ->
             Nif = M#mem.nif,
             native_done(wasm_mem_nif:copy(Nif, Dst, Nif, Src, Len),
-                        Nif, Dst, Len);
-        false -> ok = prepare(M, Dst, Len), copy_at(M, Dst, Src, Len)
+                        Nif, Dst, Len)
     end.
 
 copy_at(_M, _Dst, _Src, 0) -> ok;

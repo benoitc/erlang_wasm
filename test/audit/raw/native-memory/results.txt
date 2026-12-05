@@ -1,0 +1,236 @@
+# Go or no-go: nifmem, three fresh emulators (the arms of the first version)
+nifmem: 10000000 calls an arm, best of 5 rounds, OTP 29, aarch64-apple-darwin27.2.0
+load start { 2.10 1.52 1.45 }
+the loop alone                                  0.78 ns
+NIF call that does nothing                      4.82 ns   less the loop   4.03
+atomics:get                                     4.21 ns   less the loop   3.43
+atomics:put                                     4.55 ns   less the loop   3.77
+i32 load, atomics, small words                  4.34 ns   less the loop   3.55
+i32 load, atomics, high-bit words              11.54 ns   less the loop  10.76
+i32 load, NIF, raises out of bounds             7.35 ns   less the loop   6.57
+i32 load, NIF, answers oob, tested              7.37 ns   less the loop   6.59
+i32 load, NIF, size read relaxed                7.41 ns   less the loop   6.62
+i8 load, atomics, small words                   4.52 ns   less the loop   3.74
+i8 load, atomics, high-bit words               11.39 ns   less the loop  10.60
+i8 load, NIF, answers oob, tested               7.25 ns   less the loop   6.47
+i32 store, atomics, small words                 8.40 ns   less the loop   7.61
+i32 store, atomics, high-bit words             31.89 ns   less the loop  31.10
+i32 store, NIF, raises, unsigned only           7.61 ns   less the loop   6.83
+i32 store, NIF, answers oob, either sign        7.67 ns   less the loop   6.89
+i32 store, NIF, size read relaxed               7.76 ns   less the loop   6.98
+i8 store, atomics, small words                  8.71 ns   less the loop   7.92
+i8 store, atomics, high-bit words              47.00 ns   less the loop  46.22
+i8 store, NIF, answers oob, either sign         7.75 ns   less the loop   6.97
+load end { 1.93 1.50 1.44 }
+nifmem: 10000000 calls an arm, best of 5 rounds, OTP 29, aarch64-apple-darwin27.2.0
+load start { 1.93 1.50 1.44 }
+the loop alone                                  0.61 ns
+NIF call that does nothing                      4.98 ns   less the loop   4.38
+atomics:get                                     4.27 ns   less the loop   3.66
+atomics:put                                     4.51 ns   less the loop   3.90
+i32 load, atomics, small words                  4.39 ns   less the loop   3.78
+i32 load, atomics, high-bit words              11.57 ns   less the loop  10.96
+i32 load, NIF, raises out of bounds             7.39 ns   less the loop   6.79
+i32 load, NIF, answers oob, tested              7.44 ns   less the loop   6.83
+i32 load, NIF, size read relaxed                7.41 ns   less the loop   6.81
+i8 load, atomics, small words                   4.51 ns   less the loop   3.90
+i8 load, atomics, high-bit words               11.61 ns   less the loop  11.00
+i8 load, NIF, answers oob, tested               7.33 ns   less the loop   6.72
+i32 store, atomics, small words                 8.37 ns   less the loop   7.76
+i32 store, atomics, high-bit words             31.92 ns   less the loop  31.31
+i32 store, NIF, raises, unsigned only           7.71 ns   less the loop   7.11
+i32 store, NIF, answers oob, either sign        7.64 ns   less the loop   7.03
+i32 store, NIF, size read relaxed               7.87 ns   less the loop   7.26
+i8 store, atomics, small words                  8.68 ns   less the loop   8.07
+i8 store, atomics, high-bit words              47.20 ns   less the loop  46.60
+i8 store, NIF, answers oob, either sign         8.03 ns   less the loop   7.42
+load end { 1.87 1.50 1.44 }
+nifmem: 10000000 calls an arm, best of 5 rounds, OTP 29, aarch64-apple-darwin27.2.0
+load start { 1.87 1.50 1.44 }
+the loop alone                                  0.68 ns
+NIF call that does nothing                      5.12 ns   less the loop   4.44
+atomics:get                                     4.22 ns   less the loop   3.54
+atomics:put                                     4.64 ns   less the loop   3.96
+i32 load, atomics, small words                  4.41 ns   less the loop   3.72
+i32 load, atomics, high-bit words              11.59 ns   less the loop  10.90
+i32 load, NIF, raises out of bounds             7.56 ns   less the loop   6.88
+i32 load, NIF, answers oob, tested              7.82 ns   less the loop   7.13
+i32 load, NIF, size read relaxed                7.69 ns   less the loop   7.01
+i8 load, atomics, small words                   4.61 ns   less the loop   3.93
+i8 load, atomics, high-bit words               11.48 ns   less the loop  10.80
+i8 load, NIF, answers oob, tested               7.34 ns   less the loop   6.66
+i32 store, atomics, small words                 8.36 ns   less the loop   7.67
+i32 store, atomics, high-bit words             32.38 ns   less the loop  31.70
+i32 store, NIF, raises, unsigned only           7.61 ns   less the loop   6.92
+i32 store, NIF, answers oob, either sign        8.00 ns   less the loop   7.32
+i32 store, NIF, size read relaxed               7.70 ns   less the loop   7.01
+i8 store, atomics, small words                  8.86 ns   less the loop   8.18
+i8 store, atomics, high-bit words              47.06 ns   less the loop  46.38
+i8 store, NIF, answers oob, either sign         7.80 ns   less the loop   7.12
+load end { 1.74 1.48 1.44 }
+
+# U, M: the kernel's lookup, native against words64, one stage
+wasm-units: priv/unkernel.wasm: functions compiled 329, left out 0; 14680590 bytes, slot 2
+priv/unkernel.wasm.native.unit: #{compiled => 329,left_out => 0}, 6639002 bytes
+== change 1.20 1.23 1.64
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.ukrFbj/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_1 ready_ms=3432 load_start=1.34 1.26 1.65
+memory=native
+lookup 1 23.340 s python3-3.14.10-r2
+lookup 2 20.303 s python3-3.14.10-r2
+lookup 3 20.396 s python3-3.14.10-r2
+load_end=1.33 1.27 1.62
+           593788928  maximum resident set size
+== base 1.33 1.27 1.62
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.ukrFbj/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_2 ready_ms=4314 load_start=1.38 1.28 1.63
+memory=words64
+lookup 1 26.954 s python3-3.14.10-r2
+lookup 2 22.464 s python3-3.14.10-r2
+lookup 3 22.511 s python3-3.14.10-r2
+load_end=1.22 1.25 1.58
+          1170571264  maximum resident set size
+== base 1.22 1.25 1.58
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.ukrFbj/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_2 ready_ms=4715 load_start=1.20 1.24 1.58
+memory=words64
+lookup 1 27.377 s python3-3.14.10-r2
+lookup 2 22.748 s python3-3.14.10-r2
+lookup 3 22.733 s python3-3.14.10-r2
+load_end=1.28 1.25 1.55
+          1146322944  maximum resident set size
+== change 1.28 1.25 1.55
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.ukrFbj/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_1 ready_ms=3512 load_start=1.34 1.26 1.55
+memory=native
+lookup 1 23.532 s python3-3.14.10-r2
+lookup 2 20.556 s python3-3.14.10-r2
+lookup 3 20.522 s python3-3.14.10-r2
+load_end=1.33 1.28 1.54
+           599015424  maximum resident set size
+== change 1.33 1.28 1.54
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.ukrFbj/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_1 ready_ms=3514 load_start=1.30 1.28 1.54
+memory=native
+lookup 1 23.568 s python3-3.14.10-r2
+lookup 2 20.576 s python3-3.14.10-r2
+lookup 3 20.595 s python3-3.14.10-r2
+load_end=1.46 1.35 1.54
+           595443712  maximum resident set size
+== base 1.46 1.35 1.54
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.ukrFbj/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_2 ready_ms=4305 load_start=1.74 1.41 1.56
+memory=words64
+lookup 1 27.283 s python3-3.14.10-r2
+lookup 2 22.821 s python3-3.14.10-r2
+lookup 3 22.848 s python3-3.14.10-r2
+load_end=1.34 1.35 1.53
+          1161887744  maximum resident set size
+
+# H: native sample of a later lookup, words64
+active_self_samples=14940
+  7899  52.9% generated BEAM code
+  4600  30.8% big-integer helpers
+            851 erts_cmp_compound
+            517 term_to_Uint
+            408 erts_mixed_minus
+            407 erts_shift
+            371 big_norm
+            370 erts_bxor
+            266 erts_band
+            192 I_sub
+            191 I_lshift
+            158 big_comp
+  1459   9.8% atomics get and put
+           1136 atomics_get_2
+            323 atomics_put_3
+# H: the same, native
+active_self_samples=15077
+  6007  39.8% generated BEAM code
+  4864  32.3% other runtime
+           1005 beam_jit_call_nif(process*, void const*, unsigned long*, unsigned long (*)(enif_environment_t*, int, unsigned long*), erl_module_nif*)
+            788 erts_pre_nif
+            500 full_flush_env
+            441 enif_get_resource
+            361 enif_make_long
+            341 erts_post_nif
+            336 ld64s
+            248 DYLD-STUB$$enif_get_resource
+            214 st64
+            184 DYLD-STUB$$enif_make_long
+  3656  24.2% big-integer helpers
+            435 erts_cmp_compound
+            418 term_to_Uint
+
+# The 32-bit slots that were measured beside it (mem/words32, not proposed): the kernel's lookup, words32 against words64
+wasm: WASM_NIF=off; pure Erlang fallback in use
+wasm-units: priv/unkernel.wasm: functions compiled 329, left out 0; 14680590 bytes, slot 2
+priv/unkernel.wasm.words32.unit: #{compiled => 329,left_out => 0}, 13325254 bytes
+== change 1.31 1.34 1.45
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.dni8Pd/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_12 ready_ms=4858 load_start=1.29 1.33 1.45
+memory=words32
+lookup 1 31.361 s python3-3.14.10-r2
+lookup 2 26.560 s python3-3.14.10-r2
+lookup 3 26.854 s python3-3.14.10-r2
+load_end=1.54 1.38 1.45
+          1707868160  maximum resident set size
+== base 1.54 1.38 1.45
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.dni8Pd/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_2 ready_ms=4407 load_start=1.50 1.38 1.45
+memory=words64
+lookup 1 28.227 s python3-3.14.10-r2
+lookup 2 23.400 s python3-3.14.10-r2
+lookup 3 23.451 s python3-3.14.10-r2
+load_end=1.29 1.32 1.42
+          1174994944  maximum resident set size
+== base 1.29 1.32 1.42
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.dni8Pd/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_2 ready_ms=4400 load_start=1.35 1.33 1.42
+memory=words64
+lookup 1 27.936 s python3-3.14.10-r2
+lookup 2 23.298 s python3-3.14.10-r2
+lookup 3 23.266 s python3-3.14.10-r2
+load_end=1.23 1.31 1.40
+          1160396800  maximum resident set size
+== change 1.23 1.31 1.40
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.dni8Pd/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_12 ready_ms=4879 load_start=1.21 1.31 1.40
+memory=words32
+lookup 1 31.390 s python3-3.14.10-r2
+lookup 2 26.577 s python3-3.14.10-r2
+lookup 3 26.554 s python3-3.14.10-r2
+load_end=1.17 1.27 1.38
+          1693843456  maximum resident set size
+== change 1.17 1.27 1.38
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.dni8Pd/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_12 ready_ms=4507 load_start=1.15 1.27 1.38
+memory=words32
+lookup 1 31.117 s python3-3.14.10-r2
+lookup 2 26.274 s python3-3.14.10-r2
+lookup 3 26.204 s python3-3.14.10-r2
+load_end=1.07 1.21 1.34
+          1674657792  maximum resident set size
+== base 1.07 1.21 1.34
+otp=29 erlang_wasm=0.19.0 abi=29 wasm_jit=/private/tmp/uk-step0.9rrekR/repo-mk/_build/beam-linux/worker.dni8Pd/_build/default/checkouts/wasm/ebin/wasm_jit.beam
+unit=wasm_code_2 ready_ms=4734 load_start=1.06 1.21 1.34
+memory=words64
+lookup 1 27.711 s python3-3.14.10-r2
+lookup 2 23.078 s python3-3.14.10-r2
+lookup 3 23.131 s python3-3.14.10-r2
+load_end=1.09 1.19 1.32
+          1154400256  maximum resident set size
+active_self_samples=14947
+  8479  56.7% generated BEAM code
+  3650  24.4% big-integer helpers
+            808 term_to_Uint
+            472 erts_shift
+            323 erts_cmp_compound
+            289 erts_bxor
+            275 big_norm
+            248 erts_band
+            233 erts_mixed_minus
+            226 I_lshift
+             99 big_bxor
+             98 I_sub
+  1972  13.2% atomics get and put

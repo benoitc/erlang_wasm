@@ -196,7 +196,7 @@ cannot yield a writable descriptor whatever flags the module passes.
 **The time-of-check to time-of-use window.** Resolving a path and then opening
 it leaves a gap in which a component can be swapped for a symlink. Erlang's
 `file` module exposes neither `openat` nor `O_NOFOLLOW`, so closing it needed
-the project's one NIF: a small capability-safe file API that walks each
+a NIF: a small capability-safe file API that walks each
 path component `openat(..., O_NOFOLLOW)` relative to the previous directory
 descriptor, so no name is resolved twice and no symlink is followed.
 

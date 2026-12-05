@@ -34,6 +34,7 @@ groups() ->
        unaligned_accesses_match_a_binary,
        random_operations_match_a_binary_model,
        the_top_bit_is_a_sign_only_for_a_signed_load,
+       two_loads_in_one_call_answer_what_two_calls_answer,
        a_store_keeps_the_low_bits_of_its_value,
        a_value_outside_64_bits_is_the_callers_mistake,
        what_is_not_a_memory_is_out_of_bounds,
@@ -343,6 +344,34 @@ the_top_bit_is_a_sign_only_for_a_signed_load(_Config) ->
                  A <- [64, 65]]
      end || {N, Ld, LdS, _} <- widths()],
     ok.
+
+%% `ld64s_2' answers the two values `ld64s' answers, in the order asked, at
+%% aligned and unaligned addresses, the same address twice and the last eight
+%% bytes included. It answers `oob' for both when either address is out of
+%% bounds, wraps, or is not an address, and when the memory is not a memory or
+%% holds fewer than eight bytes.
+two_loads_in_one_call_answer_what_two_calls_answer(_Config) ->
+    M = mem(1, 1),
+    Size = 65536,
+    ok = wasm_mem_nif:write(M, 0, crypto:strong_rand_bytes(256)),
+    ok = wasm_mem_nif:write(M, Size - 16, crypto:strong_rand_bytes(16)),
+    ok = wasm_mem_nif:st64(M, 40, -1),
+    ok = wasm_mem_nif:st64(M, 48, 1 bsl 63),
+    In = [0, 8, 13, 40, 48, 51, 248, Size - 16, Size - 9, Size - 8],
+    [?assertEqual({A1, A2, [wasm_mem_nif:ld64s(M, A1) | wasm_mem_nif:ld64s(M, A2)]},
+                  {A1, A2, wasm_mem_nif:ld64s_2(M, A1, A2)})
+     || A1 <- In, A2 <- In],
+    Out = [Size - 7, Size - 1, Size, Size + 1, 1 bsl 32, ?MAX64 - 7, ?MAX64,
+           1 bsl 64, -1, -8, a, 1.0],
+    [begin
+         ?assertEqual({A, oob}, {A, wasm_mem_nif:ld64s_2(M, A, 0)}),
+         ?assertEqual({A, oob}, {A, wasm_mem_nif:ld64s_2(M, 0, A)}),
+         ?assertEqual({A, oob}, {A, wasm_mem_nif:ld64s_2(M, A, A)})
+     end || A <- Out],
+    [?assertEqual(oob, wasm_mem_nif:ld64s_2(Not, 0, 8))
+     || Not <- [make_ref(), self(), 0, [], <<>>]],
+    Empty = mem(0, 1),
+    ?assertEqual(oob, wasm_mem_nif:ld64s_2(Empty, 0, 0)).
 
 %% A store takes its value in either sign and keeps the low bits: a negative
 %% one is its two's complement, and one wider than the width loses the rest.

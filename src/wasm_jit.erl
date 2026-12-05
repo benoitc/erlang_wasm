@@ -210,7 +210,12 @@ moved, because even with all three a refusal still interprets.
 %% the memory library and whose functions carry no translation cache. Code for
 %% any other memory is what 28 made; the number moved with the new kind of
 %% unit, which a 28 runtime would enter as if it were the other.
--define(ABI, 29).
+%%
+%% 30: a unit for a `native' memory makes two `i64.load's that follow each
+%% other with one call, `wasm_mem_nif:ld64s_2/3'. A 29 unit would still be
+%% right; it is rebuilt for the faster code. Code for any other memory is what
+%% 29 made.
+-define(ABI, 30).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 

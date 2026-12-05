@@ -40,7 +40,7 @@ which nothing is reachable, then `finish_release/1` when `retire/1` answered
 -export([available/0, new/2, size/1, reserved/1,
          grow_stage/2, grow_publish/2, grow_unstage/2,
          retire/1, finish_release/1,
-         ld8/2, ld16/2, ld32/2, ld64/2, ld8s/2, ld16s/2, ld32s/2, ld64s/2,
+         ld8/2, ld16/2, ld32/2, ld64/2, ld8s/2, ld16s/2, ld32s/2, ld64s/2, ld64s_2/3,
          st8/3, st16/3, st32/3, st64/3,
          aload/3, astore/4, cmpxchg/5, rmw/5,
          fill/4, copy/5, read/3, write/3]).
@@ -48,7 +48,7 @@ which nothing is reachable, then `finish_release/1` when `retire/1` answered
 -nifs([new/2, size/1, reserved/1,
        grow_stage/2, grow_publish/2, grow_unstage/2,
        retire/1, finish_release/1,
-       ld8/2, ld16/2, ld32/2, ld64/2, ld8s/2, ld16s/2, ld32s/2, ld64s/2,
+       ld8/2, ld16/2, ld32/2, ld64/2, ld8s/2, ld16s/2, ld32s/2, ld64s/2, ld64s_2/3,
        st8/3, st16/3, st32/3, st64/3,
        aload/3, astore/4, cmpxchg/5, rmw/5,
        fill/4, copy/5, read/3, write/3]).
@@ -150,6 +150,16 @@ ld16s(_M, _A) -> ?NOT_LOADED.
 ld32s(_M, _A) -> ?NOT_LOADED.
 -spec ld64s(mem(), addr()) -> integer() | oob.
 ld64s(_M, _A) -> ?NOT_LOADED.
+
+-doc """
+Two signed i64 loads in one call, as one cons cell.
+
+For generated code that makes two loads with nothing between them that fixes
+their order. `oob` when either address is out of bounds: make the two loads
+one by one then, and the one that is out of bounds answers `oob` itself.
+""".
+-spec ld64s_2(mem(), addr(), addr()) -> nonempty_improper_list(integer(), integer()) | oob.
+ld64s_2(_M, _A1, _A2) -> ?NOT_LOADED.
 
 -spec st8(mem(), addr(), integer()) -> ok | oob.
 st8(_M, _A, _V) -> ?NOT_LOADED.

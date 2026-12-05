@@ -13554,3 +13554,33 @@ kept on that, as its own change, with the claim it was built on reported as
 missed. Getting the rest needs a way to put a large continuation in place
 without the compiler paying for the size of the function it lands in. Raw
 files: `raw/single-site/` (`gates.md`, `results.txt`, `sweeps/`).
+
+## A guest thread's process
+
+A component guest built with cooperative threads runs each thread in a
+process of its own, and that process starts with a copy of the guest's core
+instances. A copy between processes keeps no sharing. Some functions in the
+cores' tables held a whole instance, so each of them copied it again: on
+beam.wasm, 70,316 words of instances flattened to 234 million, and each of
+its seven threads started with a 137,319,567-word heap. The functions now
+name the instance by id, and a thread also takes the heap floor and ceiling
+of the process that runs the guest.
+
+One beam.wasm boot to its first `-eval` per fresh emulator, on the M5 Pro
+Mac mini with OTP 29.1.3, five-minute load 1.2 to 2.6, three rounds with the
+order rotated:
+
+| build | floor of the caller, words | boot, s | thread heap at start, words | node peak |
+| --- | ---: | --- | ---: | ---: |
+| main (`66f00b8`) | none | 53.5, 53.5, 50.5 | 137,319,567 | 11.7 to 15.7 GB |
+| instances named by id | none | 54.4, 54.0, 53.5 | 196,650 | 189 MB |
+| and the caller's floor | 4,000,000 | 19.5, 19.6, 19.6 | 4,298,223 | 515 to 517 MB |
+
+Without a floor the boot takes about as long as on main: paired ratios
+1.017, 1.008 and 1.059, median 1.017, against a gate of 1.03. The same
+comparison on 0.19.0's code (`c02915c`) failed that gate at 1.039: the copy
+had given each thread a heap large enough that it seldom collected, and with
+the realloc closures fixed alone, threads started at 12.8 million words and
+the boot sat between the two. A floor is what makes it fast: give a threaded
+guest's caller one, see `docs/tuning.md`.
+[Protocol, raw data and commands](raw/guest-threads/README.md).

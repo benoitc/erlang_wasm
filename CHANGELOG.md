@@ -9,6 +9,16 @@
   command whose run never returns, such as a language runtime that boots
   and then waits, runs compiled from its first instruction.
   `run_serve/3` takes the same options.
+- A component guest's threads each started with a copy of the guest's
+  modules that had lost all its internal sharing: for beam.wasm, about a
+  gigabyte per thread and 12 to 16 GB for one boot. Threads now start with
+  about 1.5 MB, and that boot holds about 190 MB.
+- A component guest's threads, and the stackful tasks of a component
+  called by another, ran with no heap ceiling, even inside a worker that
+  set `max_heap_words`, and could not be given a heap floor. They now take
+  the heap floor and ceiling of the process running the guest call. Give
+  that process a floor for a threaded guest: beam.wasm boots in 20 s with
+  one instead of about 53 s.
 
 ## 0.20.0
 

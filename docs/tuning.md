@@ -189,6 +189,27 @@ and you cannot give them a floor yet: the process of a
 one, `runner_min_heap_words`. Whether these three collect as the caller
 above did has not been measured.
 
+A guest's own threads, and the stackful tasks of a component called by
+another, also run in processes the runtime starts. Each takes the heap
+floor and the heap ceiling of the process running the guest call: a floor
+you give that process applies to every thread, and the `max_heap_words` of a
+worker bounds its threads too. A guest that runs N threads at once holds
+about N times the floor.
+
+For a threaded guest, give the process that runs it a floor. beam.wasm,
+OTP's emulator built with cooperative threads, booted in 51 to 54 s with
+no floor and in 20 s with a floor of 4,000,000 words, holding about 520 MB
+in all. The measurements are in `test/audit/PERF.md`, section "A guest
+thread's process":
+
+```erlang
+Self = self(),
+spawn_opt(fun() ->
+                  Self ! {run, wasi_preview3:run_command(Component, <<>>, #{})}
+          end,
+          [{min_heap_size, 4_000_000}]).
+```
+
 ## Leave the emulator's heap flags alone
 
 | setting | default | what it is |

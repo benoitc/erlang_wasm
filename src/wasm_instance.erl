@@ -346,7 +346,9 @@ build(#module{} = M, Imports, Opts, Heap, Build, Store) ->
         heap = Heap,
         %% Without `memory_opts': it can carry a whole chunk tuple, and the
         %% limits map is copied wherever the instance goes.
-        limits = maps:merge(?DEFAULT_LIMITS, maps:remove(memory_opts, Opts)),
+        limits = with_memory_kind(
+                   maps:merge(?DEFAULT_LIMITS, maps:remove(memory_opts, Opts)),
+                   M, Imports, maps:get(memory_opts, Opts, #{})),
         ctx = Ctx,
         store = Store,
         identity = M#module.identity,
@@ -1887,6 +1889,28 @@ is_float_special(_) -> false.
 %% `MemOpts' is what a caller asks of each memory the module defines, by memory
 %% index. Empty for everything else, which gets the memory the module
 %% declares.
+%% The kind of memory 0, which names the compiled unit the instance may run
+%% (`wasm_jit:key/1'), in the limits before anything keeps the record: a
+%% function reference carries it as it is here. Read off the memory handed in
+%% when memory 0 is imported, and off its options when the module defines it.
+%% `words64' is not written, so nothing changes for an instance on one. A
+%% missing or wrong import is `build_mems/5''s to report.
+with_memory_kind(Limits, #module{imports = Imports}, Provided, MemOpts) ->
+    Kind = case [I || #import{desc = {mem, _}} = I <- Imports] of
+               [#import{module = Mod, name = Name} | _] ->
+                   Mem = maps:get({Mod, Name}, Provided, undefined),
+                   case wasm_memory:is_mem(Mem) of
+                       true -> wasm_memory:kind(Mem);
+                       false -> words64
+                   end;
+               [] ->
+                   maps:get(kind, maps:get(0, MemOpts, #{}), words64)
+           end,
+    case Kind of
+        words64 -> Limits;
+        _ -> Limits#{memory_kind => Kind}
+    end.
+
 build_mems(#module{imports = Imports, mems = Mems}, Provided,
            #ctx{shared_mems = Shared}, Holder, MemOpts) ->
     Imported = [hold(import_memory(I, Provided), Holder)

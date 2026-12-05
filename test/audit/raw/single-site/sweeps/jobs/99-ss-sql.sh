@@ -2,7 +2,7 @@
 # cache: one sweep to fill the caches, then twelve sweeps of six rounds.
 . $HOME/sqlp/scripts/lib.sh
 cd $S
-CHANGE=${CHANGE:-ss0}
+CHANGE=${CHANGE:-ssw}
 rsync -a --exclude _build --exclude _checkouts ws-main2/ ws-$CHANGE/
 mkdir -p ws-$CHANGE/_checkouts && ln -sfn $S/ew-$CHANGE ws-$CHANGE/_checkouts/wasm
 (cd ws-$CHANGE && rebar3 as test compile > $S/out/build-ws-$CHANGE.log 2>&1)

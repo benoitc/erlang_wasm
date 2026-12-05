@@ -17,8 +17,8 @@
 %%       held for the decoder while the runtime had a hole next door.</li>
 %%   <li><b>Memory equivalence.</b> Random sequences of load, store, fill, copy
 %%       and grow against the `atomics' backend must agree byte for byte with a
-%%       plain binary model. This is the property that will validate the
-%%       optional native backend for free when it arrives.</li>
+%%       plain binary model. The same sequences run on a memory of the
+%%       optional `native' kind, where the library is built.</li>
 %% </ul>
 -module(wasm_prop_SUITE).
 
@@ -33,8 +33,9 @@
 
 all() ->
     [decode_is_total, decode_creates_no_atoms, wasi_creates_no_atoms,
-     mutation_is_total, memory_matches_model, paged_memory_matches_model,
-     bulk_ops_match_model,
+     mutation_is_total, memory_matches_model, native_memory_matches_model,
+     paged_memory_matches_model,
+     bulk_ops_match_model, native_bulk_ops_match_model,
      leb128_roundtrip, decoded_mutants_encode_to_themselves].
 
 %%% --------------------------------------------------------------- totality ---
@@ -187,14 +188,30 @@ wasi_strings_module() -> ~"""
 %% too slow to be a real implementation (1.2 us per store, measured) but it is
 %% obviously correct, which is exactly what a model needs to be.
 memory_matches_model(_Config) ->
+    memory_matches_model_of(#{}).
+
+%% The same on a memory whose bytes the memory library holds.
+native_memory_matches_model(_Config) ->
+    with_native(fun() -> memory_matches_model_of(#{kind => native}) end).
+
+memory_matches_model_of(Opts) ->
     run(?FORALL(Ops, list(mem_op()),
                 begin
-                    {ok, Mem} = wasm_memory:new(2, 4),
+                    {ok, Mem} = wasm_memory:new(2, 4, Opts),
                     Model = binary:copy(<<0>>, 2 * 65536),
                     {FinalMem, FinalModel} =
                         lists:foldl(fun apply_mem_op/2, {Mem, Model}, Ops),
-                    wasm_memory:to_binary(FinalMem) =:= FinalModel
+                    Same = wasm_memory:to_binary(FinalMem) =:= FinalModel,
+                    ok = wasm_memory:free(FinalMem),
+                    Same
                 end), 200).
+
+%% A `native' case skips where the library is not built.
+with_native(Case) ->
+    case wasm_mem_nif:available() of
+        true -> Case();
+        false -> {skip, "the memory NIF is not built"}
+    end.
 
 mem_op() ->
     oneof([{store, addr(), width(), integer(0, 16#FFFFFFFFFFFFFFFF)},
@@ -353,11 +370,25 @@ in_bounds(_A, _Len, _Model, Do, State) ->
 %% words around its range are read back one at a time with `load/3', not with
 %% `load_bytes/3', which is under test too, and at the end the whole memory.
 bulk_ops_match_model(_Config) ->
+    bulk_ops_match_model_of(bulk_kind(), #{}).
+
+%% And on a `native' memory, with the other memory of a copy of either kind,
+%% and on a default one copied into from a `native' one: the three ways a
+%% region meets a bulk operation.
+native_bulk_ops_match_model(_Config) ->
+    with_native(
+      fun() ->
+              bulk_ops_match_model_of(native, #{}),
+              bulk_ops_match_model_of(native, #{kind => native}),
+              bulk_ops_match_model_of(plain, #{kind => native})
+      end).
+
+bulk_ops_match_model_of(Kinds, SrcOpts) ->
     Other = binary:part(noise(), 3 * 65536, 65536),
-    run(?FORALL({Kind, Ops}, {bulk_kind(), list(bulk_op())},
+    run(?FORALL({Kind, Ops}, {Kinds, list(bulk_op())},
                 begin
                     {M, Model0} = bulk_memory(Kind),
-                    {ok, Src} = wasm_memory:create(#limits{min = 1}, #{}),
+                    {ok, Src} = wasm_memory:create(#limits{min = 1}, SrcOpts),
                     ok = wasm_memory:store_bytes(Src, 0, Other),
                     {Final, Model} =
                         lists:foldl(fun(Op, St) -> bulk_step(Op, St, Src, Other)
@@ -385,11 +416,12 @@ bulk_memory(image) ->
     {M, <<Img/binary, Tail/binary>>};
 bulk_memory(Kind) ->
     Limits = case Kind of
-                 plain -> #limits{min = 1, max = 6};
                  shared -> #limits{min = 1, max = 6, shared = true};
-                 i64 -> #limits{min = 1, max = 6, index_type = i64}
+                 i64 -> #limits{min = 1, max = 6, index_type = i64};
+                 _ -> #limits{min = 1, max = 6}
              end,
-    {ok, M0} = wasm_memory:create(Limits, #{}),
+    Opts = case Kind of native -> #{kind => native}; _ -> #{} end,
+    {ok, M0} = wasm_memory:create(Limits, Opts),
     {ok, 1, M} = wasm_memory:grow(M0, 3),
     Bin = binary:part(noise(), 0, 4 * 65536),
     ok = put_words(M, 0, Bin),

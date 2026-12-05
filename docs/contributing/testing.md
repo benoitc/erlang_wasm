@@ -119,6 +119,8 @@ need something a fresh clone does not have:
 | `wasi_nul_path_SUITE` | the file NIF built, for the `fs_native` group | that group skips |
 | `wasi_nif_SUITE` | the file NIF built | the cases about the native backend skip |
 | `wasm_native_memory_SUITE` | the memory NIF built | the `native` group skips |
+| `wasm_native_kind_SUITE` | the memory NIF built | the `native` group skips; the `refused` group runs |
+| `wasm_prop_SUITE`, `wasm_paged_memory_SUITE` | the memory NIF built, for the cases on a `native` memory | `native_memory_matches_model`, `native_bulk_ops_match_model` and `every_native_alignment_agrees_with_a_binary` skip |
 | `wasi_durability_SUITE` | the file NIF built, for the native run of the six cases that run on each backend | those cases pass on the fallback alone and do not skip; each one's comment in the log says "fallback only" |
 | `wasm_docs_SUITE` | each block's checker tool and fixture | that block skips; fails under `WASM_DOCS_STRICT=1` |
 

@@ -2,10 +2,11 @@
 -moduledoc """
 Optional native linear memory: the bytes of one memory in a reserved mapping.
 
-Nothing in the runtime calls this yet. It is the library on its own, with
-`wasm_native_memory_SUITE` as its only caller, and `wasm_memory` still keeps a
-memory in `atomics` arrays. Changing the C means running it under a
-sanitizer; `docs/contributing/nif.md` says how.
+You do not call this. `wasm_memory` keeps a memory of the `native` kind in
+it, and `wasm_keeper` publishes that memory's growth and retires it; every
+other memory is `atomics` arrays. `wasm_native_memory_SUITE` asks the library
+directly. Changing the C means running it under a sanitizer;
+`docs/contributing/nif.md` says how.
 
 No WebAssembly runs in C. A memory reserves its whole address range when it is
 made and maps pages inside it as it grows, so its base never moves, and every

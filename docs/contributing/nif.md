@@ -9,7 +9,7 @@ sanitizer can and cannot find. The checks every change passes are in
 | library | what it is | its suite |
 | --- | --- | --- |
 | `wasi_file_nif` | file access that closes the time-of-check-to-time-of-use window in WASI path resolution described in [WASI preview 1](../wasi.md#check-which-backend-you-have) | `wasi_nif_SUITE`, and `wasi_SUITE` on the native backend |
-| `wasm_mem_nif` | the bytes of a linear memory in one reserved mapping, bounds-checked in C. Nothing in the runtime calls it yet | `wasm_native_memory_SUITE` |
+| `wasm_mem_nif` | the bytes of a linear memory in one reserved mapping, bounds-checked in C. `wasm_memory` keeps a memory of the `native` kind in it, and `wasm_keeper` publishes its growth and retires it | `wasm_native_memory_SUITE`, and `wasm_native_kind_SUITE` through the runtime |
 
 Each is built on its own, and the runtime works without either.
 

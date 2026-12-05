@@ -564,7 +564,7 @@ makes the same held ask from `wasm:instantiate/3`, through
 `wasm_memory:kind/1` says how a memory holds its bytes, and `wasm_core`
 generates the access to memory 0 for one kind. `wasm_instance` reads the kind
 off memory 0 when it builds an instance and keeps it in the limits, as
-`memory_kind`, unless it is `words64`. `wasm_jit:key/1` folds it into the
+`memory_kind`, unless it is `words64`. `wasm_jit`'s `key/1`, which is private, folds it into the
 identity, `{{sha256, Hash}, Kind}`, so every lookup, lease, adoption and
 compile is of the unit for that kind. A unit file carries it
 (`wasm_unit_file`), and `wasm:precompile/2` takes it as `memory`.

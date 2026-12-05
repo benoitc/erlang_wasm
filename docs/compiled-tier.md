@@ -649,7 +649,7 @@ quality, the set of functions compiled, the slot it was built for, and the
 kind of memory it was built for.
 
 Generated code reads memory 0 directly, so it is built for one way of holding
-the bytes (`wasm_memory:kind/0`). The kind is part of what names a unit, in
+the bytes (`t:wasm_memory:kind/0`). The kind is part of what names a unit, in
 the cache, in a unit file and among the units loaded on the node: an instance
 only runs a unit built for the kind of its own memory 0, and the units of one
 module for two kinds live side by side.

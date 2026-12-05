@@ -191,8 +191,11 @@ a_unit_is_for_one_kind_of_memory(Config) ->
     ?assertMatch({error, #{kind := bad_memory}},
                  wasm:precompile(H, #{memory => floppy})),
     %% A memory says its kind, and one of another kind cannot be made yet.
-    {ok, Mem} = wasm_memory:new(1, 1, #{}),
+    {ok, Mem} = wasm_memory:new(1, 2, #{}),
     ?assertEqual(words64, wasm_memory:kind(Mem)),
+    %% Standalone, so another holder sees it grow, as with `new/2'.
+    {ok, 1, _} = wasm_memory:grow(Mem, 1),
+    ?assertEqual(2, wasm_memory:size_pages(Mem)),
     ok = wasm_memory:free(Mem),
     ?assertEqual({error, {memory_kind, words32, unavailable}},
                  wasm_memory:new(1, 1, #{kind => words32})),

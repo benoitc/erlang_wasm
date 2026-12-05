@@ -228,7 +228,7 @@ As `new/2`, with options. `kind` says how the bytes are held (`kind/0`).
           {ok, mem()} | {error, term()}.
 new(Pages, Max, Opts) when is_map(Opts) ->
     create(#limits{min = Pages, max = Max},
-           maps:with([kind], Opts#{observable => true})).
+           (maps:with([kind], Opts))#{observable => true}).
 
 -doc """
 A memory whose size is visible to other instances.

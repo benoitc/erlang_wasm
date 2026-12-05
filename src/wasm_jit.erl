@@ -1711,7 +1711,7 @@ of a unit file (`wasm_unit_file`), without an instance.
 
 `M` is a module from the cache, with a content hash. `Opts` takes `functions`,
 `all` or a list of function indexes, `quality`, `full` or `baseline`, and
-`memory`, the kind of memory 0 the unit is for (`wasm_memory:kind/0`,
+`memory`, the kind of memory 0 the unit is for (`t:wasm_memory:kind/0`,
 `words64` unless given). A function the generator refuses is left out; `Info`
 counts both. It claims no slot and loads nothing. `wasm:precompile/2` is the documented way in and picks
 the slot; the build script calls this to choose another.

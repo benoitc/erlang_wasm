@@ -2503,17 +2503,19 @@ emit2_canon(Op, Rest, G0, Exit) ->
     %% it can finish. Allocated here because this is where the counter lives.
     {W, G4} = var(G3),
     Expr = case fits_immediate(Op, A, B, G0) of
-               true -> wrap(64, unbounded(Op, A, B));
+               true -> unbounded(Op, A, B);
                false -> binop(Op, A, B, W)
            end,
     cerl:c_let([V], Expr, seq(Rest, push(V, G4), Exit)).
 
-%% A product or a left shift the BEAM compiler can bound by itself, because
-%% each operand is a constant or was widened from an i32. Its type pass then
-%% proves the result fits an immediate and the mask in `wrap(64, _)' costs
-%% nothing, where `wrap_small/2''s test would stay in the code: 0.45 against
-%% 0.67 nanoseconds an `i64.mul' in `perinstr'. Both forms are right for every
-%% input, so a bound that is too wide only picks the slower one.
+%% A product or a left shift whose result is known here to fit an immediate,
+%% because each operand is a constant or was widened from an i32. It is in
+%% range as it is, and is neither wrapped nor tested: `wrap(64, _)' on it was
+%% a mask and a fold with bignum literals, which the compiler removed only
+%% where its own type pass could see the operands' range, and `wrap_small/2''s
+%% test would stay in the code. A bound that is too wide only picks the
+%% slower form; one that is too narrow would be wrong, so `bound_of/2' answers
+%% a magnitude and nothing it cannot prove.
 fits_immediate(i64_mul, A, B, G) ->
     case {bound_of(A, G), bound_of(B, G)} of
         {{ok, X}, {ok, Y}} -> X * Y =< ?SMALL;
@@ -2771,13 +2773,27 @@ inline(i32_shr_u) -> fun(A, B) -> wrap(32, bif('bsr', [uns(32, A), shamt(32, B)]
 %% Shifted right by a constant from 1 to 63, an unsigned 64-bit value is below
 %% 2^63 and so already in the signed range: nothing to wrap. A guest JIT shifts
 %% by constants at nearly every step.
+%%
+%% By a constant of 5 or more the signed value is shifted as it is and the
+%% bits the sign filled in are masked off. The mask has at most 59 bits, an
+%% immediate, where masking first takes 2^64-1 and makes a bignum of every
+%% negative value and bignum work of every other. No test of the sign: a case
+%% on it was measured and lost to the mask (`test/audit/ATTEMPTS.md',
+%% "Avoiding `uns(64, _)` in `i64.shr_u`"), so a count below 5, or one not
+%% known here, keeps the mask.
 inline(i64_shr_u) ->
     fun(A, B) ->
             Shifted = bif('bsr', [uns(64, A), shamt(64, B)]),
-            case cerl:is_literal(B) andalso is_integer(cerl:concrete(B))
-                 andalso cerl:concrete(B) band 63 >= 1 of
-                true -> Shifted;
-                false -> wrap(64, Shifted)
+            case cerl:is_literal(B) andalso is_integer(cerl:concrete(B)) of
+                true ->
+                    case cerl:concrete(B) band 63 of
+                        0 -> wrap(64, Shifted);
+                        S when S < 5 -> Shifted;
+                        S -> bif('band', [bif('bsr', [A, cerl:abstract(S)]),
+                                          cerl:abstract((1 bsl (64 - S)) - 1)])
+                    end;
+                false ->
+                    wrap(64, Shifted)
             end
     end;
 inline(Op) -> relop(Op).
@@ -2789,8 +2805,34 @@ relop(Op) ->
     case cmp(Op) of
         false -> false;
         {Erl, signed} -> fun(A, B) -> test(Erl, A, B) end;
-        {Erl, W} -> fun(A, B) -> test(Erl, uns(W, A), uns(W, B)) end
+        {Erl, 32} -> fun(A, B) -> test(Erl, uns(32, A), uns(32, B)) end;
+        {Erl, 64} -> fun(A, B) -> unsigned64(Erl, A, B) end
     end.
+
+%% An unsigned comparison of two i64s, which are held signed. Two values of
+%% one sign are in the same order either way; of two of different signs the
+%% negative one is the larger. Masking both with 2^64-1 instead, a literal past
+%% the 60 bits of an immediate, made the comparison bignum work however small
+%% the values. An operand here is a variable or a literal, so naming it twice
+%% evaluates nothing twice.
+unsigned64(Erl, A, B) ->
+    Na = bif('<', [A, cerl:abstract(0)]),
+    Nb = bif('<', [B, cerl:abstract(0)]),
+    %% With different signs, `A' is the smaller when `B' is the negative one.
+    Differ = case Erl of
+                 '<' -> Nb;
+                 '=<' -> Nb;
+                 '>' -> Na;
+                 '>=' -> Na
+             end,
+    cerl:c_case(bif('=:=', [Na, Nb]),
+                [cerl:c_clause([cerl:abstract(true)], test(Erl, A, B)),
+                 cerl:c_clause([cerl:abstract(false)],
+                               cerl:c_case(Differ,
+                                           [cerl:c_clause([cerl:abstract(true)],
+                                                          cerl:abstract(1)),
+                                            cerl:c_clause([cerl:abstract(false)],
+                                                          cerl:abstract(0))]))]).
 
 cmp(i32_eq) -> {'=:=', signed};   cmp(i64_eq) -> {'=:=', signed};
 cmp(i32_ne) -> {'=/=', signed};   cmp(i64_ne) -> {'=/=', signed};
@@ -3881,10 +3923,17 @@ mask(N) -> wasm_memory:mask(N).
 %% `wasm_core_SUITE:every_memory_access_agrees_with_the_interpreter/1`, which
 %% walks every load and store against a spread of byte patterns. Change either
 %% of these and change that test's expectations at your peril.
+%%
+%% A load narrower than its type is in range as it comes: zero-extended it is
+%% below 2^32, and sign-extended `sign/2' leaves it between -2^31 and 2^31.
+%% Wrapping it to 64 bits as well masked and folded it with two literals past
+%% the 60 bits of an immediate, so every `i64.load8_u' and `i64.load32_s' was
+%% bignum work on a value that is always small. A full-width `i64.load' does
+%% not come here: see `load_word/4'.
 decode(u32, _N, Raw) -> Raw;
-decode(i64_u, _N, Raw) -> wrap(64, Raw);
-decode(i32_s, N, Raw) -> wrap(32, sign(N, Raw));
-decode(i64_s, N, Raw) -> wrap(64, sign(N, Raw));
+decode(i64_u, N, Raw) when N < 8 -> Raw;
+decode(i32_s, N, Raw) when N =< 4 -> sign(N, Raw);
+decode(i64_s, N, Raw) when N < 8 -> sign(N, Raw);
 decode(f32, _N, Raw) -> cerl:c_call(cerl:c_atom(wasm_num),
                                     cerl:c_atom(f32_from_bits), [Raw]);
 decode(f64, _N, Raw) -> cerl:c_call(cerl:c_atom(wasm_num),

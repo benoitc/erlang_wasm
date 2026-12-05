@@ -200,7 +200,12 @@ moved, because even with all three a refusal still interprets.
 %% read again from where it starts, a loop's head and its continuation each
 %% their own, and closes over the call depth. A 26 unit would still be right;
 %% it is rebuilt for the smaller and faster code.
--define(ABI, 27).
+%%
+%% 28: an unsigned comparison of two i64s reads their signs and masks neither,
+%% an `i64.shr_u' by a constant of 5 or more masks after the shift, and a load
+%% narrower than its type or a product known to fit an immediate is not
+%% wrapped. A 27 unit would still be right; it is rebuilt for the faster code.
+-define(ABI, 28).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 

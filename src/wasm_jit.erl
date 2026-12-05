@@ -205,7 +205,12 @@ moved, because even with all three a refusal still interprets.
 %% an `i64.shr_u' by a constant of 5 or more masks after the shift, and a load
 %% narrower than its type or a product known to fit an immediate is not
 %% wrapped. A 27 unit would still be right; it is rebuilt for the faster code.
--define(ABI, 28).
+%%
+%% 29: a unit can be for a memory 0 of the `native' kind, whose accesses call
+%% the memory library and whose functions carry no translation cache. Code for
+%% any other memory is what 28 made; the number moved with the new kind of
+%% unit, which a 28 runtime would enter as if it were the other.
+-define(ABI, 29).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 
@@ -2012,6 +2017,8 @@ dump(Inst, Which) ->
 %% What the unit can know ahead of time about memory 0's layout, for
 %% `wasm_core:forms/10': the host lays out a memory it hands in, and a memory
 %% the module defines is one chunk exactly when its declared type says so.
+single_chunk(#inst{limits = #{memory_kind := native}}) ->
+    native;
 single_chunk(#inst{ctx = #ctx{n_imported_mems = N}}) when N > 0 ->
     imported;
 single_chunk(#inst{ctx = #ctx{mems = Mems}}) when tuple_size(Mems) > 0 ->

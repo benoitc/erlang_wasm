@@ -50,6 +50,9 @@ all() ->
      the_memory_field_indices_match_the_record,
      every_memory_access_agrees_with_the_interpreter,
      every_access_over_an_image_agrees_with_the_interpreter,
+     every_access_to_a_native_memory_agrees_with_the_interpreter,
+     a_unit_is_right_on_a_memory_of_another_kind,
+     a_unit_for_a_native_memory_carries_no_cache,
      a_caller_with_a_stale_generation_is_refused,
      compilation_does_not_block_the_call_that_triggers_it,
      everything_that_can_fail_falls_back_to_the_interpreter,
@@ -492,11 +495,20 @@ a_generated_function_computes_what_the_interpreter_computes(_) ->
           [[1.5], [-1.5], [0.0], [2147483648.0], [-2147483904.0]], same}],
     [check(Name, Src, Args, How) || {Name, Src, Args, How} <- Cases].
 
-check(Name, Src, ArgSets, How) ->
+check(Name, Src, ArgSets, How) -> check(Name, Src, ArgSets, How, #{}).
+
+%% `memory' is the kind of memory 0 the instances are given, and `unit' what
+%% the generated code is built for (`wasm_core:forms/10'): each the ordinary
+%% one unless said, so that a case can put either on the other.
+check(Name, Src, ArgSets, How, Kinds) ->
     Wat = iolist_to_binary(["(module ", Src, ")"]),
     {ok, P} = wasm_wat:module(Wat),
     {ok, M} = wasm_validate:module(P),
-    {ok, I} = wasm:instantiate(M, #{}),
+    IOpts = case Kinds of
+                #{memory := MemKind} -> #{memory_opts => #{0 => #{kind => MemKind}}};
+                _ -> #{}
+            end,
+    {ok, I} = wasm:instantiate(M, #{}, IOpts),
     #{~"f" := {func, Target}} = I#inst.exports,
 
     %% The whole compilable set, as production compiles it, so that a call from
@@ -520,7 +532,9 @@ check(Name, Src, ArgSets, How) ->
             orelse ct:fail({not_compiled, Name})),
 
     Mod = 'wasm_code_0',
-    {ok, Bin} = wasm_core:module(Mod, Unit, Sigs, TSigs),
+    {ok, Bin} = wasm_core:module(Mod, Unit, Sigs, TSigs, full, 0, undefined,
+                                 Mod, #{},
+                                 #{single_chunk => maps:get(unit, Kinds, undefined)}),
     {module, Mod} = code:load_binary(Mod, "generated", Bin),
 
     [begin
@@ -536,7 +550,7 @@ check(Name, Src, ArgSets, How) ->
          %% the page count lives in `wasm_keeper', so growing twice from one
          %% starting state answers 1 and then 2, and the two sides would differ
          %% while both being right.
-         {Ii, Ic} = pair(How, M, I),
+         {Ii, Ic} = pair(How, M, I, IOpts),
          Mut = wasm_instance:mut(Ic),
          Want = try wasm:call(Ii, ~"f", Args) catch C:E -> {C, E} end,
          %% Zero is the caller's depth and zero is the generation this module
@@ -558,10 +572,10 @@ check(Name, Src, ArgSets, How) ->
     _ = code:purge(Mod), _ = code:delete(Mod), _ = code:purge(Mod),
     ok = wasm:destroy(I).
 
-pair(same, _M, I) -> {I, I};
-pair(fresh, M, _I) ->
-    {ok, A} = wasm:instantiate(M, #{}),
-    {ok, B} = wasm:instantiate(M, #{}),
+pair(same, _M, I, _IOpts) -> {I, I};
+pair(fresh, M, _I, IOpts) ->
+    {ok, A} = wasm:instantiate(M, #{}, IOpts),
+    {ok, B} = wasm:instantiate(M, #{}, IOpts),
     {A, B}.
 
 a_hot_instance_runs_compiled_and_answers_the_same(_) ->
@@ -731,6 +745,125 @@ roundtrip_wat(Op, Addr) ->
        "  i32.const ", integer_to_list(Addr), " ", Op,
        case lists:prefix("i32", Op) of true -> " i64.extend_i32_s"; false -> "" end,
        ")"]).
+
+%% Sixteen bytes of a pattern, one store of the width under test over them,
+%% and the two words read back: what the store wrote, and that it wrote
+%% nothing else.
+store_wat(Op, Addr) ->
+    Value = case Op of
+                "f64.store" -> " local.get 0 f64.reinterpret_i64 ";
+                "f32.store" -> " local.get 0 i32.wrap_i64 f32.reinterpret_i32 ";
+                "i32." ++ _ -> " local.get 0 i32.wrap_i64 ";
+                _ -> " local.get 0 "
+            end,
+    iolist_to_binary(
+      ["(memory 1)\n",
+       "(func (export \"f\") (param i64) (result i64)\n",
+       "  i32.const 0 i64.const 0x5a5a5a5a5a5a5a5a i64.store\n",
+       "  i32.const 8 i64.const 0x5a5a5a5a5a5a5a5a i64.store\n",
+       "  i32.const ", integer_to_list(Addr), Value, Op, "\n",
+       "  i32.const 0 i64.load i32.const 8 i64.load i64.const 1 i64.rotl i64.xor)"]).
+
+native_loads() ->
+    ["i32.load", "i32.load8_s", "i32.load8_u", "i32.load16_s", "i32.load16_u",
+     "i64.load", "i64.load8_s", "i64.load8_u", "i64.load16_s", "i64.load16_u",
+     "i64.load32_s", "i64.load32_u", "f64.load i64.reinterpret_f64",
+     "f32.load i32.reinterpret_f32 i64.extend_i32_u"].
+
+native_stores() ->
+    ["i32.store", "i32.store8", "i32.store16", "i64.store", "i64.store8",
+     "i64.store16", "i64.store32", "f64.store", "f32.store"].
+
+native_values() ->
+    [[V] || V <- [0, 1, -1, 127, 128, 255, 256, 32767, 32768, 65535,
+                  2147483647, -2147483648, 16#DEADBEEF, 16#7FF0000000000001,
+                  (1 bsl 59) - 1, 1 bsl 59, -(1 bsl 59), (1 bsl 63) - 1,
+                  -(1 bsl 63)]].
+
+%% A unit built for a memory 0 the memory library holds calls the library for
+%% each access, and the library answers a value in the form it is held in.
+%% Every load and every store against the interpreter on the same kind of
+%% memory, inside the page, across its end and past it, where the call
+%% answers `oob' and the helper gives the trap.
+every_access_to_a_native_memory_agrees_with_the_interpreter(_) ->
+    case wasm_mem_nif:available() of
+        false ->
+            {skip, "the memory NIF is not built"};
+        true ->
+            Native = #{memory => native, unit => native},
+            [check(io_lib:format("native ~s at ~p", [Op, A]),
+                   roundtrip_wat(Op, A), native_values(), fresh, Native)
+             || Op <- native_loads(),
+                A <- [0, 1, 3, 4, 7, 8, 13, 65528, 65529, 65533, 65535, 65536]],
+            [check(io_lib:format("native ~s at ~p", [Op, A]),
+                   store_wat(Op, A), native_values(), fresh, Native)
+             || Op <- native_stores(), A <- [0, 1, 3, 4, 5, 7, 8, 9, 12, 15]],
+            ok
+    end.
+
+%% Generated code reads one kind of memory inline, and a memory of another
+%% kind is still read right: its handle holds nothing the code can take for
+%% its own, the access takes the helper, and the helper asks the memory.
+%% Each kind of unit on the other kind of memory. The stored bytes read back
+%% a word at a time are what would differ if either took the other's layout.
+a_unit_is_right_on_a_memory_of_another_kind(_) ->
+    case wasm_mem_nif:available() of
+        false ->
+            {skip, "the memory NIF is not built"};
+        true ->
+            [begin
+                 [check(io_lib:format("~p ~s at ~p", [Kinds, Op, A]),
+                        roundtrip_wat(Op, A), native_values(), fresh, Kinds)
+                  || Op <- ["i32.load", "i32.load8_s", "i64.load",
+                            "i64.load16_u", "i64.load32_s"],
+                     A <- [0, 3, 8, 13, 65533, 65536]],
+                 [check(io_lib:format("~p ~s at ~p", [Kinds, Op, A]),
+                        store_wat(Op, A), native_values(), fresh, Kinds)
+                  || Op <- ["i32.store", "i32.store8", "i64.store",
+                            "i64.store16", "i64.store32"],
+                     A <- [0, 1, 4, 5, 8, 9]]
+             end || Kinds <- [#{memory => native},     % ordinary unit
+                              #{unit => native}]],     % ordinary memory
+            ok
+    end.
+
+%% The region of a native memory never moves, so a function binds it once and
+%% its continuations carry no translation cache: the loop below passes its two
+%% locals and the state, where the same loop on an ordinary memory passes the
+%% six values of the cache as well.
+a_unit_for_a_native_memory_carries_no_cache(_) ->
+    case wasm_mem_nif:available() of
+        false ->
+            {skip, "the memory NIF is not built"};
+        true ->
+            Wat = ~"(module (memory 1)
+              (func (export \"f\") (param i32) (result i32) (local i32)
+                loop $l
+                  local.get 0 i32.const 4 i32.mul local.get 0 i32.store
+                  local.get 1 local.get 0 i32.const 4 i32.mul i32.load i32.add
+                  local.set 1
+                  local.get 0 i32.const 1 i32.sub local.tee 0
+                  br_if $l
+                end
+                local.get 1))",
+            Dump = fun(IOpts) ->
+                       {ok, I} = wasm:instantiate(build(Wat), #{}, IOpts),
+                       Text = unicode:characters_to_list(wasm_jit:dump(I)),
+                       ok = wasm:destroy(I),
+                       {match, Ms} = re:run(Text, "'wasm_k_[0-9]+'/([0-9]+) =",
+                                            [global, {capture, all_but_first, list}]),
+                       {Text, lists:max([list_to_integer(A) || [A] <- Ms])}
+                   end,
+            {Ordinary, Wide} = Dump(#{}),
+            {Native, Narrow} = Dump(#{memory_opts => #{0 => #{kind => native}}}),
+            ?assertEqual(nomatch, string:find(Ordinary, "wasm_mem_nif")),
+            ?assertNotEqual(nomatch, string:find(Native, "'wasm_mem_nif':'ld32'")),
+            ?assertNotEqual(nomatch, string:find(Native, "'wasm_mem_nif':'st32'")),
+            ?assertEqual(nomatch, string:find(Native, "'atomics'")),
+            ct:log("widest continuation: ordinary ~b, native ~b", [Wide, Narrow]),
+            ?assertEqual(6, Wide - Narrow),
+            check_module(native_loop, Wat, [[1], [2], [100]])
+    end.
 
 a_caller_with_a_stale_generation_is_refused(_) ->
     %% What makes a code slot safe to reuse.

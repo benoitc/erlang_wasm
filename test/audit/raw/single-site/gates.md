@@ -73,3 +73,17 @@ A-G3, A-G4 and A-G6 are measured for each setting of the grid first. A-U,
 A-G1, A-G2, A-G5 and A-R are measured for the chosen setting only.
 
 A failed gate is reported as failed. It is not moved.
+
+## A-G4 measured a second time (added 2026-12-05, after its first run, before the second)
+
+The first run of A-G4 read 0.998 / 1.001 for `none`, 0.991 / 1.126 for
+`wide` and 1.000 / 1.035 for `narrow`. The fixture's Core is the same
+20,961 nodes on base and on all three settings, and its compile time has
+two modes on every arm, base included: about 99 ms, and about 110 ms in 3
+runs of 10. Five pairs an ordering cannot read 3% through that, and the
+sweep had no null to say so.
+
+A-G4 is measured again with a null arm (a second copy of base) and thirty
+sweeps, fifteen an ordering. It is readable when the null against base is
+within 0.97 to 1.03 in both orderings; the pass mark is unchanged, at most
+1.03 in both orderings. Both runs are reported.

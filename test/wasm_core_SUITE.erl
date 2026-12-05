@@ -1643,7 +1643,30 @@ a_continuation_that_has_to_stay_a_function_does(_) ->
           end
           local.get 2 local.get 0 i32.add))",
     ?assertEqual(3, conts(Loops)),
-    check_module(out_of_a_loop_into_a_loop, Loops, [[0], [1], [10], [50]]).
+    check_module(out_of_a_loop_into_a_loop, Loops, [[0], [1], [10], [50]]),
+    %% The same through another continuation. What follows `$mid' holds no
+    %% loop of its own and is left from inside the first loop; what follows
+    %% `$out' holds the second loop and is reached from there alone. Once the
+    %% second is put in the first, the first holds a loop and stays.
+    Through = ~"(module (func (export \"f\") (param i32) (result i32) (local i32 i32)
+          block $out
+            block $mid
+              loop $one
+                local.get 1 i32.const 3 i32.add local.set 1
+                local.get 0 local.get 1 i32.lt_s br_if $mid
+                br $one
+              end
+            end
+            local.get 1 i32.const 1 i32.add local.set 1
+          end
+          loop $two
+            local.get 2 local.get 1 i32.add local.set 2
+            local.get 1 i32.const 1 i32.sub local.tee 1
+            br_if $two
+          end
+          local.get 2 local.get 0 i32.add))",
+    ?assertEqual(3, conts(Through)),
+    check_module(out_of_a_loop_through_another, Through, [[0], [1], [10], [50]]).
 
 %% The other side of it, and the one that fails silently: a local left out
 %% while it is live reads, in the continuation, the value it had before the

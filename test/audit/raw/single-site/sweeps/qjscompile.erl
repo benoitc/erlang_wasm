@@ -4,7 +4,9 @@ The compile of QuickJS's hot set, as an embedder waits for it: one interpreted
 run to make the functions hot, then the wait for the background compiler.
 Run from the tree's root, in a fresh emulator.
 """.
--export([main/1]).
+-export([main/0, main/1]).
+
+main() -> main([]).
 
 main(_) ->
     {ok, _} = application:ensure_all_started(wasm),

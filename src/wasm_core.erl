@@ -1496,18 +1496,15 @@ in_place(#{defs := Defs, loops := Loops, sites := Sites, sizes := Sizes,
                                            andalso not lists:member(D, Out)
                                end, Stack)
              end,
-    %% Each candidate under the function its call is in: `top' for the wasm
-    %% function's own body.
+    %% Each candidate under the function its call is in, `top' for the wasm
+    %% function's own body, with whether that call is inside a loop the
+    %% candidate was defined outside of.
     Hosted = maps:fold(
                fun(Id, {1, Stack}, Acc) when is_map_key(Id, First),
                                              not is_map_key(Id, Loops) ->
-                       case is_map_key(Id, Holds) andalso Leaves(Id, Stack) of
-                           true -> Acc;
-                           false ->
-                               Host = case Stack of [H | _] -> H; [] -> top end,
-                               maps:update_with(Host, fun(L) -> [Id | L] end,
-                                                [Id], Acc)
-                       end;
+                       Host = case Stack of [H | _] -> H; [] -> top end,
+                       C = {Id, Leaves(Id, Stack)},
+                       maps:update_with(Host, fun(L) -> [C | L] end, [C], Acc);
                   (_, _, Acc) -> Acc
                end, #{}, Sites),
     %% A body's own nodes: all of them less the continuations defined in it.
@@ -1519,28 +1516,37 @@ in_place(#{defs := Defs, loops := Loops, sites := Sites, sizes := Sizes,
     Own = fun(top) -> Nodes - maps:get(top, Inside, 0);
              (Id) -> map_get(Id, Sizes) - maps:get(Id, Inside, 0)
           end,
-    Candidate = maps:from_keys(lists:append(maps:values(Hosted)), true),
+    Candidate = maps:from_keys([Id || Cs <- maps:values(Hosted), {Id, _} <- Cs],
+                               true),
     Roots = [top | [Id || Id <- maps:keys(Defs), not is_map_key(Id, Candidate)]],
     lists:foldl(fun(Root, Acc) ->
-                        {_, Acc1} = settle(Root, Hosted, Own, Acc),
+                        {_, _, Acc1} = settle(Root, Hosted, Own, Holds, Acc),
                         Acc1
                 end, #{}, Roots).
 
-%% The size of a body with everything put in place in it, and the set grown by
-%% what was. Continuations are taken in the order they were defined, each only
-%% if it is under the cap and the function still has room for it.
-settle(Host, Hosted, Own, Acc0) ->
-    {Size, _, Acc} =
+%% The size of a body with everything put in place in it, whether it then
+%% holds a loop, and the set grown by what was put in place. Continuations are
+%% taken in the order they were defined, each only if it is under the cap, the
+%% function still has room for it, and it does not carry a loop into another
+%% loop. A body holds a loop when one is defined in it or in anything put in
+%% place in it, which is why this is decided here, from the inside out.
+settle(Host, Hosted, Own, Holds, Acc0) ->
+    {Size, _, Loop, Acc} =
         lists:foldl(
-          fun(C, {Total, Used, A0}) ->
-                  {Eff, A1} = settle(C, Hosted, Own, A0),
+          fun({C, Leaves}, {Total, Used, Loop0, A0}) ->
+                  {Eff, CLoop, A1} = settle(C, Hosted, Own, Holds, A0),
                   case Eff =< ?IN_PLACE_CAP
-                      andalso Used + Eff =< ?IN_PLACE_BUDGET of
-                      true -> {Total + Eff, Used + Eff, A1#{C => true}};
-                      false -> {Total, Used, A1}
+                      andalso Used + Eff =< ?IN_PLACE_BUDGET
+                      andalso not (CLoop andalso Leaves) of
+                      true ->
+                          {Total + Eff, Used + Eff, Loop0 orelse CLoop,
+                           A1#{C => true}};
+                      false ->
+                          {Total, Used, Loop0, A1}
                   end
-          end, {Own(Host), 0, Acc0}, lists:sort(maps:get(Host, Hosted, []))),
-    {Size, Acc}.
+          end, {Own(Host), 0, is_map_key(Host, Holds), Acc0},
+          lists:sort(maps:get(Host, Hosted, []))),
+    {Size, Loop, Acc}.
 
 put_in_place(Body, Placed, Top) ->
     {Body1, _} = place(Body, #{}, #{}, #{placed => Placed, top => Top,

@@ -1458,6 +1458,7 @@ error: the module interprets and the tier compiles it as it would have.
 | `{miss, corrupt}` | the file is damaged, or larger than any unit |
 | `{miss, format}` | a unit-file format this runtime does not know |
 | `{miss, abi}`, `{miss, otp_release}`, `{miss, emulator}`, `{miss, architecture}` | built for another runtime |
+| `{miss, no_memory_library}` | built for a `native` memory, on a node whose memory library is not built |
 | `{miss, loading}` | the tier is compiling this module now |
 | `{miss, slot_busy}` | another module holds the slot it was built for |
 | `{miss, load_failed}` | the code server refused it |

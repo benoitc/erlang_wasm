@@ -23,6 +23,7 @@ all() ->
      the_tier_decides_whether_a_preloaded_unit_is_entered,
      a_unit_is_for_one_kind_of_memory,
      every_miss_is_named,
+     a_native_unit_is_a_miss_without_the_memory_library,
      the_slot_claim_never_takes_what_another_module_holds,
      the_preloader_holds_the_unit_while_it_lives,
      a_damaged_file_makes_no_atom_and_raises_nothing,
@@ -201,6 +202,29 @@ a_unit_is_for_one_kind_of_memory(Config) ->
                  wasm_memory:new(1, 1, #{kind => words32})),
     ?assertEqual({error, {memory_kind, floppy}},
                  wasm_memory:new(1, 1, #{kind => floppy})).
+
+%% A unit for a `native' memory calls the memory library for every access, so
+%% on a node that has no library it is not loaded: its first access would
+%% raise where the tier would have compiled the ordinary code. The unit for an
+%% ordinary memory loads there as it always did, and with the library the
+%% native one loads.
+a_native_unit_is_a_miss_without_the_memory_library(Config) ->
+    Native = unit_file(Config, sum_wat(), #{memory => native}),
+    Ordinary = unit_file(Config, sum_wat(), #{}),
+    Available = wasm_mem_nif:available(),
+    try
+        persistent_term:put({wasm_mem_nif, available}, false),
+        ?assertEqual({miss, no_memory_library}, wasm:preload(Native)),
+        ?assertEqual([], wasm_code_slots:resident()),
+        ?assertEqual(ok, wasm:preload(Ordinary))
+    after
+        persistent_term:put({wasm_mem_nif, available}, Available)
+    end,
+    ok = wasm_test_slots:reset(),
+    case Available of
+        true -> ?assertEqual(ok, wasm:preload(Native));
+        false -> ?assertEqual({miss, no_memory_library}, wasm:preload(Native))
+    end.
 
 every_miss_is_named(Config) ->
     File = unit_file(Config, sum_wat(), #{}),

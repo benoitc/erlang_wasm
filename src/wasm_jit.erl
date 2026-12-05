@@ -1905,8 +1905,17 @@ preload_checked(#{hash := Hash, slot := Slot, beam := Beam,
         [otp | _] -> {miss, otp_release};
         [K | _] -> {miss, K};
         [] ->
-            Key = {unit_id({sha256, Hash}, maps:get(memory, U)), ?ABI},
-            claim_and_load(Key, Slot, Beam, Fs, Owner)
+            Kind = maps:get(memory, U),
+            %% A unit for a `native' memory calls the memory library at every
+            %% access. Without the library that call raises, where code the
+            %% tier compiles for the memory the module then gets would run.
+            case Kind =:= native andalso not wasm_mem_nif:available() of
+                true ->
+                    {miss, no_memory_library};
+                false ->
+                    Key = {unit_id({sha256, Hash}, Kind), ?ABI},
+                    claim_and_load(Key, Slot, Beam, Fs, Owner)
+            end
     end.
 
 claim_and_load(Key, Slot, Beam, Fs, Owner) ->

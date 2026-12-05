@@ -105,3 +105,13 @@ compile, over the 5% of A-G3, and the kernel's unit 4% longer to build.
 `wide` is the least limited setting that passes A-G3 and A-G6, and A-G4 in
 its second run. A-G4's first run failed `wide` in one ordering and
 `narrow` in one; it is reported, and why it could not be read is above.
+
+## Where the branch sits (added 2026-12-06, after every gate was run)
+
+The gates above were run with this change on `perf/i64-small-values`, and
+merged into `mem/native-bytes` for the kernel, as written. The claim, A-U,
+and A-R were missed: 0.986 / 0.981 where at most 0.97 was asked, and 13.0%
+fewer entries where at least 20% was asked. No pass mark was moved. The
+change is proposed for what it gives, after the native memory and the
+paired load, so the branch was moved onto them; the pass itself is the code
+that was measured.

@@ -54,3 +54,13 @@ change/base within one ordering, and orderings are interleaved.
 | End | native with both changes against `mem/native-bytes` alone, the later lookups, three interleaved pairs | at most 0.95 in both orderings |
 
 A failed gate is reported as failed. It is not moved.
+
+## The base, after the gates were run (added 2026-12-06)
+
+These gates name as base the native memory with
+`perf/single-site-continuations` merged in. That change missed its own
+gates on this lookup (0.986 / 0.981 where 0.97 was asked, 13% fewer
+continuation entries where 20% was asked) and is proposed apart, as a
+follow-up. So B-U was measured a second time on `mem/native-bytes` alone,
+three pairs an ordering: 0.972 / 0.966. `results.txt` has both, and
+`PERF.md` reports both. No pass mark changed.

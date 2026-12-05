@@ -13436,3 +13436,56 @@ native kind is a tenth faster and half the size. A guest that does not ask
 for it pays nothing that can be measured. A guest of small 32-bit values
 should not ask: its loads would cost more. Raw files:
 `raw/native-memory/` (`gates.md`, `results.txt`, `jobs/`).
+## Two i64 loads in one call (2026-12-05)
+
+**The question.** On a `native` memory a load or a store is one call of
+`wasm_mem_nif`. A call costs about 6.6 ns whatever it reads, 4.1 of them
+the call itself (`bench/paths/nifmem.erl`), and a native sample of
+unkernel_beam's offline apk lookup has 32% of its time in that machinery.
+One lookup makes 1,197 million calls, 64% of them `ld64s`. Does making two
+loads with one call pay, and how many loads can be paired?
+
+**Counted first.** A measurement copy of the generator marked the second
+load of every pair one call could take: two `i64.load`s with no memory
+access, call, control or trapping instruction between them, no global
+written, and the first result not taken before the second load. 132.5
+million marks in a lookup, 11.1% of the calls. Two loads in a row with only
+arithmetic between, the looser count made first, would have promised
+twice that: in `kw_run` 47% of the `i64.load`s are in such a pair and 23% in
+one that qualifies, because the first result is usually used first.
+`raw/load-pair/counts/` has the counts and what was left out for coming
+under 2% (`ATTEMPTS.md`, "Fewer calls of the memory library").
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. Gates were written
+before any code (`raw/load-pair/gates.md`). They name as base the native
+memory with a change to continuations merged in, because the two were
+built together. That change is proposed apart, as a follow-up, so the
+lookup was measured again on the native memory alone, which is what this
+change stands on: both are below. A fresh emulator per run, three pairs an
+ordering, the 5-minute load 1.2 to 1.6.
+
+| gate | measure | first / second ordering | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| B-U | the kernel's lookup, later lookups, on the native memory alone | 0.972 / 0.966 | 20.94 s | 20.35 s | **at most 0.985, passes** |
+| | the same on the base the gate names | 0.973 / 0.974 | 20.43 s | 19.87 s | passes there too |
+| B-R | calls of `wasm_mem_nif` in a later lookup, on the base the gate names | | 1,195.7 million | 1,063.0 million | **11.1% fewer; at least 10%, passes** |
+| B-C | QuickJS's hot-set unit for an ordinary memory, 223 functions | | 11,430,896 bytes | the same bytes with the ABI number held equal | **passes, see below** |
+| B-S | AddressSanitizer and UndefinedBehaviorSanitizer over the suites that reach the call | | | no report | ThreadSanitizer runs in CI only |
+| B-T | both tiers against the interpreter at each boundary, eight deliberate faults each caught first | | | all agree | **passes** |
+| End | the native memory with both changes against it alone | 0.958 / 0.954 | 20.81 s | 19.87 s | **at most 0.95, fails** |
+
+`ld64s_2` was called 132.5 million times in the lookup, the number the
+marking predicted. B-C as written asked for the same bytes; the unit holds
+the ABI number, which this change moves, so the bytes differ in that number
+and nowhere else: built with the number held at the base's, the unit is
+byte for byte the base's.
+
+The end gate was set for the two changes together. The change to
+continuations gave 0.986 / 0.981 where its own gate asked for 0.97, and the
+two together miss 0.95 by under half a point. It is reported as failed and
+was not moved.
+
+**What it says.** One call in nine goes, and the lookup takes 3% less.
+What is left of the calls is single loads and stores whose order is fixed
+by what lies between them. Raw files: `raw/load-pair/` (`gates.md`,
+`results.txt`, `uk.py`, `jobs/`, `counts/`).

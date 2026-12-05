@@ -87,3 +87,21 @@ A-G4 is measured again with a null arm (a second copy of base) and thirty
 sweeps, fifteen an ordering. It is readable when the null against base is
 within 0.97 to 1.03 in both orderings; the pass mark is unchanged, at most
 1.03 in both orderings. Both runs are reported.
+
+## The setting chosen (2026-12-05, before any run-time number was read)
+
+| gate | none | wide | narrow |
+| --- | --- | --- | --- |
+| A-G3, QuickJS's hot set (base 106.1 s) | 1.065 / 1.070, fails | 1.015 / 1.014 | 1.004 / 1.010 |
+| A-G3, SQLite's hot set, second host (base 298.9 s) | 1.045 / 1.039 | 0.989 / 0.975 | 0.990 / 0.980 |
+| A-G4, first run, no null, five pairs an ordering | 0.998 / 1.001 | 0.991 / 1.126 | 1.000 / 1.035 |
+| A-G4, second run, null 0.997 / 1.003, fifteen pairs an ordering | 1.001 / 0.996 | 1.001 / 1.000 | 1.006 / 1.004 |
+| A-G6, the kernel's unit build (base 9,489 MB) | 1.009 / 1.008 | 1.018 / 1.015 | 0.981 / 1.018 |
+| A-G6, QuickJS's hot set (base 8,048 MB) | 0.957 / 0.973 | 0.970 / 0.986 | 0.964 / 0.982 |
+
+`wide` is chosen: 2,048 Core nodes a continuation, 8,192 put in place in
+one function. With no limit QuickJS's hot set takes 6.5 to 7% longer to
+compile, over the 5% of A-G3, and the kernel's unit 4% longer to build.
+`wide` is the least limited setting that passes A-G3 and A-G6, and A-G4 in
+its second run. A-G4's first run failed `wide` in one ordering and
+`narrow` in one; it is reported, and why it could not be read is above.

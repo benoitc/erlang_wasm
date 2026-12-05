@@ -980,10 +980,9 @@ read(M, Addr, Nbytes) ->
             ((High bsl (64 - Shift)) bor Low) band mask(Nbytes)
     end.
 
-write(#mem{kind = words64} = M, Addr, 8, Value) when Addr band 7 =:= 0 ->
+%% Words only: `store/4' hands a region its value itself.
+write(M, Addr, 8, Value) when Addr band 7 =:= 0 ->
     put_word(M, Addr, Value);
-write(#mem{kind = native, nif = Nif}, Addr, Nbytes, Value) ->
-    native_write(Nif, Addr, Nbytes, Value);
 write(M, Addr, Nbytes, Value) ->
     Shift = (Addr band 7) * 8,
     Base = Addr band (bnot 7),

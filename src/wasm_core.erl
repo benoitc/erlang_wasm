@@ -1472,10 +1472,10 @@ scan_all(Ns, Scope, Stack, St) ->
 %%     does one that would take the function it lands in over
 %%     `?IN_PLACE_BUDGET' nodes put in place.
 -ifndef(IN_PLACE_CAP).
--define(IN_PLACE_CAP, infinity).
+-define(IN_PLACE_CAP, 2048).
 -endif.
 -ifndef(IN_PLACE_BUDGET).
--define(IN_PLACE_BUDGET, infinity).
+-define(IN_PLACE_BUDGET, 8192).
 -endif.
 
 %% The continuations to put in place, as a set.

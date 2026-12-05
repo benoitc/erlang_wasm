@@ -72,3 +72,17 @@ int: memory calls 1195749516 (ld64s 768513129, ld64s_2 0, st64 225517362), conti
 int2: memory calls 1062963001 (ld64s 503111572, ld64s_2 132546314, st64 225526842), continuation entries 727448774, mean arity 16.4, continuations entered 2406, function entries 2556488
 
 # The kernel's hot set, continuations: 9,329; with one call 3,516; put in place with no limit 3,426, with the wide setting 3,067
+
+# N0 and A-G1: QuickJS realbench, compiled, base, a second copy of it (null) and the wide setting (change)
+base: n=10 median 38.850 min 38.600 max 39.700
+null: n=10 median 39.150 min 38.800 max 43.000
+change: n=10 median 38.500 min 37.800 max 39.400
+null/base: base first 1.003 (n=5) / null first 1.010 (n=5)
+change/base: base first 0.997 (n=5) / change first 0.985 (n=5)
+5-minute load over all runs: 1.28 to 1.74; counted below 4.5
+
+# A-G2: SQLite point select, each arm from its own code cache, base and the wide setting (change)
+base: n=12 median 97.050 min 95.710 max 98.950
+change: n=12 median 94.810 min 93.580 max 96.440
+change/base: base first 0.980 (n=6) / change first 0.977 (n=6)
+5-minute load over all runs: 1.43 to 1.67; counted below 4.5

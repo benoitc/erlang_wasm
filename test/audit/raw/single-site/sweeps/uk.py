@@ -4,7 +4,8 @@
 usage: uk.py OUTDIR NUM/DEN...
 
 A run's number is the mean of its later lookups (the second and the third).
-Odd sweeps ran the arms native, int, int2 and even sweeps backwards; a ratio
+Odd sweeps ran the arms in the order native, pair, int, int2 (those the
+sweep has) and even sweeps backwards; a ratio
 is reported for the sweeps where its denominator ran first and for the others.
 """
 import glob
@@ -25,7 +26,7 @@ for f in glob.glob(d + '/*-*.txt'):
     if len(ls) == 2:
         runs[(int(i), arm)] = (statistics.mean(ls), float(first[0]), min(ls), max(ls))
 print(f'5-minute load over all runs: {min(loads)} to {max(loads)}')
-order = ['native', 'int', 'int2']
+order = [a for a in ['native', 'pair', 'int', 'int2'] if any(k[1] == a for k in runs)]
 for arm in order:
     v = [r for (i, a), r in runs.items() if a == arm]
     print(f'{arm}: n={len(v)} later lookups median {statistics.median(x[0] for x in v):.3f} s '

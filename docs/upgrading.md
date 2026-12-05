@@ -9,7 +9,7 @@ not on this page needs no change in your code.
 ## Unreleased
 
 **Rebuild precompiled unit files.** The generated-code ABI changed from 26
-to 29, and the unit file format changed. A unit built by 0.19.0 loads as
+to 30, and the unit file format changed. A unit built by 0.19.0 loads as
 `{miss, format}`: the module then
 runs interpreted until the tier compiles it. The build hook rebuilds the
 units your application declares. If you build units yourself, run

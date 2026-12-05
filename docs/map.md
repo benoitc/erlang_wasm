@@ -24,7 +24,7 @@ the few internal functions a guide documents.
 | `src/wasi/` | WASI preview 1, WASI 0.2, WASI 0.3, sockets and HTTP |
 | `src/worker/` | the workers, the language adapters and request cleanup |
 | `include/` | shared records and constants |
-| `c_src/` | the optional file NIF, `wasi_file_nif.c` |
+| `c_src/` | the optional NIFs: the file NIF, `wasi_file_nif.c`, and the memory NIF, `wasm_mem_nif.c` |
 | `priv/script_v1/` | the boot scripts the shipped JavaScript and Python adapters load |
 | `examples/` | `plugin_worker`, `qjs_worker` and `nn_upper`, three demonstrations to read and copy |
 | `test/` | every Common Test suite, one `*_SUITE.erl` each |
@@ -77,6 +77,7 @@ into one application.
 | `wasm_instance` | instantiation: a validated module made executable | internal |
 | `wasm_exec` | the interpreter | internal |
 | `wasm_memory` | linear memory backed by chunked `atomics` arrays | internal; `new/1` supported |
+| `wasm_mem_nif` | optional native linear memory: the bytes of a memory in one reserved mapping, not used by the runtime yet | internal |
 | `wasm_table` | tables, with reference semantics | internal |
 | `wasm_global` | mutable globals kept outside an instance's state: cells two instances share, and slots for integer globals nothing else sees | internal |
 | `wasm_heap` | the garbage-collected object store | internal |

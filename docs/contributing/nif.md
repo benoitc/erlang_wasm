@@ -1,57 +1,66 @@
-# The file NIF
+# The NIFs
 
-The optional file NIF in `c_src/wasi_file_nif.c` is the only C in the project.
-It closes the time-of-check-to-time-of-use window in WASI path resolution
-described in [WASI preview 1](../wasi.md#check-which-backend-you-have), and it
-is where a memory error would be invisible from Erlang. This page is for you
-if you are changing `c_src/`: it says how to run the NIF under a sanitizer and
-what a sanitizer can and cannot find. The checks every change passes are in
+The C in the project is two optional NIFs in `c_src/`, and it is where a
+memory error would be invisible from Erlang. This page is for you if you are
+changing `c_src/`: it says how to run a NIF under a sanitizer and what a
+sanitizer can and cannot find. The checks every change passes are in
 [Contributing](../../CONTRIBUTING.md).
 
-## When the library is rebuilt
+| library | what it is | its suite |
+| --- | --- | --- |
+| `wasi_file_nif` | file access that closes the time-of-check-to-time-of-use window in WASI path resolution described in [WASI preview 1](../wasi.md#check-which-backend-you-have) | `wasi_nif_SUITE`, and `wasi_SUITE` on the native backend |
+| `wasm_mem_nif` | the bytes of a linear memory in one reserved mapping, bounds-checked in C. Nothing in the runtime calls it yet | `wasm_native_memory_SUITE` |
+
+Each is built on its own, and the runtime works without either.
+
+## When a library is rebuilt
 
 `rebar3 compile` runs `scripts/build-nif.sh` every time, and the script skips
-the build when nothing it depends on has changed: it starts neither `erl` nor
-the compiler. `priv/wasi_file_nif.stamp` records what the last build used (the
-source, the script, the flags, `erl`, the compiler and the Erlang headers) and
-the checksum of the library it produced. Anything that differs builds again,
-and so does a missing or replaced library, or a missing stamp.
+the build of a library when nothing it depends on has changed. When that is
+true of both, it starts neither `erl` nor the compiler. Each library has a
+stamp, `priv/wasi_file_nif.stamp` and `priv/wasm_mem_nif.stamp`, which records
+what its last build used (the source, the script, the flags, `erl`, the
+compiler and the Erlang headers) and the checksum of the library it produced.
+Anything that differs builds that library again, and so does a missing or
+replaced library, or a missing stamp. A change to one source builds only its
+library.
 
-To force a build, delete either file:
+To force a build, delete a library or its stamp:
 
 ```sh
-rm -f priv/wasi_file_nif.stamp
+rm -f priv/wasm_mem_nif.stamp
 rebar3 compile
 ```
 
-`scripts/test-build-nif.sh` checks the stamp on a copy of the build in a
+`scripts/test-build-nif.sh` checks the stamps on a copy of the build in a
 scratch directory: an unchanged build starts nothing, and a changed flag,
 `erl`, source or library builds again. The NIF job in CI runs it.
 
-## Build without it
+## Build without them
 
-The runtime works without the NIF, so there is always a build with no native
+The runtime works without the NIFs, so there is always a build with no native
 code. Ask for it whatever the machine has:
 
 ```sh
 WASM_NIF=off rebar3 compile
 ```
 
-The script removes the library and its stamp, and `wasi_fs:backend()` then
-answers `fallback`. A build without a C compiler gets the same, with a line
-that says so. The hook in `rebar.config` runs the script only on the systems
-that have a POSIX shell (Linux, macOS, Solaris and the BSDs), so a build on
-Windows never starts it and always uses the fallback.
+The script removes both libraries and their stamps. `wasi_fs:backend()` then
+answers `fallback` and `wasm_mem_nif:available()` answers `false`. A build
+without a C compiler gets the same, with a line that says so. The hook in
+`rebar.config` runs the script only on the systems that have a POSIX shell
+(Linux, macOS, Solaris and the BSDs), so a build on Windows never starts it
+and always uses the fallback.
 
-## Run the NIF under a sanitizer
+## Run the NIFs under a sanitizer
 
 ```sh
-./scripts/sanitize.sh                      # the NIF suite
+./scripts/sanitize.sh                      # the two NIF suites
 ./scripts/sanitize.sh test/wasi_SUITE      # any suite
 ```
 
-That builds the NIF with AddressSanitizer inside a Linux container and runs the
-suite against it. A sanitizer has to be in the process before anything it
+That builds both NIFs with AddressSanitizer inside a Linux container and runs
+the suites against them. A sanitizer has to be in the process before anything it
 watches, and Linux is where you can arrange that without rebuilding the
 emulator: `LD_PRELOAD` survives the exec from `erl` to the emulator there.
 
@@ -62,13 +71,22 @@ export WASM_NIF_SANITIZE=address   # kept set: `rebar3 ct` recompiles
 rebar3 compile
 LD_PRELOAD=$(gcc -print-file-name=libasan.so) \
   ASAN_OPTIONS=detect_stack_use_after_return=1:detect_leaks=0:abort_on_error=1 \
-  rebar3 ct --suite=test/wasi_nif_SUITE
+  rebar3 ct --suite=test/wasi_nif_SUITE,test/wasm_native_memory_SUITE
+```
+
+UndefinedBehaviorSanitizer needs nothing preloaded, so it also runs on macOS.
+Pass it through `WASM_NIF_CFLAGS`, and make it abort so a report fails the
+run:
+
+```sh
+WASM_NIF_CFLAGS="-fsanitize=undefined -fno-sanitize-recover=undefined" \
+  rebar3 ct --suite=test/wasm_native_memory_SUITE
 ```
 
 ## Run the check build
 
 A pointer left into a stack frame that has returned is the one defect the
-sanitizer above cannot see in this NIF. Such a name is only read by the
+sanitizer above cannot see in the file NIF. Such a name is only read by the
 system call it is passed to, and a sanitizer does not watch system calls.
 Whether the stale bytes still read right depends on the compiler and on what
 ran in between, so the plain suites pass on one machine and fail on another.
@@ -86,11 +104,15 @@ CI runs both, in the job "NIF checks".
 
 ## What each sanitizer will and will not find
 
-**AddressSanitizer will not find every defect this NIF can have.** It watches
+**AddressSanitizer will not find every defect a NIF can have.** It watches
 memory. Closing a descriptor while another thread reads it is not a memory
 error: the read succeeds, against whatever file the kernel handed that number
 to next. ThreadSanitizer is what sees that one, because the race is on the
-descriptor field itself.
+descriptor field itself. It is also what watches the memory NIF's own state,
+the size and the lock around growth and release, while several processes use
+one memory. The guest's bytes are left out on purpose: two processes may race
+on them, WebAssembly lets such an access tear, and `GUEST_BYTES` in
+`c_src/wasm_mem_nif.c` tells ThreadSanitizer so.
 
 **ThreadSanitizer cannot be preloaded.** Unlike AddressSanitizer it needs the
 whole program instrumented, and preloading it into a stock emulator segfaults
@@ -111,14 +133,15 @@ make -C erts/emulator opt
 ```
 
 Copy `bin/<arch>/beam.smp` over the `beam.smp` of an installed OTP of the
-same version. Then build the NIF instrumented and run the file suites:
+same version. Then build the NIFs instrumented and run their suites:
 
 ```sh
 sudo sysctl -w vm.mmap_rnd_bits=28
 export ERL_FLAGS="+Mea min"
 export TSAN_OPTIONS="detect_deadlocks=0 halt_on_error=0 exitcode=0 log_path=/tmp/tsan/report"
-WASM_NIF_SANITIZE=thread rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE
-grep -l wasi_file_nif /tmp/tsan/report*
+WASM_NIF_SANITIZE=thread rebar3 ct \
+  --suite=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
+grep -l -e wasi_file_nif -e wasm_mem_nif /tmp/tsan/report*
 ```
 
 Each setting is there for a reason:
@@ -133,7 +156,7 @@ Each setting is there for a reason:
 
 Expect noise even then. ERTS's atomics are inline assembly, so its deliberate
 lock-free code is reported by the thousand. Read only the reports with a
-`wasi_file_nif` frame. That is all the CI job fails on.
+`wasi_file_nif` or `wasm_mem_nif` frame. That is all the CI job fails on.
 
 **Neither of them replaces the test.** `wasi_nif_SUITE` reproduces the
 close-against-read race with no sanitizer at all, by asserting that no read
@@ -143,10 +166,11 @@ are for what a test cannot phrase.
 
 ## Short notes
 
-- On macOS none of this works natively. `DYLD_INSERT_LIBRARIES` is stripped
-  when the `erl` launcher execs the emulator, so an instrumented library gets
-  you `Interceptors are not working`: the runtime arrived through `dlopen`,
-  after the fact. Use the container.
+- On macOS AddressSanitizer and ThreadSanitizer do not work natively.
+  `DYLD_INSERT_LIBRARIES` is stripped when the `erl` launcher execs the
+  emulator, so an instrumented library gets you `Interceptors are not
+  working`: the runtime arrived through `dlopen`, after the fact. Use the
+  container.
 - Leak detection is off in the script on purpose. The emulator holds
   allocations for its whole life by design, so it reports pages of them and
   none of them are the NIF.

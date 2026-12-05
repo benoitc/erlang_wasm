@@ -1,6 +1,6 @@
 # Architecture
 
-This page is the map of the runtime: what the hundred and eight modules are,
+This page is the map of the runtime: what the hundred and nine modules are,
 which ones depend on which, and where to start reading. Read it before you
 change anything. Each module documents itself, but no module describes how
 they fit together.
@@ -110,7 +110,7 @@ L1  wasm_code_cache  wasm_engine  wasm_leb128  wasm_num_float
     wasm_worker_reaper  wasm_script_v1  wasm_cleanup_steward_sup
     wasm_snapshot_storage_file  wasm_component_image_file
 L0  wasm_error  wasm_num  wasm_limits  wasm_code_slots  wasm_file_cache
-    wasm_literal_area
+    wasm_literal_area  wasm_mem_nif
     wasm_snapshot_file  wasm_subsup  wasm_validate_simd  wasm_validate_atomic
     wasi_path  wasi_net  wasi_sock2  wasi_file_nif  wasm_worker_error
     wasm_worker_adapter  wasm_recipe  wasm_worker_fs  wasm_resources

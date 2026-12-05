@@ -118,6 +118,7 @@ need something a fresh clone does not have:
 | `wasm_scripts_SUITE` | `make` for the link-line cases, `git` for the pin cases | that group skips |
 | `wasi_nul_path_SUITE` | the file NIF built, for the `fs_native` group | that group skips |
 | `wasi_nif_SUITE` | the file NIF built | the cases about the native backend skip |
+| `wasm_native_memory_SUITE` | the memory NIF built | the `native` group skips |
 | `wasi_durability_SUITE` | the file NIF built, for the native run of the six cases that run on each backend | those cases pass on the fallback alone and do not skip; each one's comment in the log says "fallback only" |
 | `wasm_docs_SUITE` | each block's checker tool and fixture | that block skips; fails under `WASM_DOCS_STRICT=1` |
 
@@ -144,8 +145,8 @@ run too:
 
 | variable | what it does | default |
 | --- | --- | --- |
-| `WASM_NIF_SANITIZE` | builds the NIF under a sanitizer: `address` or `thread` | unset |
-| `WASM_NIF_CFLAGS` | extra C flags for the NIF, as in CI's check build | none |
+| `WASM_NIF_SANITIZE` | builds the NIFs under a sanitizer: `address` or `thread` | unset |
+| `WASM_NIF_CFLAGS` | extra C flags for the NIFs, as in CI's check build | none |
 
 The fixture scripts read their own: `WASI_SDK`, `QUICKJS_NG_TAG`,
 `LUA_VERSION`, `CPYTHON_TAG`, `CPYTHON_XY` and `WASMTIME_P2_SRC`. Each

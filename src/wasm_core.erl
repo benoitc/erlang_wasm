@@ -1335,7 +1335,10 @@ lift_fn(Fun, {Lifted0, Used0}) ->
         end,
     case map_size(Defs) of
         0 ->
-            {Fun, {Lifted0, Used0}};
+            %% None to lift. `Body' is not the function's own when every
+            %% continuation it had was put in place.
+            {cerl:update_c_fun(Fun, cerl:fun_vars(Fun), Body),
+             {Lifted0, Used0}};
         _ ->
             {_, {Free, Top}} = free(Body, {#{}, 0}),
             Ids = lists:sort(maps:keys(Defs)),

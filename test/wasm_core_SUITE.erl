@@ -60,6 +60,8 @@ all() ->
      a_compiled_recursion_traps_at_the_interpreters_depth,
      a_frame_that_ends_its_body_builds_no_continuation,
      a_continuation_takes_only_the_locals_its_construct_writes,
+     a_continuation_leaves_out_a_local_that_is_dead,
+     a_local_read_after_a_construct_is_never_left_out,
      locals_a_function_never_touches_do_not_bound_it,
      an_unsigned_shift_by_a_constant_is_not_wrapped_wrongly,
      only_a_call_that_can_recurse_counts_the_depth,
@@ -1210,6 +1212,167 @@ a_continuation_takes_only_the_locals_its_construct_writes(_) ->
     ?assertNotEqual([], Arities),
     ?assert(lists:max(Arities) =< 7),
     check_module(locals_written, Wat, [[0], [1], [2], [7], [12]]).
+
+%% A local that is written again before it is read is dead, and a
+%% continuation does not take it: the temporaries of a block, and of one trip
+%% round a loop. Taking every written local made a guest's instruction loop
+%% pass 78 values at every join when about 28 were live.
+a_continuation_leaves_out_a_local_that_is_dead(_) ->
+    Locals = lists:duplicate(30, " i64"),
+    %% Locals 1 to 20 are each written from the one before, inside the frame.
+    Chain = [io_lib:format("local.get ~b i64.const ~b i64.add local.set ~b~n",
+                           [N - 1, N, N]) || N <- lists:seq(1, 20)],
+    Block = iolist_to_binary(
+              ["(module (func (export \"f\") (param i64) (result i64) (local",
+               Locals, ")
+          block\n", Chain, "
+            local.get 0 i64.eqz br_if 0
+            local.get 20 local.set 21
+          end
+          local.get 21 local.get 0 i64.add))"]),
+    ct:log("block: ~p", [cont_arities(Block)]),
+    ?assert(lists:max(cont_arities(Block)) =< 2),
+    check_module(dead_after_a_block, Block, [[0], [1], [-3], [1 bsl 40]]),
+    %% Local 22 is the only one a trip leaves for the next, with the counter.
+    Loop = iolist_to_binary(
+             ["(module (func (export \"f\") (param i64) (result i64) (local",
+              Locals, ")
+          loop $l\n", Chain, "
+            local.get 20 i64.const 1 i64.and i32.wrap_i64
+            if local.get 19 local.set 23 else i64.const 5 local.set 23 end
+            local.get 22 local.get 23 i64.add local.set 22
+            local.get 0 i64.const 1 i64.sub local.tee 0
+            i64.const 0 i64.gt_s br_if $l
+          end
+          local.get 22))"]),
+    ct:log("loop: ~p", [cont_arities(Loop)]),
+    ?assert(lists:max(cont_arities(Loop)) =< 4),
+    check_module(dead_round_a_loop, Loop, [[1], [2], [7], [-1], [40]]).
+
+%% The other side of it, and the one that fails silently: a local left out
+%% while it is live reads, in the continuation, the value it had before the
+%% construct. Each function here is right only if one particular local
+%% travels.
+a_local_read_after_a_construct_is_never_left_out(_) ->
+    Counts = [[1], [2], [3], [5], [8]],
+    %% Written on some trips only, and read after the loop: live at the head,
+    %% though nothing in the loop reads it.
+    Loop = fun(Exit) ->
+               iolist_to_binary(
+                 ["(module (func (export \"f\") (param i32) (result i32) (local i32)
+              i32.const 7 local.set 1
+              block $out
+                loop $l
+                  local.get 0 i32.const 2 i32.and
+                  if i32.const 9 local.set 1 end
+                  local.get 0 i32.const 1 i32.sub local.tee 0\n", Exit, "
+                end
+              end
+              local.get 1))"])
+           end,
+    check_module(written_on_some_trips, Loop("br_if $l"), Counts),
+    check_module(written_on_some_trips_table,
+                 Loop("i32.eqz br_table $l $out $out"), Counts),
+    check_module(written_on_some_trips_nested,
+                 Loop("i32.eqz if br $out end br $l"), Counts),
+    %% Written at the top of every trip, so dead at the head, and read after
+    %% the loop: the continuation takes it and the head does not.
+    check_module(dead_at_the_head_live_after,
+                 ~"(module (func (export \"f\") (param i32) (result i32) (local i32 i32)
+              loop $l
+                local.get 0 i32.const 3 i32.mul local.set 1
+                local.get 1 i32.const 1 i32.add local.set 2
+                local.get 0 i32.const 1 i32.sub local.tee 0
+                br_if $l
+              end
+              local.get 1 local.get 2 i32.add))", Counts),
+    %% Written in one arm only, and one written in both that is dead after.
+    check_module(written_in_one_arm,
+                 ~"(module (func (export \"f\") (param i32) (result i32) (local i32 i32)
+              i32.const 5 local.set 1
+              local.get 0
+              if
+                i32.const 11 local.set 1
+                i32.const 1 local.set 2
+              else
+                i32.const 2 local.set 2
+              end
+              i32.const 0 local.set 2
+              local.get 1 local.get 2 i32.add))", [[0], [1], [-1]]),
+    %% Written on one path through a frame and not on the other, which is so
+    %% only if the frame as a whole is not taken to write it: the block before
+    %% hands its value on.
+    check_module(written_in_one_arm_inside_a_block,
+                 ~"(module (func (export \"f\") (param i32) (result i32) (local i32)
+              block local.get 0 i32.const 40 i32.add local.set 1 end
+              block
+                local.get 0 i32.const 1 i32.and
+                if i32.const 9 local.set 1 end
+              end
+              local.get 1))", [[0], [1], [2], [3]]),
+    check_module(left_before_the_write,
+                 ~"(module (func (export \"f\") (param i32) (result i32) (local i32)
+              block local.get 0 i32.const 40 i32.add local.set 1 end
+              block
+                local.get 0 i32.const 1 i32.and br_if 0
+                i32.const 9 local.set 1
+              end
+              local.get 1))", [[0], [1], [2], [3]]),
+    %% Two branches to one label, one before the write and one after it.
+    check_module(two_branches_to_one_label,
+                 ~"(module (func (export \"f\") (param i32) (result i32) (local i32)
+              block local.get 0 i32.const 40 i32.add local.set 1 end
+              block $a
+                block $b
+                  local.get 0 i32.const 1 i32.and br_if $a
+                  i32.const 9 local.set 1
+                  local.get 0 i32.const 2 i32.and br_if $a
+                  i32.const 7 local.set 1
+                end
+              end
+              local.get 1))", [[0], [1], [2], [3]]),
+    %% A branch out of two frames, past a write the other path makes.
+    check_module(a_branch_out_of_two_frames,
+                 ~"(module (func (export \"f\") (param i32) (result i32) (local i32)
+              i32.const 1 local.set 1
+              block $a
+                block $b
+                  local.get 0 i32.const 1 i32.and i32.eqz br_if $b
+                  i32.const 20 local.set 1
+                  local.get 0 i32.const 2 i32.and br_if $a
+                  i32.const 30 local.set 1
+                end
+                local.get 1 i32.const 100 i32.add local.set 1
+              end
+              local.get 1))", [[0], [1], [2], [3]]),
+    %% Read in an inner loop, written after it: live round the outer loop only.
+    check_module(live_round_the_outer_loop,
+                 ~"(module (func (export \"f\") (param i32) (result i32) (local i32 i32 i32)
+              loop $outer
+                i32.const 3 local.set 2
+                loop $inner
+                  local.get 1 local.get 3 i32.add local.set 1
+                  local.get 2 i32.const 1 i32.sub local.tee 2
+                  br_if $inner
+                end
+                local.get 0 local.set 3
+                local.get 0 i32.const 1 i32.sub local.tee 0
+                br_if $outer
+              end
+              local.get 1))", Counts),
+    %% The same through a function that holds state: memory, and its cache.
+    check_module(live_round_a_loop_with_memory,
+                 ~"(module (memory 1) (func (export \"f\") (param i32) (result i32) (local i32 i32)
+              i32.const 7 local.set 2
+              loop $l
+                local.get 0 i32.const 4 i32.mul local.get 0 i32.store
+                local.get 0 i32.const 2 i32.and
+                if local.get 0 i32.const 4 i32.mul i32.load local.set 2 end
+                local.get 1 local.get 2 i32.add local.set 1
+                local.get 0 i32.const 1 i32.sub local.tee 0
+                br_if $l
+              end
+              local.get 1 local.get 2 i32.add))", Counts).
 
 %% The locals a function reads or writes bound it, and the ones it only
 %% declares do not. A block of a guest JIT declared more locals than a

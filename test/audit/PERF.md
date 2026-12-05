@@ -13276,3 +13276,44 @@ Publication on first use also sped up warm requests, but its first
 25-function request took 214 µs and it retained a second copy of shared
 source in a separate literal. It missed the ten-request payback gate.
 [Protocol, raw data, alternative and commands](raw/small-module-ir/README.md).
+
+## A continuation that takes only live locals (2026-12-05)
+
+**The question.** A continuation took every local its block, loop or `if`
+writes. unkernel_beam's kernel has an instruction loop of 80 locals,
+`kw_run`, and each of its joins passed 75 to 80 values, through the stack,
+since every `atomics` call in between clobbers the registers: 54.3% of its
+340,729 BEAM instructions were moves. A backward liveness pass over its IR
+counted a median of 28 locals live after a memory access. `carries/1` now
+gives each construct the written locals that are live where its
+continuation starts, a loop one list for its head and one for what follows
+it, and the call depth is closed over. Does that pay on the kernel, and
+does it cost anything where functions are small?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3; G3 on a MacBook Pro,
+Apple M2. `base` is `main` (`c02915c`, 0.19.0), `null` a second copy of it.
+Gates were written first (`raw/live-locals/gates.md`). A fresh emulator per
+run, orderings interleaved, the 5-minute load 1.2 to 2.5 on the mini and
+2.5 to 4.5 on the second host.
+
+| gate | measure | first / second ordering | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| N0 | QuickJS `realbench`, compiled, null against base | 1.002 / 0.992 | 47.35 ms | 47.20 ms | readable |
+| G1 | QuickJS `realbench`, compiled | 0.892 / 0.903 | 47.2 ms | 42.2 ms | **at most 1.03, passes** |
+| G2 | SQLite point select, hot set from each arm's code cache | 0.977 / 0.964 | 101.1 µs | 98.1 µs | **at most 1.03, passes** |
+| G3 | SQLite hot set's compile, no cache, second host | 0.862 / 0.868 | 344.9 s | 298.1 s | **at most 1.10, passes** |
+| G4 | the compiled fixture's `f` | 1.003 / 0.985 | 33.4 ms | 33.3 ms | **at most 1.03, passes** |
+| G5 | the kernel's 329-function unit file | | 16,321,989 bytes | 14,727,021 bytes | **not larger, passes** |
+| U1 | the kernel's offline apk lookup, later lookups, three pairs | 0.764 (0.752 to 0.778) | 35.5 to 37.1 s | 27.3 to 27.9 s | **at least 15% faster, passes** |
+
+R1, `kw_run` alone: the median continuation arity went from 78 to 27, its
+BEAM instructions from 340,729 to 250,461, and the share of moves among
+them from 54.3% to 39.6%. The fixture's compile, not gated, took 0.961 /
+0.965 of the time. The first lookup of a run, which also loads the index,
+went from 40.0 to 41.7 s to 31.9 to 32.5 s.
+
+**What it says.** A function with many locals passes a third of what it
+did and runs a quarter faster; QuickJS, whose functions are small, gains a
+tenth, and nothing got slower. The compile is faster too, because there is
+less to compile. Raw files: `raw/live-locals/` (`gates.md`, `results.txt`,
+`sweeps/`).

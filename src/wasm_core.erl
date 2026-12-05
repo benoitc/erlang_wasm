@@ -18,6 +18,7 @@ is inside the subset at all, and `wasm_jit` asks them before building anything.
 | a whole function's forms | `function/4`, `forms/5` |
 | the module around them, and the compiler run | `module/4`, `run_compiler/4` |
 | the atoms a name can be | `fun_name/1`, `frame_name/1`, `atoms/0` |
+| which locals a continuation takes | `carries/1`, under `%%% liveness` |
 | continuations made functions of the module, and the values they take | `lift/1`, `needs/3`, under `%%% lifting` |
 | a loop's outside values handed on as one tuple | `envs/5`, under `%%% loop environments` |
 | the bounds a generator refuses past | `limits/0`, and the table below |
@@ -56,8 +57,8 @@ Rust plugin and over QuickJS:
 would generate a 71-argument continuation against the BEAM's limit of 255, so
 `?MAX_ARITY` costs no coverage at all and exists to refuse the pathological
 rather than to shape the common case. It bounds the locals a function reads or
-writes, since a continuation takes the ones its construct writes and `lift/1`
-adds the ones it reads. `subset.erl` counts every parameter, local and stack
+writes, since a continuation takes some of the ones its construct writes and
+`lift/1` adds the ones it reads. `subset.erl` counts every parameter, local and stack
 value a continuation could take, so the table's arity row is an upper bound:
 a continuation takes only what it reads and writes, and a loop's values from
 outside it travel in one tuple. The decoder admits a million locals, which
@@ -347,7 +348,7 @@ can_compile(#fn{nparams = NP, defaults = Defaults}, IR) ->
             Nesting = nesting(IR),
             Referenced = referenced(NP, IR),
             if
-                %% A continuation takes the locals its construct writes, and
+                %% A continuation takes locals its construct writes, and
                 %% `lift/1' adds the locals it reads from outside as arguments
                 %% when it makes it a function of the module. So
                 %% the locals a function reads or writes bound the arity of
@@ -433,16 +434,6 @@ referenced(NP, IR) ->
                                      ({local_tee, I}, A) -> ordsets:add_element(I, A);
                                      (_, A) -> A
                                   end, []))).
-
-%% The locals a body writes, nested bodies included, in index order: what a
-%% continuation of the construct around it has to take. A local the body does
-%% not write holds at every exit what it held on the way in, so the
-%% continuation closes over it.
-written(Body) ->
-    fold(Body, fun({local_set, I}, A) -> ordsets:add_element(I, A);
-                  ({local_tee, I}, A) -> ordsets:add_element(I, A);
-                  (_, A) -> A
-               end, []).
 
 nesting(L) when is_list(L) -> lists:max([0 | [nesting(I) || I <- L]]);
 nesting({block, _, _, B, _}) -> 1 + nesting(B);
@@ -1184,7 +1175,7 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
     %% `i32.div_s(-10, 3)' answer 1431655762. Every operation now converts what
     %% it reads to the form it needs.
     cerl:c_fun(Extra ++ Params,
-               tag_bindings(Tag, Mut, Single, seq(IR, G, return))).
+               tag_bindings(Tag, Mut, Single, seq(carries(IR), G, return))).
 
 %% The declared locals' types. A hand-made `#fn{}' without them is treated as
 %% having no i32 local, which keeps it `canon' and correct.
@@ -1215,18 +1206,20 @@ top(N, S) -> lists:reverse(lists:sublist(S, N)).
 results([R]) -> R;
 results(Rs) -> cerl:make_list(Rs).
 
-%% What a continuation takes: the locals its construct writes, `Carry', and the
-%% mutable state when there is any. Both change as a body runs, which is why
-%% they are parameters, where a local the construct does not write and an
-%% operand below the frame's base are closed over instead.
+%% What a continuation takes: `Carry', the locals its construct writes that are
+%% read again from where the continuation starts (`carries/1'), and the mutable
+%% state when there is any. Both change as a body runs, which is why they are
+%% parameters, where a local the construct does not write, an operand below the
+%% frame's base and the call depth, which no instruction changes, are closed
+%% over instead.
 %%
 %% Taking every local made a block of a guest JIT, with 70 locals and a dozen
 %% written per branch, pass 70 arguments at every join: a third of its Core
 %% Erlang, and most of what the compiler's register allocation spent its time
 %% on (`test/audit/PERF.md', "Where a guest JIT block's compile goes").
 carried(Carry, #g{mut = undefined} = G) -> locals(Carry, G);
-carried(Carry, #g{mut = Mut, d = D, tlb = Tlb} = G) ->
-    locals(Carry, G) ++ [Mut, D | tuple_to_list(Tlb)].
+carried(Carry, #g{mut = Mut, tlb = Tlb} = G) ->
+    locals(Carry, G) ++ [Mut | tuple_to_list(Tlb)].
 
 %% Each local in the form its slot holds: an i32 local's literal is masked on
 %% the way into a continuation, whose parameter is `u32'.
@@ -1246,19 +1239,17 @@ var(#g{n = N} = G) -> {cerl:c_var(N), G#g{n = N + 1}}.
 %% function of the module.
 frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G) ->
     NL = length(Carry),
-    NCarried = case Mut of undefined -> NL; _ -> NL + 2 + ?TLB_SIZE end,
+    NCarried = case Mut of undefined -> NL; _ -> NL + 1 + ?TLB_SIZE end,
     Total = NCarried + NRes,
     Name = cerl:c_fname(frame_name(Depth), Total),
     Vars = [cerl:c_var(N) || N <- lists:seq(N0, N0 + Total - 1)],
     Env = maps:merge(Env0, maps:from_list(lists:zip(Carry,
                                                     lists:sublist(Vars, NL)))),
-    {NewMut, NewD, NewTlb} =
+    {NewMut, NewTlb} =
         case Mut of
-            %% No state to carry. A calls-only function keeps its depth, which
-            %% never changes inside it, by closing over it.
-            undefined -> {undefined, G#g.d, undefined};
-            _ -> {lists:nth(NL + 1, Vars), lists:nth(NL + 2, Vars),
-                  list_to_tuple(lists:sublist(Vars, NL + 3, ?TLB_SIZE))}
+            undefined -> {undefined, undefined};
+            _ -> {lists:nth(NL + 1, Vars),
+                  list_to_tuple(lists:sublist(Vars, NL + 2, ?TLB_SIZE))}
         end,
     G1 = lists:foldl(fun({I, V}, Acc) ->
                              case i32_local(I, Acc) of
@@ -1269,8 +1260,7 @@ frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G)
                      lists:zip(Carry, lists:sublist(Vars, NL))),
     Res = lists:nthtail(NCarried, Vars),
     %% The frame's own i32 values, results or a loop's parameters, are `u32'.
-    {Name, Vars, Env, {NewMut, NewTlb}, NewD, Res,
-     mark_flagged(Res, RFlags, G1)}.
+    {Name, Vars, Env, {NewMut, NewTlb}, Res, mark_flagged(Res, RFlags, G1)}.
 
 %%% -------------------------------------------------------------- lifting ---
 
@@ -1596,6 +1586,153 @@ env_subst(Node, Ix, E) ->
             end
     end.
 
+%%% -------------------------------------------------------------- liveness ---
+%%
+%% Which locals a continuation takes. `carries/1' answers the body with the
+%% types of every block, loop and `if' followed by its `Carry': `{Params,
+%% Results, CarryK}', and `{Params, Results, CarryK, CarryLp}' for a loop,
+%% whose head and continuation differ.
+%%
+%% A continuation has to take a local its construct writes, because the Core
+%% variable it would close over is the one from before the construct. It does
+%% not have to take one that is written again before it is read from there on:
+%% that one is dead. Taking every written local made a guest's instruction loop
+%% of 80 locals pass 78 values at every join, through the stack, since each
+%% `atomics' call in between clobbers the registers; about 28 were live.
+%%
+%% **A `Carry' may hold a dead local and must hold every live one.** A live
+%% local left out reads, in the continuation, the value it had before the
+%% construct, and nothing fails. `wasm_core_SUITE' has the cases.
+%%
+%% Two passes, each over every instruction once. Going up, `summarize/1' gives
+%% each construct a summary, so that going down `assign/3' steps over a
+%% construct without walking it again. A loop needs no iteration: a local read
+%% after a trip round the back edge is read before it is written on a path
+%% from the head already, so branches to the head add nothing to what is live
+%% there.
+
+%% A summary of a piece of code, each set a list of local indexes in order.
+%%   u  read before it is written, on some path
+%%   f  written on every path that falls off the end; `none' if no path does
+%%   l  label depth => written on every path that branches out to that label,
+%%      for the labels still in scope outside the piece
+%%   w  written anywhere
+-record(s, {u = [], f = [], l = #{}, w = []}).
+
+carries(IR) ->
+    {_, Summed} = summarize(IR),
+    %% Nothing is live where the function ends, and a label past the outermost
+    %% frame is a return.
+    assign(Summed, [], []).
+
+%% The summary of a body, and the body with each construct's types followed by
+%% the summaries `assign/3' needs.
+summarize(Is) ->
+    lists:foldr(fun(I, {S, Acc}) ->
+                        {SI, I1} = summary(I),
+                        {then(SI, S), [I1 | Acc]}
+                end, {#s{}, []}, Is).
+
+summary({local_get, I} = In) -> {#s{u = [I]}, In};
+summary({local_set, I} = In) -> {#s{f = [I], w = [I]}, In};
+summary({local_tee, I} = In) -> {#s{f = [I], w = [I]}, In};
+summary({br, N} = In) -> {#s{f = none, l = #{N => []}}, In};
+summary({br_if, N} = In) -> {#s{l = #{N => []}}, In};
+summary({br_table, Labels, Default} = In) ->
+    {#s{f = none, l = maps:from_keys([Default | tuple_to_list(Labels)], [])}, In};
+summary(return = In) -> {#s{f = none}, In};
+summary(unreachable = In) -> {#s{f = none}, In};
+summary({return_call_indirect, _, _} = In) -> {#s{f = none}, In};
+summary({block, NPar, NRes, Body, {PTs, RTs}}) ->
+    {S, Body1} = summarize(Body),
+    {leave(S), {block, NPar, NRes, Body1, {PTs, RTs, S}}};
+%% A branch to a loop's own label goes round again and leaves nothing behind.
+summary({loop, NPar, NRes, Body, {PTs, RTs}}) ->
+    {#s{l = L} = S, Body1} = summarize(Body),
+    {leave(S#s{l = maps:remove(0, L)}), {loop, NPar, NRes, Body1, {PTs, RTs, S}}};
+summary({if_, NPar, NRes, Then, Else, {PTs, RTs}}) ->
+    {St, Then1} = summarize(Then),
+    {Se, Else1} = summarize(Else),
+    {alternative(leave(St), leave(Se)),
+     {if_, NPar, NRes, Then1, Else1, {PTs, RTs, St, Se}}};
+summary(In) -> {#s{}, In}.
+
+%% One piece after another. What follows a piece that never falls off its end
+%% is not reached, and `seq/3' generates none of it.
+then(#s{f = none, w = W1} = S1, #s{w = W2}) ->
+    S1#s{w = ordsets:union(W1, W2)};
+then(#s{u = U1, f = F1, l = L1, w = W1}, #s{u = U2, f = F2, l = L2, w = W2}) ->
+    #s{u = ordsets:union(U1, ordsets:subtract(U2, F1)),
+       f = case F2 of none -> none; _ -> ordsets:union(F1, F2) end,
+       l = meet_labels(L1, #{D => ordsets:union(F1, K) || D := K <- L2}),
+       w = ordsets:union(W1, W2)}.
+
+%% Either of two pieces.
+alternative(#s{u = U1, f = F1, l = L1, w = W1}, #s{u = U2, f = F2, l = L2, w = W2}) ->
+    #s{u = ordsets:union(U1, U2), f = meet(F1, F2), l = meet_labels(L1, L2),
+       w = ordsets:union(W1, W2)}.
+
+%% Out of a construct: a branch to its own label lands where falling off its
+%% end does, and every other label is one frame nearer.
+leave(#s{f = F, l = L} = S) ->
+    S#s{f = meet(F, maps:get(0, L, none)),
+        l = #{D - 1 => K || D := K <- L, D > 0}}.
+
+%% Written on every path of two sets of paths.
+meet(none, K) -> K;
+meet(K, none) -> K;
+meet(K1, K2) -> ordsets:intersection(K1, K2).
+
+meet_labels(L1, L2) ->
+    maps:merge_with(fun(_, K1, K2) -> ordsets:intersection(K1, K2) end, L1, L2).
+
+%% What is live before a piece, from what is live after it and at each label.
+live_in(#s{u = U, f = F, l = L}, Out, Labels) ->
+    Fall = case F of none -> []; _ -> ordsets:subtract(Out, F) end,
+    ordsets:union([U, Fall | [ordsets:subtract(label(D, Labels), K) || D := K <- L]]).
+
+label(D, Labels) when D < length(Labels) -> lists:nth(D + 1, Labels);
+label(_, _) -> [].
+
+%% A body with its constructs' carries, given what is live after it and at
+%% each label in scope, the nearest first.
+assign(Is, Out, Labels) ->
+    {_, Is1} = lists:foldr(fun(I, {Live, Acc}) ->
+                                   {Live1, I1} = assign1(I, Live, Labels),
+                                   {Live1, [I1 | Acc]}
+                           end, {Out, []}, Is),
+    Is1.
+
+%% One instruction, from what is live after it to what is live before it.
+assign1({local_get, I} = In, Live, _) -> {ordsets:add_element(I, Live), In};
+assign1({local_set, I} = In, Live, _) -> {ordsets:del_element(I, Live), In};
+assign1({local_tee, I} = In, Live, _) -> {ordsets:del_element(I, Live), In};
+assign1({br, N} = In, _Live, Labels) -> {label(N, Labels), In};
+assign1({br_if, N} = In, Live, Labels) ->
+    {ordsets:union(Live, label(N, Labels)), In};
+assign1({br_table, Ls, Default} = In, _Live, Labels) ->
+    {ordsets:union([label(N, Labels) || N <- [Default | tuple_to_list(Ls)]]), In};
+assign1(return = In, _Live, _) -> {[], In};
+assign1(unreachable = In, _Live, _) -> {[], In};
+assign1({return_call_indirect, _, _} = In, _Live, _) -> {[], In};
+assign1({block, NPar, NRes, Body, {PTs, RTs, #s{w = W} = S}}, After, Labels) ->
+    Inner = [After | Labels],
+    {live_in(S, After, Inner),
+     {block, NPar, NRes, assign(Body, After, Inner),
+      {PTs, RTs, ordsets:intersection(W, After)}}};
+assign1({loop, NPar, NRes, Body, {PTs, RTs, #s{w = W} = S}}, After, Labels) ->
+    Head = live_in(S, After, [[] | Labels]),
+    {Head,
+     {loop, NPar, NRes, assign(Body, After, [Head | Labels]),
+      {PTs, RTs, ordsets:intersection(W, After), ordsets:intersection(W, Head)}}};
+assign1({if_, NPar, NRes, Then, Else, {PTs, RTs, #s{w = Wt} = St, #s{w = We} = Se}},
+        After, Labels) ->
+    Inner = [After | Labels],
+    {ordsets:union(live_in(St, After, Inner), live_in(Se, After, Inner)),
+     {if_, NPar, NRes, assign(Then, After, Inner), assign(Else, After, Inner),
+      {PTs, RTs, ordsets:intersection(ordsets:union(Wt, We), After)}}};
+assign1(In, Live, _) -> {Live, In}.
+
 %%% -------------------------------------------------------------- control ---
 
 %% A frame that ends its body forwards: when nothing follows it and its exit
@@ -1615,13 +1752,12 @@ instr({block, NPar, NRes, Body, _}, Rest, G, Exit)
     {Top, _Below} = split_stack(NPar, G#g.stack),
     seq(Body, G#g{stack = Top, frames = [Exit | G#g.frames],
                   depth = G#g.depth + 1}, Exit);
-instr({block, NPar, NRes, Body, {_, RTs}}, Rest, G, Exit) ->
+instr({block, NPar, NRes, Body, {_, RTs, Carry}}, Rest, G, Exit) ->
     RF = i32s(RTs),
-    Carry = written(Body),
-    {K, KVars, KEnv, {KMut, KTlb}, KD, KRes, G1} = frame(NRes, RF, Carry, G),
+    {K, KVars, KEnv, {KMut, KTlb}, KRes, G1} = frame(NRes, RF, Carry, G),
     {Top, Below} = split_stack(NPar, G#g.stack),
     Cont = cerl:c_fun(KVars,
-                      seq(Rest, G1#g{env = KEnv, mut = KMut, d = KD,
+                      seq(Rest, G1#g{env = KEnv, mut = KMut,
                                      tlb = KTlb,
                                      stack = lists:reverse(KRes) ++ Below},
                           Exit)),
@@ -1632,15 +1768,14 @@ instr({block, NPar, NRes, Body, {_, RTs}}, Rest, G, Exit) ->
 %% Branching to a loop label means the top of the loop, so the loop's own frame
 %% takes its *parameters* where a block's takes its results, and falling off the
 %% end goes to the continuation instead.
-instr({loop, NPar, NRes, Body, {PTs, _}}, Rest, G, Exit)
+instr({loop, NPar, NRes, Body, {PTs, _, _, Carry}}, Rest, G, Exit)
   when ?FORWARDS(Rest, Exit, NRes, G) ->
     PF = i32s(PTs),
     {Top, _Below} = split_stack(NPar, G#g.stack),
     G2 = G#g{depth = G#g.depth + 1},
-    Carry = written(Body),
-    {Lp, LpVars, LpEnv, {LpMut, LpTlb}, LpD, LpPar, G3} =
+    {Lp, LpVars, LpEnv, {LpMut, LpTlb}, LpPar, G3} =
         frame(NPar, PF, Carry, G2),
-    Inner = G3#g{env = LpEnv, mut = LpMut, d = LpD, tlb = LpTlb,
+    Inner = G3#g{env = LpEnv, mut = LpMut, tlb = LpTlb,
                  stack = lists:reverse(LpPar),
                  frames = [{Lp, NPar, PF, Carry} | G#g.frames],
                  depth = G2#g.depth + 1},
@@ -1648,29 +1783,31 @@ instr({loop, NPar, NRes, Body, {PTs, _}}, Rest, G, Exit)
     cerl:c_letrec([{Lp, Loop}],
                   cerl:c_apply(Lp, carried(Carry, G) ++
                                    as_slots(lists:reverse(Top), PF, G)));
-instr({loop, NPar, NRes, Body, {PTs, RTs}}, Rest, G, Exit) ->
+%% The two frames of a loop take different locals: its head the ones an
+%% iteration reads before it writes them, its continuation the ones read after
+%% the loop.
+instr({loop, NPar, NRes, Body, {PTs, RTs, CarryK, CarryLp}}, Rest, G, Exit) ->
     PF = i32s(PTs), RF = i32s(RTs),
-    Carry = written(Body),
-    {K, KVars, KEnv, {KMut, KTlb}, KD, KRes, G1} = frame(NRes, RF, Carry, G),
+    {K, KVars, KEnv, {KMut, KTlb}, KRes, G1} = frame(NRes, RF, CarryK, G),
     {Top, Below} = split_stack(NPar, G#g.stack),
     Cont = cerl:c_fun(KVars,
-                      seq(Rest, G1#g{env = KEnv, mut = KMut, d = KD,
+                      seq(Rest, G1#g{env = KEnv, mut = KMut,
                                      tlb = KTlb,
                                      stack = lists:reverse(KRes) ++ Below},
                           Exit)),
     G2 = G1#g{depth = G#g.depth + 1, env = G#g.env},
-    {Lp, LpVars, LpEnv, {LpMut, LpTlb}, LpD, LpPar, G3} =
-        frame(NPar, PF, Carry, G2),
-    Inner = G3#g{env = LpEnv, mut = LpMut, d = LpD,
+    {Lp, LpVars, LpEnv, {LpMut, LpTlb}, LpPar, G3} =
+        frame(NPar, PF, CarryLp, G2),
+    Inner = G3#g{env = LpEnv, mut = LpMut,
                  tlb = LpTlb,
                  stack = lists:reverse(LpPar),
-                 frames = [{Lp, NPar, PF, Carry} | G#g.frames],
+                 frames = [{Lp, NPar, PF, CarryLp} | G#g.frames],
                  depth = G2#g.depth + 1},
-    Loop = cerl:c_fun(LpVars, seq(Body, Inner, {K, NRes, RF, Carry})),
+    Loop = cerl:c_fun(LpVars, seq(Body, Inner, {K, NRes, RF, CarryK})),
     cerl:c_letrec(
       [{K, Cont}],
       cerl:c_letrec([{Lp, Loop}],
-                    cerl:c_apply(Lp, carried(Carry, G) ++
+                    cerl:c_apply(Lp, carried(CarryLp, G) ++
                                      as_slots(lists:reverse(Top), PF, G))));
 
 instr({if_, NPar, NRes, Then, Else, _}, Rest, G0, Exit)
@@ -1682,14 +1819,13 @@ instr({if_, NPar, NRes, Then, Else, _}, Rest, G0, Exit)
     Arm = fun(Body) -> seq(Body, Inner, Exit) end,
     cerl:c_case(C, [cerl:c_clause([cerl:abstract(0)], Arm(Else)),
                     cerl:c_clause([cerl:c_var('_C')], Arm(Then))]);
-instr({if_, NPar, NRes, Then, Else, {_, RTs}}, Rest, G0, Exit) ->
+instr({if_, NPar, NRes, Then, Else, {_, RTs, Carry}}, Rest, G0, Exit) ->
     RF = i32s(RTs),
     {C, G} = pop_raw(G0),
-    Carry = ordsets:union(written(Then), written(Else)),
-    {K, KVars, KEnv, {KMut, KTlb}, KD, KRes, G1} = frame(NRes, RF, Carry, G),
+    {K, KVars, KEnv, {KMut, KTlb}, KRes, G1} = frame(NRes, RF, Carry, G),
     {Top, Below} = split_stack(NPar, G#g.stack),
     Cont = cerl:c_fun(KVars,
-                      seq(Rest, G1#g{env = KEnv, mut = KMut, d = KD,
+                      seq(Rest, G1#g{env = KEnv, mut = KMut,
                                      tlb = KTlb,
                                      stack = lists:reverse(KRes) ++ Below},
                           Exit)),

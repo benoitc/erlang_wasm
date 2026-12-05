@@ -378,15 +378,34 @@ exit takes exactly its results, gets no continuation function: its branches
 go straight to that exit. A function such as `fib`, which ends with an `if`,
 would otherwise make one extra local call on every invocation.
 
-Any other block, loop or `if` becomes a continuation function, and that
-function takes the locals the construct writes, nested constructs included,
-with the memory state and the construct's results. A local the construct does
-not write holds the same value at every exit as on the way in, so the
-continuation reads it from the enclosing scope, and is handed it as an
-argument only if it uses it. Taking every local instead made each join of a
-guest JIT's block, with 70 locals, pass 70 values, about a third of its
-generated code. For the same reason a function is refused when it reads or
+Any other block, loop or `if` becomes a continuation function. It takes the
+memory state, the construct's results, and the locals the construct writes
+that are read again from where the continuation starts, which `carries/1` in
+`wasm_core` works out for the whole function before generating it:
+
+- A local the construct does not write holds the same value at every exit as
+  on the way in. The continuation reads it from the enclosing scope, and is
+  handed it as an argument only if it uses it.
+- A local the construct writes, and that is written again before it is read
+  from there on, is dead. The continuation leaves it out.
+- A loop has two continuations with different locals. Its head takes the ones
+  a trip reads before writing them, and what follows the loop takes the ones
+  read after it.
+
+The call depth is never passed: no instruction changes it, so every
+continuation reads the function's own.
+
+Taking every local made each join of a guest JIT's block, with 70 locals,
+pass 70 values, about a third of its generated code. Taking every written
+one still made a guest's instruction loop of 80 locals pass 78, where about
+28 were live. For the same reason a function is refused when it reads or
 writes more locals than `?MAX_ARITY` allows, not when it declares more.
+
+**A continuation may take a dead local and must take every live one.** A live
+local left out reads the value it had before the construct, and nothing
+fails. When you change `carries/1`, break it on purpose first:
+`wasm_core_SUITE:a_local_read_after_a_construct_is_never_left_out` has a
+function for each way it can leave one out, and must fail.
 
 Inside a loop, the values a continuation reads from outside the loop are the
 same on every iteration, yet every call passed them again. The outermost loop
@@ -557,7 +576,10 @@ pool names: an older artifact would still be right, and it is rebuilt for its
 larger code and for the atoms loading its names would make. ABI 24 is a
 loop's values from outside it handed to its continuations as one tuple: a 23
 artifact would still be right, and it is rebuilt for the faster code. ABI 25
-passes the checked callee across a foreign indirect call.
+passes the checked callee across a foreign indirect call. ABI 27 is
+continuations taking only the written locals that are live, with the call
+depth closed over: a 26 artifact would still be right, and it is rebuilt for
+the smaller and faster code.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

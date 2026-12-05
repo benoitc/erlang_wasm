@@ -37,6 +37,7 @@ all() ->
     [every_supported_operation_is_generated,
      compiled_agrees_with_interpreted,
      compiled_traps_where_interpreted_traps,
+     control_flow_agrees,
      shifts_agree_at_every_count,
      products_and_shifts_wrap_at_the_edges,
      generated_modules_encode_to_themselves].
@@ -77,6 +78,14 @@ compiled_agrees_with_interpreted(_) ->
 compiled_traps_where_interpreted_traps(_) ->
     run_prop(?FORALL({Op, A, B}, {oneof(dividers()), int32(), oneof([0, 0, 0, 1, -1])},
                      agrees({Op, {param, 0}, {const, i32, B}}, [A, 0, 0.0, 0.0]))).
+
+%% Blocks, loops, `if's and branches over a few locals, some of them written
+%% and never read again. A continuation takes only the locals that are live
+%% where it starts (`wasm_core:carries/1'), and one it leaves out while it is
+%% live reads an old value without failing: only a compared answer shows it.
+control_flow_agrees(_) ->
+    run_prop(?FORALL({Program, A}, {program(), int32()},
+                     agrees_wat(program_wat(Program), [A]))).
 
 %% Every shift and rotate, at every count that matters, against operands whose
 %% sign bit is set.
@@ -170,19 +179,20 @@ shifters64() -> [i64_shl, i64_shr_s, i64_shr_u, i64_rotl, i64_rotr].
 %% itself. An instance's lease is released when the process holding it dies,
 %% which is what makes one process per program the right way to reclaim them
 %% rather than resetting the slot table underneath a live manager.
-agrees(Tree, Args) ->
+agrees(Tree, Args) -> agrees_wat(wat(Tree), Args).
+
+agrees_wat(Wat, Args) ->
     Self = self(),
     Ref = make_ref(),
-    {Pid, Mon} = spawn_monitor(fun() -> Self ! {Ref, compare(Tree, Args)} end),
+    {Pid, Mon} = spawn_monitor(fun() -> Self ! {Ref, compare(Wat, Args)} end),
     receive
         {Ref, R} -> demonitor(Mon, [flush]), R;
         {'DOWN', Mon, process, Pid, Why} ->
-            ct:pal("program died: ~p~n~s", [Why, wat(Tree)]),
+            ct:pal("program died: ~p~n~s", [Why, Wat]),
             false
     end.
 
-compare(Tree, Args) ->
-    Wat = wat(Tree),
+compare(Wat, Args) ->
     case build(Wat) of
         {error, E} -> ct:pal("generated invalid module:~n~s~n~p", [Wat, E]), false;
         M ->
@@ -249,6 +259,87 @@ build(Wat) ->
 
 run_prop(P) ->
     ?assert(proper:quickcheck(P, [{numtests, ?NUMTESTS}, {to_file, user}])).
+
+%%% ---------------------------------------------------------- control flow ---
+
+%% A program is statements over the i32 locals 1 to 3, then the sum of some
+%% of them: the ones left out of the sum are dead at the end. Few locals, so
+%% that one is often written in a frame, written again on some paths only, and
+%% read later. Local 0 is the parameter. Local 4 is fuel, which every trip
+%% round any loop spends one of, so every program ends.
+-define(FUEL, 4).
+
+program() ->
+    {statements(3), list(local())}.
+
+local() -> range(1, 3).
+
+statements(Depth) ->
+    ?LET(N, range(0, 5), vector(N, statement(Depth))).
+
+statement(0) ->
+    frequency([{4, {set, local(), expression(2)}},
+               {1, {br_if, nat(), expression(1)}}]);
+statement(Depth) ->
+    ?LAZY(frequency([{5, {set, local(), expression(2)}},
+                     {2, {br_if, nat(), expression(1)}},
+                     {1, {br, nat()}},
+                     {1, {br_table, expression(1), non_empty(list(nat()))}},
+                     {2, {block, statements(Depth - 1)}},
+                     {2, {'if', expression(1), statements(Depth - 1),
+                          statements(Depth - 1)}},
+                     {2, {loop, statements(Depth - 1), expression(1)}}])).
+
+expression(0) ->
+    oneof([{local, local()}, {local, 0}, {const, range(-3, 3)}]);
+expression(Depth) ->
+    ?LAZY(oneof([expression(0),
+                 {oneof(["i32.add", "i32.sub", "i32.and", "i32.xor"]),
+                  expression(Depth - 1), expression(Depth - 1)}])).
+
+program_wat({Statements, Reads}) ->
+    iolist_to_binary(
+      ["(module (func (export \"f\") (param i32) (result i32)"
+       " (local i32 i32 i32 i32)\n",
+       "i32.const 12 local.set ", integer_to_list(?FUEL), "\n",
+       [statement_wat(S, 0) || S <- Statements],
+       "i32.const 0\n",
+       [["local.get ", integer_to_list(L), " i32.add\n"] || L <- Reads],
+       "))"]).
+
+%% `Labels' is how many labels are in scope: a branch names one of them, and
+%% with none in scope there is nothing to branch to.
+statement_wat({set, L, E}, _) ->
+    [expression_wat(E), "local.set ", integer_to_list(L), "\n"];
+statement_wat({br_if, _, _}, 0) -> [];
+statement_wat({br_if, N, E}, Labels) ->
+    [expression_wat(E), "br_if ", integer_to_list(N rem Labels), "\n"];
+statement_wat({br, _}, 0) -> [];
+statement_wat({br, N}, Labels) ->
+    ["br ", integer_to_list(N rem Labels), "\n"];
+statement_wat({br_table, _, _}, 0) -> [];
+statement_wat({br_table, E, Ns}, Labels) ->
+    [expression_wat(E), "br_table",
+     [[" ", integer_to_list(N rem Labels)] || N <- Ns], "\n"];
+statement_wat({block, Body}, Labels) ->
+    ["block\n", [statement_wat(S, Labels + 1) || S <- Body], "end\n"];
+statement_wat({'if', E, Then, Else}, Labels) ->
+    [expression_wat(E), "if\n", [statement_wat(S, Labels + 1) || S <- Then],
+     "else\n", [statement_wat(S, Labels + 1) || S <- Else], "end\n"];
+%% A loop in a block: out of fuel leaves through the block, and the condition
+%% at the end goes round again.
+statement_wat({loop, Body, E}, Labels) ->
+    F = integer_to_list(?FUEL),
+    ["block\nloop\n",
+     "local.get ", F, " i32.eqz br_if 1\n",
+     "local.get ", F, " i32.const 1 i32.sub local.set ", F, "\n",
+     [statement_wat(S, Labels + 2) || S <- Body],
+     expression_wat(E), "br_if 0\n",
+     "end\nend\n"].
+
+expression_wat({local, L}) -> ["local.get ", integer_to_list(L), "\n"];
+expression_wat({const, N}) -> ["i32.const ", integer_to_list(N), "\n"];
+expression_wat({Op, A, B}) -> [expression_wat(A), expression_wat(B), Op, "\n"].
 
 %%% ------------------------------------------------------------- generator ---
 

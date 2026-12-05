@@ -407,6 +407,19 @@ fails. When you change `carries/1`, break it on purpose first:
 `wasm_core_SUITE:a_local_read_after_a_construct_is_never_left_out` has a
 function for each way it can leave one out, and must fail.
 
+A continuation called from one place is not a function either. `lift/1` puts
+its body where the call is, each parameter bound to its argument by a `let`
+of one variable, before it lifts the rest. A block left by a single `br_if`
+whose body then branches elsewhere, an `if` with an arm that never reaches
+its end, and a loop left from one place are the common cases: three in ten
+of the continuation entries of a guest's instruction loop. The order
+instructions run in is unchanged. Three kinds stay functions: a loop head; a
+continuation called from inside a loop it was defined outside of when its
+own body holds a loop, which would otherwise join the outer loop's nest and
+lose its tuple of outside values; and one over the size limits
+(`?IN_PLACE_CAP` and `?IN_PLACE_BUDGET` in `wasm_core`), because the Erlang
+compiler's cost grows faster than a function's size.
+
 Inside a loop, the values a continuation reads from outside the loop are the
 same on every iteration, yet every call passed them again. The outermost loop
 of a nest takes them as one tuple, built where the loop is entered, and its
@@ -601,7 +614,9 @@ continuations taking only the written locals that are live, with the call
 depth closed over: a 26 artifact would still be right, and it is rebuilt for
 the smaller and faster code. ABI 28 is i64 operations that no longer mask a
 small value with a literal of 64 bits: a 27 artifact would still be right,
-and it is rebuilt for the faster code.
+and it is rebuilt for the faster code. ABI 31 is a continuation with one call
+put where the call is: a 30 artifact would still be right, and it is rebuilt
+for the faster code.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

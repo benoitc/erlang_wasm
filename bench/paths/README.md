@@ -42,7 +42,7 @@ of this page that covers it.
 | `modulesize` | what a module costs to hold, to cache, to instantiate and to call first | none |
 | `optbshare` | what K held instances cost the node and the OS, per instance, including memory outside the BEAM's allocators | "Restores, density and footprint" |
 | `pagedbench` | the `storebench` and `gap sieve` memory kernels over a plain and a restored memory | "Memory kernels and instantiation" |
-| `nifmem` | one load or store through a NIF that owns the bytes, against the `atomics` shape generated code uses, on small and on high-bit words | none |
+| `nifmem` | one load or store through a NIF that owns the bytes, against the `atomics` shape generated code uses, on small and on high-bit words; the steps of one access; two accesses in one call against two calls; a join as a function against a `case` | none |
 | `pathbench` | the path arms: decode, validate, instantiate, call, memory, WASI and more, one at a time | "Run an arm" |
 | `perinstr` | per-instruction cost and allocation, from a snippet repeated K against 2K times | none |
 | `phasing_adapter` | test adapter: times one worker request at its adapter boundaries | "Where a request's milliseconds go" |

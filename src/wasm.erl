@@ -1545,8 +1545,32 @@ extern(Inst, Name) ->
 %% core of the same component, which is built, captured and restored with this
 %% one and under the same leases, so a snapshotable core may hand it over.
 -spec extern_sibling(instance(), binary()) -> {ok, extern()} | {error, wasm_error:error()}.
+%%
+%% A function goes by the instance's id, as a `funcref' does, and not by the
+%% record: the closure sits in the importing core's function table, which a
+%% component's thread process copies when it starts, and a copy keeps no
+%% sharing, so every closure holding the record copied all of it again. The
+%% owner and its threads remember every core of the component.
 extern_sibling(Inst, Name) ->
-    extern_1(Inst, Name).
+    case extern_1(Inst, Name) of
+        {ok, {wasm_func, _, Type}} ->
+            Id = wasm_instance:id(Inst),
+            {ok, {wasm_func,
+                  fun(_Ctx, Args) ->
+                          case wasm_instance:lookup(Id) of
+                              {ok, I} ->
+                                  nested_result(call_nested(I, Name, Args));
+                              error ->
+                                  wasm_error:trap(foreign_reference,
+                                                  #{instance => Id})
+                          end
+                  end, Type}};
+        Other ->
+            Other
+    end.
+
+nested_result({ok, Results}) -> {ok, Results};
+nested_result({error, Err}) -> erlang:throw({wasm_error, Err}).
 
 extern_1(Inst, Name) ->
     case wasm_instance:export_kind(Inst, Name) of
@@ -1567,10 +1591,7 @@ extern_1(Inst, Name) ->
             %% keep unwinding into the *caller's* instance, where a `try_table'
             %% may catch it. Converting it to an error here would lose it.
             Fun = fun(_Ctx, Args) ->
-                      case call_nested(Inst, Name, Args) of
-                          {ok, Results} -> {ok, Results};
-                          {error, Err} -> erlang:throw({wasm_error, Err})
-                      end
+                          nested_result(call_nested(Inst, Name, Args))
                   end,
             {ok, {wasm_func, Fun, wasm_instance:func_type(Inst, Name)}};
         {ok, {global, Idx}} ->

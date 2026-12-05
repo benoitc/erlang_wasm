@@ -234,3 +234,20 @@ active_self_samples=14947
              99 big_bxor
              98 I_sub
   1972  13.2% atomics get and put
+
+# Q: QuickJS realbench on an ordinary memory, this branch (change) against perf/i64-small-values (base): compiled
+base: n=6 median 39.300 min 38.400 max 43.200
+change: n=6 median 39.000 min 38.400 max 39.100
+change/base: base first 0.992 (n=3) / change first 0.977 (n=3)
+5-minute load over all runs: 1.28 to 1.66; counted below 4.5
+# Q: the same, interpreted
+base: n=6 median 1248.050 min 1224.500 max 1262.100
+change: n=6 median 1255.150 min 1232.000 max 1264.600
+change/base: base first 1.002 (n=3) / change first 1.006 (n=3)
+5-minute load over all runs: 1.40 to 1.45; counted below 4.5
+
+# S: SQLite point select on an ordinary memory, each arm from its own code cache
+base: n=12 median 96.290 min 95.270 max 98.500
+change: n=12 median 97.780 min 94.580 max 98.700
+change/base: base first 1.009 (n=6) / change first 1.009 (n=6)
+5-minute load over all runs: 1.50 to 1.79; counted below 4.5

@@ -1,0 +1,75 @@
+# Gates for a continuation with one call site put in place, written before any code (2026-12-05)
+
+A block, a loop or an `if` followed by more code gets a continuation: a
+function of the module that every way out of the construct calls with the
+values that are live. Entering one is a jump with its arguments moved into
+registers and, since nearly every continuation calls into memory, a stack
+frame of its own with every live value saved to it again.
+
+When a continuation is called from one place only, it does not have to be a
+function. `lift/1` now puts the body of such a continuation where its one
+call is, each parameter bound to its argument by a `let` of one variable, and
+lifts what is left as before. Instruction order does not change, so neither
+does the order of traps and effects, and no `let` of several values is made,
+so both qualities take it.
+
+What chose this change: unkernel_beam's offline apk lookup on a native
+memory. One later lookup enters a continuation 839 million times, 0.70 times
+for each of its 1,197 million memory calls, with a mean of 18 arguments.
+255 million of those entries (30.5%) are of a continuation with one call
+site, counted in Core: 23.9% block exits, 4.7% `if` joins whose other arm
+branches away, 1.9% loop exits. Entering a function that calls into memory
+with 25 values live costs 4.0 ns more than the same code in line
+(`bench/paths/nifmem.erl`, "join after an if": 21.5 against 17.5 ns). The
+estimate before building is 0.8 s of a 20.4 s lookup.
+
+## What is not put in place
+
+- A loop head, which is called from its own body.
+- A continuation whose call is inside a loop it is defined outside of, when
+  its own body holds a loop: the inner loop would become part of the outer
+  one's nest and lose its tuple of outside values (`envs/5`).
+- A continuation over the size cap, or one that would take its enclosing
+  function over its budget. Sizes are Core nodes of the continuation's body,
+  those put in place inside it included.
+
+## The cap grid
+
+| setting | cap, Core nodes a continuation | budget, Core nodes put in place in one function |
+| --- | ---: | ---: |
+| none | no limit | no limit |
+| wide | 2,048 | 8,192 |
+| narrow | 512 | 2,048 |
+
+The setting that ships is the least limited one that passes A-G3, A-G4 and
+A-G6, chosen from those three gates alone, before any run-time number of
+any setting is read. If none passes, the change is dropped and recorded in
+`ATTEMPTS.md`.
+
+## Builds, host, protocol
+
+`base` is `perf/i64-small-values`, `null` a second copy of it, `change` this
+branch; all from `git archive`. For the kernel, `base` is `mem/native-bytes`
+and `change` that branch with this one merged in (an integration branch that
+is not proposed), one worker stage a side. Host: the Mac mini (Apple M5 Pro,
+OTP 29.1.3); the SQLite compile on the second host (MacBook Pro, Apple M2).
+Each run is a fresh emulator and waits for the 5-minute load to be under 4.5;
+the range is stated with the result. A ratio is the median of paired
+change/base within one ordering, and orderings are interleaved.
+
+| gate | measure | pass |
+| --- | --- | --- |
+| N0 | QuickJS `realbench main qjs on`, compiled, null against base, five pairs per ordering | both orderings in 0.95 to 1.05; otherwise unreadable |
+| A-U (the claim) | unkernel_beam `bench/apk-search/run.escript`, native memory, guest JIT off, the later lookups of a run, three interleaved pairs | at most 0.97 in both orderings |
+| A-G1 (regression) | QuickJS `realbench main qjs on`, compiled, ten sweeps, five per ordering | at most 1.03 in both orderings |
+| A-G2 (regression) | the SQLite point select of `sqlitebench time`, lowest round mean of six, each arm loading its hot set from its own code cache, twelve sweeps, six per ordering | at most 1.03 in both orderings |
+| A-G3 (regression) | the compile of a hot set: SQLite's (the warm-up's reported milliseconds, no cache, second host, four sweeps), QuickJS's (from the first run to `wasm_jit:await/2`, six sweeps) | at most 1.05 in both orderings, each guest |
+| A-G4 (regression) | `blockcompile main fixture baseline run`, the fixture's compile, ten sweeps, five per ordering | at most 1.03 in both orderings |
+| A-G5 (regression) | bytes of the kernel's 329-function unit file | at most 1.02 |
+| A-G6 (regression) | peak resident size of the emulator that builds the kernel's 329-function unit, and of one that compiles QuickJS's hot set, three runs a side | at most 1.10, each guest |
+| A-R (the pass fires) | continuation entries in one later lookup, counted with `call_count` on the unit's functions | at least 20% fewer |
+
+A-G3, A-G4 and A-G6 are measured for each setting of the grid first. A-U,
+A-G1, A-G2, A-G5 and A-R are measured for the chosen setting only.
+
+A failed gate is reported as failed. It is not moved.

@@ -1268,9 +1268,20 @@ lowered(Fun, Realloc, Enc, S) ->
 bind_realloc(Fun, _Realloc, #{entry_by_mod := undefined}) ->
     Fun;
 bind_realloc(Fun, Realloc, #{entry_by_mod := Guest}) ->
+    %% The guest by its id, as a `funcref' names it, and not the record: this
+    %% closure is in every core's function table that imports it, and a
+    %% thread process copies those tables when it starts. A copy keeps no
+    %% sharing, so each closure holding the record copied all of it again:
+    %% beam.wasm's threads started at 137 million words.
+    Id = wasm_instance:id(Guest),
     fun(Ctx, Flats) ->
-        wasm_canon:with_realloc(Realloc,
-                                fun() -> Fun(Ctx#{instance => Guest}, Flats) end)
+        case wasm_instance:lookup(Id) of
+            {ok, G} ->
+                wasm_canon:with_realloc(
+                  Realloc, fun() -> Fun(Ctx#{instance => G}, Flats) end);
+            error ->
+                wasm_error:trap(foreign_reference, #{instance => Id})
+        end
     end.
 
 %% The realloc function a lower names, as a callable, or `undefined` when the

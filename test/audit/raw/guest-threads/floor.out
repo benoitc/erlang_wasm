@@ -1,0 +1,19 @@
+== base  3:27  up 9 days, 11:31, 1 user, load averages: 5.28 5.68 5.13
+RESULT ok=true ms=58291 max_start_heap=137319567 peak_mb=11658
+== a0a-1000000  3:28  up 9 days, 11:32, 1 user, load averages: 4.14 5.34 5.05
+RESULT ok=true ms=25239 max_start_heap=1199557 peak_mb=267
+== a0a-4000000  3:29  up 9 days, 11:32, 1 user, load averages: 3.53 5.09 4.96
+RESULT ok=true ms=21710 max_start_heap=4298223 peak_mb=545
+== a0a-4000000  3:29  up 9 days, 11:32, 1 user, load averages: 5.65 5.52 5.12
+RESULT ok=true ms=21699 max_start_heap=4298223 peak_mb=549
+== base  3:30  up 9 days, 11:33, 1 user, load averages: 4.62 5.29 5.05
+RESULT ok=true ms=58088 max_start_heap=137319567 peak_mb=11654
+== a0a-1000000  3:31  up 9 days, 11:34, 1 user, load averages: 3.49 4.85 4.90
+RESULT ok=true ms=25999 max_start_heap=1199557 peak_mb=256
+== a0a-1000000  3:31  up 9 days, 11:34, 1 user, load averages: 3.25 4.69 4.84
+RESULT ok=true ms=26760 max_start_heap=1199557 peak_mb=257
+== a0a-4000000  3:31  up 9 days, 11:35, 1 user, load averages: 3.42 4.59 4.80
+RESULT ok=true ms=22057 max_start_heap=4298223 peak_mb=549
+== base  3:32  up 9 days, 11:35, 1 user, load averages: 3.68 4.58 4.79
+RESULT ok=true ms=55173 max_start_heap=137319567 peak_mb=12001
+ALLDONE

@@ -31,6 +31,8 @@ all() -> [a_nested_component_is_instantiated_and_its_export_reached,
           a_call_into_a_waiting_fiber_starts_when_it_returns,
           destroy_leaves_no_fiber_behind,
           destroy_stops_a_suspended_thread,
+          a_thread_takes_the_callers_heap_limits,
+          a_fiber_takes_the_callers_heap_limits,
           a_trap_after_the_wait_fails_the_call].
 
 init_per_suite(Config) ->
@@ -50,6 +52,49 @@ destroy_stops_a_suspended_thread(_Config) ->
     ?assertEqual(1, length(threads())),
     ok = wasm_component:destroy(Inst),
     ?assertEqual([], threads()).
+
+%% A guest's threads and fibers run in processes of their own, which take
+%% the heap floor and ceiling of the process running the call. Fail-first:
+%% they started at the emulator's default floor and with no ceiling, so a
+%% worker's `max_heap_words' bounded nothing a guest ran in a thread.
+a_thread_takes_the_callers_heap_limits(_Config) ->
+    with_heap_limits(
+      fun() ->
+              {ok, Bin} = file:read_file(fixture_path("threadleft")),
+              {ok, Inst} = wasm_component:instantiate(Bin),
+              ?assertEqual({ok, 7},
+                           wasm_component:call(Inst, <<"run">>, {[], u32}, [])),
+              [Thread] = threads(),
+              ?assertEqual(heap_limits(self()), heap_limits(Thread)),
+              ok = wasm_component:destroy(Inst)
+      end).
+
+a_fiber_takes_the_callers_heap_limits(_Config) ->
+    with_heap_limits(
+      fun() ->
+              {ok, Bin} = file:read_file(fixture_path("composedasync")),
+              {ok, Inst} = wasm_component:instantiate(Bin, tick(),
+                                                      #{loader => compile}),
+              ?assertEqual({ok, 7},
+                           wasm_component:call_async(Inst, <<"leave-waiting">>,
+                                                     {[], u32}, [])),
+              [Fiber] = fibers(),
+              ?assertEqual(heap_limits(self()), heap_limits(Fiber)),
+              ok = wasm_component:destroy(Inst)
+      end).
+
+with_heap_limits(Fun) ->
+    Min = process_flag(min_heap_size, 50_000),
+    Max = process_flag(max_heap_size, #{size => 100_000_000, kill => true,
+                                        error_logger => true}),
+    try Fun()
+    after
+        process_flag(min_heap_size, Min),
+        process_flag(max_heap_size, Max)
+    end.
+
+heap_limits(Pid) ->
+    process_info(Pid, [min_heap_size, max_heap_size]).
 
 threads() ->
     [P || P <- processes(),

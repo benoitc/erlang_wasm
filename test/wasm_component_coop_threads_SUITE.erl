@@ -12,6 +12,7 @@ names: none of them ran on 0.10.2.
 
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("wasm/include/wasm_exec.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1,
          init_per_testcase/2, end_per_testcase/2]).
@@ -28,6 +29,7 @@ names: none of them ran on 0.10.2.
          a_waiting_thread_lets_another_run/1,
          a_thread_whose_event_came_runs_before_one_that_yields/1,
          a_thread_names_its_host_function/1,
+         no_core_function_holds_an_instance/1,
          destroy_forgets_the_kept_host_functions/1]).
 
 all() ->
@@ -44,6 +46,7 @@ all() ->
      a_waiting_thread_lets_another_run,
      a_thread_whose_event_came_runs_before_one_that_yields,
      a_thread_names_its_host_function,
+     no_core_function_holds_an_instance,
      destroy_forgets_the_kept_host_functions].
 
 -define(HOST, ~"local:coop/host").
@@ -199,6 +202,34 @@ collect(Largest) ->
         _ ->
             collect(Largest)
     end.
+
+%% A thread process starts with a copy of every core instance, and a copy
+%% keeps no sharing: a function in a core's table that holds an instance
+%% copies all of it again. beam.wasm's threads started at 137 million words.
+%% Fail-first: the realloc a lowered import allocates through, and an export
+%% one core imports from another, held the instance itself.
+no_core_function_holds_an_instance(Config) ->
+    Insts = [I || {{wasm_inst, _}, I} <- get()],
+    ?assert(length(Insts) > 1),
+    Holding = [Name || #inst{funcs = Fs} <- Insts,
+                       #hostfn{fun_ = F, name = Name} <- tuple_to_list(Fs),
+                       holds_instance(F)],
+    ?assertEqual([], Holding),
+    _ = Config.
+
+holds_instance(T) when is_function(T) ->
+    {env, Env} = erlang:fun_info(T, env),
+    lists:any(fun holds_instance/1, Env);
+holds_instance(#inst{}) ->
+    true;
+holds_instance(T) when is_tuple(T) ->
+    lists:any(fun holds_instance/1, tuple_to_list(T));
+holds_instance(T) when is_map(T) ->
+    lists:any(fun holds_instance/1, maps:values(T));
+holds_instance([H | T]) ->
+    holds_instance(H) orelse holds_instance(T);
+holds_instance(_) ->
+    false.
 
 %% Fail-first: nothing was kept, so nothing was forgotten; the case pins
 %% that what is kept for an instance's threads goes with the instance.

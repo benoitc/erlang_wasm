@@ -2021,11 +2021,21 @@ start_fiber(Call) ->
                            ok = wasm_lifetime:bind(Owner),
                            put(?FIBER, {Owner, Ref}),
                            Owner ! {fiber_done, Ref, protect(Call)}
-                   end, [{monitor, [{tag, ?FIBER_DOWN}]}]),
+                   end, guest_spawn_opts()),
     put(?FIBERS, [{Pid, Mon} | fibers()]),
     serve_fiber(#{pid => Pid, mon => Mon, ref => Ref}).
 
 fibers() -> case get(?FIBERS) of undefined -> []; L -> L end.
+
+%% A fiber or a thread runs guest code for this process, so it takes this
+%% process's heap floor and ceiling. Spawned with neither, it started at the
+%% emulator's default floor and with no ceiling: a worker's `max_heap_words'
+%% bounded nothing a guest ran in a thread.
+guest_spawn_opts() ->
+    [{min_heap_size, Min}, {max_heap_size, Max}] =
+        process_info(self(), [min_heap_size, max_heap_size]),
+    [{monitor, [{tag, ?FIBER_DOWN}]}, {min_heap_size, Min},
+     {max_heap_size, Max}].
 
 %% Answer the fiber's calls, one at a time, as a guest call of this process,
 %% until it ends or waits.
@@ -2502,7 +2512,7 @@ run_remote(Comp, I, #{start := {FInst, F, C}} = T, start) ->
                            ok = wasm_instance:remember(FInst),
                            Owner ! {fiber_done, Ref,
                                     protect(fun() -> wasm:call_func(FInst, F, [C]) end)}
-                   end, [{monitor, [{tag, ?FIBER_DOWN}]}]),
+                   end, guest_spawn_opts()),
     put(?FIBERS, [{Pid, Mon} | fibers()]),
     put(?THREAD_OF(Pid, Comp), I),
     put(?THREAD_COMP(Pid), Comp),

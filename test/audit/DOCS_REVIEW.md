@@ -2833,3 +2833,25 @@ This pull request does all of it. The release section of the changelog has
 its opening paragraph, the changes every guest gets first, the paired load
 inside the native memory's entry and "about 10%".
 
+**Release.** Released as 0.20.0 from main at e826f13, a minor version since
+the generated-code ABI moved from 26 to 32. The release renames the
+unreleased sections of the changelog and of the upgrade guide, and points
+the changelog's links at the tag.
+
+Verified the upgrade in two fresh OTP 29 VMs. The first, on 0.19.0, wrote
+a compiled unit, captured a core after its counter was incremented once,
+and saved a component image. On 0.20.0 the old unit returned
+`{miss, format}`, the rebuilt unit preloaded, the restored core's counter
+returned two on the next call and the component restored with the value it
+was saved with. The maintainer will handle Hex publication.
+
+**The shard that hangs.** Q60 said once; CI's history says four times since
+2026-12-03. The Linux x64 job "Tests (3 of 3)" was cancelled at its limit,
+with no log kept, on `90f2c89` (the 0.18.1 release), on `c02915c` (the merge
+of 0.19.0), on `fd31ebb` (#227) and on `b6981bf`, this release's first run.
+Each passed when run again, and none of the 33 other runs of that job
+since the first one hung. The first two are from before the native memory existed, so that
+library is not the cause. The same shard on arm64 Linux and on macOS has not
+hung. The cause is still not known. Pull request #232 makes a shard stop
+itself before the job's limit, with a crash dump, so that the next one says
+where it was.

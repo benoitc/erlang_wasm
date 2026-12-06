@@ -6,15 +6,18 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
-## Unreleased
+## 0.20.0
 
-**Rebuild precompiled unit files.** The generated-code ABI changed from 26
-to 32, and the unit file format changed. A unit built by 0.19.0 loads as
-`{miss, format}`: the module then
-runs interpreted until the tier compiles it. The build hook rebuilds the
+**Rebuild precompiled unit files when upgrading from 0.19.0.** The
+generated-code ABI changed from 26 to 32, and the unit file format changed.
+A unit built by 0.19.0 loads as `{miss, format}`: the module then runs
+interpreted until the tier compiles it. The build hook rebuilds the
 units your application declares. If you build units yourself, run
 `wasm:precompile/2` again and ship the new output.
 [Build compiled code ahead of time](compiled-tier.md#build-compiled-code-ahead-of-time).
+
+The compiled tier rebuilds its own disk-cache entries on demand. Core and
+component snapshot images from 0.19.0 remain compatible.
 
 ## 0.19.0
 

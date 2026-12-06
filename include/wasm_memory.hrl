@@ -20,6 +20,8 @@
 -define(MEM_IMAGE, 13).
 -define(MEM_TAB, 14).
 -define(MEM_ARENA, 15).
--define(MEM_SIZE, 16).
+-define(MEM_KIND, 17).
+-define(MEM_PAGES32, 18).
+-define(MEM_SIZE, 18).
 
 -endif.

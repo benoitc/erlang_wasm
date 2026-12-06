@@ -1423,7 +1423,8 @@ A function the compiler refuses is left out, and `Info` says how many:
           | {error, wasm_error:error()}.
 precompile({wasm_module, _} = Handle, Opts) when is_map(Opts) ->
     with_module(Handle, fun(_H, M) ->
-        case wasm_jit:precompile(M, Opts, wasm_jit:home_slot(M)) of
+        Slot = wasm_jit:home_slot(M, maps:get(memory, Opts, words64)),
+        case wasm_jit:precompile(M, Opts, Slot) of
             {ok, _, _} = Ok -> Ok;
             {error, Kind, Ctx} -> {error, err(invalid, Kind, precompile_msg(Kind), Ctx)}
         end
@@ -1434,6 +1435,7 @@ precompile(_Module, _Opts) ->
 
 precompile_msg(bad_function) -> ~"not a function of this module that can be compiled";
 precompile_msg(bad_quality) -> ~"quality is full or baseline";
+precompile_msg(bad_memory) -> ~"memory is words64, words32 or native";
 precompile_msg(too_many_functions) -> ~"more functions than one unit holds";
 precompile_msg(nothing_to_compile) -> ~"none of these functions can be compiled";
 precompile_msg(compile_budget) -> ~"the node's compile budget is in use";
@@ -1498,8 +1500,9 @@ preload_app(App) ->
         {error, _} ->
             [];
         Dir ->
-            [{F, preload(filename:join(Dir, F ++ ".unit"))}
-             || #{file := F} <- application:get_env(App, wasm_modules, []),
+            [{F, preload(filename:join(
+                           Dir, wasm_unit_file:name(F, maps:get(memory, E, words64))))}
+             || #{file := F} = E <- application:get_env(App, wasm_modules, []),
                 is_list(F)]
     end.
 

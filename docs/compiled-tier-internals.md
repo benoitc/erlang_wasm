@@ -559,6 +559,26 @@ would otherwise start a compiler on almost every one. `compile_after => 0`
 makes the same held ask from `wasm:instantiate/3`, through
 `wasm_jit:instantiated/1`.
 
+## A unit is for one kind of memory
+
+`wasm_memory:kind/1` says how a memory holds its bytes, and `wasm_core`
+generates the access to memory 0 for one kind. `wasm_instance` reads the kind
+off memory 0 when it builds an instance and keeps it in the limits, as
+`memory_kind`, unless it is `words64`. `wasm_jit`'s `key/1`, which is private, folds it into the
+identity, `{{sha256, Hash}, Kind}`, so every lookup, lease, adoption and
+compile is of the unit for that kind. A unit file carries it
+(`wasm_unit_file`), and `wasm:precompile/2` takes it as `memory`.
+
+The kind is in the identity and not a third element of the key because a
+shard's key already has one, its number, and code that tells the two apart by
+size would take one for the other.
+
+A unit must never read a memory of another kind as its own. Code built for
+`words64` tests every access against the handle's `pages`, and a handle of
+another kind keeps that at 0, so the test fails and the access goes to
+`wasm_exec`, which asks `wasm_memory`. Each kind keeps its size where only
+its own code looks, for the same reason.
+
 ## Bump the ABI when generated code changes shape
 
 `wasm_jit`'s `ABI` is part of every cache key, so a node never enters an
@@ -579,7 +599,9 @@ artifact would still be right, and it is rebuilt for the faster code. ABI 25
 passes the checked callee across a foreign indirect call. ABI 27 is
 continuations taking only the written locals that are live, with the call
 depth closed over: a 26 artifact would still be right, and it is rebuilt for
-the smaller and faster code.
+the smaller and faster code. ABI 28 is i64 operations that no longer mask a
+small value with a literal of 64 bits: a 27 artifact would still be right,
+and it is rebuilt for the faster code.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

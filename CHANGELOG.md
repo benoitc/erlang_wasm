@@ -7,7 +7,11 @@
   hands over only the ones that are read again. Large functions with many
   locals, such as an interpreter's main loop, get smaller and faster code.
   **Rebuild any precompiled unit files you ship.** The generated-code ABI is
-  now 27.
+  now 28, and a unit file now says which kind of memory it was built for.
+- **64-bit values that are small stay cheap in compiled code.** Unsigned
+  comparisons of 64-bit integers, unsigned shifts right by a constant of 5
+  or more, and loads of 1, 2 or 4 bytes into a 64-bit value no longer go
+  through big-integer arithmetic when the values fit 60 bits.
 
 ## 0.19.0
 

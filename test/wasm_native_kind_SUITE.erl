@@ -725,11 +725,28 @@ grower_and_keeper_die(Point) ->
     M = native(1, 4),
     Res = wasm_memory:resource(M),
     ok = wasm_memory:store(M, 8, 8, 16#0807060504030201),
-    kill_keeper_at(Point),
     Old = whereis(wasm_keeper),
-    P = spawn(fun() -> wasm_memory:grow(M, 2), receive never -> ok end end),
+    P = spawn(fun() ->
+                      receive go -> ok end,
+                      wasm_memory:grow(M, 2),
+                      receive never -> ok end
+              end),
+    %% The keeper kills the grower and then itself, at `Point'. Killed from
+    %% here once the keeper was seen to be gone, a grower sometimes asked the
+    %% next keeper first, and its growth was then completed for it.
+    Once = atomics:new(1, []),
+    ok = application:set_env(
+           wasm, keeper_hook,
+           fun(At) when At =:= Point ->
+                   case atomics:compare_exchange(Once, 1, 0, 1) of
+                       ok -> exit(P, kill), exit(self(), kill);
+                       _ -> ok
+                   end;
+              (_) -> ok
+           end),
+    P ! go,
     wait_until(fun() -> whereis(wasm_keeper) =/= Old end),
-    exit(P, kill),
+    wait_until(fun() -> not is_process_alive(P) end),
     application:unset_env(wasm, keeper_hook),
     restarted(Old),
     %% Recovery settles the growth at the keeper's start if the grower is

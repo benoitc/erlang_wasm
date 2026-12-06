@@ -711,7 +711,7 @@ As `forms/9`, for a memory 0 that may be one chunk.
   `wasm_memory:single_chunk_shift/2` of that type.
 - `imported`: the host made memory 0, and only the memory can say.
 - `native`: the unit is for a memory 0 of the `native` kind
-  (`wasm_memory:kind/0`). An access is then a call into the memory library
+  (`t:wasm_memory:kind/0`). An access is then a call into the memory library
   and there is no cache: see `native_load/5`.
 
 A function that accesses memory 0 then checks on entry whether the memory it

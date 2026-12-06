@@ -13317,3 +13317,62 @@ did and runs a quarter faster; QuickJS, whose functions are small, gains a
 tenth, and nothing got slower. The compile is faster too, because there is
 less to compile. Raw files: `raw/live-locals/` (`gates.md`, `results.txt`,
 `sweeps/`).
+
+## i64 operations that keep a small value small (2026-12-05)
+
+**The question.** `wrap(64, _)` and `uns(64, _)` mask with literals of 64
+bits, past the 60 of a BEAM immediate, so an operation that uses one is
+bignum work however small its value. Five places used one where the value
+is already in range or a mask of 59 bits does: a load of 1, 2 or 4 bytes
+into an i64, a product or shift known to fit an immediate, the four
+unsigned i64 comparisons, and `i64.shr_u` by a constant of 5 or more. With
+them gone, how much of the 30.5% of the kernel's apk lookup that the
+big-integer helpers took was the generator's own doing?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3; G3 on a MacBook Pro,
+Apple M2. `base` is the change before it (`perf/live-continuation-locals`).
+Gates were written first (`raw/i64-small/gates.md`); G1 to G3 share their
+sweeps with that change's gates. A fresh emulator per run, the 5-minute
+load 1.3 to 2.0 on the mini.
+
+| gate | measure | first / second ordering | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| G1 | QuickJS `realbench`, compiled | 0.924 / 0.913 | 42.2 ms | 38.85 ms | **at most 1.03, passes** |
+| G2 | SQLite point select | 0.983 / 0.994 | 98.1 µs | 97.1 µs | **at most 1.03, passes** |
+| G3 | SQLite hot set's compile, second host | 0.995 / 1.008 | 298.1 s | 298.6 s | **at most 1.05, passes** |
+| P1 | `perinstr`, each of the five on a value that fits 60 bits | see below | | | **faster in every run: not met as written** |
+| P2 | `perinstr`, `i64.shr_u` by 1 and by a variable count, the signed comparisons | every range overlaps | | | **within 5%, passes** |
+| R1 | the kernel's offline apk lookup, later lookups, three pairs | 0.817 (0.803 to 0.835) | 28.1 to 28.7 s | 22.9 to 23.5 s | reported |
+
+P1, nanoseconds a snippet, lowest to highest of three emulators a side:
+
+| snippet | base | change | |
+| --- | ---: | ---: | --- |
+| `i64.load8_u`, summed | 17.66 to 17.79 | 4.34 to 4.41 | faster in every run |
+| `i64.load32_u`, summed | 17.72 to 17.81 | 4.41 to 4.45 | faster in every run |
+| `i64.load32_s`, summed | 24.66 to 25.16 | 4.58 to 4.66 | faster in every run |
+| `i64.mul`, small | 0.67 to 0.70 | 0.39 to 0.58 | faster in every run |
+| `i64.shl`, small | 0.50 to 0.59 | 0.47 to 0.57 | overlaps |
+| `i64.lt_u`, small | 0.44 | 0.44 | the same |
+| `i64.lt_u`, a value read from memory | 10.41 to 10.52 | 4.18 to 4.20 | faster in every run |
+| `i64.ge_u`, a value read from memory | 10.55 to 10.67 | 4.08 to 4.11 | faster in every run |
+| `i64.shr_u` by 47, small | 8.08 to 8.18 | 0.92 to 1.27 | faster in every run |
+| `i64.shr_u` by 47, a value read from memory | 10.23 to 10.69 | 3.96 | faster in every run |
+| `i64.lt_u`, `i64.ge_u`, high bit set, constants | 0.30 to 0.36 | 0.43 to 0.44 | slower in every run, by 0.1 ns |
+
+The gate asked for every one of the five to be faster in every run, and
+two rows are not. `i64.shl` on a small constant overlaps: the compiler had
+already folded most of it. The unsigned comparisons of two constants are
+the same or 0.1 ns slower, because a comparison of constants was folded
+before and a branch on the sign is not. On a value the compiler cannot see,
+which is what a guest compares, they are 2.5 times faster. The rows from
+memory were added after the first read for that reason, and were not what
+the gate named.
+
+R1: the big-integer helpers' share of a native sample of a later lookup
+went from 36.3% to 29.7%, and generated code's from 43.5% to 53.8%.
+
+**What it says.** The kernel's lookup is 18% faster and QuickJS 8%, with
+no cost to compile time. What is left in the helpers is arithmetic on
+values that do not fit 60 bits. Raw files: `raw/i64-small/` (`gates.md`,
+`results.txt`, `jobs/`).

@@ -64,6 +64,9 @@ all() ->
      a_local_read_after_a_construct_is_never_left_out,
      locals_a_function_never_touches_do_not_bound_it,
      an_unsigned_shift_by_a_constant_is_not_wrapped_wrongly,
+     an_unsigned_i64_comparison_reads_the_sign,
+     a_narrow_load_into_an_i64_is_in_range,
+     a_bounded_product_is_not_wrapped,
      only_a_call_that_can_recurse_counts_the_depth,
      an_endless_recursion_traps_in_generated_code,
      every_i32_operation_agrees_in_either_form,
@@ -1405,15 +1408,83 @@ locals_a_function_never_touches_do_not_bound_it(_) ->
 %% with the top bit set are the ones a wrong choice gets wrong.
 an_unsigned_shift_by_a_constant_is_not_wrapped_wrongly(_) ->
     Args = [[0], [1], [-1], [-9223372036854775808], [9223372036854775807],
-            [-12345678901234]],
+            [-12345678901234], [(1 bsl 59) - 1], [1 bsl 59], [-(1 bsl 59)],
+            [-(1 bsl 59) - 1], [1 bsl 47], [-(1 bsl 47)]],
+    %% From 5 on the value is shifted signed and the sign's bits masked off,
+    %% so both sides of 5, and the counts that leave a mask of 59 bits, of one
+    %% bit and of none.
     [check(io_lib:format("i64.shr_u by ~b", [K]),
            io_lib:format("(func (export \"f\") (param i64) (result i64)
               local.get 0 i64.const ~b i64.shr_u)", [K]),
            Args, same)
-     || K <- [0, 1, 4, 63, 64, 65, 127, 128]],
+     || K <- [0, 1, 4, 5, 6, 31, 32, 33, 58, 59, 60, 62, 63, 64, 65, 68, 69,
+              127, 128, -1, -59]],
     check("i64.shr_u by a variable",
           ~"(func (export \"f\") (param i64) (result i64)
               local.get 0 local.get 0 i64.shr_u)",
+          Args, same).
+
+%% Two i64s compared unsigned are compared by sign first: no mask, which
+%% would make a bignum of every negative one. Every pair of the values on
+%% either side of zero, of the 60 bits of an immediate and of the 64 of the
+%% type, through each of the four comparisons, with either side a constant.
+an_unsigned_i64_comparison_reads_the_sign(_) ->
+    Vs = [0, 1, 2, -1, -2, (1 bsl 59) - 1, 1 bsl 59, -(1 bsl 59),
+          -(1 bsl 59) - 1, (1 bsl 63) - 1, -(1 bsl 63), 12345678901234,
+          -12345678901234],
+    Pairs = [[A, B] || A <- Vs, B <- Vs],
+    [check(io_lib:format("i64.~s", [Op]),
+           io_lib:format("(func (export \"f\") (param i64 i64) (result i32)
+              local.get 0 local.get 1 i64.~s)", [Op]),
+           Pairs, same)
+     || Op <- ["lt_u", "le_u", "gt_u", "ge_u"]],
+    [check(io_lib:format("i64.~s against ~b", [Op, C]),
+           io_lib:format("(func (export \"f\") (param i64) (result i32)
+              local.get 0 i64.const ~b i64.~s
+              i64.const ~b local.get 0 i64.~s i32.const 2 i32.mul i32.add)",
+                         [C, Op, C, Op]),
+           [[V] || V <- Vs], same)
+     || Op <- ["lt_u", "le_u", "gt_u", "ge_u"], C <- [0, 7, -1, -(1 bsl 63)]],
+    ok.
+
+%% A load of one, two or four bytes into an i64 is in range as it comes and
+%% is not wrapped again. Each width, signed and unsigned, over bytes with the
+%% top bit set and clear, at an address inside a word and across two.
+a_narrow_load_into_an_i64_is_in_range(_) ->
+    Loads = ["i64.load8_u", "i64.load8_s", "i64.load16_u", "i64.load16_s",
+             "i64.load32_u", "i64.load32_s", "i32.load8_s", "i32.load16_s",
+             "i64.load", "i32.load"],
+    [check_module(list_to_atom("narrow_" ++ L),
+                  iolist_to_binary(
+                    ["(module (memory 1)
+              (data (i32.const 0) \"\\ff\\7f\\80\\01\\fe\\ff\\ff\\ff\\00\\80\\ff\\ff\\ff\\ff\\ff\\ff\\7f\\12\\34\")
+              (func (export \"f\") (param i32) (result i64)
+                local.get 0 ", L,
+                     case L of
+                         "i32." ++ _ -> " i64.extend_i32_s";
+                         _ -> ""
+                     end, "))"]),
+                  [[A] || A <- lists:seq(0, 12)])
+     || L <- Loads],
+    ok.
+
+%% A product or a shift of operands widened from an i32, or constants, that
+%% is known to fit an immediate is left as it is. At the edge of what fits,
+%% and with a negative constant, whose magnitude is what bounds it.
+a_bounded_product_is_not_wrapped(_) ->
+    Args = [[0], [1], [-1], [2147483647], [-2147483648], [65535], [123456789]],
+    [check(io_lib:format("extend_i32_u ~s ~b", [Op, C]),
+           io_lib:format("(func (export \"f\") (param i32) (result i64)
+              local.get 0 i64.extend_i32_u i64.const ~b i64.~s)", [C, Op]),
+           Args, same)
+     || {Op, C} <- [{"mul", 0}, {"mul", 1}, {"mul", 3}, {"mul", -3},
+                    {"mul", 134217727}, {"mul", 134217728},
+                    {"mul", -134217727}, {"mul", 1 bsl 40},
+                    {"shl", 0}, {"shl", 1}, {"shl", 26}, {"shl", 27},
+                    {"shl", 28}, {"shl", 63}, {"shl", 64}]],
+    check("extend_i32_u squared",
+          ~"(func (export \"f\") (param i32) (result i64)
+              local.get 0 i64.extend_i32_u local.get 0 i64.extend_i32_u i64.mul)",
           Args, same).
 
 %% The arity of every continuation the generated Core defines, sorted.

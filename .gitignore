@@ -53,3 +53,6 @@ test/fixtures/wasmtime-nn/
 
 # Built from the .wat beside them by bench/cross/vs/run.sh.
 bench/cross/vs/*.wasm
+
+# Built by bench/paths/nifmem.erl, not checked in.
+bench/paths/*.so

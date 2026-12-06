@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Run a suite with the NIF under AddressSanitizer, in a Linux container.
+# Run suites with the NIFs under AddressSanitizer, in a Linux container.
 #
-#   ./scripts/sanitize.sh                      # the NIF suite
-#   ./scripts/sanitize.sh test/wasi_SUITE      # any suite
+#   ./scripts/sanitize.sh                      # the two NIF suites
+#   ./scripts/sanitize.sh test/wasi_SUITE      # any suites, comma-separated
 #
 # A container rather than the host because a sanitizer has to be in the process
 # before anything it watches, and only Linux lets you arrange that without
@@ -15,7 +15,7 @@
 # sanitizer section of `docs/wasi.md`.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SUITE="${1:-test/wasi_nif_SUITE}"
+SUITE="${1:-test/wasi_nif_SUITE,test/wasm_native_memory_SUITE}"
 IMAGE="${WASM_SANITIZE_IMAGE:-erlang:29}"
 
 command -v docker >/dev/null || { echo "sanitize: docker not found"; exit 1; }
@@ -27,14 +27,14 @@ docker run --rm -v "$ROOT":/src:ro -w /w "$IMAGE" bash -lc '
   mkdir -p /w && cp -a /src/. /w/ && cd /w
   rm -rf _build priv/*.so priv/*.dSYM
   # Kept for the test run as well: `rebar3 ct` recompiles, and without it
-  # the NIF would be rebuilt uninstrumented.
+  # the NIFs would be rebuilt uninstrumented.
   export WASM_NIF_SANITIZE=address
   rebar3 compile >/dev/null
   export LD_PRELOAD=$(gcc -print-file-name=libasan.so)
   # Leak detection is off: the emulator holds allocations for its whole life by
-  # design, so it reports pages of them and none are the NIF. Use-after-return
+  # design, so it reports pages of them and none are the NIFs. Use-after-return
   # detection is off by default, and a stack buffer used after its function
-  # returned is a defect this NIF has had.
+  # returned is a defect the file NIF has had.
   export ASAN_OPTIONS=detect_stack_use_after_return=1:detect_leaks=0:abort_on_error=1
   rebar3 ct --suite='"$SUITE"'
 '

@@ -18,8 +18,9 @@ all() -> [the_boot_scripts_are_in_the_published_files].
 
 %% Every path under `priv/' that `src/' opens at run time:
 %% `wasm_python_command:boot/0' and `wasm_javascript_command:boot/0'.
-%% `wasi_file_nif' looks for its `.so' there too, but the consumer builds
-%% that from the shipped `c_src/', so it must not be in the package.
+%% `wasi_file_nif' and `wasm_mem_nif' look for their `.so' there too, but the
+%% consumer builds those from the shipped `c_src/', so they must not be in the
+%% package.
 runtime_priv_files() ->
     ["priv/script_v1/boot.py", "priv/script_v1/boot.js"].
 
@@ -33,7 +34,7 @@ the_boot_scripts_are_in_the_published_files(_Config) ->
     [?assert(filelib:is_regular(filename:join(Root, F)), F)
      || F <- runtime_priv_files()],
     ?assertEqual([], runtime_priv_files() -- Published),
-    %% The NIF is built by `scripts/build-nif.sh' on the consumer's side
+    %% The NIFs are built by `scripts/build-nif.sh' on the consumer's side
     %% and must stay out, whatever this checkout has built.
     ?assertEqual([], [F || F <- Published,
                            lists:prefix("priv/", F),

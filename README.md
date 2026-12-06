@@ -9,7 +9,8 @@ to Wasmtime, Wasmer, WAMR or wasm3. Workers run untrusted guests one request
 at a time, each in its own processes with a deadline, and actors keep a
 component's state across the typed messages it handles, under your
 supervisor. The only native code is
-an optional file NIF, and the runtime works without it.
+two optional NIFs, one for WASI file access and one that holds a linear
+memory's bytes when you ask for it, and the runtime works without either.
 
 **New here? Read [Start here](docs/start-here.md).** It tells you which
 module and which page fit what you have.

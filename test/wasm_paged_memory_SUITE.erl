@@ -48,6 +48,7 @@ all() ->
      a_module_with_no_memory_compiles,
      every_copy_alignment_agrees_with_a_binary,
      every_bulk_alignment_agrees_with_a_binary,
+     every_native_alignment_agrees_with_a_binary,
      a_read_appends_its_words_in_place,
      a_bulk_operation_touches_each_word_once,
      a_memory_that_cannot_grow_is_one_chunk,
@@ -1634,6 +1635,41 @@ same_around(M, Model, Addr, Len, What) ->
 
 plain(Bytes) ->
     {ok, M0} = wasm_memory:create(#limits{min = 1, max = 8}, #{}),
+    {ok, 1, M} = wasm_memory:grow(M0, 3),
+    ok = wasm_memory:store_bytes(M, 0, Bytes),
+    M.
+
+%% The same copies and ranges on a memory of the `native' kind, whose bytes
+%% the memory library holds: no image and no chunks, so what is under test is
+%% that every bulk operation reaches the library with the range it was given.
+%% The other memory of a copy is of each kind in turn, and a default memory is
+%% copied into from a `native' one.
+every_native_alignment_agrees_with_a_binary(_Config) ->
+    case wasm_mem_nif:available() of
+        false ->
+            {skip, "the memory NIF is not built"};
+        true ->
+            ct:timetrap({minutes, 10}),
+            Noise = noise(4 * ?PAGE),
+            copies(fun() -> native(Noise) end),
+            OtherBytes = binary:part(noise(5 * ?PAGE), 4 * ?PAGE, ?PAGE),
+            [begin
+                 {ok, Other} = wasm_memory:create(#limits{min = 1}, OtherOpts),
+                 ok = wasm_memory:store_bytes(Other, 0, OtherBytes),
+                 M = Make(Noise),
+                 ranges(M, Noise, Other, OtherBytes),
+                 same_around(Other, OtherBytes, 0, ?PAGE, other),
+                 ok = wasm_memory:free(M),
+                 ok = wasm_memory:free(Other)
+             end || {Make, OtherOpts} <- [{fun native/1, #{}},
+                                          {fun native/1, #{kind => native}},
+                                          {fun plain/1, #{kind => native}}]],
+            ok
+    end.
+
+native(Bytes) ->
+    {ok, M0} = wasm_memory:create(#limits{min = 1, max = 8},
+                                  #{kind => native}),
     {ok, 1, M} = wasm_memory:grow(M0, 3),
     ok = wasm_memory:store_bytes(M, 0, Bytes),
     M.

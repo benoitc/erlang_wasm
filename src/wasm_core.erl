@@ -237,6 +237,14 @@ build(Prefix, N) ->
 
 -define(NULLARY, [nop, drop, select, unreachable, return]).
 
+%% The operations of the two lists above that can trap: an integer division or
+%% remainder, and a float cut to an integer without saturating.
+-define(TRAPS,
+        [i32_div_s, i32_div_u, i32_rem_s, i32_rem_u,
+         i64_div_s, i64_div_u, i64_rem_s, i64_rem_u,
+         i32_trunc_f32_s, i32_trunc_f32_u, i32_trunc_f64_s, i32_trunc_f64_u,
+         i64_trunc_f32_s, i64_trunc_f32_u, i64_trunc_f64_s, i64_trunc_f64_u]).
+
 -doc """
 Every operation `wasm_exec:op1/2` and `op2/3` are expected to implement, with
 the number of operands it takes.
@@ -541,7 +549,7 @@ which `forms/10` describes.
              binary() | non_neg_integer(), undefined | module(), module(),
              #{non_neg_integer() => module()},
              #{max_heap_words => pos_integer(),
-               single_chunk => undefined | 21..32 | imported}) ->
+               single_chunk => undefined | 21..32 | imported | native}) ->
           {ok, binary()} | {error, term()}.
 module(Name, Unit, Sigs, TSigs, Mode, Stamp, Next, Head, Elsewhere, Opts) ->
     case forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Mode,
@@ -710,6 +718,9 @@ As `forms/9`, for a memory 0 that may be one chunk.
 - a shift: the module defines memory 0 with a type that makes it one chunk,
   `wasm_memory:single_chunk_shift/2` of that type.
 - `imported`: the host made memory 0, and only the memory can say.
+- `native`: the unit is for a memory 0 of the `native` kind
+  (`t:wasm_memory:kind/0`). An access is then a call into the memory library
+  and there is no cache: see `native_load/5`.
 
 A function that accesses memory 0 then checks on entry whether the memory it
 was handed is one chunk, and when it is, one cache entry covers the whole
@@ -719,7 +730,7 @@ chooses the faster of two correct paths.
 """.
 -spec forms(module(), [term()], map(), map(), binary() | non_neg_integer(),
             undefined | module(), module(), #{non_neg_integer() => module()},
-            baseline | full, undefined | 21..32 | imported) ->
+            baseline | full, undefined | 21..32 | imported | native) ->
           {ok, cerl:c_module()} | {error, term()}.
 forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
       Single) ->
@@ -746,7 +757,10 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
         Exports = [cerl:c_fname(invoke, 6)],
         %% The out-of-line half of every memory-0 access the unit makes: see
         %% `cached/8'.
-        Misses = [miss_fn(Sp) || Sp <- miss_shapes(Unit)],
+        Misses = case Single of
+                     native -> [];
+                     _ -> [miss_fn(Sp) || Sp <- miss_shapes(Unit)]
+                 end,
         {ok, cerl:c_module(cerl:c_atom(Name), Exports, [],
                            [Invoke | Defs] ++ Conts ++ Misses ++ Dispatch)}
     catch
@@ -1069,7 +1083,7 @@ list_pat([V | Vs]) -> cerl:c_cons(V, list_pat(Vs)).
 -record(g, {env = #{}, stack = [], frames = [], depth = 0, n = 0,
             nlocals = 0, nres = 0, inst, mut, d, cycle, unit = #{}, sigs = #{},
             u32 = #{}, i32l = #{}, rflags = [], disp = #{}, bounds = #{},
-            tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag,
+            tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag, nif,
             quality = full}).
 
 has_tail(IR) ->
@@ -1147,6 +1161,8 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
     %% pools in this module exist for.
     %% The cache starts empty: no page is -1.
     Tlb = case Shape of
+              %% A unit for a `native' memory 0 has no cache to carry.
+              stateful when Single =:= native -> {};
               stateful -> {cerl:abstract(-1), cerl:abstract(none),
                            cerl:abstract(0), cerl:abstract(-1),
                            cerl:abstract(none), cerl:abstract(0)};
@@ -1154,15 +1170,23 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
           end,
     %% How much of memory 0 one cache entry covers, decided once on entry and
     %% only where the body has a cached access: see `tag_bindings/4'.
-    Tag = case Tlb =/= undefined andalso cached_access(IR) of
+    Reads0 = Tlb =/= undefined andalso cached_access(IR),
+    Tag = case Reads0 andalso Single =/= native of
               true -> cerl:c_var('Ts');
+              false -> undefined
+          end,
+    %% The region of a `native' memory 0, bound once on entry: it is the same
+    %% for as long as the memory lives, so nothing has to carry it.
+    Nif = case Reads0 andalso Single =:= native of
+              true -> cerl:c_var('Nif');
               false -> undefined
           end,
     G0 = #g{env = Env, nlocals = NLocals, nres = NRes, n = N0,
             inst = Inst, mut = Mut, d = D, cycle = Cycle, unit = Unit,
             sigs = Sigs,
             tsigs = TSigs, mod = Mod, elsewhere = Elsewhere,
-            gen = Stamp, tlb = Tlb, tag = Tag, i32l = I32L, rflags = RFlags,
+            gen = Stamp, tlb = Tlb, tag = Tag, nif = Nif, i32l = I32L,
+            rflags = RFlags,
             disp = Disp, quality = Quality},
     %% An i32 parameter arrives `u32': every caller in the unit converts, and
     %% `invoke/6' converts what the interpreter hands in.
@@ -1175,7 +1199,13 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
     %% `i32.div_s(-10, 3)' answer 1431655762. Every operation now converts what
     %% it reads to the form it needs.
     cerl:c_fun(Extra ++ Params,
-               tag_bindings(Tag, Mut, Single, seq(carries(IR), G, return))).
+               nif_binding(Nif, Mut,
+                           tag_bindings(Tag, Mut, Single,
+                                        seq(carries(IR), G, return)))).
+
+nif_binding(undefined, _Mut, Body) -> Body;
+nif_binding(Nif, Mut, Body) ->
+    cerl:c_let([Nif], field(mem_at(Mut, 0), ?MEM_NIF), Body).
 
 %% The declared locals' types. A hand-made `#fn{}' without them is treated as
 %% having no i32 local, which keeps it `canon' and correct.
@@ -1239,7 +1269,10 @@ var(#g{n = N} = G) -> {cerl:c_var(N), G#g{n = N + 1}}.
 %% function of the module.
 frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G) ->
     NL = length(Carry),
-    NCarried = case Mut of undefined -> NL; _ -> NL + 1 + ?TLB_SIZE end,
+    NCarried = case Mut of
+                   undefined -> NL;
+                   _ -> NL + 1 + tuple_size(G#g.tlb)
+               end,
     Total = NCarried + NRes,
     Name = cerl:c_fname(frame_name(Depth), Total),
     Vars = [cerl:c_var(N) || N <- lists:seq(N0, N0 + Total - 1)],
@@ -1249,7 +1282,8 @@ frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G)
         case Mut of
             undefined -> {undefined, undefined};
             _ -> {lists:nth(NL + 1, Vars),
-                  list_to_tuple(lists:sublist(Vars, NL + 2, ?TLB_SIZE))}
+                  list_to_tuple(lists:sublist(Vars, NL + 2,
+                                              tuple_size(G#g.tlb)))}
         end,
     G1 = lists:foldl(fun({I, V}, Acc) ->
                              case i32_local(I, Acc) of
@@ -1913,6 +1947,60 @@ instr({f64_const, C}, Rest, G, Exit) ->
 %% it. A store writes into `atomics' in place and does not change `#mut{}',
 %% which is why only `global.set' rebinds it.
 
+instr({i64_load_2, Addr1, V1, Offset2}, Rest, #g{nif = Nif, mut = Mut} = G0,
+      Exit) ->
+    {Base2, G1} = pop_raw(G0),
+    {[V2, A1, A2, Pair, Got, L1, L2], G2} = vars(7, G1),
+    %% One value, a cons cell, on either path: the two loads one by one build
+    %% the cell the call would have answered, in their order, so the one that
+    %% is out of bounds traps as it would have alone. No `let' of two values,
+    %% and what follows is generated once.
+    Loads = cerl:c_let(
+              [L1], load_at(Mut, 0, 8, i64_s, A1),
+              cerl:c_let([L2], load_at(Mut, 0, 8, i64_s, A2),
+                         cerl:c_cons(L1, L2))),
+    Cell = cerl:c_cons(cerl:c_var('_H'), cerl:c_var('_T')),
+    cerl:c_let(
+      [A1], Addr1,
+      cerl:c_let(
+        [A2], address(Base2, Offset2, G0),
+        cerl:c_let(
+          [Pair],
+          cerl:c_case(native(ld64s_2, [Nif, A1, A2]),
+                      [cerl:c_clause([cerl:c_alias(Got, Cell)], Got),
+                       cerl:c_clause([cerl:c_var('_Oob')], Loads)]),
+          cerl:c_case(Pair,
+                      [cerl:c_clause([cerl:c_cons(V1, V2)],
+                                     seq(Rest, push(V2, G2), Exit))]))));
+instr({Op, {_Align, Offset, 0}}, Rest, #g{nif = Nif, mut = Mut} = G0, Exit)
+  when Nif =/= undefined, is_atom(Op), is_integer(Offset) ->
+    %% Memory 0 of the `native' kind: one call into the region.
+    case lists:member(Op, ?LOADS) of
+        true ->
+            {Base, G1} = pop_raw(G0),
+            {V, G2} = var(G1),
+            {load, N, Kind} = load_spec(Op),
+            case Op =:= i64_load andalso second_load(Rest, G1) of
+                {Between, Offset2, After} ->
+                    %% The first of two loads one call makes. Nothing is
+                    %% generated for it here: its result is a variable the
+                    %% call binds, where the second load is.
+                    Both = {i64_load_2, address(Base, Offset, G0), V, Offset2},
+                    seq(Between ++ [Both | After], push(V, G2), Exit);
+                false ->
+                    cerl:c_let([V], native_load(Mut, Nif, N, Kind,
+                                                address(Base, Offset, G0)),
+                               seq(Rest, push(V, loaded(Kind, V, G2)), Exit))
+            end;
+        false ->
+            true = lists:member(Op, ?STORES) orelse throw({unsupported, Op}),
+            {Val, G1} = stored(Op, G0), {Base, G2} = pop_raw(G1),
+            {Mut1, G3} = var(G2),
+            {store, N, Kind} = wasm_exec:store_spec(Op),
+            cerl:c_let([Mut1], native_store(Mut, Nif, N, Kind,
+                                            address(Base, Offset, G0), Val),
+                       seq(Rest, G3#g{mut = Mut1}, Exit))
+    end;
 instr({Op, {_Align, Offset, 0}}, Rest, #g{tlb = {_, _, _, _, _, _}} = G0,
       Exit)
   when is_atom(Op), is_integer(Offset) ->
@@ -2503,17 +2591,19 @@ emit2_canon(Op, Rest, G0, Exit) ->
     %% it can finish. Allocated here because this is where the counter lives.
     {W, G4} = var(G3),
     Expr = case fits_immediate(Op, A, B, G0) of
-               true -> wrap(64, unbounded(Op, A, B));
+               true -> unbounded(Op, A, B);
                false -> binop(Op, A, B, W)
            end,
     cerl:c_let([V], Expr, seq(Rest, push(V, G4), Exit)).
 
-%% A product or a left shift the BEAM compiler can bound by itself, because
-%% each operand is a constant or was widened from an i32. Its type pass then
-%% proves the result fits an immediate and the mask in `wrap(64, _)' costs
-%% nothing, where `wrap_small/2''s test would stay in the code: 0.45 against
-%% 0.67 nanoseconds an `i64.mul' in `perinstr'. Both forms are right for every
-%% input, so a bound that is too wide only picks the slower one.
+%% A product or a left shift whose result is known here to fit an immediate,
+%% because each operand is a constant or was widened from an i32. It is in
+%% range as it is, and is neither wrapped nor tested: `wrap(64, _)' on it was
+%% a mask and a fold with bignum literals, which the compiler removed only
+%% where its own type pass could see the operands' range, and `wrap_small/2''s
+%% test would stay in the code. A bound that is too wide only picks the
+%% slower form; one that is too narrow would be wrong, so `bound_of/2' answers
+%% a magnitude and nothing it cannot prove.
 fits_immediate(i64_mul, A, B, G) ->
     case {bound_of(A, G), bound_of(B, G)} of
         {{ok, X}, {ok, Y}} -> X * Y =< ?SMALL;
@@ -2771,13 +2861,27 @@ inline(i32_shr_u) -> fun(A, B) -> wrap(32, bif('bsr', [uns(32, A), shamt(32, B)]
 %% Shifted right by a constant from 1 to 63, an unsigned 64-bit value is below
 %% 2^63 and so already in the signed range: nothing to wrap. A guest JIT shifts
 %% by constants at nearly every step.
+%%
+%% By a constant of 5 or more the signed value is shifted as it is and the
+%% bits the sign filled in are masked off. The mask has at most 59 bits, an
+%% immediate, where masking first takes 2^64-1 and makes a bignum of every
+%% negative value and bignum work of every other. No test of the sign: a case
+%% on it was measured and lost to the mask (`test/audit/ATTEMPTS.md',
+%% "Avoiding `uns(64, _)` in `i64.shr_u`"), so a count below 5, or one not
+%% known here, keeps the mask.
 inline(i64_shr_u) ->
     fun(A, B) ->
             Shifted = bif('bsr', [uns(64, A), shamt(64, B)]),
-            case cerl:is_literal(B) andalso is_integer(cerl:concrete(B))
-                 andalso cerl:concrete(B) band 63 >= 1 of
-                true -> Shifted;
-                false -> wrap(64, Shifted)
+            case cerl:is_literal(B) andalso is_integer(cerl:concrete(B)) of
+                true ->
+                    case cerl:concrete(B) band 63 of
+                        0 -> wrap(64, Shifted);
+                        S when S < 5 -> Shifted;
+                        S -> bif('band', [bif('bsr', [A, cerl:abstract(S)]),
+                                          cerl:abstract((1 bsl (64 - S)) - 1)])
+                    end;
+                false ->
+                    wrap(64, Shifted)
             end
     end;
 inline(Op) -> relop(Op).
@@ -2789,8 +2893,34 @@ relop(Op) ->
     case cmp(Op) of
         false -> false;
         {Erl, signed} -> fun(A, B) -> test(Erl, A, B) end;
-        {Erl, W} -> fun(A, B) -> test(Erl, uns(W, A), uns(W, B)) end
+        {Erl, 32} -> fun(A, B) -> test(Erl, uns(32, A), uns(32, B)) end;
+        {Erl, 64} -> fun(A, B) -> unsigned64(Erl, A, B) end
     end.
+
+%% An unsigned comparison of two i64s, which are held signed. Two values of
+%% one sign are in the same order either way; of two of different signs the
+%% negative one is the larger. Masking both with 2^64-1 instead, a literal past
+%% the 60 bits of an immediate, made the comparison bignum work however small
+%% the values. An operand here is a variable or a literal, so naming it twice
+%% evaluates nothing twice.
+unsigned64(Erl, A, B) ->
+    Na = bif('<', [A, cerl:abstract(0)]),
+    Nb = bif('<', [B, cerl:abstract(0)]),
+    %% With different signs, `A' is the smaller when `B' is the negative one.
+    Differ = case Erl of
+                 '<' -> Nb;
+                 '=<' -> Nb;
+                 '>' -> Na;
+                 '>=' -> Na
+             end,
+    cerl:c_case(bif('=:=', [Na, Nb]),
+                [cerl:c_clause([cerl:abstract(true)], test(Erl, A, B)),
+                 cerl:c_clause([cerl:abstract(false)],
+                               cerl:c_case(Differ,
+                                           [cerl:c_clause([cerl:abstract(true)],
+                                                          cerl:abstract(1)),
+                                            cerl:c_clause([cerl:abstract(false)],
+                                                          cerl:abstract(0))]))]).
 
 cmp(i32_eq) -> {'=:=', signed};   cmp(i64_eq) -> {'=:=', signed};
 cmp(i32_ne) -> {'=/=', signed};   cmp(i64_ne) -> {'=/=', signed};
@@ -3134,6 +3264,135 @@ access(Dir, Mut, M, N, Kind, Addr, Val) ->
                                                            Kind, Bit, Val,
                                                            Slow))]),
                    Slow)))).
+
+%%% ---------------------------------------------------------- native memory ---
+%%
+%% An access to a memory 0 of the `native' kind is one call into the region
+%% that holds its bytes (`wasm_mem_nif'). The library does the bounds check
+%% and answers the value in the form the result is held in, so there is no
+%% word to shift and mask here and no cache to keep: a function of such a
+%% unit carries the state and its locals, and nothing for the memory.
+%%
+%% Anything but a value, or `ok' for a store, goes to the helper the other
+%% kinds use for what they do not inline. That is where an access out of
+%% bounds gets its trap, with the address and the limit, and it is also what
+%% makes this code right on a memory of another kind: its handle holds no
+%% region, the library answers `oob' for what is not one, and `wasm_exec'
+%% asks `wasm_memory', which knows every kind.
+native_load(Mut, Nif, N, Kind, Addr) ->
+    A = cerl:c_var('A'), R = cerl:c_var('R'),
+    cerl:c_let(
+      [A], Addr,
+      cerl:c_case(native(native_ld(N, Kind), [Nif, A]),
+                  [cerl:c_clause([R], bif(is_integer, [R]),
+                                 native_value(Kind, R)),
+                   cerl:c_clause([cerl:c_var('_Oob')],
+                                 load_at(Mut, 0, N, Kind, A))])).
+
+native_store(Mut, Nif, N, Kind, Addr, Val) ->
+    A = cerl:c_var('A'),
+    cerl:c_let(
+      [A], Addr,
+      cerl:c_case(native(native_st(N), [Nif, A, encode(Kind, Val)]),
+                  [cerl:c_clause([cerl:c_atom(ok)], Mut),
+                   cerl:c_clause([cerl:c_var('_Oob')],
+                                 call_op(store_at,
+                                         [Mut, cerl:abstract(0),
+                                          cerl:abstract(N), cerl:c_atom(Kind),
+                                          A, Val]))])).
+
+native(F, Args) -> cerl:c_call(cerl:c_atom(wasm_mem_nif), cerl:c_atom(F), Args).
+
+%%% -------------------------------------------------- two loads in one call ---
+%%
+%% A call into the region costs more than what it reads, about 4 of 6.6 ns, so
+%% two `i64.load's that follow each other are made by one call,
+%% `wasm_mem_nif:ld64s_2/3'. A guest's instruction loop made one call in nine
+%% as the second load of such a pair (`test/audit/PERF.md', "Two i64 loads in
+%% one call").
+%%
+%% The second address is worked out before the first load is made, which is
+%% only the same program when nothing between the two fixes their order:
+%%
+%%   * no access to any memory, no call and no control instruction;
+%%   * nothing that can trap, because a first load that is out of bounds has to
+%%     trap before it does;
+%%   * no global written, because that write would be seen after such a trap;
+%%   * nothing that takes the first load's result, which is not there yet. It
+%%     may stay on the stack under what the second address is made from, or go
+%%     straight into a local that is not read before the second load.
+%%
+%% A load changes nothing, so when either address is out of bounds the call
+%% answers `oob' and the two loads are made one by one, the helper's way.
+
+%% `{Between, Offset, After}' when a second `i64.load' follows under the rule:
+%% the instructions between the two, its offset, and what comes after it.
+second_load([{local_set, L} = I | Rest], G) ->
+    %% An i32 local would be converted where it is set, from a value that is
+    %% not there yet. A load of 64 bits never goes into one.
+    not i32_local(L, G) andalso second_load(Rest, {set, L}, 0, [I]);
+second_load(Rest, _G) ->
+    second_load(Rest, stack, 0, []).
+
+%% `Above' is how many values lie over the first load's result while it is on
+%% the stack: an instruction that takes more than that would take the result.
+second_load([{i64_load, {_, Offset, 0}} | After], Mode, Above, Acc)
+  when is_integer(Offset), Mode =/= stack orelse Above >= 1 ->
+    {lists:reverse(Acc), Offset, After};
+second_load([I | Rest], Mode, Above, Acc) ->
+    case orderless(I, Mode) of
+        {Takes, Gives} when Mode =/= stack; Takes =< Above ->
+            second_load(Rest, Mode, Above - Takes + Gives, [I | Acc]);
+        _ ->
+            false
+    end;
+second_load([], _, _, _) ->
+    false.
+
+%% What an instruction takes from the stack and leaves on it, for the ones that
+%% can run before the first load instead of after it; `false' for the rest.
+orderless({Local, L}, {set, L})
+  when Local =:= local_get; Local =:= local_set; Local =:= local_tee -> false;
+orderless({local_get, _}, _) -> {0, 1};
+orderless({local_set, _}, _) -> {1, 0};
+orderless({local_tee, _}, _) -> {1, 1};
+orderless({Const, _}, _)
+  when Const =:= i32_const; Const =:= i64_const;
+       Const =:= f32_const; Const =:= f64_const -> {0, 1};
+orderless({Global, _}, _)
+  when Global =:= global_get; Global =:= global_get_slot -> {0, 1};
+orderless({select, _}, _) -> {3, 1};
+orderless(select, _) -> {3, 1};
+orderless(drop, _) -> {1, 0};
+orderless(nop, _) -> {0, 0};
+orderless(Op, _) when is_atom(Op) ->
+    case {lists:member(Op, ?TRAPS), lists:member(Op, ?BINOPS),
+          lists:member(Op, ?UNOPS)} of
+        {false, true, _} -> {2, 1};
+        {false, _, true} -> {1, 1};
+        _ -> false
+    end;
+orderless(_, _) -> false.
+
+%% The load that answers each kind as it is held: an i32 read unsigned is
+%% `u32', every signed read is the signed value, a whole i64 is signed, and a
+%% float's bits are unsigned for `wasm_num'.
+native_ld(1, Kind) when Kind =:= i32_s; Kind =:= i64_s -> ld8s;
+native_ld(2, Kind) when Kind =:= i32_s; Kind =:= i64_s -> ld16s;
+native_ld(4, i64_s) -> ld32s;
+native_ld(8, Kind) when Kind =:= i64_u; Kind =:= i64_s -> ld64s;
+native_ld(1, _) -> ld8;
+native_ld(2, _) -> ld16;
+native_ld(4, _) -> ld32;
+native_ld(8, _) -> ld64.
+
+native_st(1) -> st8;
+native_st(2) -> st16;
+native_st(4) -> st32;
+native_st(8) -> st64.
+
+native_value(Kind, R) when Kind =:= f32; Kind =:= f64 -> decode(Kind, 0, R);
+native_value(_, R) -> R.
 
 %%% ----------------------------------------------------- translation cache ---
 
@@ -3881,10 +4140,17 @@ mask(N) -> wasm_memory:mask(N).
 %% `wasm_core_SUITE:every_memory_access_agrees_with_the_interpreter/1`, which
 %% walks every load and store against a spread of byte patterns. Change either
 %% of these and change that test's expectations at your peril.
+%%
+%% A load narrower than its type is in range as it comes: zero-extended it is
+%% below 2^32, and sign-extended `sign/2' leaves it between -2^31 and 2^31.
+%% Wrapping it to 64 bits as well masked and folded it with two literals past
+%% the 60 bits of an immediate, so every `i64.load8_u' and `i64.load32_s' was
+%% bignum work on a value that is always small. A full-width `i64.load' does
+%% not come here: see `load_word/4'.
 decode(u32, _N, Raw) -> Raw;
-decode(i64_u, _N, Raw) -> wrap(64, Raw);
-decode(i32_s, N, Raw) -> wrap(32, sign(N, Raw));
-decode(i64_s, N, Raw) -> wrap(64, sign(N, Raw));
+decode(i64_u, N, Raw) when N < 8 -> Raw;
+decode(i32_s, N, Raw) when N =< 4 -> sign(N, Raw);
+decode(i64_s, N, Raw) when N < 8 -> sign(N, Raw);
 decode(f32, _N, Raw) -> cerl:c_call(cerl:c_atom(wasm_num),
                                     cerl:c_atom(f32_from_bits), [Raw]);
 decode(f64, _N, Raw) -> cerl:c_call(cerl:c_atom(wasm_num),

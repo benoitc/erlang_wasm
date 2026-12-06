@@ -9,9 +9,10 @@ adds what an agent most often gets wrong.
 `erlang_wasm` is a WebAssembly runtime implemented in Erlang/OTP. Decoding,
 validation, instantiation, execution, linear memory, the Component Model and
 WASI are all here. It is not a binding to Wasmtime, Wasmer, WAMR or wasm3.
-The only native code is an optional file NIF that closes a
-time-of-check-to-time-of-use window in WASI path resolution, and the runtime
-works without it.
+The only native code is two optional NIFs: a file NIF that closes a
+time-of-check-to-time-of-use window in WASI path resolution, and a memory NIF
+that holds the bytes of a linear memory created with `kind => native`. The
+runtime works without either, and no memory uses the second unless asked.
 
 One OTP application, every module prefixed `wasm_` or `wasi_`. The core
 runtime is in `src/`; the Component Model, WASI and the workers each have a

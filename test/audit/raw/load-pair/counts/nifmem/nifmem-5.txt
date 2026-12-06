@@ -1,0 +1,57 @@
+nifmem: 10000000 calls an arm, best of 5 rounds, OTP 29, aarch64-apple-darwin27.2.0
+load start { 1.06 0.96 0.85 }
+the loop alone                                  0.60 ns
+NIF call that does nothing                      4.75 ns   less the loop   4.15
+atomics:get                                     4.17 ns   less the loop   3.57
+atomics:put                                     4.55 ns   less the loop   3.94
+i32 load, atomics, small words                  4.37 ns   less the loop   3.77
+i32 load, atomics, high-bit words              11.24 ns   less the loop  10.63
+i32 load, NIF, raises out of bounds             7.29 ns   less the loop   6.69
+i32 load, NIF, answers oob, tested              7.45 ns   less the loop   6.85
+i32 load, NIF, size read relaxed                7.25 ns   less the loop   6.65
+i8 load, atomics, small words                   4.39 ns   less the loop   3.78
+i8 load, atomics, high-bit words               11.11 ns   less the loop  10.51
+i8 load, NIF, answers oob, tested               7.54 ns   less the loop   6.93
+i32 store, atomics, small words                 8.20 ns   less the loop   7.59
+i32 store, atomics, high-bit words             30.75 ns   less the loop  30.14
+i32 store, NIF, raises, unsigned only           7.51 ns   less the loop   6.90
+i32 store, NIF, answers oob, either sign        7.54 ns   less the loop   6.94
+i32 store, NIF, size read relaxed               7.49 ns   less the loop   6.89
+i8 store, atomics, small words                  8.69 ns   less the loop   8.09
+i8 store, atomics, high-bit words              45.21 ns   less the loop  44.61
+i8 store, NIF, answers oob, either sign         7.66 ns   less the loop   7.05
+NIF: the resource read                          5.79 ns   less the loop   5.18
+NIF: resource, address, bounds                  6.60 ns   less the loop   6.00
+i8 load u, enif_make_uint64                     7.17 ns   less the loop   6.57
+i8 load u, enif_make_uint                       6.91 ns   less the loop   6.30
+i16 load u, enif_make_uint64                    7.57 ns   less the loop   6.96
+i16 load u, enif_make_uint                      7.17 ns   less the loop   6.57
+i32 load u, enif_make_uint64                    7.29 ns   less the loop   6.69
+i32 load u, enif_make_uint                      7.20 ns   less the loop   6.60
+i8 load s, enif_make_int64                      7.28 ns   less the loop   6.67
+i8 load s, enif_make_int                        6.96 ns   less the loop   6.35
+i16 load s, enif_make_int64                     7.34 ns   less the loop   6.74
+i16 load s, enif_make_int                       7.00 ns   less the loop   6.40
+i32 load s, enif_make_int64                     7.36 ns   less the loop   6.76
+i32 load s, enif_make_int                       6.98 ns   less the loop   6.38
+2 x i64 load, two calls                        14.19 ns   less the loop  13.59
+2 x i64 load, one call, tuple                  11.26 ns   less the loop  10.66
+2 x i64 load, one call, cons                   10.02 ns   less the loop   9.42
+2 x i64 load, two calls, 25 live               17.19 ns   less the loop  16.59
+2 x i64 load, one call, tuple, 25 live         14.06 ns   less the loop  13.46
+2 x i64 load, one call, cons, 25 live          13.11 ns   less the loop  12.51
+2 x i64 load, bignums, two calls, 25 live      17.38 ns   less the loop  16.77
+2 x i64 load, bignums, one call, 25 live       14.09 ns   less the loop  13.49
+2 x i64 store, two calls                       14.69 ns   less the loop  14.09
+2 x i64 store, one call                         9.84 ns   less the loop   9.24
+2 x i64 store, two calls, 25 live              17.43 ns   less the loop  16.83
+2 x i64 store, one call, 25 live               12.44 ns   less the loop  11.84
+i64 load, add, store: two calls                14.28 ns   less the loop  13.68
+i64 load, add, store: one call                  7.94 ns   less the loop   7.33
+i64 load, add, store: two calls, 25 live       17.20 ns   less the loop  16.59
+i64 load, add, store: one call, 25 live        10.93 ns   less the loop  10.32
+join after an if: a function, 25 live          21.50 ns   less the loop  20.89
+join after an if: a case, 25 live              17.74 ns   less the loop  17.13
+join after an if: a function                   15.57 ns   less the loop  14.96
+join after an if: a case                       15.14 ns   less the loop  14.54
+load end { 1.17 1.00 0.87 }

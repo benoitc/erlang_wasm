@@ -29,12 +29,12 @@ jobs:
             _build
           key: ${{ runner.os }}-rebar3-${{ env.OTP }}-${{ hashFiles('rebar.lock') }}
           restore-keys: ${{ runner.os }}-rebar3-${{ env.OTP }}-
-      # `warnings_as_errors' is on, and the optional NIF builds here rather
+      # `warnings_as_errors' is on, and the optional NIFs build here rather
       # than falling back, so a C-side break fails the build instead of
       # silently taking the pure Erlang path.
       - run: rebar3 compile
-      - name: The NIF built, rather than falling back
-        run: test -f priv/wasi_file_nif.so
+      - name: The NIFs built, rather than falling back
+        run: test -f priv/wasi_file_nif.so && test -f priv/wasm_mem_nif.so
 
   # Pinned coverage of a real language, and it **fails rather than skips**.
   # `wasm_worker_lang_SUITE` skips without an artifact, which is right for a
@@ -193,8 +193,8 @@ jobs:
       - run: test "${{ needs.tests.result }}" = success
 
   # The same shards on the other platforms people run the runtime on: Linux on
-  # arm64 and macOS on Apple silicon. The NIF must build on both, as it must
-  # in Compile. The cache key names the architecture, because a build from
+  # arm64 and macOS on Apple silicon. The NIFs must build on both, as they
+  # must in Compile. The cache key names the architecture, because a build from
   # one machine type is no use on another.
   platforms:
     name: Tests on ${{ matrix.os }} (${{ matrix.shard }} of 3)
@@ -220,8 +220,8 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-rebar3-${{ env.OTP }}-${{ hashFiles('rebar.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-rebar3-${{ env.OTP }}-
       - run: rebar3 compile
-      - name: The NIF built, rather than falling back
-        run: test -f priv/wasi_file_nif.so
+      - name: The NIFs built, rather than falling back
+        run: test -f priv/wasi_file_nif.so && test -f priv/wasm_mem_nif.so
       - name: Fetch the specification and WASI test suites
         run: scripts/fetch-suites.sh
       - name: Fetch the QuickJS fixture
@@ -432,7 +432,7 @@ jobs:
           restore-keys: ${{ runner.os }}-plt-${{ env.OTP }}-
       - run: rebar3 dialyzer
 
-  # The NIF is C. Two runs of its file suites on Linux:
+  # The NIFs are C. Two runs of their suites on Linux:
   #
   # - A check build (-DWASM_NIF_STACK_CHECK) overwrites the stack a path
   #   resolution returned from before its result is used, so a name left
@@ -442,7 +442,7 @@ jobs:
   #   survive depends on the machine.
   # - AddressSanitizer, preloaded as `scripts/sanitize.sh' does in a
   #   container, for the memory errors it does watch. WASM_NIF_SANITIZE stays
-  #   set for the test run: `rebar3 ct' recompiles, and without it the NIF
+  #   set for the test run: `rebar3 ct' recompiles, and without it the NIFs
   #   would be rebuilt uninstrumented. Leak detection is off because the
   #   emulator keeps its allocations for its whole life.
   nif:
@@ -457,7 +457,7 @@ jobs:
           rebar3-version: ${{ env.REBAR3 }}
       - name: The build stamp
         run: scripts/test-build-nif.sh
-      - name: The file suites on the check build
+      - name: The NIF suites on the check build
         env:
           # Unoptimised and not inlined, so each function keeps its own
           # frame: inlined into its caller, a buffer is the caller's, and a
@@ -465,15 +465,15 @@ jobs:
           WASM_NIF_CFLAGS: -DWASM_NIF_STACK_CHECK -O0 -fno-inline
         run: |
           rebar3 compile
-          test -f priv/wasi_file_nif.so
-          rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE
-      - name: The file suites under AddressSanitizer
+          test -f priv/wasi_file_nif.so && test -f priv/wasm_mem_nif.so
+          rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
+      - name: The NIF suites under AddressSanitizer
         env:
           WASM_NIF_SANITIZE: address
         run: |
-          rm -rf _build/test priv/wasi_file_nif.so
+          rm -rf _build/test priv/wasi_file_nif.so priv/wasm_mem_nif.so
           rebar3 compile
-          test -f priv/wasi_file_nif.so
+          test -f priv/wasi_file_nif.so && test -f priv/wasm_mem_nif.so
           export LD_PRELOAD="$(gcc -print-file-name=libasan.so)"
           export ASAN_OPTIONS=detect_stack_use_after_return=1:detect_leaks=0:abort_on_error=1
-          rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE
+          rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE

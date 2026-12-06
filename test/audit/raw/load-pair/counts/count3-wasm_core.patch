@@ -1,0 +1,98 @@
+--- a/src/wasm_core.erl	2026-12-05 18:16:01
++++ b/src/wasm_core.erl	2026-12-05 16:36:42
+@@ -1206,7 +1206,7 @@
+ local_types(_, Defaults) -> [none || _ <- Defaults].
+ 
+ seq([], G, Exit) -> go(Exit, G);
+-seq([I | Rest], G, Exit) -> instr(I, Rest, G, Exit).
++seq([I | Rest], G, Exit) -> instr(I, count_mark(I, Rest, G), G, Exit).
+ 
+ %% Leaving a frame, or the function. `return' takes the function's results off
+ %% the stack and makes them a list, which is the one place results are built.
+@@ -1939,6 +1939,13 @@
+ %% it. A store writes into `atomics' in place and does not change `#mut{}',
+ %% which is why only `global.set' rebinds it.
+ 
++instr({count_marked, F, Inner}, Rest, #g{nif = Nif} = G, Exit) ->
++    Args = case F of
++               size -> [Nif];
++               reserved -> [Nif];
++               _ -> [Nif, cerl:abstract(0)]
++           end,
++    cerl:c_seq(native(F, Args), instr(Inner, Rest, G, Exit));
+ instr({Op, {_Align, Offset, 0}}, Rest, #g{nif = Nif, mut = Mut} = G0, Exit)
+   when Nif =/= undefined, is_atom(Op), is_integer(Offset) ->
+     %% Memory 0 of the `native' kind: one call into the region.
+@@ -4084,4 +4091,72 @@
+     {V, G} = var(G0),
+     cerl:c_let([V], cerl:c_call(cerl:c_atom(wasm_simd), cerl:c_atom(F), Args),
+                seq(Rest, push(V, G), Exit)).
++
++
++%% Measurement only. The second access of each pair one fused call could take
++%% is marked, and the mark is a call of a memory function the guest does not
++%% otherwise make, so counting calls counts pairs:
++%%   size      two i64 loads, the first result still on the stack
++%%   reserved  two i64 loads, the first result put in a local
++%%   ld16s     two i64 stores
++%%   ld32s     two of another one operation
++%% Between the two: no memory access, no call, no control, nothing that traps,
++%% no global written, and nothing that takes the first load's result.
++count_mark({Op, {_, Off, 0}}, Rest, #g{nif = Nif}) when Nif =/= undefined, is_atom(Op), is_integer(Off) ->
++    Found = case {lists:member(Op, ?LOADS), lists:member(Op, ?STORES), Rest} of
++                {true, _, [{local_set, L} = I | T]} -> count_scan(T, {set, L}, 0, Op, [I]);
++                {true, _, _} -> count_scan(Rest, direct, 0, Op, []);
++                {_, true, _} -> count_scan(Rest, store, 0, Op, []);
++                _ -> no
++            end,
++    case Found of
++        {ok, Rest1} -> Rest1;
++        no -> Rest
++    end;
++count_mark(_, Rest, _) -> Rest.
+ 
++count_scan([{Op2, {_, Off, 0}} = I | T], Mode, D, Op, Acc) when is_atom(Op2), is_integer(Off) ->
++    Load2 = lists:member(Op2, ?LOADS),
++    Store2 = lists:member(Op2, ?STORES),
++    Mark = if
++               Mode =:= direct, Load2, D >= 1, Op2 =:= Op, Op =:= i64_load -> size;
++               Mode =:= direct, Load2, D >= 1, Op2 =:= Op -> ld32s;
++               element(1, Mode) =:= set, Load2, Op2 =:= Op, Op =:= i64_load -> reserved;
++               element(1, Mode) =:= set, Load2, Op2 =:= Op -> ld32s;
++               Mode =:= store, Store2, Op2 =:= Op, Op =:= i64_store -> ld16s;
++               Mode =:= store, Store2, Op2 =:= Op -> ld32s;
++               true -> none
++           end,
++    case Mark of
++        none -> no;
++        _ -> {ok, lists:reverse(Acc, [{count_marked, Mark, I} | T])}
++    end;
++count_scan([I | T], Mode, D, Op, Acc) ->
++    case count_effect(I, Mode) of
++        {Pops, Pushes} when Mode =/= direct; Pops =< D ->
++            count_scan(T, Mode, D - Pops + Pushes, Op, [I | Acc]);
++        _ -> no
++    end;
++count_scan([], _, _, _, _) -> no.
++
++count_effect({local_get, L}, {set, L}) -> no;
++count_effect({local_set, L}, {set, L}) -> no;
++count_effect({local_tee, L}, {set, L}) -> no;
++count_effect({local_get, _}, _) -> {0, 1};
++count_effect({local_set, _}, _) -> {1, 0};
++count_effect({local_tee, _}, _) -> {1, 1};
++count_effect({C, _}, _) when C =:= i32_const; C =:= i64_const; C =:= f32_const; C =:= f64_const -> {0, 1};
++count_effect({G, _}, _) when G =:= global_get; G =:= global_get_slot -> {0, 1};
++count_effect(drop, _) -> {1, 0};
++count_effect(nop, _) -> {0, 0};
++count_effect(select, _) -> {3, 1};
++count_effect(Op, _) when is_atom(Op) ->
++    Name = atom_to_list(Op),
++    Traps = lists:any(fun(P) -> string:find(Name, P) =/= nomatch end, ["_div_", "_rem_", "_trunc_f"])
++        andalso string:find(Name, "_sat_") =:= nomatch,
++    case {Traps, lists:member(Op, ?BINOPS), lists:member(Op, ?UNOPS)} of
++        {false, true, _} -> {2, 1};
++        {false, _, true} -> {1, 1};
++        _ -> no
++    end;
++count_effect(_, _) -> no.

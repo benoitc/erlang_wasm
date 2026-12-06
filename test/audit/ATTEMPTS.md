@@ -1443,3 +1443,56 @@ Preparing the fused table in the module's original cache entry uses one
 publication, byte charge and eviction. Revisit first-use publication if
 many small modules are loaded and rarely used, with a way to avoid the
 duplicate source. [Measurements](raw/small-module-ir/README.md).
+
+## 32-bit slots as an opt-in kind, beside the native one
+
+`mem/words32`, 2026-12-05. The spike above, ported as a kind a memory asks
+for: four bytes an `atomics` slot, so no slot is a bignum, unshared memories
+only, the keeper charging a page as two. It was built to be compared with
+the `native` kind on the workload both were for, unkernel_beam's offline apk
+lookup (an aarch64 emulator, a 512 MiB guest memory that never grows), same
+harness, three interleaved pairs against the default kind on the Mac mini:
+
+| | default kind | 32-bit slots | native |
+| --- | ---: | ---: | ---: |
+| later lookups | 23.1 to 23.5 s | 26.2 to 26.9 s, 14% slower | 20.3 to 20.6 s, 10% faster |
+| peak resident size | 1,146 to 1,175 MB | 1,675 to 1,708 MB | 594 to 599 MB |
+| the kernel's unit | 14.68 MB | 13.33 MB | 6.64 MB |
+| big-integer helpers, share of a sample | 30.1% | 24.4% | 24.2% |
+| `atomics` calls, share of a sample | 9.8% | 13.2% | none |
+
+**Not proposed.** It removes the same bignum work the native kind does, and
+gives it back twice over: an i64 access is two slots, so the emulator, whose
+accesses are 83% eight bytes wide, makes two `atomics` calls where it made
+one, and the memory is twice the size. The guest it was measured on is the
+worst case for it and the reason either kind was built.
+
+**What would reopen it**: a guest of 32-bit values with packed high words
+that cannot use a NIF. QuickJS gained 10.9% in the spike above. Counts and
+logs: `raw/native-memory/results.txt`.
+## Fewer calls of the memory library: three that were left out
+
+`mem/load-pair`, 2026-12-05. On a `native` memory a load or a store is one
+call of `wasm_mem_nif`, about 6.6 ns of which 4.1 are the call. One later
+lookup of unkernel_beam's offline apk search makes 1,197 million, so each
+way to make fewer was counted on the kernel's unit before any was built,
+and priced with `bench/paths/nifmem.erl` on the Mac mini (25 values live
+across the calls). The rule set first: build what is estimated at 2% or
+more of the 20.4 s lookup. Two `i64.load`s in one call passed and is in
+`PERF.md`. These did not.
+
+| Candidate | Share of the calls it removes | Saved a call removed | Estimate |
+| --- | ---: | ---: | ---: |
+| Two `i64.store`s in one call, answering `ok`, `oob1` or `oob2` | 2.7% (32.4 million pairs) | 4.95 ns | 0.16 s, 0.8% |
+| A load, an add and a store to one address in one call | at most 1.3% (a load directly followed by a store to its address, in trace windows; the add was not checked) | 6.3 ns | under 0.1 s, 0.5% |
+| A narrow load's answer built with `enif_make_uint` or `enif_make_int` | none; 13% of the calls are narrow loads | 0.05 to 0.35 ns, inside the spread of five emulators | 0.03 s, 0.15% |
+
+Reading the size with `memory_order_relaxed` instead of acquire was priced
+too: 0.08 ns, nothing to take on an M5 Pro.
+
+**What would reopen them**: a guest whose stores come in pairs far more
+often than this one's (QuickJS and SQLite have 31% and 36% of their
+`i32.store`s in such pairs statically, and neither runs on a `native`
+memory today), or a memory call that gets cheap enough that the answer's
+construction is what is left of it. Counts and the harness:
+`raw/load-pair/`.

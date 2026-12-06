@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Compiled code passes fewer values between the parts of a function.** A
+  block, loop or `if` handed what follows it every local it writes. It now
+  hands over only the ones that are read again. Large functions with many
+  locals, such as an interpreter's main loop, get smaller and faster code.
+  **Rebuild any precompiled unit files you ship.** The generated-code ABI is
+  now 27.
+
 ## 0.19.0
 
 Small cached modules now prepare their functions once for use across

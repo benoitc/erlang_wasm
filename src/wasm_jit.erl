@@ -195,7 +195,12 @@ moved, because even with all three a refusal still interprets.
 %%
 %% 26: a step entry for a function with return_call_indirect can return a
 %% transfer to the crossing loop instead of retaining the caller's lease.
--define(ABI, 26).
+%%
+%% 27: a continuation takes, of the locals its construct writes, the ones
+%% read again from where it starts, a loop's head and its continuation each
+%% their own, and closes over the call depth. A 26 unit would still be right;
+%% it is rebuilt for the smaller and faster code.
+-define(ABI, 27).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 

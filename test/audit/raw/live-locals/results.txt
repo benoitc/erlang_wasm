@@ -1,0 +1,73 @@
+# N0: realbench qjs on, null (b) against base (a)
+a: n=10 median 47.350 min 46.300 max 48.800
+b: n=10 median 47.200 min 46.700 max 49.700
+b/a: a first 1.002 (n=5) / b first 0.992 (n=5)
+5-minute load over all runs: 1.20 to 2.54; counted below 4.5
+
+# G1: realbench qjs on, main, step 1, step 1b
+main: n=10 median 47.200 min 46.700 max 47.800
+step1: n=10 median 42.200 min 41.800 max 43.100
+step1b: n=10 median 38.850 min 38.400 max 39.600
+step1/main: main first 0.892 (n=5) / step1 first 0.903 (n=5)
+step1b/step1: step1 first 0.924 (n=5) / step1b first 0.913 (n=5)
+5-minute load over all runs: 1.29 to 1.85; counted below 4.5
+
+# G2: sqlitebench time, point select, each arm from its own code cache
+main: n=12 median 101.100 min 99.150 max 102.490
+step1: n=12 median 98.080 min 96.940 max 100.420
+step1b: n=12 median 97.080 min 94.430 max 98.640
+step1/main: main first 0.977 (n=6) / step1 first 0.964 (n=6)
+step1b/step1: step1 first 0.983 (n=6) / step1b first 0.994 (n=6)
+5-minute load over all runs: 1.34 to 1.95; counted below 4.5
+
+# G3: sqlitebench warm-up compile, ms, no cache, second host (MacBook Pro, Apple M2)
+main: n=4 median 344909.000 min 342095.000 max 347902.000
+step1: n=4 median 298102.500 min 297016.000 max 300396.000
+step1b: n=4 median 298638.000 min 296488.000 max 301597.000
+step1/main: main first 0.862 (n=2) / step1 first 0.868 (n=2)
+step1b/step1: step1 first 0.995 (n=2) / step1b first 1.008 (n=2)
+5-minute load over all runs: 2.53 to 4.46; counted below 4.5
+
+# G4: blockcompile main fixture baseline run, main against step 1, medians and paired ratios (odd sweeps / even sweeps)
+run_us   base 33442.0 change 33334.5 ratios 1.003 / 0.985 (n=5, 5)
+total_us base 104174.0 change 100290.5 ratios 0.961 / 0.965 (n=5, 5)
+
+# U1: unkernel_beam bench/apk-search, guest JIT off, one worker stage a side
+change stage: /tmp/uk-step0.9rrekR/repo/_build/beam-linux/worker.kNl0Fd
+wasm-units: priv/unkernel.wasm: functions compiled 329, left out 0; 14727021 bytes, slot 7
+== change 1.18 0.94 0.98
+unit=wasm_code_7 ready_ms=4564 load_start=1.16 0.94 0.98
+lookup 1 31.863 s python3-3.14.10-r2
+lookup 2 27.267 s python3-3.14.10-r2
+lookup 3 27.263 s python3-3.14.10-r2
+load_end=1.14 0.99 0.99
+== base 1.14 0.99 0.99
+unit=wasm_code_6 ready_ms=5125 load_start=1.13 0.99 0.99
+lookup 1 40.317 s python3-3.14.10-r2
+lookup 2 35.691 s python3-3.14.10-r2
+lookup 3 35.675 s python3-3.14.10-r2
+load_end=1.34 1.11 1.04
+== base 1.34 1.11 1.04
+unit=wasm_code_6 ready_ms=5417 load_start=1.31 1.11 1.04
+lookup 1 39.998 s python3-3.14.10-r2
+lookup 2 35.474 s python3-3.14.10-r2
+lookup 3 36.093 s python3-3.14.10-r2
+load_end=1.38 1.17 1.07
+== change 1.38 1.17 1.07
+unit=wasm_code_7 ready_ms=4583 load_start=1.35 1.17 1.07
+lookup 1 32.512 s python3-3.14.10-r2
+lookup 2 27.745 s python3-3.14.10-r2
+lookup 3 27.909 s python3-3.14.10-r2
+load_end=1.32 1.20 1.09
+== change 1.32 1.20 1.09
+unit=wasm_code_7 ready_ms=4606 load_start=1.61 1.26 1.11
+lookup 1 32.525 s python3-3.14.10-r2
+lookup 2 27.903 s python3-3.14.10-r2
+lookup 3 27.878 s python3-3.14.10-r2
+load_end=1.24 1.22 1.11
+== base 1.24 1.22 1.11
+unit=wasm_code_6 ready_ms=5235 load_start=1.22 1.22 1.10
+lookup 1 41.669 s python3-3.14.10-r2
+lookup 2 37.024 s python3-3.14.10-r2
+lookup 3 37.123 s python3-3.14.10-r2
+load_end=1.23 1.21 1.11

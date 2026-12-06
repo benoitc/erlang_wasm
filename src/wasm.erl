@@ -1412,12 +1412,19 @@ content hash. `Opts`:
   4,096. A list is what a large guest needs; `wasm_jit:compiled_functions/1`
   and `wasm_jit:executed/1` give one.
 - `quality`: `full`, the default, or `baseline`.
+- `memory`: the kind of memory the code is for, `words64`, the default, or
+  `native` (`t:wasm_memory:kind/0`). Compiled code reads the module's first
+  memory directly, so a unit is built for one kind, and an instance only
+  runs the unit built for the kind of its own. Name the file with
+  `wasm_unit_file:name/2`. The unit for a `native` memory can be built on a
+  node without the memory library, and only loads on one that has it.
 
 A function the compiler refuses is left out, and `Info` says how many:
 `#{compiled := N, left_out := M}`.
 """.
 -spec precompile(module_(), #{functions => all | [non_neg_integer()],
-                              quality => full | baseline}) ->
+                              quality => full | baseline,
+                              memory => wasm_memory:kind()}) ->
           {ok, binary(), #{compiled := non_neg_integer(),
                            left_out := non_neg_integer()}}
           | {error, wasm_error:error()}.
@@ -1435,7 +1442,7 @@ precompile(_Module, _Opts) ->
 
 precompile_msg(bad_function) -> ~"not a function of this module that can be compiled";
 precompile_msg(bad_quality) -> ~"quality is full or baseline";
-precompile_msg(bad_memory) -> ~"memory is words64, words32 or native";
+precompile_msg(bad_memory) -> ~"memory is words64 or native";
 precompile_msg(too_many_functions) -> ~"more functions than one unit holds";
 precompile_msg(nothing_to_compile) -> ~"none of these functions can be compiled";
 precompile_msg(compile_budget) -> ~"the node's compile budget is in use";

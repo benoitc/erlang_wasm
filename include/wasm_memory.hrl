@@ -21,8 +21,7 @@
 -define(MEM_TAB, 14).
 -define(MEM_ARENA, 15).
 -define(MEM_KIND, 17).
--define(MEM_PAGES32, 18).
--define(MEM_NIF, 19).
--define(MEM_SIZE, 19).
+-define(MEM_NIF, 18).
+-define(MEM_SIZE, 18).
 
 -endif.

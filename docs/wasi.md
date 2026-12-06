@@ -31,7 +31,7 @@ The sandbox rules on this page apply to all three.
 | **preopen** | a directory you open for the guest before it starts. The guest can only open files relative to one. |
 | **descriptor** (fd) | a small number the guest uses to name an open file, directory or socket. |
 | **backend** | how the host resolves file paths: `native` (with the optional file NIF) or `fallback` (pure Erlang). |
-| **NIF** | native code loaded into the Erlang VM. Here only one small, optional file NIF exists. |
+| **NIF** | native code loaded into the Erlang VM. The runtime has two, both small and optional: the file NIF this page is about, and one that holds the bytes of a [native memory](memory.md#a-native-memory). |
 | **symlink** | a symbolic link: a file whose content is the path of another file. |
 
 ## Run a command
@@ -160,9 +160,9 @@ links deep, so a cycle is an error and not a hang. A link that leaves the
 preopen is refused, like a `..` that climbs above the root.
 
 The NIF is built by `rebar3 compile` on Linux, macOS and the BSDs when a C
-compiler is there. On Windows it is never built, and `WASM_NIF=off rebar3
-compile` builds without it anywhere. To build the NIF, or to change it, read
-[The file NIF](contributing/nif.md).
+compiler is there, with the memory NIF beside it. On Windows neither is
+built, and `WASM_NIF=off rebar3 compile` builds without both anywhere. To
+build the NIFs, or to change one, read [The file NIF](contributing/nif.md).
 
 ## Make writes durable
 

@@ -300,7 +300,8 @@ host and not an engine.
 ## Platforms
 
 CI runs every suite on Linux, on amd64 and on arm64, and on macOS, with the
-optional file NIF built. Windows is not supported yet.
+two optional NIFs built, the file NIF and the memory NIF. Windows is not
+supported yet.
 
 ## Real toolchain acceptance
 

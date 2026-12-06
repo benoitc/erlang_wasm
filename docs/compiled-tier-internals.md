@@ -614,9 +614,14 @@ continuations taking only the written locals that are live, with the call
 depth closed over: a 26 artifact would still be right, and it is rebuilt for
 the smaller and faster code. ABI 28 is i64 operations that no longer mask a
 small value with a literal of 64 bits: a 27 artifact would still be right,
-and it is rebuilt for the faster code. ABI 31 is a continuation with one call
-put where the call is: a 30 artifact would still be right, and it is rebuilt
-for the faster code.
+and it is rebuilt for the faster code. ABI 29 is a unit for a memory of the
+`native` kind, whose accesses call the memory library: code for any other
+memory is what 28 made, and the number moved with the new kind of unit. ABI
+30 is two `i64.load`s on such a memory made with one call. ABI 31 is a
+continuation with one call put where the call is: a 30 artifact would still
+be right, and it is rebuilt for the faster code. ABI 32 is the memory handle
+without a field no kind used: a 31 artifact for a native memory would read
+the library's region from the wrong position. No release had 27 to 31.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

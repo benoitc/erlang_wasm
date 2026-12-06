@@ -27,7 +27,7 @@ payload:
   slot          u8, 0 to 15
   emulator      u8, 0 emu, 1 jit
   memory        u8, the kind of memory 0 the code is for: 0 words64,
-                1 words32, 2 native
+                2 native; 1 is kept for a kind that was never made
   otp           u8 length, then bytes
   version       u8 length, then bytes, this application's version
   architecture  u16 length, then bytes
@@ -61,7 +61,7 @@ release that ships it.
                   quality := baseline | full,
                   slot := 0..15,
                   emulator := emu | jit,
-                  memory := words64 | words32 | native,
+                  memory := wasm_memory:kind(),
                   otp := binary(),
                   version := binary(),
                   architecture := binary(),
@@ -122,7 +122,8 @@ decode(_) ->
 payload(<<Hash:32/binary, Abi:16, Q:8, Slot:8, Emu:8, Kind:8, OL:8,
           Otp:OL/binary, VL:8, Vsn:VL/binary, AL:16, Arch:AL/binary,
           Req:32/binary, Count:32, Rest/binary>>)
-  when Q =< 1, Slot =< 15, Emu =< 1, Kind =< 2, Count =< ?MAX_FUNCTIONS,
+  when Q =< 1, Slot =< 15, Emu =< 1, (Kind =:= 0 orelse Kind =:= 2),
+       Count =< ?MAX_FUNCTIONS,
        byte_size(Rest) >= Count * 4 ->
     <<FBin:(Count * 4)/binary, Beam/binary>> = Rest,
     Fs = [F || <<F:32>> <= FBin],
@@ -153,17 +154,16 @@ emulator(jit) -> 1;
 emulator(0) -> emu;
 emulator(1) -> jit.
 
+%% 1 is reserved: a file that says it is refused as corrupt.
 memory(words64) -> 0;
-memory(words32) -> 1;
 memory(native) -> 2;
 memory(0) -> words64;
-memory(1) -> words32;
 memory(2) -> native.
 
 -doc """
 The name of the unit file of a module file, for one kind of memory:
 `m.wasm.unit`, or `m.wasm.native.unit` for a kind other than `words64`.
 """.
--spec name(file:filename(), words64 | words32 | native) -> file:filename().
+-spec name(file:filename(), wasm_memory:kind()) -> file:filename().
 name(File, words64) -> File ++ ".unit";
 name(File, Kind) -> File ++ "." ++ atom_to_list(Kind) ++ ".unit".

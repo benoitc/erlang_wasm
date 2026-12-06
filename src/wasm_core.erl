@@ -20,9 +20,11 @@ is inside the subset at all, and `wasm_jit` asks them before building anything.
 | the atoms a name can be | `fun_name/1`, `frame_name/1`, `atoms/0` |
 | which locals a continuation takes | `carries/1`, under `%%% liveness` |
 | continuations made functions of the module, and the values they take | `lift/1`, `needs/3`, under `%%% lifting` |
+| a continuation with one call put where the call is | `in_place/1`, `place/4`, under `%%% continuations put in place` |
 | a loop's outside values handed on as one tuple | `envs/5`, under `%%% loop environments` |
 | the bounds a generator refuses past | `limits/0`, and the table below |
 | a load or store generated inline | `access/7`, under `%%% inline memory access` and the banners after it: `%%% translation cache`, `%%% miss functions`, `%%% answers and their order`, `%%% image regions`, `%%% words in bounds`, `%%% word splicing`, `%%% widening` |
+| a load or store on a memory of the `native` kind | `native_load/5`, `native_store/6`, and `second_load/2` under `%%% two loads in one call` |
 
 The rest of this doc is about naming, which is one concern of several here but
 the one that can leak the node.

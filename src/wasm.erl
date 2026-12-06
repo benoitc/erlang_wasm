@@ -1435,7 +1435,7 @@ precompile(_Module, _Opts) ->
 
 precompile_msg(bad_function) -> ~"not a function of this module that can be compiled";
 precompile_msg(bad_quality) -> ~"quality is full or baseline";
-precompile_msg(bad_memory) -> ~"memory is words64, words32 or native";
+precompile_msg(bad_memory) -> ~"memory is words64 or native";
 precompile_msg(too_many_functions) -> ~"more functions than one unit holds";
 precompile_msg(nothing_to_compile) -> ~"none of these functions can be compiled";
 precompile_msg(compile_budget) -> ~"the node's compile budget is in use";

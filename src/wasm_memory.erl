@@ -194,11 +194,8 @@ the region with the last holder. `docs/memory.md` has the two sequences.
     %% a compiled unit reads one kind inline and reaches any other through
     %% `wasm_exec'. `words64' is everything above. A handle of another kind
     %% keeps `pages' and `img_bytes' at 0, so the bounds test in code built
-    %% for `words64' fails on it and the access takes the helper, and keeps
-    %% its own size where its own code looks: `pages32' is that place for
-    %% `words32', and 0 in every other handle for the same reason.
+    %% for `words64' fails on it and the access takes the helper.
     kind = words64 :: kind(),
-    pages32 = 0 :: non_neg_integer(),
     %% The bytes of a `native' memory: a region `wasm_mem_nif' owns, which
     %% never moves, so every handle on the memory holds the same one for good.
     %% Its size is the region's, published in `pages_ref' as for any memory
@@ -216,7 +213,7 @@ a bignum of a word with its high bits set. It is for a memory with 32-bit
 addresses that one agent writes at a time, and cannot be made where the
 library is not built.
 """.
--type kind() :: words64 | words32 | native.
+-type kind() :: words64 | native.
 
 -opaque mem() :: #mem{}.
 -export_type([mem/0]).
@@ -294,12 +291,11 @@ kind_opt(Opts, Shared, Image) ->
                 false -> {error, {memory_kind, Kind}};
                 true when Shared -> {error, {memory_kind, Kind, shared}};
                 true when Image =/= undefined -> {error, {memory_kind, Kind, image}};
-                true when Kind =:= native ->
+                true ->
                     case wasm_mem_nif:available() of
                         true -> native;
                         false -> {error, {memory_kind, native, unavailable}}
-                    end;
-                true -> {error, {memory_kind, Kind, unavailable}}
+                    end
             end
     end.
 
@@ -543,7 +539,7 @@ kind(#mem{kind = Kind}) -> Kind.
 
 -doc "Every kind a memory can be, the default first.".
 -spec kinds() -> [kind()].
-kinds() -> [words64, words32, native].
+kinds() -> [words64, native].
 
 -spec limits(mem()) -> #limits{}.
 limits(#mem{max = M, index_type = T, shared = Shared} = Mem) ->
@@ -1784,5 +1780,5 @@ field_indices() ->
     #{chunks => #mem.chunks, pages => #mem.pages, pages_ref => #mem.pages_ref,
       chunks_ref => #mem.chunks_ref, shift => #mem.shift,
       img_bytes => #mem.img_bytes, image => #mem.image, tab => #mem.tab,
-      arena => #mem.arena, kind => #mem.kind, pages32 => #mem.pages32,
+      arena => #mem.arena, kind => #mem.kind,
       nif => #mem.nif, size => record_info(size, mem)}.

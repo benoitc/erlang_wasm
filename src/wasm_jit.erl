@@ -218,7 +218,11 @@ moved, because even with all three a refusal still interprets.
 %%
 %% 31: a continuation with one call is not a function: its body is where the
 %% call was. A 30 unit would still be right; it is rebuilt for the faster code.
--define(ABI, 31).
+%%
+%% 32: the memory handle lost a field no kind used, so a unit for a `native'
+%% memory finds the library's region one position earlier. A 31 unit for
+%% such a memory would read the wrong field. No release had 27 to 31.
+-define(ABI, 32).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 

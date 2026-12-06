@@ -162,15 +162,23 @@ the_tier_decides_whether_a_preloaded_unit_is_entered(Config) ->
 %% it.
 a_unit_is_for_one_kind_of_memory(Config) ->
     {ok, {wasm_module, Hash} = H} = wasm:load({wat, sum_wat()}),
-    Other = unit_file(Config, sum_wat(), #{memory => words32}),
+    Other = unit_file(Config, sum_wat(), #{memory => native}),
     {ok, OtherBin} = file:read_file(Other),
-    ?assertMatch({ok, #{memory := words32}}, wasm_unit_file:decode(OtherBin)),
-    ?assertEqual(ok, wasm:preload(Other)),
+    ?assertMatch({ok, #{memory := native}}, wasm_unit_file:decode(OtherBin)),
     Abi = wasm_jit:abi(),
     Id = {sha256, Hash},
-    ?assertEqual([{{Id, words32}, Abi}],
-                 [K || {_, K, _} <- wasm_code_slots:resident()]),
-    %% Resident, and not this instance's: its memory is the ordinary kind.
+    %% The unit for a native memory is loaded only where the memory library is.
+    Beside = case wasm_mem_nif:available() of
+                 true ->
+                     ?assertEqual(ok, wasm:preload(Other)),
+                     [{{Id, native}, Abi}];
+                 false ->
+                     ?assertEqual({miss, no_memory_library}, wasm:preload(Other)),
+                     []
+             end,
+    ?assertEqual(Beside, [K || {_, K, _} <- wasm_code_slots:resident()]),
+    %% Resident or not, it is not this instance's: its memory is the ordinary
+    %% kind.
     {ok, I} = wasm:instantiate(H, #{}, #{compile => true}),
     {ok, [55]} = wasm:call(I, ~"sum", [10]),
     ?assertMatch(#{entered := 0}, wasm_jit:counts()),
@@ -179,7 +187,7 @@ a_unit_is_for_one_kind_of_memory(Config) ->
     {ok, OwnBin} = file:read_file(Own),
     ?assertMatch({ok, #{memory := words64}}, wasm_unit_file:decode(OwnBin)),
     ?assertEqual(ok, wasm:preload(Own)),
-    ?assertEqual(lists:sort([{Id, Abi}, {{Id, words32}, Abi}]),
+    ?assertEqual(lists:sort([{Id, Abi} | Beside]),
                  lists:sort([K || {_, K, _} <- wasm_code_slots:resident()])),
     {ok, [55]} = wasm:call(I, ~"sum", [10]),
     ?assertMatch(#{entered := 1}, wasm_jit:counts()),
@@ -188,20 +196,32 @@ a_unit_is_for_one_kind_of_memory(Config) ->
     %% The file of each kind has its own name beside the module's.
     ?assertEqual("priv/m.wasm.unit", wasm_unit_file:name("priv/m.wasm", words64)),
     ?assertEqual("priv/m.wasm.native.unit", wasm_unit_file:name("priv/m.wasm", native)),
-    %% A kind there is not is refused by name, and nothing is compiled for it.
-    ?assertMatch({error, #{kind := bad_memory}},
-                 wasm:precompile(H, #{memory => floppy})),
-    %% A memory says its kind, and one of another kind cannot be made yet.
+    %% There are two kinds. Anything else is refused by name, and nothing is
+    %% compiled for it: a name that was never a kind, and one that was once
+    %% planned.
+    ?assertEqual([words64, native], wasm_memory:kinds()),
+    [?assertMatch({Kind, {error, #{kind := bad_memory}}},
+                  {Kind, wasm:precompile(H, #{memory => Kind})})
+     || Kind <- [floppy, words32, ~"native"]],
+    %% A unit file says its kind in a byte: 0 and 2. The 1 between them is
+    %% kept, and a file that carries it is refused as damaged.
+    <<Head:14/binary, _:32/binary, Payload/binary>> = OwnBin,
+    <<Before:37/binary, 0, After/binary>> = Payload,
+    Reserved = <<Before/binary, 1, After/binary>>,
+    ?assertEqual({miss, corrupt},
+                 wasm_unit_file:decode(<<Head/binary,
+                                         (crypto:hash(sha256, Reserved))/binary,
+                                         Reserved/binary>>)),
+    %% A memory says its kind.
     {ok, Mem} = wasm_memory:new(1, 2, #{}),
     ?assertEqual(words64, wasm_memory:kind(Mem)),
     %% Standalone, so another holder sees it grow, as with `new/2'.
     {ok, 1, _} = wasm_memory:grow(Mem, 1),
     ?assertEqual(2, wasm_memory:size_pages(Mem)),
     ok = wasm_memory:free(Mem),
-    ?assertEqual({error, {memory_kind, words32, unavailable}},
-                 wasm_memory:new(1, 1, #{kind => words32})),
-    ?assertEqual({error, {memory_kind, floppy}},
-                 wasm_memory:new(1, 1, #{kind => floppy})).
+    [?assertEqual({Kind, {error, {memory_kind, Kind}}},
+                  {Kind, wasm_memory:new(1, 1, #{kind => Kind})})
+     || Kind <- [floppy, words32]].
 
 %% A unit for a `native' memory calls the memory library for every access, so
 %% on a node that has no library it is not loaded: its first access would

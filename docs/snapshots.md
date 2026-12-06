@@ -514,7 +514,10 @@ takes effect when the capture finishes.
 
 A restore is refused with `snapshot_incompatible` when its
 `compatibility_key` differs from the image's, and with
-`snapshot_invalidated` when the image's last holder is gone.
+`snapshot_invalidated` when the image's last holder is gone. A restored
+memory is laid over the image and is always of the default kind: a capture
+of an instance on a `native` memory restores into a default one, and a
+restore that asks for another kind is refused with `snapshot_memory_kind`.
 
 ### What a component capture refuses
 

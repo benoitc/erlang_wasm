@@ -70,6 +70,12 @@ size together. Concurrent growers queue rather than being refused, because
 `memory.grow` returning -1 is observable to the module and must mean the budget
 really was exhausted.
 
+A `native` memory has no chunks. Its grower maps the new pages of its region,
+which is the system call, and the commit makes them reachable
+(`publish_growth/4`), which is a lock and a store. Its release is split the
+same way: the keeper retires the region and another process gives the pages
+back (`forget_meta/2`).
+
 The registry, not the caller's possibly stale handle, is the authority for how
 many pages a resource has. That is why `release/2` releases the size the memory is
 now rather than the size the handle was made at.
@@ -125,8 +131,14 @@ What reclaiming this resource means once the last holder is gone.
 is what a table's contents and a shared global's value are. Minting the
 identity here and using it as the row key means there is one name for the
 thing, not two that have to be kept in step.
+
+A memory's second element says where its bytes are published: the cell of its
+chunk tuple, `undefined` for a private memory, or `{native, Region}` for one
+whose bytes `wasm_mem_nif` holds. A growth is published there and a release
+forgets it, so those are the places that tell the three apart.
 """.
--type meta() :: {memory, undefined | reference(),
+-type meta() :: {memory, undefined | reference()
+                         | {native, wasm_mem_nif:mem()},
                  undefined | atomics:atomics_ref(),
                  undefined | reference(), undefined | resource(),
                  {non_neg_integer(), pos_integer()}}
@@ -651,6 +663,10 @@ adopt_images() ->
 finish_retiring(State) ->
     Rows = ets:select(?TAB, [{{'_', '_', '_', '_', #{state => retiring}}, [],
                               ['$_']}]),
+    %% A region the dead keeper retired answers that it has nothing left to
+    %% give back, whether or not anything was ever asked to: asked here.
+    _ = [give_back_region(Nif)
+         || {_, {memory, {native, Nif}, _, _, _, _}, _, _, _} <- Rows],
     lists:foldl(fun(Row, S) -> retire(Row, S) end, State, Rows).
 
 %% Transactions the previous keeper left in flight, and outcomes it was keeping
@@ -848,14 +864,19 @@ handle_call({arena_begin, Res, OpId, _Target, _Pages} = Req, From, State) ->
 handle_call({grow_commit, Res, OpId, Chunks}, {Pid, _}, State) ->
     case lookup(Res) of
         {Res, {memory, CRef, PagesRef, _, _, _}, _L, _H,
-         #{txn := {OpId, _P, grow, From, To, _PD, CT}}} = Row ->
+         #{txn := {OpId, _P, grow, From, To, _PD, CT} = Txn}} = Row ->
             ok = hook(grow_commit_start),
-            ok = publish_chunks(CRef, Chunks, CT),
-            ok = hook(grow_commit_chunks),
-            PagesRef =:= undefined orelse atomics:put(PagesRef, 1, To),
-            ok = hook(grow_commit_size),
-            S1 = finish(Res, Row, Pid, OpId, {ok, From}, State),
-            {reply, {ok, From}, next_transaction(Res, S1)};
+            case publish_growth(CRef, Chunks, CT, To) of
+                ok ->
+                    ok = hook(grow_commit_chunks),
+                    PagesRef =:= undefined orelse atomics:put(PagesRef, 1, To),
+                    ok = hook(grow_commit_size),
+                    S1 = finish(Res, Row, Pid, OpId, {ok, From}, State),
+                    {reply, {ok, From}, next_transaction(Res, S1)};
+                refused ->
+                    %% The region has no such pages to publish: given back.
+                    {reply, aborted, settle(Res, Row, Txn, State)}
+            end;
         Row ->
             {reply, outcome(Row, Pid, OpId), State}
     end;
@@ -1071,6 +1092,17 @@ publish_chunks(Ref, Tuple, Target) ->
         false -> ok
     end.
 
+%% A growth's first visible effect: the chunk tuple, or for a `native' memory
+%% the size of its region, over the pages its grower mapped. That is a lock
+%% and a store, never a system call. The size cell follows either.
+publish_growth({native, Nif}, _Chunks, _CT, To) ->
+    case wasm_mem_nif:grow_publish(Nif, To * 65536) of
+        ok -> ok;
+        _Unmapped -> refused
+    end;
+publish_growth(CRef, Chunks, CT, _To) ->
+    publish_chunks(CRef, Chunks, CT).
+
 %% The transaction ends with its outcome kept for its writer.
 finish(Res, {Res, Meta, L, H, Ledger}, Pid, OpId, Result, State) ->
     #{done := Done} = Ledger,
@@ -1127,7 +1159,11 @@ undo_shape({OpId, Pid, arena, Have, Target, PD}) ->
 %% allocated chunks that is the chunk tuple, which is published before the
 %% size; for one inside capacity it is the size itself, since capacity proves
 %% nothing. A private memory publishes nothing at all: its only copy of a
-%% growth is in its grower's handle.
+%% growth is in its grower's handle. A `native' memory publishes the size of
+%% its region, and nothing reads past that whatever is mapped.
+published({memory, {native, Nif}, _, _, _, _},
+          {_OpId, _Pid, grow, _From, To, _PD, _CT}) ->
+    wasm_mem_nif:size(Nif) >= To * 65536;
 published({memory, CRef, PagesRef, _, _, _},
           {_OpId, _Pid, grow, _From, To, PD, CT}) ->
     case {CRef, PD} of
@@ -1138,6 +1174,8 @@ published({memory, CRef, PagesRef, _, _, _},
 published({memory, _, _, ARef, _, _}, {_OpId, _Pid, arena, _Have, Target, _}) ->
     tuple_size(wasm_engine:cell_get(ARef)) >= Target.
 
+%% The size cell is all a published growth can still lack, of either kind: a
+%% `native' memory has one from the start, and its region is at the size.
 finish_published(Res, Row, {OpId, Pid, grow, From, To, _PD, _CT}, State) ->
     {Res, {memory, _, PagesRef, _, _, _}, _, _, _} = Row,
     atomics:put(PagesRef, 1, To),
@@ -1414,6 +1452,16 @@ after_retire({memory, _, _, _, Img, _} = Meta, State) when Img =/= undefined ->
 after_retire(_Meta, State) ->
     State.
 
+%% A region is retired here, which is a lock and a store: from then on every
+%% access through a handle somebody kept is out of bounds, and the size cell
+%% says so too. Giving its pages back can take long for a large region, so
+%% that is another process's to do.
+forget_meta(_Res, {memory, {native, Nif}, PagesRef, _, _, _}) ->
+    Left = wasm_mem_nif:retire(Nif),
+    ok = atomics:put(PagesRef, 1, 0),
+    ok = hook(native_retired),
+    Left =:= remap andalso give_back_region(Nif),
+    ok;
 forget_meta(_Res, {memory, CRef, _, ARef, _, _}) ->
     CRef =:= undefined orelse wasm_engine:cell_forget(CRef),
     ARef =:= undefined orelse wasm_engine:cell_forget(ARef),
@@ -1437,6 +1485,10 @@ forget_meta(_Res, {heap, Objs, Elems}) ->
     ok;
 forget_meta(_Res, _Other) ->
     ok.
+
+give_back_region(Nif) ->
+    _ = spawn(fun() -> wasm_mem_nif:finish_release(Nif) end),
+    true.
 
 %% A table that has already gone answers `undefined`, which is a heap being torn
 %% down while a reconcile was in flight.

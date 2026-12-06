@@ -7,7 +7,18 @@
   hands over only the ones that are read again. Large functions with many
   locals, such as an interpreter's main loop, get smaller and faster code.
   **Rebuild any precompiled unit files you ship.** The generated-code ABI is
-  now 27.
+  now 29, and a unit file now says which kind of memory it was built for.
+- **A linear memory can keep its bytes in an optional native library.**
+  Create it with `kind => native`. A guest that works on 64-bit values, such
+  as an emulator, ran its workload 10% faster and in half the memory. No
+  memory uses the library unless you ask, and the runtime still builds and
+  runs without a C compiler. For such a memory the bounds check is C code:
+  read [A native memory](docs/memory.md#a-native-memory) before using it for
+  guests you do not trust.
+- **64-bit values that are small stay cheap in compiled code.** Unsigned
+  comparisons of 64-bit integers, unsigned shifts right by a constant of 5
+  or more, and loads of 1, 2 or 4 bytes into a 64-bit value no longer go
+  through big-integer arithmetic when the values fit 60 bits.
 
 ## 0.19.0
 

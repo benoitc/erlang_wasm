@@ -12,7 +12,10 @@
 %%                     #{file => "priv/k.wasm", functions => "priv/k.hot",
 %%                       quality => baseline}]}
 %%
-%% and this writes `priv/qjs.wasm.unit` and `priv/k.wasm.unit` beside them. A
+%% and this writes `priv/qjs.wasm.unit` and `priv/k.wasm.unit` beside them. An
+%% entry with `memory => Kind` is the unit for that kind of memory 0
+%% (`wasm_memory:kind/0`), written as `priv/k.wasm.Kind.unit`: a module may
+%% have an entry for each kind it runs on. A
 %% unit file whose header still matches (the module, the runtime, the request,
 %% the slot) is left alone. A module that cannot be compiled is reported in
 %% one line and skipped, and the script still exits 0: without its unit file
@@ -68,13 +71,14 @@ build({Dir, #{file := File} = E}, Taken) ->
     Path = filename:join(Dir, File),
     try prepare(Dir, Path, E) of
         {ok, M, Hash, Fs, Q} ->
-            Slot = free_slot(wasm_jit:home_slot(M), Taken),
-            Unit = Path ++ ".unit",
-            case current(Unit, Hash, Fs, Q, Slot) of
+            Kind = maps:get(memory, E, words64),
+            Slot = free_slot(wasm_jit:home_slot(M, Kind), Taken),
+            Unit = wasm_unit_file:name(Path, Kind),
+            case current(Unit, Hash, Fs, Q, Slot, Kind) of
                 true ->
                     say(File, "up to date");
                 false ->
-                    Opts = #{functions => Fs, quality => Q},
+                    Opts = #{functions => Fs, quality => Q, memory => Kind},
                     case wasm_jit:precompile(M, Opts, Slot) of
                         {ok, Bin, #{compiled := N, left_out := L}} ->
                             ok = file:write_file(Unit, Bin),
@@ -124,14 +128,14 @@ free_slot(Home, Taken) ->
 
 %% The header says what the unit was built from and for; equal to what this
 %% run would build, the file is kept.
-current(Unit, Hash, Fs, Q, Slot) ->
+current(Unit, Hash, Fs, Q, Slot, Kind) ->
     case file:read_file(Unit) of
         {ok, Bin} ->
             {ok, Vsn} = application:get_key(wasm, vsn),
             case wasm_unit_file:decode(Bin) of
                 {ok, #{hash := Hash, abi := Abi, version := V, otp := Otp,
                        emulator := Emu, architecture := Arch, quality := Q,
-                       slot := Slot, request := Req}} ->
+                       slot := Slot, memory := Kind, request := Req}} ->
                     Abi =:= wasm_jit:abi() andalso
                         V =:= list_to_binary(Vsn) andalso
                         Otp =:= list_to_binary(erlang:system_info(otp_release))

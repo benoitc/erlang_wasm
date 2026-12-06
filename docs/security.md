@@ -297,6 +297,15 @@ security boundary.
    not something a guest gets without asking. See
    [Two writers on one file](wasi.md#two-writers-on-one-file).
 
+10. **A `native` memory is bounded by C code.** A memory you create with
+    `kind => native` keeps its bytes in the optional memory library, and the
+    bounds of each access to it are checked there. No memory is of that kind
+    unless you ask. A defect in that check could read or write outside the
+    guest's memory, or crash the node, where a defect in the default kind
+    raises in one process. See
+    [A native memory](memory.md#a-native-memory) before you use it for a
+    guest you do not trust.
+
 ## What a network grant does not cover
 
 A `net` grant says which addresses an instance may reach. It says nothing

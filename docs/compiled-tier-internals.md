@@ -579,7 +579,9 @@ artifact would still be right, and it is rebuilt for the faster code. ABI 25
 passes the checked callee across a foreign indirect call. ABI 27 is
 continuations taking only the written locals that are live, with the call
 depth closed over: a 26 artifact would still be right, and it is rebuilt for
-the smaller and faster code.
+the smaller and faster code. ABI 28 is i64 operations that no longer mask a
+small value with a literal of 64 bits: a 27 artifact would still be right,
+and it is rebuilt for the faster code.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

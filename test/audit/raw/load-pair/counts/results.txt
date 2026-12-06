@@ -1,0 +1,235 @@
+# One later lookup, continuations named by the kind of their construct (count-wasm_core.patch)
+== whole lookup, calls counted
+memory library calls: 1196060403
+  ld64s         768784908  64.3%
+  st64          225532478  18.9%
+  ld32           78738437   6.6%
+  ld16           41055159   3.4%
+  ld8            34054601   2.8%
+  st8            23909888   2.0%
+  st32           19642959   1.6%
+  ld64            2727540   0.2%
+  st16            1464970   0.1%
+  ld32s            111447   0.0%
+  fill              17158   0.0%
+  write             12465   0.0%
+  copy               7470   0.0%
+  read                909   0.0%
+  ld16s                14   0.0%
+entries of the unit's functions: 838654270 (0.70 per memory call)
+  f      defined   235 entered      2566699   0.3%  mean arity   6.4
+  i      defined     9 entered         7743   0.0%  mean arity   5.3
+  j      defined   898 entered     40183970   4.8%  mean arity  19.3
+  k      defined  1832 entered    562868647  67.1%  mean arity  18.4
+  l      defined   252 entered    203774799  24.3%  mean arity  17.8
+  other  defined     1 entered       327059   0.0%  mean arity   6.0
+  p16    defined   137 entered       180397   0.0%  mean arity  18.1
+  p32    defined    49 entered        55360   0.0%  mean arity  14.2
+  p64    defined    24 entered         8496   0.0%  mean arity  10.5
+  p8     defined   212 entered       134297   0.0%  mean arity  12.9
+  pb     defined     5 entered         1698   0.0%  mean arity   4.8
+  x      defined   128 entered     28545105   3.4%  mean arity  17.9
+  static: defined in the unit by kind (entered at least once)
+== windows
+events 4289125, memory accesses 2531968
+  ld64s                    1581411  36.9%
+  {enter,k}                1174630  27.4%
+  st64                      484699  11.3%
+  {enter,l}                 417250   9.7%
+  ld32                      176917   4.1%
+  {enter,j}                  91599   2.1%
+  ld16                       84932   2.0%
+  ld8                        73760   1.7%
+  st8                        61421   1.4%
+  {enter,x}                  56891   1.3%
+  st32                       45327   1.1%
+  ld64                       17519   0.4%
+  {enter,f}                  12022   0.3%
+  st16                        5752   0.1%
+  {enter,other}               3554   0.1%
+  {enter,p16}                  636   0.0%
+  ld32s                        230   0.0%
+  {enter,p8}                   184   0.0%
+  {enter,p32}                  176   0.0%
+  {nif,write}                   99   0.0%
+  {enter,i}                     49   0.0%
+  {nif,fill}                    19   0.0%
+  {enter,pb}                    16   0.0%
+  {enter,p64}                   16   0.0%
+  {nif,copy}                    11   0.0%
+  {nif,read}                     5   0.0%
+view v0 (no entry between)
+  pair ld64s                        apart      direct      380945   30.1% of accesses
+  pair st64                         contiguous direct       63451    5.0% of accesses
+  pair {loads,ld64s,ld8}            any        direct       53479    4.2% of accesses
+  pair ld64s                        contiguous direct       44769    3.5% of accesses
+  pair {loads,ld32,ld64s}           any        direct       43398    3.4% of accesses
+  pair {loads,ld64s,ld32}           any        direct       34756    2.7% of accesses
+  pair {stores,st32,st64}           apart      direct       30159    2.4% of accesses
+  pair st64                         apart      direct       13703    1.1% of accesses
+  pair {loads,ld8,ld64s}            any        direct        5111    0.4% of accesses
+  pair {loads,ld16,ld8}             any        direct        4891    0.4% of accesses
+  pair {stores,st16,st8}            contiguous direct        4827    0.4% of accesses
+  pair ld32                         apart      direct        4138    0.3% of accesses
+  pair ld64                         apart      direct        3170    0.3% of accesses
+  pair st8                          contiguous direct        2788    0.2% of accesses
+  pair st8                          apart      direct        2376    0.2% of accesses
+  pair {loads,ld32,ld64}            any        direct        2277    0.2% of accesses
+  pair {loads,ld64,ld32}            any        direct        2161    0.2% of accesses
+  pair ld8                          apart      direct        2020    0.2% of accesses
+  pair ld64s                        same       direct        1856    0.1% of accesses
+  pair {loads,ld64s,ld16}           any        direct        1434    0.1% of accesses
+  pair ld64                         contiguous direct        1319    0.1% of accesses
+  all pairs 708151: 55.9% of accesses in a pair; one op twice 41.2%
+  load then store, one address {ld16,st16,direct}           3    0.0% of accesses
+  load then store, one address {ld32,st32,direct}        1252    0.1% of accesses
+  load then store, one address {ld64,st64,direct}         194    0.0% of accesses
+  load then store, one address {ld64s,st64,direct}      29441    2.3% of accesses
+  load then store, one address {ld8,st8,direct}             8    0.0% of accesses
+view vp (through joins of branch-free ifs)
+  pair ld64s                        apart      direct      380936   30.1% of accesses
+  pair st64                         contiguous direct       63447    5.0% of accesses
+  pair {loads,ld64s,ld8}            any        direct       53484    4.2% of accesses
+  pair ld64s                        contiguous direct       44766    3.5% of accesses
+  pair {loads,ld32,ld64s}           any        direct       43398    3.4% of accesses
+  pair {loads,ld64s,ld32}           any        direct       34758    2.7% of accesses
+  pair {stores,st32,st64}           apart      direct       30159    2.4% of accesses
+  pair st64                         apart      direct       13703    1.1% of accesses
+  pair {loads,ld8,ld64s}            any        direct        5098    0.4% of accesses
+  pair {loads,ld16,ld8}             any        direct        4891    0.4% of accesses
+  pair {stores,st16,st8}            contiguous direct        4827    0.4% of accesses
+  pair ld32                         apart      direct        4134    0.3% of accesses
+  pair ld64                         apart      direct        3170    0.3% of accesses
+  pair st8                          contiguous direct        2788    0.2% of accesses
+  pair st8                          apart      direct        2376    0.2% of accesses
+  pair {loads,ld32,ld64}            any        direct        2276    0.2% of accesses
+  pair {loads,ld64,ld32}            any        direct        2162    0.2% of accesses
+  pair ld8                          apart      direct        2020    0.2% of accesses
+  pair ld64s                        same       direct        1856    0.1% of accesses
+  pair {loads,ld64s,ld16}           any        direct        1434    0.1% of accesses
+  pair ld64                         contiguous direct        1319    0.1% of accesses
+  all pairs 708438: 56.0% of accesses in a pair; one op twice 41.2%
+  load then store, one address {ld16,st16,direct}           3    0.0% of accesses
+  load then store, one address {ld32,st32,direct}        1252    0.1% of accesses
+  load then store, one address {ld64,st64,direct}         194    0.0% of accesses
+  load then store, one address {ld64s,st64,direct}      29447    2.3% of accesses
+  load then store, one address {ld8,st8,direct}             8    0.0% of accesses
+view va (through any continuation)
+  pair ld64s                        apart      direct      249675   19.7% of accesses
+  pair ld64s                        apart      through     237754   18.8% of accesses
+  pair ld64s                        contiguous through     116194    9.2% of accesses
+  pair {loads,ld64s,ld32}           any        through      37960    3.0% of accesses
+  pair st64                         contiguous direct       36930    2.9% of accesses
+  pair {loads,ld16,ld64s}           any        through      31387    2.5% of accesses
+  pair {stores,st32,st64}           apart      direct       30159    2.4% of accesses
+  pair ld64s                        contiguous direct       28585    2.3% of accesses
+  pair {stores,st64,st8}            apart      direct       27258    2.2% of accesses
+  pair st64                         apart      through      26569    2.1% of accesses
+  pair {loads,ld64s,ld8}            any        direct       17399    1.4% of accesses
+  pair {loads,ld16,ld32}            any        through      16723    1.3% of accesses
+  pair {loads,ld32,ld64s}           any        direct       16186    1.3% of accesses
+  pair {loads,ld8,ld32}             any        through      15888    1.3% of accesses
+  pair {loads,ld32,ld64s}           any        through      15769    1.2% of accesses
+  pair {loads,ld64s,ld16}           any        through      15496    1.2% of accesses
+  pair {loads,ld8,ld16}             any        through      14082    1.1% of accesses
+  pair st64                         apart      direct       13703    1.1% of accesses
+  pair {loads,ld64s,ld32}           any        direct       13082    1.0% of accesses
+  pair {loads,ld64s,ld8}            any        through       4937    0.4% of accesses
+  pair {loads,ld16,ld8}             any        direct        4891    0.4% of accesses
+  pair ld32                         apart      direct        4103    0.3% of accesses
+  pair {stores,st16,st8}            contiguous direct        3579    0.3% of accesses
+  pair ld64                         apart      direct        3160    0.2% of accesses
+  pair st8                          contiguous direct        2970    0.2% of accesses
+  pair st8                          apart      direct        2376    0.2% of accesses
+  pair {loads,ld32,ld64}            any        direct        2288    0.2% of accesses
+  pair {loads,ld64,ld32}            any        direct        2148    0.2% of accesses
+  pair ld8                          apart      direct        2003    0.2% of accesses
+  pair {loads,ld8,ld64s}            any        through       1332    0.1% of accesses
+  pair ld64                         contiguous direct        1288    0.1% of accesses
+  all pairs 1004500: 79.3% of accesses in a pair; one op twice 57.5%
+  load then store, one address {ld16,st16,direct}           3    0.0% of accesses
+  load then store, one address {ld32,st32,direct}        2896    0.2% of accesses
+  load then store, one address {ld32,st32,through}         10    0.0% of accesses
+  load then store, one address {ld64,st64,direct}         191    0.0% of accesses
+  load then store, one address {ld64s,st64,direct}       8115    0.6% of accesses
+  load then store, one address {ld64s,st64,through}        25    0.0% of accesses
+  load then store, one address {ld8,st8,direct}             8    0.0% of accesses
+  load then store, one address {ld8,st8,through}            4    0.0% of accesses
+load directly followed by a store to its address:
+  {rmw_adjacent,ld16,st16} 3   0.0% of accesses
+  {rmw_adjacent,ld32,st32} 2990   0.2% of accesses
+  {rmw_adjacent,ld64,st64} 265   0.0% of accesses
+  {rmw_adjacent,ld64s,st64} 33936   2.7% of accesses
+  {rmw_adjacent,ld8,st8} 8   0.0% of accesses
+what follows a memory access (next event of the process):
+  access             1283101  50.7%
+  {enter,k}          1059481  41.8%
+  {enter,j}            77304   3.1%
+  {enter,x}            56669   2.2%
+  {enter,l}            41784   1.7%
+  {enter,f}            10110   0.4%
+  {enter,other}         2523   0.1%
+  {enter,p16}            579   0.0%
+  {enter,p8}             179   0.0%
+  {enter,p32}             94   0.0%
+  {enter,i}               48   0.0%
+  other_nif               25   0.0%
+  {enter,pb}              16   0.0%
+  {enter,p64}             15   0.0%
+arguments passed at entries (windows): [{f,73765,12022},
+                                        {i,260,49},
+                                        {j,1758869,91599},
+                                        {k,21706778,1174630},
+                                        {l,7497447,417250},
+                                        {other,21324,3554},
+                                        {p16,14613,636},
+                                        {p32,2761,176},
+                                        {p64,126,16},
+                                        {p8,2473,184},
+                                        {pb,82,16},
+                                        {x,1020305,56891}]
+
+# The same, by call sites in Core and by whether the construct could answer values (count2-wasm_core.patch)
+memory calls 1196900249, entries 839047691
+  f      entered-defs   235 entered      2559934   0.3%  mean arity   6.4
+  i      entered-defs     9 entered         7775   0.0%  mean arity   5.3
+  j      entered-defs   211 entered       210106   0.0%  mean arity  15.7
+  j1     entered-defs   677 entered     39514643   4.7%  mean arity  19.4
+  jeb    entered-defs     9 entered         3883   0.0%  mean arity   5.1
+  jeh    entered-defs     1 entered          790   0.0%  mean arity   3.0
+  jem    entered-defs    76 entered        60172   0.0%  mean arity  13.7
+  jes    entered-defs   343 entered       315930   0.0%  mean arity  15.9
+  k      entered-defs  1241 entered    347617101  41.4%  mean arity  18.0
+  k1     entered-defs   455 entered    200322393  23.9%  mean arity  19.3
+  keb    entered-defs    12 entered         4363   0.0%  mean arity   7.7
+  keh    entered-defs     1 entered          790   0.0%  mean arity   3.0
+  kem    entered-defs   102 entered     15780522   1.9%  mean arity  17.0
+  kes    entered-defs    14 entered         2287   0.0%  mean arity   5.3
+  l      entered-defs   250 entered    203774972  24.3%  mean arity  17.8
+  other  entered-defs     1 entered       326579   0.0%  mean arity   6.0
+  x      entered-defs    27 entered     12884262   1.5%  mean arity  19.0
+  x1     entered-defs    99 entered     15661189   1.9%  mean arity  17.0
+could answer values (block or if)                        16168737   1.9% of entries
+  of those, small (up to 16 instructions)                  318217   0.0% of entries
+  of those, medium (17 to 64)                            15840694   1.9% of entries
+  of those, big (65 to 256)                                  8246   0.0% of entries
+  of those, huge (more)                                      1580   0.0% of entries
+one call site                                           255498225  30.5% of entries
+one call site and could not answer values               255498225  30.5% of entries
+either                                                  271666962  32.4% of entries
+loop heads                                              203774972  24.3% of entries
+neither, not a loop head                                360711469  43.0% of entries
+windows: accesses 2576595
+view v0  : ld64s pairs  16.8% of calls removed (contiguous  1.8%), st64 pairs  3.1% (contiguous  2.6%), ld32 pairs  0.2%, other load pairs  6.0%, other store pairs  1.6%, rmw64  1.0%
+view ve  : ld64s pairs  18.0% of calls removed (contiguous  3.0%), st64 pairs  3.1% (contiguous  2.6%), ld32 pairs  0.2%, other load pairs  4.8%, other store pairs  1.6%, rmw64  1.0%
+view v1  : ld64s pairs  24.1% of calls removed (contiguous  4.2%), st64 pairs  3.1% (contiguous  2.6%), ld32 pairs  0.2%, other load pairs  5.4%, other store pairs  1.6%, rmw64  0.3%
+view ve1 : ld64s pairs  25.3% of calls removed (contiguous  5.4%), st64 pairs  3.1% (contiguous  2.6%), ld32 pairs  0.2%, other load pairs  4.8%, other store pairs  1.6%, rmw64  0.4%
+view va  : ld64s pairs  24.8% of calls removed (contiguous  5.5%), st64 pairs  3.1% (contiguous  1.5%), ld32 pairs  0.2%, other load pairs  8.6%, other store pairs  2.6%, rmw64  0.3%
+
+# Pairs one call could take, each marked by a call the guest does not make (count3-wasm_core.patch)
+memory calls, marks taken off: 1196956794 (ld64s 769341194, st64 225659543)
+i64 load pairs, first result on the stack          91825598   7.67% of memory calls
+i64 load pairs, first result put in a local        40721267   3.40% of memory calls
+i64 store pairs                                    32382925   2.71% of memory calls
+pairs of another one operation (less 111,461)        926998   0.08% of memory calls
+i64 loads in a pair: 34.5% of i64 loads; i64 stores in a pair: 28.7% of i64 stores

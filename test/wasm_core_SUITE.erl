@@ -53,6 +53,8 @@ all() ->
      every_access_to_a_native_memory_agrees_with_the_interpreter,
      a_unit_is_right_on_a_memory_of_another_kind,
      a_unit_for_a_native_memory_carries_no_cache,
+     two_loads_in_one_call_agree_with_the_interpreter,
+     two_loads_one_call_cannot_take_stay_two,
      a_caller_with_a_stale_generation_is_refused,
      compilation_does_not_block_the_call_that_triggers_it,
      everything_that_can_fail_falls_back_to_the_interpreter,
@@ -826,6 +828,142 @@ a_unit_is_right_on_a_memory_of_another_kind(_) ->
                               #{unit => native}]],     % ordinary memory
             ok
     end.
+
+%% Two `i64.load's that follow each other are one call on a native memory.
+%% Each shape the generator takes, with each address inside the memory, at its
+%% last eight bytes, across its end and past it: the first out of bounds, the
+%% second, both. On an ordinary memory the same unit's call answers `oob' every
+%% time, so there the two loads one by one are what is compared.
+two_loads_in_one_call_agree_with_the_interpreter(_) ->
+    case wasm_mem_nif:available() of
+        false ->
+            {skip, "the memory NIF is not built"};
+        true ->
+            Addrs = [0, 8, 13, 65528, 65529, 65535, 65536, 16#FFFFFFF9],
+            Args = [[0], [1], [-1], [1 bsl 40]],
+            [check(io_lib:format("~p ~s ~p ~p", [Kinds, Shape, A1, A2]),
+                   pair_wat(Shape, A1, A2), Args, fresh, Kinds)
+             || Kinds <- [#{memory => native, unit => native}, #{unit => native}],
+                Shape <- [stack, local, under, offsets],
+                A1 <- Addrs, A2 <- Addrs],
+            %% Both out of bounds: the trap is the first load's, by its address.
+            [?assertEqual({Kinds, Shape, trap_of(interpreted, pair_wat(Shape, 65531, 65534), Kinds)},
+                          {Kinds, Shape, trap_of(compiled, pair_wat(Shape, 65531, 65534), Kinds)})
+             || Kinds <- [#{memory => native, unit => native}, #{unit => native}],
+                Shape <- [stack, local, under]],
+            ok
+    end.
+
+%% What cannot be one call stays two, each case right only if it does: a
+%% division that traps before a second load that is out of bounds, a store
+%% the second load reads, a second address made from the first result, a first
+%% result used before the second load, and a second address read from the
+%% local the first result went to.
+two_loads_one_call_cannot_take_stay_two(_) ->
+    case wasm_mem_nif:available() of
+        false ->
+            {skip, "the memory NIF is not built"};
+        true ->
+            Native = #{memory => native, unit => native},
+            Args = [[0], [1], [8], [-1]],
+            [check(io_lib:format("~s ~p ~p", [Shape, A1, A2]),
+                   pair_wat(Shape, A1, A2), Args, fresh, Native)
+             || Shape <- [divides, stores, chases, uses, reads_the_local],
+                A1 <- [0, 16, 65528, 65530], A2 <- [8, 65528, 65530, 65536]],
+            %% A division by zero between the two, and both loads out of
+            %% bounds: the first load's trap, not the division's.
+            ?assertEqual(trap_of(interpreted, pair_wat(divides, 65531, 65534), Native, [0]),
+                         trap_of(compiled, pair_wat(divides, 65531, 65534), Native, [0])),
+            ok
+    end.
+
+pair_wat(Shape, A1, A2) ->
+    Body = case Shape of
+               stack ->
+                   "i32.const ~b i64.load i32.const ~b i64.load "
+                   "i64.const 3 i64.mul i64.add local.get 0 i64.xor";
+               local ->
+                   "i32.const ~b i64.load local.set 1 "
+                   "i32.const ~b i64.load local.set 2 "
+                   "local.get 1 local.get 2 i64.const 3 i64.mul i64.add local.get 0 i64.xor";
+               %% The first result stays under another value.
+               under ->
+                   "i32.const ~b i64.load local.get 0 i32.const ~b i64.load "
+                   "i64.add i64.const 5 i64.mul i64.xor";
+               %% Each load with an offset of its own.
+               offsets ->
+                   "i32.const ~b i64.load offset=16 i32.const ~b i64.load offset=8 "
+                   "i64.const 3 i64.mul i64.add local.get 0 i64.xor";
+               divides ->
+                   "i32.const ~b i64.load i32.const ~b "
+                   "i32.const 1 local.get 0 i32.wrap_i64 i32.div_u i32.add i64.load "
+                   "i64.const 3 i64.mul i64.add";
+               stores ->
+                   "i32.const ~b i64.load i32.const 16 local.get 0 i64.store "
+                   "i32.const ~b i64.load i64.const 3 i64.mul i64.add";
+               chases ->
+                   "i32.const ~b i64.load i32.wrap_i64 i32.const 0xfff8 i32.and "
+                   "i32.const ~b i32.add i64.load";
+               uses ->
+                   "i32.const ~b i64.load i64.const 7 i64.mul "
+                   "i32.const ~b i64.load i64.add";
+               reads_the_local ->
+                   "i32.const ~b i64.load local.set 1 "
+                   "local.get 1 i32.wrap_i64 i32.const 0xfff8 i32.and "
+                   "i32.const ~b i32.add i64.load local.get 1 i64.add"
+           end,
+    iolist_to_binary(
+      ["(memory 1)\n",
+       "(func (export \"f\") (param i64) (result i64) (local i64 i64)\n",
+       "  i32.const 0 i64.const 0x1122334455667788 i64.store\n",
+       "  i32.const 8 i64.const 24 i64.store\n",
+       "  i32.const 16 i64.const -40 i64.store\n",
+       "  i32.const 24 i64.const 0x7fffffffffffffff i64.store\n",
+       "  i32.const 65528 i64.const -2 i64.store\n",
+       io_lib:format(Body, [A1, A2]), ")"]).
+
+%% The trap of one call, with the address it names: `check/5' compares the
+%% kind alone.
+trap_of(Tier, Src, Kinds) -> trap_of(Tier, Src, Kinds, [1]).
+
+trap_of(Tier, Src, Kinds, Args) ->
+    Wat = iolist_to_binary(["(module ", Src, ")"]),
+    {ok, P} = wasm_wat:module(Wat),
+    {ok, M} = wasm_validate:module(P),
+    IOpts = case Kinds of
+                #{memory := MemKind} -> #{memory_opts => #{0 => #{kind => MemKind}}};
+                _ -> #{}
+            end,
+    {ok, I} = wasm:instantiate(M, #{}, IOpts),
+    #{~"f" := {func, Target}} = I#inst.exports,
+    Err = case Tier of
+              interpreted ->
+                  {error, E} = wasm:call(I, ~"f", Args),
+                  E;
+              compiled ->
+                  Fns = [F || F <- tuple_to_list(I#inst.funcs), is_record(F, fn)],
+                  Unit = [{Pos, F#fn.idx, F, wasm_instance:compiler_ir(F, I)}
+                          || {Pos, F} <- lists:enumerate(0, Fns)],
+                  Sigs = maps:from_list([{F#fn.idx, {F#fn.nparams, F#fn.nresults}}
+                                         || F <- Fns]),
+                  Mod = 'wasm_code_0',
+                  {ok, Bin} = wasm_core:module(
+                                Mod, Unit, Sigs, wasm_jit:tsigs(I), full, 0,
+                                undefined, Mod, #{},
+                                #{single_chunk => maps:get(unit, Kinds, undefined)}),
+                  {module, Mod} = code:load_binary(Mod, "generated", Bin),
+                  E = try Mod:invoke(I, wasm_instance:mut(I), Target, Args, 0, 0) of
+                          Other -> {no_trap, Other}
+                      catch throw:{wasm_error, E0} -> E0
+                      end,
+                  _ = code:purge(Mod), _ = code:delete(Mod), _ = code:purge(Mod),
+                  E
+          end,
+    ok = wasm:destroy(I),
+    ct:log("~p ~p: ~p", [Tier, Kinds, Err]),
+    %% The interpreter adds the function it was in.
+    #{class := Class, kind := Kind, ctx := Ctx} = Err,
+    {Class, Kind, maps:remove(func, Ctx)}.
 
 %% The region of a native memory never moves, so a function binds it once and
 %% its continuations carry no translation cache: the loop below passes its two

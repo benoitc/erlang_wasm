@@ -7,7 +7,7 @@
   hands over only the ones that are read again. Large functions with many
   locals, such as an interpreter's main loop, get smaller and faster code.
   **Rebuild any precompiled unit files you ship.** The generated-code ABI is
-  now 29, and a unit file now says which kind of memory it was built for.
+  now 30, and a unit file now says which kind of memory it was built for.
 - **A linear memory can keep its bytes in an optional native library.**
   Create it with `kind => native`. A guest that works on 64-bit values, such
   as an emulator, ran its workload 10% faster and in half the memory. No

@@ -237,6 +237,14 @@ build(Prefix, N) ->
 
 -define(NULLARY, [nop, drop, select, unreachable, return]).
 
+%% The operations of the two lists above that can trap: an integer division or
+%% remainder, and a float cut to an integer without saturating.
+-define(TRAPS,
+        [i32_div_s, i32_div_u, i32_rem_s, i32_rem_u,
+         i64_div_s, i64_div_u, i64_rem_s, i64_rem_u,
+         i32_trunc_f32_s, i32_trunc_f32_u, i32_trunc_f64_s, i32_trunc_f64_u,
+         i64_trunc_f32_s, i64_trunc_f32_u, i64_trunc_f64_s, i64_trunc_f64_u]).
+
 -doc """
 Every operation `wasm_exec:op1/2` and `op2/3` are expected to implement, with
 the number of operands it takes.
@@ -1939,6 +1947,31 @@ instr({f64_const, C}, Rest, G, Exit) ->
 %% it. A store writes into `atomics' in place and does not change `#mut{}',
 %% which is why only `global.set' rebinds it.
 
+instr({i64_load_2, Addr1, V1, Offset2}, Rest, #g{nif = Nif, mut = Mut} = G0,
+      Exit) ->
+    {Base2, G1} = pop_raw(G0),
+    {[V2, A1, A2, Pair, Got, L1, L2], G2} = vars(7, G1),
+    %% One value, a cons cell, on either path: the two loads one by one build
+    %% the cell the call would have answered, in their order, so the one that
+    %% is out of bounds traps as it would have alone. No `let' of two values,
+    %% and what follows is generated once.
+    Loads = cerl:c_let(
+              [L1], load_at(Mut, 0, 8, i64_s, A1),
+              cerl:c_let([L2], load_at(Mut, 0, 8, i64_s, A2),
+                         cerl:c_cons(L1, L2))),
+    Cell = cerl:c_cons(cerl:c_var('_H'), cerl:c_var('_T')),
+    cerl:c_let(
+      [A1], Addr1,
+      cerl:c_let(
+        [A2], address(Base2, Offset2, G0),
+        cerl:c_let(
+          [Pair],
+          cerl:c_case(native(ld64s_2, [Nif, A1, A2]),
+                      [cerl:c_clause([cerl:c_alias(Got, Cell)], Got),
+                       cerl:c_clause([cerl:c_var('_Oob')], Loads)]),
+          cerl:c_case(Pair,
+                      [cerl:c_clause([cerl:c_cons(V1, V2)],
+                                     seq(Rest, push(V2, G2), Exit))]))));
 instr({Op, {_Align, Offset, 0}}, Rest, #g{nif = Nif, mut = Mut} = G0, Exit)
   when Nif =/= undefined, is_atom(Op), is_integer(Offset) ->
     %% Memory 0 of the `native' kind: one call into the region.
@@ -1947,9 +1980,18 @@ instr({Op, {_Align, Offset, 0}}, Rest, #g{nif = Nif, mut = Mut} = G0, Exit)
             {Base, G1} = pop_raw(G0),
             {V, G2} = var(G1),
             {load, N, Kind} = load_spec(Op),
-            cerl:c_let([V], native_load(Mut, Nif, N, Kind,
-                                        address(Base, Offset, G0)),
-                       seq(Rest, push(V, loaded(Kind, V, G2)), Exit));
+            case Op =:= i64_load andalso second_load(Rest, G1) of
+                {Between, Offset2, After} ->
+                    %% The first of two loads one call makes. Nothing is
+                    %% generated for it here: its result is a variable the
+                    %% call binds, where the second load is.
+                    Both = {i64_load_2, address(Base, Offset, G0), V, Offset2},
+                    seq(Between ++ [Both | After], push(V, G2), Exit);
+                false ->
+                    cerl:c_let([V], native_load(Mut, Nif, N, Kind,
+                                                address(Base, Offset, G0)),
+                               seq(Rest, push(V, loaded(Kind, V, G2)), Exit))
+            end;
         false ->
             true = lists:member(Op, ?STORES) orelse throw({unsupported, Op}),
             {Val, G1} = stored(Op, G0), {Base, G2} = pop_raw(G1),
@@ -3260,6 +3302,77 @@ native_store(Mut, Nif, N, Kind, Addr, Val) ->
                                           A, Val]))])).
 
 native(F, Args) -> cerl:c_call(cerl:c_atom(wasm_mem_nif), cerl:c_atom(F), Args).
+
+%%% -------------------------------------------------- two loads in one call ---
+%%
+%% A call into the region costs more than what it reads, about 4 of 6.6 ns, so
+%% two `i64.load's that follow each other are made by one call,
+%% `wasm_mem_nif:ld64s_2/3'. A guest's instruction loop made one call in nine
+%% as the second load of such a pair (`test/audit/PERF.md', "Two i64 loads in
+%% one call").
+%%
+%% The second address is worked out before the first load is made, which is
+%% only the same program when nothing between the two fixes their order:
+%%
+%%   * no access to any memory, no call and no control instruction;
+%%   * nothing that can trap, because a first load that is out of bounds has to
+%%     trap before it does;
+%%   * no global written, because that write would be seen after such a trap;
+%%   * nothing that takes the first load's result, which is not there yet. It
+%%     may stay on the stack under what the second address is made from, or go
+%%     straight into a local that is not read before the second load.
+%%
+%% A load changes nothing, so when either address is out of bounds the call
+%% answers `oob' and the two loads are made one by one, the helper's way.
+
+%% `{Between, Offset, After}' when a second `i64.load' follows under the rule:
+%% the instructions between the two, its offset, and what comes after it.
+second_load([{local_set, L} = I | Rest], G) ->
+    %% An i32 local would be converted where it is set, from a value that is
+    %% not there yet. A load of 64 bits never goes into one.
+    not i32_local(L, G) andalso second_load(Rest, {set, L}, 0, [I]);
+second_load(Rest, _G) ->
+    second_load(Rest, stack, 0, []).
+
+%% `Above' is how many values lie over the first load's result while it is on
+%% the stack: an instruction that takes more than that would take the result.
+second_load([{i64_load, {_, Offset, 0}} | After], Mode, Above, Acc)
+  when is_integer(Offset), Mode =/= stack orelse Above >= 1 ->
+    {lists:reverse(Acc), Offset, After};
+second_load([I | Rest], Mode, Above, Acc) ->
+    case orderless(I, Mode) of
+        {Takes, Gives} when Mode =/= stack; Takes =< Above ->
+            second_load(Rest, Mode, Above - Takes + Gives, [I | Acc]);
+        _ ->
+            false
+    end;
+second_load([], _, _, _) ->
+    false.
+
+%% What an instruction takes from the stack and leaves on it, for the ones that
+%% can run before the first load instead of after it; `false' for the rest.
+orderless({Local, L}, {set, L})
+  when Local =:= local_get; Local =:= local_set; Local =:= local_tee -> false;
+orderless({local_get, _}, _) -> {0, 1};
+orderless({local_set, _}, _) -> {1, 0};
+orderless({local_tee, _}, _) -> {1, 1};
+orderless({Const, _}, _)
+  when Const =:= i32_const; Const =:= i64_const;
+       Const =:= f32_const; Const =:= f64_const -> {0, 1};
+orderless({Global, _}, _)
+  when Global =:= global_get; Global =:= global_get_slot -> {0, 1};
+orderless({select, _}, _) -> {3, 1};
+orderless(select, _) -> {3, 1};
+orderless(drop, _) -> {1, 0};
+orderless(nop, _) -> {0, 0};
+orderless(Op, _) when is_atom(Op) ->
+    case {lists:member(Op, ?TRAPS), lists:member(Op, ?BINOPS),
+          lists:member(Op, ?UNOPS)} of
+        {false, true, _} -> {2, 1};
+        {false, _, true} -> {1, 1};
+        _ -> false
+    end;
+orderless(_, _) -> false.
 
 %% The load that answers each kind as it is held: an i32 read unsigned is
 %% `u32', every signed read is the signed value, a whole i64 is signed, and a

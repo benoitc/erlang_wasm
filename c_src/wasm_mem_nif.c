@@ -512,6 +512,26 @@ LOADU(ld32, 4, uint32_t) LOADU(ld64, 8, uint64_t)
 LOADS(ld8s, 1, int8_t) LOADS(ld16s, 2, int16_t)
 LOADS(ld32s, 4, int32_t) LOADS(ld64s, 8, int64_t)
 
+/* ld64s_2(Mem, A1, A2) -> [V1 | V2] | oob: two signed i64 loads in one call,
+ * for generated code that makes two with nothing between them that orders
+ * them. A call costs more than what it reads, so one call for both is most of
+ * a call saved. Either address out of bounds answers `oob' for both: a load
+ * has no effect, so the caller makes the two again one by one and the one that
+ * is out of bounds says so itself. The size is read once, so both loads are
+ * bounded by the same size. */
+static ERL_NIF_TERM ld64s_2(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
+{
+    mem_t *m; ErlNifUInt64 a1, a2; size_t sz; ERL_NIF_TERM v1, v2;
+    (void)argc;
+    ACCESS(m, a1);
+    if (!enif_get_uint64(env, argv[2], &a2)) return A_OOB;
+    sz = msize(m);
+    if (sz < 8 || a1 > sz - 8 || a2 > sz - 8) return A_OOB;
+    v1 = enif_make_int64(env, (int64_t)load_n(m->base + a1, 8));
+    v2 = enif_make_int64(env, (int64_t)load_n(m->base + a2, 8));
+    return enif_make_list_cell(env, v1, v2);
+}
+
 /* stN(Mem, Addr, V) -> ok | oob. The value is cut to the width. */
 #define STORE(name, N)                                                       \
 static ERL_NIF_TERM name(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) \
@@ -782,6 +802,7 @@ static ErlNifFunc funcs[] = {
     {"ld8", 2, ld8, 0}, {"ld16", 2, ld16, 0}, {"ld32", 2, ld32, 0},
     {"ld64", 2, ld64, 0}, {"ld8s", 2, ld8s, 0}, {"ld16s", 2, ld16s, 0},
     {"ld32s", 2, ld32s, 0}, {"ld64s", 2, ld64s, 0},
+    {"ld64s_2", 3, ld64s_2, 0},
     {"st8", 3, st8, 0}, {"st16", 3, st16, 0}, {"st32", 3, st32, 0},
     {"st64", 3, st64, 0},
     {"aload", 3, aload, 0}, {"astore", 4, astore, 0},

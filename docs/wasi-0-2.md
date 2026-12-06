@@ -39,6 +39,32 @@ many modules it loads a second. Without `compile => true`, `run_command/3`
 always uses the cache: if the `wasm` application is not started, it answers
 `{error, #{kind := cache_unavailable}}`.
 
+To run the command's code compiled, pass `profile`, and `compile_quality`
+or `compile_after` if you want to set them yourself. The runner gives them
+to every core module, as `wasm:instantiate/3` takes them; see
+[The compiled tier](compiled-tier.md#choose-a-profile-instead-of-setting-each-option):
+
+```erlang
+{ok, #{exit_code := 0}} =
+    wasi_preview2:run_command(Bin, <<>>, #{profile => script}).
+```
+
+What you get depends on the profile and on how long the run is:
+
+- **`script` on a short run** interprets the whole run, then compiles the
+  code it ran in the background. Later runs of the same component on this
+  node use that code from their first instruction.
+- **A run that never returns**, such as a language runtime that boots and
+  then waits, is never compiled by the tier, because the tier asks for a
+  compile only when a call returns. Load a unit file for it and pass
+  `profile => plugin`: see
+  [Build compiled code ahead of time](compiled-tier.md#build-compiled-code-ahead-of-time).
+
+Leave `compile => true` out when you pass a profile. It does not turn the
+tier on: it only picks how the core modules are built, and modules built
+that way are new for each run, so no run can use another run's compiled
+code or a unit file.
+
 The exit code is 0 when `run` returns `ok` and 1 when it returns `err`.
 `wasi:cli/exit.exit` works the same way. `exit-with-code` reports the code
 it was given. A trap that is not an exit is `{error, Reason}`.
@@ -149,6 +175,7 @@ names and shapes. `wasi_preview3:run_command/3` takes the same options as
 | stdout, stderr | `wasi:run/2` collects them; for `imports/1`, a pid, fun or io device | `run_command/3` collects them; for `command/1`, `fun((binary()) -> ok)` |
 | fuel and limits | none on `wasi:run/2`: call `wasm:instantiate/3` with `wasi:imports/1` and a limits map | `fuel`, `max_depth`, `max_memory_pages`, `max_heap_words`, `max_host_calls` in the same map, and `resource_limit` |
 | how core modules are built | your choice before the call: `wasm:load_file/1` (the cache) or `wasm:compile/1` | `compile => true` builds them in the calling process; without it, the module cache |
+| compiled tier | none on `wasi:run/2`: call `wasm:instantiate/3` with `profile` | `profile`, `compile_quality`, `compile_after` in the same map, given to every core module |
 | directory listing | `readdir_batch_bytes`, `readdir_fallback` | none |
 | outgoing HTTP | none | `http`, `http_authorize`, `http_transport`, `http_tls`, `http_max_body_bytes` |
 

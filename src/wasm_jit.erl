@@ -215,7 +215,10 @@ moved, because even with all three a refusal still interprets.
 %% other with one call, `wasm_mem_nif:ld64s_2/3'. A 29 unit would still be
 %% right; it is rebuilt for the faster code. Code for any other memory is what
 %% 29 made.
--define(ABI, 30).
+%%
+%% 31: a continuation with one call is not a function: its body is where the
+%% call was. A 30 unit would still be right; it is rebuilt for the faster code.
+-define(ABI, 31).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 

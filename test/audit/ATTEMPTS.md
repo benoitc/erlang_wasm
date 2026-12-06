@@ -1496,3 +1496,35 @@ often than this one's (QuickJS and SQLite have 31% and 36% of their
 memory today), or a memory call that gets cheap enough that the answer's
 construction is what is left of it. Counts and the harness:
 `raw/load-pair/`.
+## A block or an `if` that answers its values instead of calling a continuation
+
+`perf/single-site-continuations`, 2026-12-05. A block or an `if` whose
+every way out is its end, or a branch to its own label from a place nothing
+follows, could be an expression: a `case` that answers the live values as
+a value list, bound by a `let`, with no continuation at all. It would have
+to be `full` quality only, since a `let` of several values is what
+`no_ssa_opt` gets wrong (`wasm_core`, `answer/3`).
+
+**Dropped at screening, before any code.** Continuations were named by the
+kind of their construct in a measurement copy of the generator, and their
+entries counted over one later lookup of unkernel_beam's offline apk search
+(839 million entries):
+
+| Continuation | Share of entries |
+| --- | ---: |
+| of a block or `if` that could answer values | 1.9% |
+| of those, an `if` with no branch in either arm | 0.05% |
+| with one call site, of any kind | 30.5% |
+
+LLVM writes a conditional as a block left by `br_if`, and the code after
+the branch usually leaves by another label, so the construct cannot answer
+values. No `if` in the kernel's hot set, QuickJS or SQLite is branched to by
+its own label (28,000 counted), and of `kw_run`'s 156 lifted `if`s only 15
+have arms with no branch out. At about 3 ns an entry, 1.9% of the entries
+is 0.05 s of a 20.4 s lookup, under the 2% the screen asked for. Putting a
+continuation with one call where the call is took the 30.5% instead.
+
+**What would reopen it**: a guest whose time is in branch-free `if`s, which
+a compiler that emits `if` and `select` freely would give. A third of the
+lifted `if`s of QuickJS and SQLite are branch-free statically; their share
+of entries was not counted.

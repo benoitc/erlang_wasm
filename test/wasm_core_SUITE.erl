@@ -67,6 +67,8 @@ all() ->
      a_continuation_takes_only_the_locals_its_construct_writes,
      a_continuation_leaves_out_a_local_that_is_dead,
      a_local_read_after_a_construct_is_never_left_out,
+     a_continuation_with_one_call_is_not_a_function,
+     a_continuation_that_has_to_stay_a_function_does,
      locals_a_function_never_touches_do_not_bound_it,
      an_unsigned_shift_by_a_constant_is_not_wrapped_wrongly,
      an_unsigned_i64_comparison_reads_the_sign,
@@ -1523,6 +1525,148 @@ a_continuation_leaves_out_a_local_that_is_dead(_) ->
     ct:log("loop: ~p", [cont_arities(Loop)]),
     ?assert(lists:max(cont_arities(Loop)) =< 4),
     check_module(dead_round_a_loop, Loop, [[1], [2], [7], [-1], [40]]).
+
+%% The code after a construct, reached from one place, is where it is reached:
+%% `lift/1' makes no function of it. Each case counts the continuations left
+%% and runs every path, since a parameter bound to the wrong argument, or a
+%% variable of the body taken for one of the code around the call, answers
+%% wrongly without failing.
+a_continuation_with_one_call_is_not_a_function(_) ->
+    %% `$b' is left by one `br_if' and its body then leaves `$a': what follows
+    %% `$b' has one call. What follows `$a' has two.
+    Block = ~"(module (func (export \"f\") (param i32) (result i32) (local i32 i32)
+          block $a
+            block $b
+              local.get 0 i32.const 7 i32.add local.set 1
+              i32.const 2 local.set 2
+              local.get 0 i32.const 1 i32.and br_if $b
+              local.get 1 i32.const 100 i32.add local.set 1
+              br $a
+            end
+            local.get 1 i32.const 3 i32.mul local.get 2 i32.add local.set 1
+          end
+          local.get 1 local.get 0 i32.add))",
+    ?assertEqual(1, conts(Block)),
+    check_module(one_branch_out_of_a_block, Block, [[0], [1], [2], [5], [-1]]),
+    %% An `if' whose one arm returns: only the other reaches what follows.
+    If = ~"(module (func (export \"f\") (param i32) (result i32) (local i32)
+          local.get 0 i32.const 3 i32.and
+          if
+            local.get 0 i32.const 2 i32.mul return
+          else
+            local.get 0 i32.const 9 i32.add local.set 1
+          end
+          local.get 1 i32.const 1 i32.add))",
+    ?assertEqual(0, conts(If)),
+    check_module(an_arm_that_returns, If, [[0], [1], [4], [7], [-8]]),
+    %% A loop left from one place: what follows it goes into the loop's body,
+    %% and the head, which the body calls, stays.
+    Loop = ~"(module (func (export \"f\") (param i32) (result i32) (local i32)
+          loop $l
+            local.get 1 local.get 0 i32.add local.set 1
+            local.get 0 i32.const 1 i32.sub local.tee 0
+            br_if $l
+          end
+          local.get 1 i32.const 5 i32.add))",
+    ?assertEqual(1, conts(Loop)),
+    check_module(a_loop_left_from_one_place, Loop, [[1], [2], [9]]),
+    %% One put in place inside another: the inner one's variables are numbered
+    %% again with the outer one's, and then once more for itself.
+    Nested = ~"(module (func (export \"f\") (param i32) (result i32) (local i32)
+          block $a
+            block $b
+              local.get 0 i32.const 1 i32.and br_if $b
+              i32.const 1000 local.set 1
+              br $a
+            end
+            block $c
+              block $d
+                local.get 0 i32.const 2 i32.and br_if $d
+                local.get 1 i32.const 1 i32.add local.set 1
+                br $c
+              end
+              local.get 1 i32.const 10 i32.add local.set 1
+            end
+            local.get 1 i32.const 3 i32.mul local.set 1
+          end
+          local.get 1 local.get 0 i32.add))",
+    ?assertEqual(2, conts(Nested)),
+    check_module(one_inside_another, Nested, [[0], [1], [2], [3], [7]]),
+    %% Many values handed over, each a different one, so an argument bound to
+    %% the wrong parameter shows.
+    Many = ~"(module (func (export \"f\") (param i64) (result i64) (local i64 i64 i64 i64)
+          block $a
+            block $b
+              local.get 0 i64.const 1 i64.add local.set 1
+              local.get 0 i64.const 20 i64.mul local.set 2
+              local.get 0 i64.const 300 i64.sub local.set 3
+              local.get 0 i64.const 4000 i64.xor local.set 4
+              local.get 0 i64.const 1 i64.and i32.wrap_i64 br_if $b
+              i64.const 0 local.set 1
+              br $a
+            end
+            local.get 1 local.get 2 i64.const 3 i64.mul i64.add
+            local.get 3 i64.const 5 i64.mul i64.add
+            local.get 4 i64.const 7 i64.mul i64.add local.set 1
+          end
+          local.get 1))",
+    ?assertEqual(1, conts(Many)),
+    check_module(many_values_handed_over, Many, [[0], [1], [3], [-5], [1 bsl 40]]).
+
+%% The ones that stay functions: called from two places, a loop's head, and
+%% one whose call is inside a loop when its own code holds another loop, which
+%% would otherwise join the first loop's nest.
+a_continuation_that_has_to_stay_a_function_does(_) ->
+    Two = ~"(module (func (export \"f\") (param i32) (result i32) (local i32)
+          block
+            local.get 0 br_if 0
+            i32.const 4 local.set 1
+          end
+          local.get 1 local.get 0 i32.add))",
+    ?assertEqual(1, conts(Two)),
+    check_module(two_ways_out, Two, [[0], [1], [6]]),
+    %% `$out' is left from inside the first loop only, and what follows it
+    %% holds the second loop: it stays, with the two heads. What follows the
+    %% second loop holds no loop and goes into that loop's body.
+    Loops = ~"(module (func (export \"f\") (param i32) (result i32) (local i32 i32)
+          block $out
+            loop $one
+              local.get 1 i32.const 3 i32.add local.set 1
+              local.get 0 local.get 1 i32.lt_s br_if $out
+              br $one
+            end
+          end
+          loop $two
+            local.get 2 local.get 1 i32.add local.set 2
+            local.get 1 i32.const 1 i32.sub local.tee 1
+            br_if $two
+          end
+          local.get 2 local.get 0 i32.add))",
+    ?assertEqual(3, conts(Loops)),
+    check_module(out_of_a_loop_into_a_loop, Loops, [[0], [1], [10], [50]]),
+    %% The same through another continuation. What follows `$mid' holds no
+    %% loop of its own and is left from inside the first loop; what follows
+    %% `$out' holds the second loop and is reached from there alone. Once the
+    %% second is put in the first, the first holds a loop and stays.
+    Through = ~"(module (func (export \"f\") (param i32) (result i32) (local i32 i32)
+          block $out
+            block $mid
+              loop $one
+                local.get 1 i32.const 3 i32.add local.set 1
+                local.get 0 local.get 1 i32.lt_s br_if $mid
+                br $one
+              end
+            end
+            local.get 1 i32.const 1 i32.add local.set 1
+          end
+          loop $two
+            local.get 2 local.get 1 i32.add local.set 2
+            local.get 1 i32.const 1 i32.sub local.tee 1
+            br_if $two
+          end
+          local.get 2 local.get 0 i32.add))",
+    ?assertEqual(3, conts(Through)),
+    check_module(out_of_a_loop_through_another, Through, [[0], [1], [10], [50]]).
 
 %% The other side of it, and the one that fails silently: a local left out
 %% while it is live reads, in the continuation, the value it had before the

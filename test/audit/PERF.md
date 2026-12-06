@@ -13489,3 +13489,68 @@ was not moved.
 What is left of the calls is single loads and stores whose order is fixed
 by what lies between them. Raw files: `raw/load-pair/` (`gates.md`,
 `results.txt`, `uk.py`, `jobs/`, `counts/`).
+
+## A continuation put where its one call is (2026-12-05)
+
+**The question.** The code after a block, a loop or an `if` is a function of
+the module, and every way out of the construct calls it with the values
+that are live. Entering one that calls into memory costs a frame of its own
+with every live value saved again: with 25 values live, 4.0 ns more than
+the same code in line (`bench/paths/nifmem.erl`, "join after an if"). One
+later lookup of unkernel_beam's offline apk search enters a continuation
+839 million times, and 255 million of those entries, 30.5%, are of one with
+a single call in Core. `lift/1` now puts the body of such a continuation
+where its call is. The estimate was 0.8 s of a 20.4 s lookup. Does it give
+that, and what does it cost to compile?
+
+**The setting.** A function the OTP compiler is handed costs it more than
+in proportion to its size, so the pass has a cap on a continuation and a
+budget for a function, in Core nodes. Three settings were measured on the
+compile gates alone, before any run-time number was read
+(`raw/single-site/gates.md` has the grid and the choice):
+
+| gate | none | wide: 2,048 and 8,192 | narrow: 512 and 2,048 |
+| --- | --- | --- | --- |
+| A-G3, QuickJS's hot set (base 106.1 s) | 1.065 / 1.070, fails | 1.015 / 1.014 | 1.004 / 1.010 |
+| A-G3, SQLite's hot set, second host (base 298.9 s) | 1.045 / 1.039 | 0.989 / 0.975 | 0.990 / 0.980 |
+| A-G4, the fixture's compile, second run, null 0.997 / 1.003 | 1.001 / 0.996 | 1.001 / 1.000 | 1.006 / 1.004 |
+| A-G6, peak resident size, the kernel's unit build | 1.009 / 1.008 | 1.018 / 1.015 | 0.981 / 1.018 |
+| A-G6, the same, QuickJS's hot set | 0.957 / 0.973 | 0.970 / 0.986 | 0.964 / 0.982 |
+
+`wide` is the least limited setting that passes, and is what ships. A-G4's
+first run, five pairs an ordering and no null, read 0.991 / 1.126 for it:
+the fixture's Core is the same on every arm and its compile time has two
+modes, base included, so it was measured again with a null and fifteen
+pairs.
+
+**Measured, at the wide setting.** The Mac mini, Apple M5 Pro, OTP 29.1.3.
+`base` is `perf/i64-small-values` for QuickJS and SQLite, and the native
+memory (`mem/native-bytes`) for the kernel, the change merged in. A fresh
+emulator per run, the 5-minute load 1.3 to 1.8.
+
+| gate | measure | first / second ordering | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| N0 | QuickJS `realbench`, compiled, null against base | 1.003 / 1.010 | 38.85 ms | 39.15 ms | readable |
+| A-U (the claim) | the kernel's lookup on a native memory, later lookups, three pairs an ordering | 0.986 / 0.981 | 20.81 s | 20.43 s | **at most 0.97: fails** |
+| A-R | continuation entries in a later lookup | | 836.9 million | 727.7 million | **13.0% fewer; at least 20%: fails** |
+| A-G1 | QuickJS `realbench`, compiled | 0.997 / 0.985 | 38.85 ms | 38.50 ms | **at most 1.03, passes** |
+| A-G2 | SQLite's point select | 0.980 / 0.977 | 97.05 µs | 94.81 µs | **at most 1.03, passes** |
+| A-G5 | the kernel's 329-function unit, ordinary memory | 0.968 | 14,680,589 bytes | 14,207,713 bytes | **at most 1.02, passes** |
+
+**The claim is not met.** The gates asked for 3% on the kernel's lookup and
+a fifth of the entries gone; the change gives 1.4 to 1.9% and an eighth.
+Neither mark was moved. The estimate held for each entry that went: 109
+million entries at about 3 ns is the 0.33 s measured. What it did not
+foresee is the cap. At the wide setting 3,067 of the kernel's 3,516
+continuations with one call are put in place, 87% of them, and they carry
+43% of those entries: the ones entered most are the large ones the cap
+leaves functions. With no limit 3,426 are put in place, and QuickJS's hot
+set then takes 6.5 to 7% longer to compile, which A-G3 does not allow.
+
+**What it says.** A small gain everywhere it was measured, about 2% on the
+kernel and on SQLite and up to 1.5% on QuickJS, a kernel unit 3% smaller,
+SQLite's hot set compiled 1 to 2.5% sooner and QuickJS's 1.5% later. It was
+kept on that, as its own change, with the claim it was built on reported as
+missed. Getting the rest needs a way to put a large continuation in place
+without the compiler paying for the size of the function it lands in. Raw
+files: `raw/single-site/` (`gates.md`, `results.txt`, `sweeps/`).

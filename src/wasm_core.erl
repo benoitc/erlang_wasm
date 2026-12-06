@@ -1321,12 +1321,24 @@ lift(Defs) ->
     {Fns, lists:reverse(Lifted)}.
 
 lift_fn(Fun, {Lifted0, Used0}) ->
+    {Body0, St0} = scan(cerl:fun_body(Fun), #{}, [], scan_state()),
     {Body, #{defs := Defs, edges := Edges, loops := Loops}} =
-        scan(cerl:fun_body(Fun), #{}, [],
-             #{next => 0, defs => #{}, edges => #{}, loops => #{}}),
+        case in_place(St0) of
+            Placed when map_size(Placed) =:= 0 ->
+                {Body0, St0};
+            Placed ->
+                Top0 = lists:max([map_get(top, St0) |
+                                  [V || P <- cerl:fun_vars(Fun),
+                                        V <- [cerl:var_name(P)],
+                                        is_integer(V)]]),
+                scan(put_in_place(Body0, Placed, Top0), #{}, [], scan_state())
+        end,
     case map_size(Defs) of
         0 ->
-            {Fun, {Lifted0, Used0}};
+            %% None to lift. `Body' is not the function's own when every
+            %% continuation it had was put in place.
+            {cerl:update_c_fun(Fun, cerl:fun_vars(Fun), Body),
+             {Lifted0, Used0}};
         _ ->
             {_, {Free, Top}} = free(Body, {#{}, 0}),
             Ids = lists:sort(maps:keys(Defs)),
@@ -1352,19 +1364,41 @@ lift_fn(Fun, {Lifted0, Used0}) ->
 %% to it with its number. A call made inside another continuation that does not
 %% contain the callee's definition is an edge: the caller has to be handed what
 %% the callee reads, because it cannot bind it.
-scan(Node, Scope, Stack, St) ->
+%%
+%% It also takes what `in_place/1' decides from: how many calls each
+%% continuation has and where the last one is, how many Core nodes its body is,
+%% which ones say where their variables start, and the largest variable number.
+scan_state() ->
+    #{next => 0, defs => #{}, edges => #{}, loops => #{},
+      sites => #{}, nodes => 0, sizes => #{}, first => #{}, top => 0}.
+
+scan(Node, Scope, Stack, #{nodes := Nodes} = St0) ->
+    St = St0#{nodes := Nodes + 1},
     case cerl:type(Node) of
         letrec ->
             [{V, F}] = cerl:letrec_defs(Node),
-            #{next := Id, defs := Defs} = St,
+            #{next := Id, defs := Defs, first := First} = St,
             Scope1 = Scope#{cerl:var_name(V) => Id},
-            St1 = St#{next := Id + 1,
+            First1 = case lists:keyfind(first, 1, cerl:get_ann(Node)) of
+                         {first, N0} -> First#{Id => N0};
+                         false -> First
+                     end,
+            St1 = St#{next := Id + 1, first := First1,
                       defs := Defs#{Id => {Stack, length(cerl:fun_vars(F))}}},
             {FB, St2} = scan(cerl:fun_body(F), Scope1, [Id | Stack], St1),
-            {B, St3} = scan(cerl:letrec_body(Node), Scope1, Stack, St2),
+            #{nodes := After, sizes := Sizes} = St2,
+            St2a = St2#{sizes := Sizes#{Id => After - Nodes}},
+            {B, St3} = scan(cerl:letrec_body(Node), Scope1, Stack, St2a),
             F1 = cerl:update_c_fun(F, cerl:fun_vars(F), FB),
             {cerl:add_ann([{lift, Id}],
                           cerl:update_c_letrec(Node, [{V, F1}], B)), St3};
+        var ->
+            case cerl:var_name(Node) of
+                N when is_integer(N), N > map_get(top, St) ->
+                    {Node, St#{top := N}};
+                _ ->
+                    {Node, St}
+            end;
         apply ->
             Op = cerl:apply_op(Node),
             {As, St1} = scan_all(cerl:apply_args(Node), Scope, Stack, St),
@@ -1372,7 +1406,9 @@ scan(Node, Scope, Stack, St) ->
             case cerl:is_c_fname(Op) andalso
                 maps:find(cerl:var_name(Op), Scope) of
                 {ok, Id} ->
-                    #{defs := Defs, edges := E, loops := Loops} = St1,
+                    #{defs := Defs, edges := E, loops := Loops,
+                      sites := Sites} = St1,
+                    {Calls, _} = maps:get(Id, Sites, {0, []}),
                     {Anc, _} = maps:get(Id, Defs),
                     E1 = lists:foldl(
                            fun(D, Acc) ->
@@ -1388,7 +1424,8 @@ scan(Node, Scope, Stack, St) ->
                                  false -> Loops
                              end,
                     {cerl:add_ann([{call, Id}] ++ [inner || Inner], N1),
-                     St1#{edges := E1, loops := Loops1}};
+                     St1#{edges := E1, loops := Loops1,
+                          sites := Sites#{Id => {Calls + 1, Stack}}}};
                 _ ->
                     {N1, St1}
             end;
@@ -1407,6 +1444,247 @@ scan(Node, Scope, Stack, St) ->
 
 scan_all(Ns, Scope, Stack, St) ->
     lists:mapfoldl(fun(N, S) -> scan(N, Scope, Stack, S) end, St, Ns).
+
+%%% ------------------------------------------- continuations put in place ---
+%%
+%% A continuation called from one place does not have to be a function. Its
+%% body goes where the call is, each parameter bound to its argument, before
+%% the rest is lifted: the jump, the arguments moved to registers and the stack
+%% frame the continuation would have opened for its own calls into memory are
+%% not made. A guest's instruction loop entered a continuation 0.70 times for
+%% each memory access, and three in ten of those entries were of one with a
+%% single call (`test/audit/PERF.md', "A continuation put where its one call
+%% is").
+%%
+%% The order instructions run in does not change, so neither does the order of
+%% traps and effects. Each parameter is bound by a `let' of one variable, never
+%% a value list, so this is safe at `baseline' too: see `answer/3'.
+%%
+%% Three kinds stay functions:
+%%
+%%   * a loop head, which its own body calls;
+%%   * a continuation whose call is inside a loop it was defined outside of,
+%%     when its own body holds a loop: that loop would become part of the
+%%     outer one's nest and lose its tuple of outside values (`envs/5');
+%%   * one too large. A function the OTP compiler is handed costs it more than
+%%     in proportion to its size, which is why continuations are functions at
+%%     all, so a continuation over `?IN_PLACE_CAP' Core nodes stays one, and so
+%%     does one that would take the function it lands in over
+%%     `?IN_PLACE_BUDGET' nodes put in place.
+-ifndef(IN_PLACE_CAP).
+-define(IN_PLACE_CAP, 2048).
+-endif.
+-ifndef(IN_PLACE_BUDGET).
+-define(IN_PLACE_BUDGET, 8192).
+-endif.
+
+%% The continuations to put in place, as a set.
+in_place(#{sites := Sites}) when map_size(Sites) =:= 0 ->
+    #{};
+in_place(#{defs := Defs, loops := Loops, sites := Sites, sizes := Sizes,
+           first := First, nodes := Nodes}) ->
+    Anc = fun(Id) -> element(1, map_get(Id, Defs)) end,
+    %% Every continuation with a loop defined somewhere in its body.
+    Holds = maps:fold(fun(L, _, Acc) ->
+                              lists:foldl(fun(A, Acc1) -> Acc1#{A => true} end,
+                                          Acc, Anc(L))
+                      end, #{}, Loops),
+    Leaves = fun(Id, Stack) ->
+                     Out = Anc(Id),
+                     lists:any(fun(D) ->
+                                       is_map_key(D, Loops)
+                                           andalso not lists:member(D, Out)
+                               end, Stack)
+             end,
+    %% Each candidate under the function its call is in, `top' for the wasm
+    %% function's own body, with whether that call is inside a loop the
+    %% candidate was defined outside of.
+    Hosted = maps:fold(
+               fun(Id, {1, Stack}, Acc) when is_map_key(Id, First),
+                                             not is_map_key(Id, Loops) ->
+                       Host = case Stack of [H | _] -> H; [] -> top end,
+                       C = {Id, Leaves(Id, Stack)},
+                       maps:update_with(Host, fun(L) -> [C | L] end, [C], Acc);
+                  (_, _, Acc) -> Acc
+               end, #{}, Sites),
+    %% A body's own nodes: all of them less the continuations defined in it.
+    Inside = maps:fold(fun(Id, {Stack, _}, Acc) ->
+                               P = case Stack of [H | _] -> H; [] -> top end,
+                               maps:update_with(P, fun(N) -> N + map_get(Id, Sizes) end,
+                                                map_get(Id, Sizes), Acc)
+                       end, #{}, Defs),
+    Own = fun(top) -> Nodes - maps:get(top, Inside, 0);
+             (Id) -> map_get(Id, Sizes) - maps:get(Id, Inside, 0)
+          end,
+    Candidate = maps:from_keys([Id || Cs <- maps:values(Hosted), {Id, _} <- Cs],
+                               true),
+    Roots = [top | [Id || Id <- maps:keys(Defs), not is_map_key(Id, Candidate)]],
+    lists:foldl(fun(Root, Acc) ->
+                        {_, _, Acc1} = settle(Root, Hosted, Own, Holds, Acc),
+                        Acc1
+                end, #{}, Roots).
+
+%% The size of a body with everything put in place in it, whether it then
+%% holds a loop, and the set grown by what was put in place. Continuations are
+%% taken in the order they were defined, each only if it is under the cap, the
+%% function still has room for it, and it does not carry a loop into another
+%% loop. A body holds a loop when one is defined in it or in anything put in
+%% place in it, which is why this is decided here, from the inside out.
+settle(Host, Hosted, Own, Holds, Acc0) ->
+    {Size, _, Loop, Acc} =
+        lists:foldl(
+          fun({C, Leaves}, {Total, Used, Loop0, A0}) ->
+                  {Eff, CLoop, A1} = settle(C, Hosted, Own, Holds, A0),
+                  case Eff =< ?IN_PLACE_CAP
+                      andalso Used + Eff =< ?IN_PLACE_BUDGET
+                      andalso not (CLoop andalso Leaves) of
+                      true ->
+                          {Total + Eff, Used + Eff, Loop0 orelse CLoop,
+                           A1#{C => true}};
+                      false ->
+                          {Total, Used, Loop0, A1}
+                  end
+          end, {Own(Host), 0, is_map_key(Host, Holds), Acc0},
+          lists:sort(maps:get(Host, Hosted, []))),
+    {Size, Loop, Acc}.
+
+put_in_place(Body, Placed, Top) ->
+    {Body1, _} = place(Body, #{}, #{}, #{placed => Placed, top => Top,
+                                         kept => #{}}),
+    Body1.
+
+%% `Funs' holds the continuations in scope that are to be put in place, each
+%% with where its variables start and the named variables bound where it was
+%% defined. `Named' counts the bindings of each variable that has a name
+%% rather than a number, on the way down to here.
+place(Node, Funs, Named, S) ->
+    case cerl:type(Node) of
+        letrec ->
+            [{V, F}] = cerl:letrec_defs(Node),
+            Id = lift_id(Node),
+            case is_map_key(Id, map_get(placed, S)) of
+                true ->
+                    {first, N0} = lists:keyfind(first, 1, cerl:get_ann(Node)),
+                    {B, S1} = place(cerl:letrec_body(Node),
+                                    Funs#{Id => {F, N0, Named}}, Named, S),
+                    case is_map_key(Id, map_get(kept, S1)) of
+                        false ->
+                            {B, S1};
+                        true ->
+                            {F1, S2} = place(F, Funs, Named, S1),
+                            {cerl:c_letrec([{V, F1}], B), S2}
+                    end;
+                false ->
+                    {F1, S1} = place(F, Funs, Named, S),
+                    {B, S2} = place(cerl:letrec_body(Node), Funs, Named, S1),
+                    {cerl:c_letrec([{V, F1}], B), S2}
+            end;
+        apply ->
+            {Args, S1} = place_all(cerl:apply_args(Node), Funs, Named, S),
+            case lists:keyfind(call, 1, cerl:get_ann(Node)) of
+                {call, Id} when is_map_key(Id, Funs) ->
+                    place_call(Id, map_get(Id, Funs), Node, Args, Funs, Named,
+                               S1);
+                _ ->
+                    {cerl:c_apply(cerl:apply_op(Node), Args), S1}
+            end;
+        'let' ->
+            {Arg, S1} = place(cerl:let_arg(Node), Funs, Named, S),
+            {B, S2} = place(cerl:let_body(Node), Funs,
+                            named(cerl:let_vars(Node), Named), S1),
+            {cerl:update_c_let(Node, cerl:let_vars(Node), Arg, B), S2};
+        clause ->
+            Named1 = named(cerl:clause_vars(Node), Named),
+            {G, S1} = place(cerl:clause_guard(Node), Funs, Named1, S),
+            {B, S2} = place(cerl:clause_body(Node), Funs, Named1, S1),
+            {cerl:update_c_clause(Node, cerl:clause_pats(Node), G, B), S2};
+        'fun' ->
+            {B, S1} = place(cerl:fun_body(Node), Funs,
+                            named(cerl:fun_vars(Node), Named), S),
+            {cerl:update_c_fun(Node, cerl:fun_vars(Node), B), S1};
+        'try' ->
+            {Arg, S1} = place(cerl:try_arg(Node), Funs, Named, S),
+            {B, S2} = place(cerl:try_body(Node), Funs,
+                            named(cerl:try_vars(Node), Named), S1),
+            {H, S3} = place(cerl:try_handler(Node), Funs,
+                            named(cerl:try_evars(Node), Named), S2),
+            {cerl:update_c_try(Node, Arg, cerl:try_vars(Node), B,
+                               cerl:try_evars(Node), H), S3};
+        _ ->
+            case cerl:subtrees(Node) of
+                [] ->
+                    {Node, S};
+                Gs ->
+                    {Gs1, S1} =
+                        lists:mapfoldl(fun(Ns, S0) ->
+                                               place_all(Ns, Funs, Named, S0)
+                                       end, S, Gs),
+                    {cerl:update_tree(Node, Gs1), S1}
+            end
+    end.
+
+place_all(Ns, Funs, Named, S) ->
+    lists:mapfoldl(fun(N, S0) -> place(N, Funs, Named, S0) end, S, Ns).
+
+%% The one call of a continuation, replaced by its body.
+%%
+%% The body's own variables are numbered again past every number in use: its
+%% numbers were handed out from where the construct began, as the numbers of
+%% the code around the call were, so the two overlap. What the body reads from
+%% outside has a smaller number, or a name. A name bound again between the
+%% definition and the call could be a different variable here, so the
+%% continuation then stays a function.
+place_call(Id, {_, _, Named0}, Node, Args, _Funs, Named, #{kept := Kept} = S)
+  when Named0 =/= Named ->
+    {cerl:c_apply(cerl:apply_op(Node), Args), S#{kept := Kept#{Id => true}}};
+place_call(_Id, {F, N0, _}, _Node, Args, Funs, Named, #{top := Top} = S) ->
+    Shift = Top + 1 - N0,
+    {F1, Max} = cerl_trees:mapfold(
+                  fun(N, M) ->
+                          case cerl:type(N) of
+                              var ->
+                                  case cerl:var_name(N) of
+                                      V when is_integer(V), V >= N0 ->
+                                          {cerl:update_c_var(N, V + Shift),
+                                           max(M, V + Shift)};
+                                      _ ->
+                                          {N, M}
+                                  end;
+                              letrec ->
+                                  %% Where a continuation defined in this body
+                                  %% starts moves with its variables.
+                                  {renumbered(N, Shift), M};
+                              _ ->
+                                  {N, M}
+                          end
+                  end, Top, F),
+    {B, S1} = place(cerl:fun_body(F1), Funs, Named, S#{top := Max}),
+    {lists:foldr(fun({P, A}, Acc) -> cerl:c_let([P], A, Acc) end, B,
+                 lists:zip(cerl:fun_vars(F1), Args)), S1}.
+
+renumbered(Letrec, Shift) ->
+    Anns = cerl:get_ann(Letrec),
+    case lists:keyfind(first, 1, Anns) of
+        {first, N} ->
+            cerl:set_ann(Letrec, lists:keystore(first, 1, Anns,
+                                                {first, N + Shift}));
+        false ->
+            Letrec
+    end.
+
+%% A variable an underscore begins is one nothing reads.
+named(Vars, Named) ->
+    lists:foldl(fun(V, Acc) ->
+                        case cerl:var_name(V) of
+                            N when is_atom(N) ->
+                                case atom_to_list(N) of
+                                    [$_ | _] -> Acc;
+                                    _ -> maps:update_with(N, fun(C) -> C + 1 end,
+                                                          1, Acc)
+                                end;
+                            _ -> Acc
+                        end
+                end, Named, Vars).
 
 %% The variables a tree reads and does not bind, as a map used as a set, with
 %% each continuation's own recorded on the way and the largest variable number
@@ -1797,7 +2075,8 @@ instr({block, NPar, NRes, Body, {_, RTs, Carry}}, Rest, G, Exit) ->
                           Exit)),
     Inner = G1#g{stack = Top, frames = [{K, NRes, RF, Carry} | G#g.frames],
                  depth = G#g.depth + 1},
-    cerl:c_letrec([{K, Cont}], seq(Body, Inner, {K, NRes, RF, Carry}));
+    cerl:ann_c_letrec([{first, G#g.n}], [{K, Cont}],
+                      seq(Body, Inner, {K, NRes, RF, Carry}));
 
 %% Branching to a loop label means the top of the loop, so the loop's own frame
 %% takes its *parameters* where a block's takes its results, and falling off the
@@ -1838,7 +2117,8 @@ instr({loop, NPar, NRes, Body, {PTs, RTs, CarryK, CarryLp}}, Rest, G, Exit) ->
                  frames = [{Lp, NPar, PF, CarryLp} | G#g.frames],
                  depth = G2#g.depth + 1},
     Loop = cerl:c_fun(LpVars, seq(Body, Inner, {K, NRes, RF, CarryK})),
-    cerl:c_letrec(
+    cerl:ann_c_letrec(
+      [{first, G#g.n}],
       [{K, Cont}],
       cerl:c_letrec([{Lp, Loop}],
                     cerl:c_apply(Lp, carried(CarryLp, G) ++
@@ -1866,7 +2146,7 @@ instr({if_, NPar, NRes, Then, Else, {_, RTs, Carry}}, Rest, G0, Exit) ->
     Inner = G1#g{stack = Top, frames = [{K, NRes, RF, Carry} | G#g.frames],
                  depth = G#g.depth + 1},
     Arm = fun(Body) -> seq(Body, Inner, {K, NRes, RF, Carry}) end,
-    cerl:c_letrec([{K, Cont}],
+    cerl:ann_c_letrec([{first, G#g.n}], [{K, Cont}],
                   cerl:c_case(C, [cerl:c_clause([cerl:abstract(0)], Arm(Else)),
                                   cerl:c_clause([cerl:c_var('_C')], Arm(Then))]));
 

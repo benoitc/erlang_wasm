@@ -28,6 +28,8 @@ all() ->
      the_preloader_holds_the_unit_while_it_lives,
      a_damaged_file_makes_no_atom_and_raises_nothing,
      a_reactor_hands_its_hot_set_to_precompile,
+     what_any_process_ran_is_the_hot_set,
+     an_unloaded_module_has_no_record,
      the_build_script_gives_two_modules_two_slots].
 
 init_per_suite(Config) ->
@@ -349,6 +351,30 @@ a_reactor_hands_its_hot_set_to_precompile(_) ->
     ?assert(Fs =/= []),
     ?assertMatch({ok, _, #{compiled := N}} when N =:= length(Fs),
                  wasm:precompile(H, #{functions => Fs})).
+
+%% The path a guest whose calls never return takes, with threads: what ran,
+%% in any process, including one that has exited. Fail-first: only
+%% `executed/1' answered, and only for the process that asked.
+what_any_process_ran_is_the_hot_set(_) ->
+    {ok, H} = wasm:load({wat, many_wat(300)}),
+    {Pid, Ref} = spawn_monitor(fun() ->
+                                       {ok, I} = wasm:instantiate(H, #{}, #{}),
+                                       {ok, [3]} = wasm:call(I, ~"f3", [])
+                               end),
+    receive {'DOWN', Ref, process, Pid, Why} -> normal = Why end,
+    {ok, I} = wasm:instantiate(H, #{}, #{}),
+    {ok, [5]} = wasm:call(I, ~"f5", []),
+    ?assertEqual([4], wasm_jit:executed(I)),
+    ?assertEqual({ok, [2, 4]}, wasm_jit:executed_functions(H)),
+    ?assertMatch({ok, _, #{compiled := 2}},
+                 wasm:precompile(H, #{functions => [2, 4]})),
+    ok = wasm:destroy(I).
+
+an_unloaded_module_has_no_record(_) ->
+    ?assertEqual({error, not_loaded},
+                 wasm_jit:executed_functions({wasm_module, <<0:256>>})),
+    {ok, Small} = wasm:load({wat, sum_wat()}),
+    ?assertEqual({ok, []}, wasm_jit:executed_functions(Small)).
 
 %% `scripts/wasm-units.escript' over an application that declares two modules
 %% with one home slot: each gets a unit, in different slots, a second run

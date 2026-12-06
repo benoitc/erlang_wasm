@@ -89,7 +89,7 @@ moved, because even with all three a refusal still interprets.
 -export([compiler_loop/0]).
 -export([dump/1, dump/2, tsigs/1]).
 -export([precompile/3, home_slot/1, home_slot/2, preload_unit/2]).
--export([compiled_functions/1, executed/1]).
+-export([compiled_functions/1, executed/1, executed_functions/1]).
 -export([abi/0]).
 
 -include("wasm.hrl").
@@ -1859,6 +1859,26 @@ compiled_functions({wasm_module, Hash}) ->
     case [Fs || N <- Names, {ok, Fs} <- [wasm_code_slots:functions(N)]] of
         [] -> {error, not_compiled};
         Sets -> {ok, lists:usort(lists:append(Sets))}
+    end.
+
+-doc """
+The function indexes any process has run in the module behind `Handle` since
+it was loaded: what each instance of it lowered on a function's first call,
+in every process, threads of a component included. Pass it to
+`wasm:precompile/2` as `functions` to build the unit for what a workload
+ran, for a guest whose calls never return and so never reach the tier.
+
+Empty for a module of 256 functions or fewer, whose functions are prepared
+up front rather than on first call: build its unit with `all`. The record
+lives as long as the module is cached; a module evicted and loaded again
+starts a new one. `{error, not_loaded}` when the handle is not loaded.
+""".
+-spec executed_functions(wasm_module_cache:handle()) ->
+          {ok, [non_neg_integer()]} | {error, not_loaded}.
+executed_functions({wasm_module, Hash}) ->
+    case wasm_instance:executed_in_module(Hash) of
+        {ok, _} = Ok -> Ok;
+        error -> {error, not_loaded}
     end.
 
 -doc """

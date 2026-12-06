@@ -1,10 +1,10 @@
 /* A capability-safe file API for WASI path resolution.
  *
- * This is the project's only NIF, and it exists for one reason: Erlang exposes
- * neither openat() nor O_NOFOLLOW, so a path resolved in Erlang and then opened
- * in Erlang has a window between the two in which a component can be replaced
- * with a symlink. filelib:safe_relative_path/2 closes every lexical and static
- * symlink escape, but it cannot close that race.
+ * This NIF exists for one reason: Erlang exposes neither openat() nor
+ * O_NOFOLLOW, so a path resolved in Erlang and then opened in Erlang has a
+ * window between the two in which a component can be replaced with a symlink.
+ * filelib:safe_relative_path/2 closes every lexical and static symlink
+ * escape, but it cannot close that race.
  *
  * The fix is to never resolve a name twice: walk the path one component at a
  * time with openat(..., O_NOFOLLOW) relative to the previously opened

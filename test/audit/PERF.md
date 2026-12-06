@@ -13376,3 +13376,63 @@ went from 36.3% to 29.7%, and generated code's from 43.5% to 53.8%.
 no cost to compile time. What is left in the helpers is arithmetic on
 values that do not fit 60 bits. Raw files: `raw/i64-small/` (`gates.md`,
 `results.txt`, `jobs/`).
+
+## A memory whose bytes a NIF holds (2026-12-05)
+
+**The question.** A memory is `atomics` arrays of 64-bit words. A word at
+or past 2^59 is a bignum on the BEAM, so a guest that works on 64-bit
+values pays big-integer arithmetic on its accesses, and compiled code
+carries six values of translation cache for memory 0 through every join.
+After the two changes above, unkernel_beam's offline apk lookup still had
+31% of its time in the big-integer helpers. The `native` kind keeps a
+memory's bytes in a region the optional `wasm_mem_nif` library maps, where
+a load or a store is one call. A NIF call costs more than an `atomics`
+call. Does a guest of 64-bit values win anyway, and does a guest that does
+not ask for the kind pay anything?
+
+**Go or no-go, before wiring.** `bench/paths/nifmem.erl`, the Mac mini,
+three fresh emulators, nanoseconds an access with the loop's 0.7 in:
+
+| access | `atomics`, small words | `atomics`, high-bit words | NIF |
+| --- | ---: | ---: | ---: |
+| a call that does nothing | 4.2 (`get`) | | 4.8 to 5.1 |
+| i32 load | 4.3 to 4.4 | 11.5 to 11.6 | 7.4 to 7.8 |
+| i8 load | 4.5 | 11.4 to 11.5 | 7.3 |
+| i32 store | 8.4 | 32 | 7.6 to 8.0 |
+| i8 store | 8.7 | 47 | 7.8 to 8.0 |
+
+As expected: a loss on a load of a small word, a win on every store and on
+any word with its high bits set. Raising on out of bounds against answering
+`oob`, and reading the size with acquire against relaxed order, made no
+difference that could be measured. It went ahead on that.
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. Gates were set with
+the request for the kind (`raw/native-memory/gates.md`). A fresh emulator
+per run, orderings interleaved, the 5-minute load 1.2 to 1.8.
+
+| gate | measure | first / second ordering | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| U | the kernel's lookup, later lookups, a native guest memory against an ordinary one, same tree and stage, three pairs | 0.903 (0.902 to 0.905) | 22.5 to 22.8 s | 20.3 to 20.6 s | **at least 10% faster: 9.7%, fails** |
+| H | big-integer helpers, share of a native sample | | 30.8% | 24.2% | **lower, passes** |
+| M | peak resident size, the 512 MiB guest | | 1,146 to 1,171 MB | 594 to 599 MB | **not higher, passes** |
+| Q | QuickJS on an ordinary memory, compiled, this branch against the one before | 0.992 / 0.977 | 39.3 ms | 39.0 ms | **at most 1.03, passes** |
+| Q | the same, interpreted | 1.002 / 1.006 | 1,248 ms | 1,255 ms | **at most 1.03, passes** |
+| S | SQLite's point select on an ordinary memory | 1.009 / 1.009 | 96.3 µs | 97.8 µs | **at most 1.03, passes** |
+
+The first lookup of a run went from 27.0 to 27.4 s to 23.3 to 23.6 s. The
+kernel's unit for a native memory is 6,639,002 bytes against 14,680,590:
+no cache carried, and no inline word arithmetic at each access. In the
+sample of the native run, 32% of the time is the machinery of the NIF
+calls themselves, which is what the next entry goes after.
+
+U asked for 10% and the kind gives 9.7%. It is reported as failed and was
+not moved; the maintainer took the kind for what it gives with half the
+memory. The 32-bit `atomics` slots built to be compared with it were 14%
+slower than the default on the same lookup (`ATTEMPTS.md`, "32-bit slots as
+an opt-in kind").
+
+**What it says.** For a guest of 64-bit values with a large memory the
+native kind is a tenth faster and half the size. A guest that does not ask
+for it pays nothing that can be measured. A guest of small 32-bit values
+should not ask: its loads would cost more. Raw files:
+`raw/native-memory/` (`gates.md`, `results.txt`, `jobs/`).

@@ -541,7 +541,7 @@ which `forms/10` describes.
              binary() | non_neg_integer(), undefined | module(), module(),
              #{non_neg_integer() => module()},
              #{max_heap_words => pos_integer(),
-               single_chunk => undefined | 21..32 | imported}) ->
+               single_chunk => undefined | 21..32 | imported | native}) ->
           {ok, binary()} | {error, term()}.
 module(Name, Unit, Sigs, TSigs, Mode, Stamp, Next, Head, Elsewhere, Opts) ->
     case forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Mode,
@@ -710,6 +710,9 @@ As `forms/9`, for a memory 0 that may be one chunk.
 - a shift: the module defines memory 0 with a type that makes it one chunk,
   `wasm_memory:single_chunk_shift/2` of that type.
 - `imported`: the host made memory 0, and only the memory can say.
+- `native`: the unit is for a memory 0 of the `native` kind
+  (`t:wasm_memory:kind/0`). An access is then a call into the memory library
+  and there is no cache: see `native_load/5`.
 
 A function that accesses memory 0 then checks on entry whether the memory it
 was handed is one chunk, and when it is, one cache entry covers the whole
@@ -719,7 +722,7 @@ chooses the faster of two correct paths.
 """.
 -spec forms(module(), [term()], map(), map(), binary() | non_neg_integer(),
             undefined | module(), module(), #{non_neg_integer() => module()},
-            baseline | full, undefined | 21..32 | imported) ->
+            baseline | full, undefined | 21..32 | imported | native) ->
           {ok, cerl:c_module()} | {error, term()}.
 forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
       Single) ->
@@ -746,7 +749,10 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
         Exports = [cerl:c_fname(invoke, 6)],
         %% The out-of-line half of every memory-0 access the unit makes: see
         %% `cached/8'.
-        Misses = [miss_fn(Sp) || Sp <- miss_shapes(Unit)],
+        Misses = case Single of
+                     native -> [];
+                     _ -> [miss_fn(Sp) || Sp <- miss_shapes(Unit)]
+                 end,
         {ok, cerl:c_module(cerl:c_atom(Name), Exports, [],
                            [Invoke | Defs] ++ Conts ++ Misses ++ Dispatch)}
     catch
@@ -1069,7 +1075,7 @@ list_pat([V | Vs]) -> cerl:c_cons(V, list_pat(Vs)).
 -record(g, {env = #{}, stack = [], frames = [], depth = 0, n = 0,
             nlocals = 0, nres = 0, inst, mut, d, cycle, unit = #{}, sigs = #{},
             u32 = #{}, i32l = #{}, rflags = [], disp = #{}, bounds = #{},
-            tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag,
+            tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag, nif,
             quality = full}).
 
 has_tail(IR) ->
@@ -1147,6 +1153,8 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
     %% pools in this module exist for.
     %% The cache starts empty: no page is -1.
     Tlb = case Shape of
+              %% A unit for a `native' memory 0 has no cache to carry.
+              stateful when Single =:= native -> {};
               stateful -> {cerl:abstract(-1), cerl:abstract(none),
                            cerl:abstract(0), cerl:abstract(-1),
                            cerl:abstract(none), cerl:abstract(0)};
@@ -1154,15 +1162,23 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
           end,
     %% How much of memory 0 one cache entry covers, decided once on entry and
     %% only where the body has a cached access: see `tag_bindings/4'.
-    Tag = case Tlb =/= undefined andalso cached_access(IR) of
+    Reads0 = Tlb =/= undefined andalso cached_access(IR),
+    Tag = case Reads0 andalso Single =/= native of
               true -> cerl:c_var('Ts');
+              false -> undefined
+          end,
+    %% The region of a `native' memory 0, bound once on entry: it is the same
+    %% for as long as the memory lives, so nothing has to carry it.
+    Nif = case Reads0 andalso Single =:= native of
+              true -> cerl:c_var('Nif');
               false -> undefined
           end,
     G0 = #g{env = Env, nlocals = NLocals, nres = NRes, n = N0,
             inst = Inst, mut = Mut, d = D, cycle = Cycle, unit = Unit,
             sigs = Sigs,
             tsigs = TSigs, mod = Mod, elsewhere = Elsewhere,
-            gen = Stamp, tlb = Tlb, tag = Tag, i32l = I32L, rflags = RFlags,
+            gen = Stamp, tlb = Tlb, tag = Tag, nif = Nif, i32l = I32L,
+            rflags = RFlags,
             disp = Disp, quality = Quality},
     %% An i32 parameter arrives `u32': every caller in the unit converts, and
     %% `invoke/6' converts what the interpreter hands in.
@@ -1175,7 +1191,13 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
     %% `i32.div_s(-10, 3)' answer 1431655762. Every operation now converts what
     %% it reads to the form it needs.
     cerl:c_fun(Extra ++ Params,
-               tag_bindings(Tag, Mut, Single, seq(carries(IR), G, return))).
+               nif_binding(Nif, Mut,
+                           tag_bindings(Tag, Mut, Single,
+                                        seq(carries(IR), G, return)))).
+
+nif_binding(undefined, _Mut, Body) -> Body;
+nif_binding(Nif, Mut, Body) ->
+    cerl:c_let([Nif], field(mem_at(Mut, 0), ?MEM_NIF), Body).
 
 %% The declared locals' types. A hand-made `#fn{}' without them is treated as
 %% having no i32 local, which keeps it `canon' and correct.
@@ -1239,7 +1261,10 @@ var(#g{n = N} = G) -> {cerl:c_var(N), G#g{n = N + 1}}.
 %% function of the module.
 frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G) ->
     NL = length(Carry),
-    NCarried = case Mut of undefined -> NL; _ -> NL + 1 + ?TLB_SIZE end,
+    NCarried = case Mut of
+                   undefined -> NL;
+                   _ -> NL + 1 + tuple_size(G#g.tlb)
+               end,
     Total = NCarried + NRes,
     Name = cerl:c_fname(frame_name(Depth), Total),
     Vars = [cerl:c_var(N) || N <- lists:seq(N0, N0 + Total - 1)],
@@ -1249,7 +1274,8 @@ frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G)
         case Mut of
             undefined -> {undefined, undefined};
             _ -> {lists:nth(NL + 1, Vars),
-                  list_to_tuple(lists:sublist(Vars, NL + 2, ?TLB_SIZE))}
+                  list_to_tuple(lists:sublist(Vars, NL + 2,
+                                              tuple_size(G#g.tlb)))}
         end,
     G1 = lists:foldl(fun({I, V}, Acc) ->
                              case i32_local(I, Acc) of
@@ -1913,6 +1939,26 @@ instr({f64_const, C}, Rest, G, Exit) ->
 %% it. A store writes into `atomics' in place and does not change `#mut{}',
 %% which is why only `global.set' rebinds it.
 
+instr({Op, {_Align, Offset, 0}}, Rest, #g{nif = Nif, mut = Mut} = G0, Exit)
+  when Nif =/= undefined, is_atom(Op), is_integer(Offset) ->
+    %% Memory 0 of the `native' kind: one call into the region.
+    case lists:member(Op, ?LOADS) of
+        true ->
+            {Base, G1} = pop_raw(G0),
+            {V, G2} = var(G1),
+            {load, N, Kind} = load_spec(Op),
+            cerl:c_let([V], native_load(Mut, Nif, N, Kind,
+                                        address(Base, Offset, G0)),
+                       seq(Rest, push(V, loaded(Kind, V, G2)), Exit));
+        false ->
+            true = lists:member(Op, ?STORES) orelse throw({unsupported, Op}),
+            {Val, G1} = stored(Op, G0), {Base, G2} = pop_raw(G1),
+            {Mut1, G3} = var(G2),
+            {store, N, Kind} = wasm_exec:store_spec(Op),
+            cerl:c_let([Mut1], native_store(Mut, Nif, N, Kind,
+                                            address(Base, Offset, G0), Val),
+                       seq(Rest, G3#g{mut = Mut1}, Exit))
+    end;
 instr({Op, {_Align, Offset, 0}}, Rest, #g{tlb = {_, _, _, _, _, _}} = G0,
       Exit)
   when is_atom(Op), is_integer(Offset) ->
@@ -3176,6 +3222,64 @@ access(Dir, Mut, M, N, Kind, Addr, Val) ->
                                                            Kind, Bit, Val,
                                                            Slow))]),
                    Slow)))).
+
+%%% ---------------------------------------------------------- native memory ---
+%%
+%% An access to a memory 0 of the `native' kind is one call into the region
+%% that holds its bytes (`wasm_mem_nif'). The library does the bounds check
+%% and answers the value in the form the result is held in, so there is no
+%% word to shift and mask here and no cache to keep: a function of such a
+%% unit carries the state and its locals, and nothing for the memory.
+%%
+%% Anything but a value, or `ok' for a store, goes to the helper the other
+%% kinds use for what they do not inline. That is where an access out of
+%% bounds gets its trap, with the address and the limit, and it is also what
+%% makes this code right on a memory of another kind: its handle holds no
+%% region, the library answers `oob' for what is not one, and `wasm_exec'
+%% asks `wasm_memory', which knows every kind.
+native_load(Mut, Nif, N, Kind, Addr) ->
+    A = cerl:c_var('A'), R = cerl:c_var('R'),
+    cerl:c_let(
+      [A], Addr,
+      cerl:c_case(native(native_ld(N, Kind), [Nif, A]),
+                  [cerl:c_clause([R], bif(is_integer, [R]),
+                                 native_value(Kind, R)),
+                   cerl:c_clause([cerl:c_var('_Oob')],
+                                 load_at(Mut, 0, N, Kind, A))])).
+
+native_store(Mut, Nif, N, Kind, Addr, Val) ->
+    A = cerl:c_var('A'),
+    cerl:c_let(
+      [A], Addr,
+      cerl:c_case(native(native_st(N), [Nif, A, encode(Kind, Val)]),
+                  [cerl:c_clause([cerl:c_atom(ok)], Mut),
+                   cerl:c_clause([cerl:c_var('_Oob')],
+                                 call_op(store_at,
+                                         [Mut, cerl:abstract(0),
+                                          cerl:abstract(N), cerl:c_atom(Kind),
+                                          A, Val]))])).
+
+native(F, Args) -> cerl:c_call(cerl:c_atom(wasm_mem_nif), cerl:c_atom(F), Args).
+
+%% The load that answers each kind as it is held: an i32 read unsigned is
+%% `u32', every signed read is the signed value, a whole i64 is signed, and a
+%% float's bits are unsigned for `wasm_num'.
+native_ld(1, Kind) when Kind =:= i32_s; Kind =:= i64_s -> ld8s;
+native_ld(2, Kind) when Kind =:= i32_s; Kind =:= i64_s -> ld16s;
+native_ld(4, i64_s) -> ld32s;
+native_ld(8, Kind) when Kind =:= i64_u; Kind =:= i64_s -> ld64s;
+native_ld(1, _) -> ld8;
+native_ld(2, _) -> ld16;
+native_ld(4, _) -> ld32;
+native_ld(8, _) -> ld64.
+
+native_st(1) -> st8;
+native_st(2) -> st16;
+native_st(4) -> st32;
+native_st(8) -> st64.
+
+native_value(Kind, R) when Kind =:= f32; Kind =:= f64 -> decode(Kind, 0, R);
+native_value(_, R) -> R.
 
 %%% ----------------------------------------------------- translation cache ---
 

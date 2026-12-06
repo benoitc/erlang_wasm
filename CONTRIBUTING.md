@@ -103,17 +103,17 @@ and every push to it; each job after Compile waits for Compile.
 
 | job | what it runs | what it needs | what skips there |
 | --- | --- | --- | --- |
-| Compile | `rebar3 compile`, then checks that `priv/wasi_file_nif.so` was built | a C compiler | nothing: the NIF must build, not fall back |
+| Compile | `rebar3 compile`, then checks that `priv/wasi_file_nif.so` and `priv/wasm_mem_nif.so` were built | a C compiler | nothing: the NIFs must build, not fall back |
 | Tests | three shards in parallel, each `scripts/fetch-suites.sh`, `scripts/fetch-qjs-fixture.sh`, then `rebar3 ct` on the suites `scripts/ct-shard.escript 3 N` gives it, within 30 minutes; the job named Tests passes when all three do | both upstream suites and `qjs.wasm` | the suites that need wasmtime's programs, the reactors, the Python groups, or `wasm-tools` and `wasmtime` on the path |
-| Tests on other platforms | the same three shards on `ubuntu-24.04-arm` and `macos-latest`, after `rebar3 compile` and a check that `priv/wasi_file_nif.so` was built; the job named Tests on other platforms passes when all six do | a C compiler, both upstream suites and `qjs.wasm` | as Tests |
+| Tests on other platforms | the same three shards on `ubuntu-24.04-arm` and `macos-latest`, after `rebar3 compile` and a check that both NIFs were built; the job named Tests on other platforms passes when all six do | a C compiler, both upstream suites and `qjs.wasm` | as Tests |
 | Integration | fetches `qjs.wasm` and `python.wasm`, builds the QuickJS and Lua reactors with the pinned WASI SDK 34, runs `scripts/verify-fixtures.sh`, builds the Go component with Go 1.27.3 and runs `wasm_go_SUITE` with `WASM_REQUIRE_GO_FIXTURE=1`, then `wasm_worker_lang_SUITE` and `wasm_docs_SUITE` with `WASM_DOCS_STRICT=1` and `WASM_DOCS_FIXTURES=qjs,python,qjs_reactor,lua_reactor` | the WASI SDK, Go and `wasm-tools`, `luac` (installed by the job) | the `python_*` groups, which are not in `all/0`; a missing or mismatched fixture fails the verify step |
 | wasmtime programs | restores wasmtime's programs from the cache, or builds them with `scripts/build-wasmtime-p2.sh`; runs `wasm_wasi2_p2_SUITE`, `wasm_wasi2_serve_SUITE`, `wasm_wasi2_http_limits_SUITE`, `wasm_wasi3_p3_SUITE`, `wasm_wasi2_nn_wasmtime_SUITE` and `wasm_wasi2_config_SUITE` with `WASM_REQUIRE_WASMTIME_FIXTURES=1`; fetches the specification suites and runs `wasm_spec_SUITE`'s two cases that check the encoder against `wasm-tools`; then `slow_programs` alone with `WASM_RUN_SLOW_PROGRAMS=1`, within 20 minutes | `wasm-tools` 1.256.0 on every run, and Rust 1.97.1 on a cache miss | nothing: a missing program fails |
 | Lint | `rebar3 lint` | | |
 | Docs | `rebar3 ex_doc`, failing on any `warning:` or doclet error in its output, and when `doc/index.html` is missing | | |
 | Xref | `rebar3 xref` | | |
 | Dialyzer | `rebar3 dialyzer`, with the PLT cached on `rebar.lock` | | |
-| NIF checks | `wasi_nif_SUITE` and `wasi_SUITE` twice: on the check build (`WASM_NIF_CFLAGS=-DWASM_NIF_STACK_CHECK -O0 -fno-inline`) and under AddressSanitizer (`WASM_NIF_SANITIZE=address`) | gcc's `libasan` | |
-| NIF under ThreadSanitizer, `tsan.yml` | builds OTP 29.1.2's emulator with ThreadSanitizer, then `wasi_nif_SUITE` and `wasi_SUITE` with `WASM_NIF_SANITIZE=thread`; fails on a report with a NIF frame | the instrumented emulator, cached | runs only for pull requests that touch `c_src/`, `scripts/build-nif.sh` or the workflow, every Monday, and by hand |
+| NIF checks | `wasi_nif_SUITE`, `wasi_SUITE` and `wasm_native_memory_SUITE` twice: on the check build (`WASM_NIF_CFLAGS=-DWASM_NIF_STACK_CHECK -O0 -fno-inline`) and under AddressSanitizer (`WASM_NIF_SANITIZE=address`) | gcc's `libasan` | |
+| NIF under ThreadSanitizer, `tsan.yml` | builds OTP 29.1.2's emulator with ThreadSanitizer, then `wasi_nif_SUITE`, `wasi_SUITE` and `wasm_native_memory_SUITE` with `WASM_NIF_SANITIZE=thread`; fails on a report with a NIF frame | the instrumented emulator, cached | runs only for pull requests that touch `c_src/`, `scripts/build-nif.sh` or the workflow, every Monday, and by hand |
 | Locked dependencies, `audit.yml` | `scripts/audit-deps.sh`: every package in `rebar.lock` against the OSV database and hex.pm's retired releases | `curl`, `jq` | runs on pull requests, every Monday, and by hand |
 
 Facts the jobs depend on:

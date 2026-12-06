@@ -26,16 +26,27 @@ WASI and the Component Model are Erlang code too.
   input.
 - You build and ship nothing native.
 
-**The one exception.** An optional file NIF closes one race in WASI path
-resolution: between checking a path and opening it, someone could replace a
-directory with a symlink. Erlang cannot open a file relative to a directory
-it holds, so pure Erlang can make this window smaller but cannot close it.
-Without a C compiler the runtime uses the pure Erlang path, and works.
+**The two exceptions.** Both are optional, and without a C compiler the
+runtime uses the pure Erlang path, and works.
+
+- A file NIF closes one race in WASI path resolution: between checking a
+  path and opening it, someone could replace a directory with a symlink.
+  Erlang cannot open a file relative to a directory it holds, so pure Erlang
+  can make this window smaller but cannot close it.
+- A memory NIF holds the bytes of a linear memory you create with
+  `kind => native`. No memory is of that kind unless you ask for it. A guest
+  that works on 64-bit values, such as an emulator, ran its workload 10%
+  faster and in half the memory on one. For that memory the bounds check is
+  C code, which is the trade this page is about: read
+  [A native memory](memory.md#a-native-memory) before you turn it on for a
+  guest you do not trust.
 
 **Where you see it.**
 
 - `wasi_fs:backend/0` answers `native` or `fallback`. See
   [Check which backend you have](wasi.md#check-which-backend-you-have).
+- `wasm_mem_nif:available/0` says whether a `native` memory can be made. One
+  asked for without the library is refused by name.
 - The `require_native_fs` setting refuses every directory grant when the NIF
   is missing. See [Configuration](configuration.md).
 - Speed: a native engine runs guests faster. [Start here](start-here.md)

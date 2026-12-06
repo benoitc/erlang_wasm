@@ -1443,3 +1443,30 @@ Preparing the fused table in the module's original cache entry uses one
 publication, byte charge and eviction. Revisit first-use publication if
 many small modules are loaded and rarely used, with a way to avoid the
 duplicate source. [Measurements](raw/small-module-ir/README.md).
+
+## 32-bit slots as an opt-in kind, beside the native one
+
+`mem/words32`, 2026-12-05. The spike above, ported as a kind a memory asks
+for: four bytes an `atomics` slot, so no slot is a bignum, unshared memories
+only, the keeper charging a page as two. It was built to be compared with
+the `native` kind on the workload both were for, unkernel_beam's offline apk
+lookup (an aarch64 emulator, a 512 MiB guest memory that never grows), same
+harness, three interleaved pairs against the default kind on the Mac mini:
+
+| | default kind | 32-bit slots | native |
+| --- | ---: | ---: | ---: |
+| later lookups | 23.1 to 23.5 s | 26.2 to 26.9 s, 14% slower | 20.3 to 20.6 s, 10% faster |
+| peak resident size | 1,146 to 1,175 MB | 1,675 to 1,708 MB | 594 to 599 MB |
+| the kernel's unit | 14.68 MB | 13.33 MB | 6.64 MB |
+| big-integer helpers, share of a sample | 30.1% | 24.4% | 24.2% |
+| `atomics` calls, share of a sample | 9.8% | 13.2% | none |
+
+**Not proposed.** It removes the same bignum work the native kind does, and
+gives it back twice over: an i64 access is two slots, so the emulator, whose
+accesses are 83% eight bytes wide, makes two `atomics` calls where it made
+one, and the memory is twice the size. The guest it was measured on is the
+worst case for it and the reason either kind was built.
+
+**What would reopen it**: a guest of 32-bit values with packed high words
+that cannot use a NIF. QuickJS gained 10.9% in the spike above. Counts and
+logs: `raw/native-memory/results.txt`.

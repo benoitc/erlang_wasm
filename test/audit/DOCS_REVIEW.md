@@ -2849,8 +2849,8 @@ was saved with. The maintainer will handle Hex publication.
 2026-12-03. The Linux x64 job "Tests (3 of 3)" was cancelled at its limit,
 with no log kept, on `90f2c89` (the 0.18.1 release), on `c02915c` (the merge
 of 0.19.0), on `fd31ebb` (#227) and on `b6981bf`, this release's first run.
-Each passed when run again, and the other 41 runs of that job since then
-passed. The first two are from before the native memory existed, so that
+Each passed when run again, and none of the 33 other runs of that job
+since the first one hung. The first two are from before the native memory existed, so that
 library is not the cause. The same shard on arm64 Linux and on macOS has not
 hung. The cause is still not known. Pull request #232 makes a shard stop
 itself before the job's limit, with a crash dump, so that the next one says

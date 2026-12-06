@@ -133,7 +133,7 @@ Those functions are supported; the rest of the module is not:
 | function | what it is for | page |
 | --- | --- | --- |
 | `wasm_jit:await/2`, `counts/0`, `diagnostics/0`, `shards/1`, `shard_count/2` | waiting for and inspecting the compiled tier | [The compiled tier](compiled-tier.md) |
-| `wasm_jit:compiled_functions/1`, `executed/1` | the functions to build compiled code for ahead of time | [The compiled tier](compiled-tier.md#build-compiled-code-ahead-of-time) |
+| `wasm_jit:compiled_functions/1`, `executed_functions/1` | the functions to build compiled code for ahead of time | [The compiled tier](compiled-tier.md#build-compiled-code-ahead-of-time) |
 | `wasm_async:host_read/3`, `host_sink/2` | reading a stream that a component returns | [Components](components.md) |
 | `wasm_memory:new/1` | a shared memory for threads | [Features and conformance](features.md) |
 | `wasi_fs:backend/0` | which file backend you got | [WASI preview 1](wasi.md) |

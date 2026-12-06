@@ -57,6 +57,7 @@ restore twice. The bounds are still checked, because they trap.
 
 -export([new/2, new/3, exports/1, export_kind/2, func_type/2, global_type/2]).
 -export([params_of/2, value_matches/2]).
+-export([ran_table/1, executed_in_module/1]).
 -export([tag/2, default_value/1]).
 -export([mut/1, set_mut/2, memory/2, heap/1]).
 -export([root_view/1, mut_of/1, elems_of/1, release/1]).
@@ -441,7 +442,7 @@ exists for: a module read from the cache is the very term published, and
           {ok, {term(), prepared_functions()}, binary()} | error.
 shared_prep(#module{identity = {sha256, Hash}} = M) ->
     case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
-        {M, {_, _} = Prep} -> {ok, Prep, Hash};
+        {M, {_, _} = Prep, _Ran} -> {ok, Prep, Hash};
         _ -> error
     end;
 shared_prep(#module{}) ->
@@ -909,6 +910,7 @@ body_of(#fn{body = {lazy, Raw}, idx = Idx}, #inst{id = Id} = Inst) ->
             %% instantiating still gets swept. A module's worth of lowered
             %% bodies is megabytes to leak otherwise.
             ok = note(Id, Inst#inst.store),
+            ok = ran(Inst, Idx),
             ok = case Lowered andalso publishable(Inst) of
                      true -> pend(Idx, IR, Inst);
                      false -> ok
@@ -919,6 +921,54 @@ body_of(#fn{body = {lazy, Raw}, idx = Idx}, #inst{id = Id} = Inst) ->
     end;
 body_of(#fn{body = IR}, _Inst) ->
     IR.
+
+%% Marks `Idx' as run in the module's record, the first time this process
+%% lowers it. Read before written: a function many processes run is set once
+%% and then only read, so its slot's cache line is not written from every
+%% scheduler.
+ran(#inst{shared_ir = ?SHARED_IR_KEY(Hash, _)}, Idx) ->
+    case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
+        {_, _, Ran} when Ran =/= undefined ->
+            case atomics:get(Ran, Idx + 1) of
+                0 -> atomics:put(Ran, Idx + 1, 1);
+                _ -> ok
+            end;
+        _ ->
+            ok
+    end;
+ran(#inst{}, _Idx) ->
+    ok.
+
+-doc false.
+%% The record a module the cache holds keeps of which of its functions any
+%% process has lowered: one slot per function, imports included, so a slot's
+%% index is the function index `wasm:precompile/2' takes. Only for a module
+%% whose functions are lowered on first call; a smaller one lowers them all
+%% at load and there is nothing to record.
+-spec ran_table(#module{}) -> atomics:atomics_ref() | undefined.
+ran_table(#module{imports = Imports, funcs = Funcs}) ->
+    case worth_deferring(Funcs) of
+        true ->
+            NHost = length([1 || #import{desc = {func, _}} <- Imports]),
+            atomics:new(NHost + length(Funcs), [{signed, false}]);
+        false ->
+            undefined
+    end.
+
+-doc false.
+%% The functions any process has lowered in the module the cache holds under
+%% `Hash', for `wasm_jit:executed_functions/1'.
+-spec executed_in_module(binary()) -> {ok, [non_neg_integer()]} | error.
+executed_in_module(Hash) ->
+    case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
+        undefined ->
+            error;
+        {_, _, undefined} ->
+            {ok, []};
+        {_, _, Ran} ->
+            #{size := N} = atomics:info(Ran),
+            {ok, [I - 1 || I <- lists:seq(1, N), atomics:get(Ran, I) =/= 0]}
+    end.
 
 %% Whether what this process lowers for the instance may be published: an
 %% instance of the module the cache holds, not one built to be captured.

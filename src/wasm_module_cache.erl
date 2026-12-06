@@ -156,7 +156,9 @@ load_checked(Binary) ->
 %% `persistent_term:put' triggers is paid by the loader instead of by everybody
 %% waiting behind it.
 publish(Hash, Module) ->
-    Entry = {Module, prep_of(Module)},
+    %% The third element is the record of which functions any process has
+    %% lowered, read by `wasm_jit:executed_functions/1'.
+    Entry = {Module, prep_of(Module), wasm_instance:ran_table(Module)},
     %% `size_shared/1', not `size/1'. They answer the same question, and on a
     %% real 1.8 MB module `size/1' measured 24 s against 34 ms because it walks
     %% shared subterms once per reference.
@@ -250,7 +252,7 @@ instantiation.
 get({wasm_module, Hash}) ->
     case persistent_term:get(?PT_KEY(Hash), undefined) of
         undefined -> {error, not_loaded};
-        {Module, _Prep} -> {ok, Module}
+        {Module, _Prep, _Ran} -> {ok, Module}
     end.
 
 -doc """

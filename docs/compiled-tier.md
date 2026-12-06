@@ -211,8 +211,16 @@ such a guest.
    {ok, Functions} = wasm_jit:compiled_functions(Handle).
    ```
 
-   For a guest whose calls never return, ask each process that runs it with
-   `wasm_jit:executed(Instance)` and take the union. A module of up to 4,096
+   For a guest whose calls never return, run the same requests and ask what
+   ran, in every process that ran it, threads of a component included:
+
+   ```erlang
+   {ok, Functions} = wasm_jit:executed_functions(Handle).
+   ```
+
+   The record starts when the module is loaded and holds every function any
+   process called since. It is empty for a module of 256 functions or
+   fewer, which prepares all of them at load. A module of up to 4,096
    functions can take `all`, which is the default.
 
 2. **Build the unit file**, from a handle `wasm:load/1` gave you:
@@ -273,7 +281,9 @@ On a node without the memory library, the native unit is
 **For a component**, build the unit of its core module and run it with
 `profile => plugin`. `wasm_component:decode/1` gives you the largest core
 module's bytes as `core`; load those, build the unit, preload it, and pass
-the profile to the runner, which gives it to every core module:
+the profile to the runner, which gives it to every core module. The runner
+loads the core through the same cache, so after a representative run on a
+development node, `wasm_jit:executed_functions(Handle)` gives `Functions`:
 
 ```erlang
 {ok, #{core := Core}} = wasm_component:decode(Component),

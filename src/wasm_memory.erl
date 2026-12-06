@@ -72,9 +72,10 @@ who holds the memory and releases it when they are all gone.
 
 -include("wasm.hrl").
 
--export([new/1, new/2, new_shared/1, create/2, size_pages/1, size_bytes/1,
+-export([new/1, new/2, new/3, new_shared/1, create/2, size_pages/1, size_bytes/1,
          limits/1, free/1, acquire/3, release/2, resource/1]).
--export([is_mem/1]).
+-export([is_mem/1, kind/1, kinds/0]).
+-export_type([kind/0]).
 -export([load/3, store/4]).
 -export([atomic_load/3, atomic_store/4, atomic_rmw/5, atomic_cmpxchg/5]).
 -export([is_shared/1, id/1]).
@@ -180,8 +181,23 @@ who holds the memory and releases it when they are all gone.
     %% The arena chunks this handle has seen. Chunks are only ever appended,
     %% so a slot past this tuple is found in the published cell.
     arena = {} :: tuple(),
-    arena_ref :: undefined | reference()
+    arena_ref :: undefined | reference(),
+    %% **How the bytes are held**, which is what generated code is built for:
+    %% a compiled unit reads one kind inline and reaches any other through
+    %% `wasm_exec'. `words64' is everything above. A handle of another kind
+    %% keeps `pages' and `img_bytes' at 0, so the bounds test in code built
+    %% for `words64' fails on it and the access takes the helper, and keeps
+    %% its own size where its own code looks: `pages32' is that place for
+    %% `words32', and 0 in every other handle for the same reason.
+    kind = words64 :: kind(),
+    pages32 = 0 :: non_neg_integer()
 }).
+
+-doc """
+How a memory holds its bytes: `words64`, an `atomics` array of 64-bit words,
+is the only one a memory can be made with here.
+""".
+-type kind() :: words64 | words32 | native.
 
 -opaque mem() :: #mem{}.
 -export_type([mem/0]).
@@ -204,6 +220,15 @@ new(#limits{} = Limits) -> create(Limits, #{observable => true}).
 -spec new(non_neg_integer(), undefined | non_neg_integer()) ->
           {ok, mem()} | {error, term()}.
 new(Pages, Max) -> new(#limits{min = Pages, max = Max}).
+
+-doc """
+As `new/2`, with options. `kind` says how the bytes are held (`kind/0`).
+""".
+-spec new(non_neg_integer(), undefined | non_neg_integer(), #{kind => kind()}) ->
+          {ok, mem()} | {error, term()}.
+new(Pages, Max, Opts) when is_map(Opts) ->
+    create(#limits{min = Pages, max = Max},
+           (maps:with([kind], Opts))#{observable => true}).
 
 -doc """
 A memory whose size is visible to other instances.
@@ -230,10 +255,27 @@ whose death removes it; leave it out and the memory belongs to the calling
 process, or to nobody at all if it is thread-shared.
 """.
 -spec create(#limits{}, map()) -> {ok, mem()} | {error, term()}.
-create(#limits{min = Min} = Limits, Opts) ->
-    case image_opt(Opts) of
-        undefined -> create(Limits, Opts, Min, undefined);
-        Image     -> create(Limits, Opts, max(Min, tuple_size(Image)), Image)
+create(#limits{min = Min, shared = Shared} = Limits, Opts) ->
+    Image = image_opt(Opts),
+    case kind_opt(Opts, Shared, Image) of
+        {error, _} = E -> E;
+        words64 when Image =:= undefined -> create(Limits, Opts, Min, undefined);
+        words64 -> create(Limits, Opts, max(Min, tuple_size(Image)), Image)
+    end.
+
+%% A kind other than `words64' is for a memory one agent writes at a time and
+%% that is not laid over an image: a 64-bit atomic operation needs one word,
+%% and an image's pages are shared as they are.
+kind_opt(Opts, Shared, Image) ->
+    case maps:get(kind, Opts, words64) of
+        words64 -> words64;
+        Kind ->
+            case lists:member(Kind, kinds()) of
+                false -> {error, {memory_kind, Kind}};
+                true when Shared -> {error, {memory_kind, Kind, shared}};
+                true when Image =/= undefined -> {error, {memory_kind, Kind, image}};
+                true -> {error, {memory_kind, Kind, unavailable}}
+            end
     end.
 
 image_opt(Opts) -> maps:get(image, Opts, undefined).
@@ -437,6 +479,14 @@ link error rather than as a `function_clause` from inside the runtime.
 -spec is_mem(term()) -> boolean().
 is_mem(#mem{}) -> true;
 is_mem(_) -> false.
+
+-doc "How this memory holds its bytes.".
+-spec kind(mem()) -> kind().
+kind(#mem{kind = Kind}) -> Kind.
+
+-doc "Every kind a memory can be, the default first.".
+-spec kinds() -> [kind()].
+kinds() -> [words64, words32, native].
 
 -spec limits(mem()) -> #limits{}.
 limits(#mem{max = M, index_type = T, shared = Shared} = Mem) ->
@@ -1502,4 +1552,5 @@ field_indices() ->
     #{chunks => #mem.chunks, pages => #mem.pages, pages_ref => #mem.pages_ref,
       chunks_ref => #mem.chunks_ref, shift => #mem.shift,
       img_bytes => #mem.img_bytes, image => #mem.image, tab => #mem.tab,
-      arena => #mem.arena, size => record_info(size, mem)}.
+      arena => #mem.arena, kind => #mem.kind, pages32 => #mem.pages32,
+      size => record_info(size, mem)}.

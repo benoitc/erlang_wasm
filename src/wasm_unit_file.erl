@@ -17,7 +17,7 @@ damaged file is a miss and makes no atom.
 
 ```text
 "WASMUNT\\0"   8 bytes
-format        u16, 1
+format        u16, 2
 length        u32, bytes of payload
 digest        32 bytes, SHA-256 of payload
 payload:
@@ -26,6 +26,8 @@ payload:
   quality       u8, 0 baseline, 1 full
   slot          u8, 0 to 15
   emulator      u8, 0 emu, 1 jit
+  memory        u8, the kind of memory 0 the code is for: 0 words64,
+                1 words32, 2 native
   otp           u8 length, then bytes
   version       u8 length, then bytes, this application's version
   architecture  u16 length, then bytes
@@ -43,10 +45,11 @@ release that ships it.
 """.
 
 -export([encode/1, decode/1, max_bytes/0, max_functions/0,
-         request_digest/1]).
+         request_digest/1, name/2]).
 
 -define(MAGIC, "WASMUNT\0").
--define(FORMAT, 1).
+%% 2: the kind of memory the unit is for, after the emulator.
+-define(FORMAT, 2).
 %% Generous for a real unit (the unkernel kernel's 2,604 functions are 33 MB)
 %% and a bound on what a read of a planted file can allocate.
 -define(MAX_BYTES, (512 bsl 20)).
@@ -58,6 +61,7 @@ release that ships it.
                   quality := baseline | full,
                   slot := 0..15,
                   emulator := emu | jit,
+                  memory := words64 | words32 | native,
                   otp := binary(),
                   version := binary(),
                   architecture := binary(),
@@ -83,10 +87,12 @@ request_digest(L) when is_list(L) ->
 -doc "A unit as the bytes of its file.".
 -spec encode(unit()) -> binary().
 encode(#{hash := <<_:256>> = Hash, abi := Abi, quality := Q, slot := Slot,
-         emulator := Emu, otp := Otp, version := Vsn, architecture := Arch,
-         request := <<_:256>> = Req, functions := Fs, beam := Beam}) ->
+         emulator := Emu, memory := Kind, otp := Otp, version := Vsn,
+         architecture := Arch, request := <<_:256>> = Req, functions := Fs,
+         beam := Beam}) ->
     true = length(Fs) =< ?MAX_FUNCTIONS andalso Fs =:= lists:usort(Fs),
     Payload = <<Hash/binary, Abi:16, (quality(Q)):8, Slot:8, (emulator(Emu)):8,
+                (memory(Kind)):8,
                 (byte_size(Otp)):8, Otp/binary,
                 (byte_size(Vsn)):8, Vsn/binary,
                 (byte_size(Arch)):16, Arch/binary, Req/binary,
@@ -113,17 +119,18 @@ decode(<<?MAGIC, ?FORMAT:16, Len:32, Digest:32/binary, Payload/binary>>)
 decode(_) ->
     {miss, corrupt}.
 
-payload(<<Hash:32/binary, Abi:16, Q:8, Slot:8, Emu:8, OL:8, Otp:OL/binary,
-          VL:8, Vsn:VL/binary, AL:16, Arch:AL/binary, Req:32/binary,
-          Count:32, Rest/binary>>)
-  when Q =< 1, Slot =< 15, Emu =< 1, Count =< ?MAX_FUNCTIONS,
+payload(<<Hash:32/binary, Abi:16, Q:8, Slot:8, Emu:8, Kind:8, OL:8,
+          Otp:OL/binary, VL:8, Vsn:VL/binary, AL:16, Arch:AL/binary,
+          Req:32/binary, Count:32, Rest/binary>>)
+  when Q =< 1, Slot =< 15, Emu =< 1, Kind =< 2, Count =< ?MAX_FUNCTIONS,
        byte_size(Rest) >= Count * 4 ->
     <<FBin:(Count * 4)/binary, Beam/binary>> = Rest,
     Fs = [F || <<F:32>> <= FBin],
     case ascending(Fs) andalso Beam =/= <<>> of
         true ->
             {ok, #{hash => Hash, abi => Abi, quality => quality(Q),
-                   slot => Slot, emulator => emulator(Emu), otp => Otp,
+                   slot => Slot, emulator => emulator(Emu),
+                   memory => memory(Kind), otp => Otp,
                    version => Vsn, architecture => Arch, request => Req,
                    functions => Fs, beam => Beam}};
         false ->
@@ -145,3 +152,18 @@ emulator(emu) -> 0;
 emulator(jit) -> 1;
 emulator(0) -> emu;
 emulator(1) -> jit.
+
+memory(words64) -> 0;
+memory(words32) -> 1;
+memory(native) -> 2;
+memory(0) -> words64;
+memory(1) -> words32;
+memory(2) -> native.
+
+-doc """
+The name of the unit file of a module file, for one kind of memory:
+`m.wasm.unit`, or `m.wasm.native.unit` for a kind other than `words64`.
+""".
+-spec name(file:filename(), words64 | words32 | native) -> file:filename().
+name(File, words64) -> File ++ ".unit";
+name(File, Kind) -> File ++ "." ++ atom_to_list(Kind) ++ ".unit".

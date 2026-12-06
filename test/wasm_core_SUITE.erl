@@ -625,6 +625,7 @@ the_memory_field_indices_match_the_record(_) ->
                    pages_ref => ?MEM_PAGES_REF, chunks_ref => ?MEM_CHUNKS_REF,
                    shift => ?MEM_SHIFT, img_bytes => ?MEM_IMG_BYTES,
                    image => ?MEM_IMAGE, tab => ?MEM_TAB, arena => ?MEM_ARENA,
+                   kind => ?MEM_KIND, pages32 => ?MEM_PAGES32,
                    size => ?MEM_SIZE},
                  wasm_memory:field_indices()).
 

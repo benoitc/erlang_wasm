@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `wasm_jit:executed_functions/1` says which functions of a loaded module
+  any process has run, threads of a component included. Before, only the
+  process that asked could be asked about, so a guest that runs in threads,
+  or in a process you cannot reach, could not give the hot list a unit file
+  needs. Pass the list to `wasm:precompile/2`.
 - A WASI command run with `run_command/3`, 0.2 or 0.3, could not run
   compiled, because the runner did not pass the compiled tier's options to
   the guest's modules. It now takes `profile`, `compile_quality` and

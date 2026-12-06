@@ -13584,3 +13584,39 @@ the realloc closures fixed alone, threads started at 12.8 million words and
 the boot sat between the two. A floor is what makes it fast: give a threaded
 guest's caller one, see `docs/tuning.md`.
 [Protocol, raw data and commands](raw/guest-threads/README.md).
+
+## Which functions any process ran
+
+`wasm_jit:executed_functions/1` reads a record each cached module keeps of
+the functions any process has lowered, one `atomics` slot per function,
+set the first time a process lowers one. It adds a `persistent_term` read
+and, at most once per function, an `atomics` write to the path that lowers a
+function on its first call in a process, which a fresh-process request
+takes for every function it runs. For beam.wasm's 11,284 functions the
+record is 90 KB beside the cached module.
+
+Gates written before measuring, each at most 1.02 on the median of the
+paired ratios in each ordering, after a null set in 0.95 to 1.05: base
+`65a8a67` against change `4c3e571` (the same code rebased as `673399e`),
+the M5 Pro Mac mini, OTP 29.1.3, load 1.4 to 1.8, a fresh VM per run, six
+pairs per ordering.
+
+| gate | null | change / base | base | change |
+| --- | --- | --- | ---: | ---: |
+| R1 `requestbench steady qjs interp`, median request | 1.001 / 1.003 | **1.005 / 1.005** | 9.32 ms | 9.35 ms |
+| R2 `requestbench steady py interp`, median request | 0.998 / 0.998 | **1.001 / 1.002** | 17.34 ms | 17.36 ms |
+| S1 SQLite, a new guest's p99 (`wasm_sqlite_trace`) | 0.992 / 0.988 | **1.008 / 0.988** | 128.5 us | 127.0 us |
+| Q1 `realbench qjs off`, median of its rounds | 1.004 / 0.979 | **0.995 / 0.950** | 1273 ms | 1263 ms |
+
+All four pass. Q1 is bimodal on this machine, about 1240 or 1340 ms on
+either build: its first null set failed at 1.059 in one ordering and the
+second passed. Every Q1 run of the change set, in order, base first then
+change first, in ms:
+
+| ordering | first | second |
+| --- | --- | --- |
+| base, change | 1261.5, 1413.1, 1230.4, 1269.1, 1251.7, 1253.4 | 1348.7, 1344.8, 1351.1, 1229.0, 1239.0, 1253.3 |
+| change, base | 1255.8, 1350.0, 1245.4, 1252.7, 1270.6, 1350.1 | 1277.7, 1798.9, 1360.9, 1366.3, 1260.5, 1340.5 |
+
+Five of the twelve runs of each side fell in the slower mode.
+[Driver, gates and every pair](raw/executed-functions/README.md).

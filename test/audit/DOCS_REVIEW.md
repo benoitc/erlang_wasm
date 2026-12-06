@@ -2833,3 +2833,14 @@ This pull request does all of it. The release section of the changelog has
 its opening paragraph, the changes every guest gets first, the paired load
 inside the native memory's entry and "about 10%".
 
+**Release.** Released as 0.20.0 from main at e826f13, a minor version since
+the generated-code ABI moved from 26 to 32. The release renames the
+unreleased sections of the changelog and of the upgrade guide, and points
+the changelog's links at the tag.
+
+Verified the upgrade in two fresh OTP 29 VMs. The first, on 0.19.0, wrote
+a compiled unit, captured a core after its counter was incremented once,
+and saved a component image. On 0.20.0 the old unit returned
+`{miss, format}`, the rebuilt unit preloaded, the restored core's counter
+returned two on the next call and the component restored with the value it
+was saved with. The maintainer will handle Hex publication.

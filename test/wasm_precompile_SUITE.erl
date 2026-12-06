@@ -21,7 +21,9 @@ all() ->
      a_preloaded_unit_runs_from_the_first_call,
      a_call_that_never_returns_runs_compiled,
      the_tier_decides_whether_a_preloaded_unit_is_entered,
+     a_unit_is_for_one_kind_of_memory,
      every_miss_is_named,
+     a_native_unit_is_a_miss_without_the_memory_library,
      the_slot_claim_never_takes_what_another_module_holds,
      the_preloader_holds_the_unit_while_it_lives,
      a_damaged_file_makes_no_atom_and_raises_nothing,
@@ -154,6 +156,76 @@ the_tier_decides_whether_a_preloaded_unit_is_entered(Config) ->
     ?assertMatch(#{entered := 1}, wasm_jit:counts()),
     ok = wasm:destroy(I).
 
+%% A unit is built for one kind of memory 0, and the kind is part of what
+%% names it: the unit for another kind is resident beside it under its own
+%% key, in its own file, and an instance on an ordinary memory never enters
+%% it.
+a_unit_is_for_one_kind_of_memory(Config) ->
+    {ok, {wasm_module, Hash} = H} = wasm:load({wat, sum_wat()}),
+    Other = unit_file(Config, sum_wat(), #{memory => words32}),
+    {ok, OtherBin} = file:read_file(Other),
+    ?assertMatch({ok, #{memory := words32}}, wasm_unit_file:decode(OtherBin)),
+    ?assertEqual(ok, wasm:preload(Other)),
+    Abi = wasm_jit:abi(),
+    Id = {sha256, Hash},
+    ?assertEqual([{{Id, words32}, Abi}],
+                 [K || {_, K, _} <- wasm_code_slots:resident()]),
+    %% Resident, and not this instance's: its memory is the ordinary kind.
+    {ok, I} = wasm:instantiate(H, #{}, #{compile => true}),
+    {ok, [55]} = wasm:call(I, ~"sum", [10]),
+    ?assertMatch(#{entered := 0}, wasm_jit:counts()),
+    %% Its own unit goes in beside the other, and is the one it enters.
+    Own = unit_file(Config, sum_wat(), #{}),
+    {ok, OwnBin} = file:read_file(Own),
+    ?assertMatch({ok, #{memory := words64}}, wasm_unit_file:decode(OwnBin)),
+    ?assertEqual(ok, wasm:preload(Own)),
+    ?assertEqual(lists:sort([{Id, Abi}, {{Id, words32}, Abi}]),
+                 lists:sort([K || {_, K, _} <- wasm_code_slots:resident()])),
+    {ok, [55]} = wasm:call(I, ~"sum", [10]),
+    ?assertMatch(#{entered := 1}, wasm_jit:counts()),
+    ?assertMatch({ok, [_ | _]}, wasm_jit:compiled_functions(H)),
+    ok = wasm:destroy(I),
+    %% The file of each kind has its own name beside the module's.
+    ?assertEqual("priv/m.wasm.unit", wasm_unit_file:name("priv/m.wasm", words64)),
+    ?assertEqual("priv/m.wasm.native.unit", wasm_unit_file:name("priv/m.wasm", native)),
+    %% A kind there is not is refused by name, and nothing is compiled for it.
+    ?assertMatch({error, #{kind := bad_memory}},
+                 wasm:precompile(H, #{memory => floppy})),
+    %% A memory says its kind, and one of another kind cannot be made yet.
+    {ok, Mem} = wasm_memory:new(1, 2, #{}),
+    ?assertEqual(words64, wasm_memory:kind(Mem)),
+    %% Standalone, so another holder sees it grow, as with `new/2'.
+    {ok, 1, _} = wasm_memory:grow(Mem, 1),
+    ?assertEqual(2, wasm_memory:size_pages(Mem)),
+    ok = wasm_memory:free(Mem),
+    ?assertEqual({error, {memory_kind, words32, unavailable}},
+                 wasm_memory:new(1, 1, #{kind => words32})),
+    ?assertEqual({error, {memory_kind, floppy}},
+                 wasm_memory:new(1, 1, #{kind => floppy})).
+
+%% A unit for a `native' memory calls the memory library for every access, so
+%% on a node that has no library it is not loaded: its first access would
+%% raise where the tier would have compiled the ordinary code. The unit for an
+%% ordinary memory loads there as it always did, and with the library the
+%% native one loads.
+a_native_unit_is_a_miss_without_the_memory_library(Config) ->
+    Native = unit_file(Config, sum_wat(), #{memory => native}),
+    Ordinary = unit_file(Config, sum_wat(), #{}),
+    Available = wasm_mem_nif:available(),
+    try
+        persistent_term:put({wasm_mem_nif, available}, false),
+        ?assertEqual({miss, no_memory_library}, wasm:preload(Native)),
+        ?assertEqual([], wasm_code_slots:resident()),
+        ?assertEqual(ok, wasm:preload(Ordinary))
+    after
+        persistent_term:put({wasm_mem_nif, available}, Available)
+    end,
+    ok = wasm_test_slots:reset(),
+    case Available of
+        true -> ?assertEqual(ok, wasm:preload(Native));
+        false -> ?assertEqual({miss, no_memory_library}, wasm:preload(Native))
+    end.
+
 every_miss_is_named(Config) ->
     File = unit_file(Config, sum_wat(), #{}),
     {ok, Bin} = file:read_file(File),
@@ -171,7 +243,8 @@ every_miss_is_named(Config) ->
                          <<Head/binary, (flip(Digest))/binary, Payload/binary>>)},
          {corrupt, Write("short.unit", binary:part(Bin, 0, byte_size(Bin) - 1))},
          {corrupt, Write("magic.unit", <<"WASMIMG", 0, (binary:part(Bin, 8, 20))/binary>>)},
-         {format, Write("format.unit", <<"WASMUNT", 0, 2:16, 0:32>>)},
+         {format, Write("format.unit", <<"WASMUNT", 0, 3:16, 0:32>>)},
+         {format, Write("format1.unit", <<"WASMUNT", 0, 1:16, 0:32>>)},
          {abi, Write("abi.unit", Field(abi, wasm_jit:abi() + 1))},
          {otp_release, Write("otp.unit", Field(otp, ~"21"))},
          {emulator, Write("emu.unit", Field(emulator, other_flavor()))},

@@ -554,8 +554,10 @@ construction, because there is no argument left to forge.
           {ok, #inst{}} | {error, wasm_error:error()}
         | {error, wasm_error:error(), #inst{}}.
 restore(#snapshot{handle = Handle, key = Key} = S, M, Bindings, Opts) ->
-    case maps:get(compatibility_key, Opts, undefined) of
-        Key ->
+    case {maps:get(compatibility_key, Opts, undefined), asked_kind(Opts)} of
+        {Key, {I, Kind}} ->
+            refuse_kind(I, Kind);
+        {Key, none} ->
             %% `wasm_instance:new/3' and **not** `wasm:instantiate/3`: the
             %% latter runs the start function, which is arbitrary guest code
             %% with arbitrary host effects, and the image already contains
@@ -579,12 +581,31 @@ restore(#snapshot{handle = Handle, key = Key} = S, M, Bindings, Opts) ->
                 {error, _} = E -> E;
                 {ok, Inst}     -> lay_over(S, Inst)
             end;
-        Other ->
+        {Other, _} ->
             %% Checked before anything is copied, so a mismatch costs nothing.
             refuse(snapshot_incompatible,
                    ~"the compatibility key does not match the image",
                    #{expected => Key, got => Other})
     end.
+
+%% A restored memory is laid over the image, and only the default kind can be
+%% (`wasm_memory:create/2'). The image replaces the caller's `memory_opts', so
+%% a kind asked there is refused by name here, before anything is built, and
+%% not dropped.
+asked_kind(Opts) ->
+    case maps:get(memory_opts, Opts, #{}) of
+        MemOpts when is_map(MemOpts) ->
+            case [{I, K} || I := #{kind := K} <- MemOpts, K =/= words64] of
+                [] -> none;
+                [First | _] -> First
+            end;
+        _ -> none
+    end.
+
+refuse_kind(I, Kind) ->
+    refuse(snapshot_memory_kind,
+           ~"an image cannot be restored into a memory of this kind",
+           #{memory => I, kind => Kind}).
 
 lay_over(#snapshot{} = S, Inst) ->
     case wasm_error:capture(fun() -> do_lay_over(S, Inst) end) of

@@ -1,0 +1,111 @@
+--- a/src/wasm_core.erl	2026-12-05 18:16:01
++++ b/src/wasm_core.erl	2026-12-05 16:36:42
+@@ -1349,6 +1349,8 @@
+         letrec ->
+             [{V, F}] = cerl:letrec_defs(Node),
+             #{next := Id, defs := Defs} = St,
++            put({count_kind, Id}, proplists:get_value(kind, cerl:get_ann(Node), k)),
++            put({count_sites, Id}, 0),
+             Scope1 = Scope#{cerl:var_name(V) => Id},
+             St1 = St#{next := Id + 1,
+                       defs := Defs#{Id => {Stack, length(cerl:fun_vars(F))}}},
+@@ -1364,6 +1366,7 @@
+             case cerl:is_c_fname(Op) andalso
+                 maps:find(cerl:var_name(Op), Scope) of
+                 {ok, Id} ->
++                    put({count_sites, Id}, get({count_sites, Id}) + 1),
+                     #{defs := Defs, edges := E, loops := Loops} = St1,
+                     {Anc, _} = maps:get(Id, Defs),
+                     E1 = lists:foldl(
+@@ -1467,7 +1470,10 @@
+               {_, NParams} = maps:get(Id, Defs),
+               Natural = length(maps:get(Id, Needs)) + NParams,
+               {Arity, N} = free_slot(Natural, Used),
+-              {Acc#{Id => {frame_name(N), Arity, Arity - Natural}},
++              true = N < ?MAX_FRAMES,
++              {Acc#{Id => {list_to_atom("wasm_" ++ atom_to_list(get({count_kind, Id}))
++                                        ++ case get({count_sites, Id}) of 1 -> "1"; 0 -> "0"; _ -> "" end
++                                        ++ "_" ++ integer_to_list(N)), Arity, Arity - Natural}},
+                Used#{Arity => N + 1}}
+       end, {#{}, Used0}, Ids).
+ 
+@@ -1789,7 +1795,8 @@
+                           Exit)),
+     Inner = G1#g{stack = Top, frames = [{K, NRes, RF, Carry} | G#g.frames],
+                  depth = G#g.depth + 1},
+-    cerl:c_letrec([{K, Cont}], seq(Body, Inner, {K, NRes, RF, Carry}));
++    cerl:ann_c_letrec([{kind, count_kind(k, count_ok(Body, [0]), count_size(Body))}],
++                      [{K, Cont}], seq(Body, Inner, {K, NRes, RF, Carry}));
+ 
+ %% Branching to a loop label means the top of the loop, so the loop's own frame
+ %% takes its *parameters* where a block's takes its results, and falling off the
+@@ -1806,7 +1813,7 @@
+                  frames = [{Lp, NPar, PF, Carry} | G#g.frames],
+                  depth = G2#g.depth + 1},
+     Loop = cerl:c_fun(LpVars, seq(Body, Inner, Exit)),
+-    cerl:c_letrec([{Lp, Loop}],
++    cerl:ann_c_letrec([{kind, l}], [{Lp, Loop}],
+                   cerl:c_apply(Lp, carried(Carry, G) ++
+                                    as_slots(lists:reverse(Top), PF, G)));
+ %% The two frames of a loop take different locals: its head the ones an
+@@ -1830,9 +1837,9 @@
+                  frames = [{Lp, NPar, PF, CarryLp} | G#g.frames],
+                  depth = G2#g.depth + 1},
+     Loop = cerl:c_fun(LpVars, seq(Body, Inner, {K, NRes, RF, CarryK})),
+-    cerl:c_letrec(
++    cerl:ann_c_letrec([{kind, x}],
+       [{K, Cont}],
+-      cerl:c_letrec([{Lp, Loop}],
++      cerl:ann_c_letrec([{kind, l}], [{Lp, Loop}],
+                     cerl:c_apply(Lp, carried(CarryLp, G) ++
+                                      as_slots(lists:reverse(Top), PF, G))));
+ 
+@@ -1858,7 +1865,8 @@
+     Inner = G1#g{stack = Top, frames = [{K, NRes, RF, Carry} | G#g.frames],
+                  depth = G#g.depth + 1},
+     Arm = fun(Body) -> seq(Body, Inner, {K, NRes, RF, Carry}) end,
+-    cerl:c_letrec([{K, Cont}],
++    cerl:ann_c_letrec([{kind, count_kind(j, count_ok(Then, [0]) andalso count_ok(Else, [0]),
++                                         count_size(Then) + count_size(Else))}], [{K, Cont}],
+                   cerl:c_case(C, [cerl:c_clause([cerl:abstract(0)], Arm(Else)),
+                                   cerl:c_clause([cerl:c_var('_C')], Arm(Then))]));
+ 
+@@ -4085,3 +4093,38 @@
+     cerl:c_let([V], cerl:c_call(cerl:c_atom(wasm_simd), cerl:c_atom(F), Args),
+                seq(Rest, push(V, G), Exit)).
+ 
++
++%% Measurement only. Whether a construct's every way out is one that could
++%% answer its values: its end, or a branch to a label in `Allowed' from a place
++%% nothing follows. A construct that is last in its body leaves where the body
++%% does; one that is not has to leave by its own label alone.
++count_kind(Base, false, _) -> Base;
++count_kind(Base, true, Size) ->
++    list_to_atom(atom_to_list(Base) ++ "e" ++
++                 if Size =< 16 -> "s"; Size =< 64 -> "m"; Size =< 256 -> "b"; true -> "h" end).
++
++count_ok([], _) -> true;
++count_ok([{br, N} | _], Allowed) -> lists:member(N, Allowed);
++count_ok([{br_if, N} | Rest], Allowed) -> lists:member(N, Allowed) andalso count_ok(Rest, Allowed);
++count_ok([{br_table, Ls, D} | _], Allowed) ->
++    lists:all(fun(L) -> lists:member(L, Allowed) end, [D | tuple_to_list(Ls)]);
++count_ok([unreachable | _], _) -> true;
++count_ok([return | _], _) -> false;
++count_ok([I | _], _) when element(1, I) =:= return_call;
++                          element(1, I) =:= return_call_indirect;
++                          element(1, I) =:= return_call_ref -> false;
++count_ok([{loop, _, _, _, _} | _], _) -> false;
++count_ok([{block, _, _, B, _}], Allowed) -> count_ok(B, [0 | [L + 1 || L <- Allowed]]);
++count_ok([{block, _, _, B, _} | Rest], Allowed) -> count_ok(B, [0]) andalso count_ok(Rest, Allowed);
++count_ok([{if_, _, _, T, E, _}], Allowed) ->
++    In = [0 | [L + 1 || L <- Allowed]],
++    count_ok(T, In) andalso count_ok(E, In);
++count_ok([{if_, _, _, T, E, _} | Rest], Allowed) ->
++    count_ok(T, [0]) andalso count_ok(E, [0]) andalso count_ok(Rest, Allowed);
++count_ok([_ | Rest], Allowed) -> count_ok(Rest, Allowed).
++
++count_size(Is) -> lists:sum([count_size1(I) || I <- Is]).
++count_size1({if_, _, _, T, E, _}) -> 1 + count_size(T) + count_size(E);
++count_size1({block, _, _, B, _}) -> 1 + count_size(B);
++count_size1({loop, _, _, B, _}) -> 1 + count_size(B);
++count_size1(_) -> 1.

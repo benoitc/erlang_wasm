@@ -237,6 +237,14 @@ build(Prefix, N) ->
 
 -define(NULLARY, [nop, drop, select, unreachable, return]).
 
+%% The operations of the two lists above that can trap: an integer division or
+%% remainder, and a float cut to an integer without saturating.
+-define(TRAPS,
+        [i32_div_s, i32_div_u, i32_rem_s, i32_rem_u,
+         i64_div_s, i64_div_u, i64_rem_s, i64_rem_u,
+         i32_trunc_f32_s, i32_trunc_f32_u, i32_trunc_f64_s, i32_trunc_f64_u,
+         i64_trunc_f32_s, i64_trunc_f32_u, i64_trunc_f64_s, i64_trunc_f64_u]).
+
 -doc """
 Every operation `wasm_exec:op1/2` and `op2/3` are expected to implement, with
 the number of operands it takes.
@@ -541,7 +549,7 @@ which `forms/10` describes.
              binary() | non_neg_integer(), undefined | module(), module(),
              #{non_neg_integer() => module()},
              #{max_heap_words => pos_integer(),
-               single_chunk => undefined | 21..32 | imported}) ->
+               single_chunk => undefined | 21..32 | imported | native}) ->
           {ok, binary()} | {error, term()}.
 module(Name, Unit, Sigs, TSigs, Mode, Stamp, Next, Head, Elsewhere, Opts) ->
     case forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Mode,
@@ -710,6 +718,9 @@ As `forms/9`, for a memory 0 that may be one chunk.
 - a shift: the module defines memory 0 with a type that makes it one chunk,
   `wasm_memory:single_chunk_shift/2` of that type.
 - `imported`: the host made memory 0, and only the memory can say.
+- `native`: the unit is for a memory 0 of the `native` kind
+  (`t:wasm_memory:kind/0`). An access is then a call into the memory library
+  and there is no cache: see `native_load/5`.
 
 A function that accesses memory 0 then checks on entry whether the memory it
 was handed is one chunk, and when it is, one cache entry covers the whole
@@ -719,7 +730,7 @@ chooses the faster of two correct paths.
 """.
 -spec forms(module(), [term()], map(), map(), binary() | non_neg_integer(),
             undefined | module(), module(), #{non_neg_integer() => module()},
-            baseline | full, undefined | 21..32 | imported) ->
+            baseline | full, undefined | 21..32 | imported | native) ->
           {ok, cerl:c_module()} | {error, term()}.
 forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
       Single) ->
@@ -746,7 +757,10 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
         Exports = [cerl:c_fname(invoke, 6)],
         %% The out-of-line half of every memory-0 access the unit makes: see
         %% `cached/8'.
-        Misses = [miss_fn(Sp) || Sp <- miss_shapes(Unit)],
+        Misses = case Single of
+                     native -> [];
+                     _ -> [miss_fn(Sp) || Sp <- miss_shapes(Unit)]
+                 end,
         {ok, cerl:c_module(cerl:c_atom(Name), Exports, [],
                            [Invoke | Defs] ++ Conts ++ Misses ++ Dispatch)}
     catch
@@ -1069,7 +1083,7 @@ list_pat([V | Vs]) -> cerl:c_cons(V, list_pat(Vs)).
 -record(g, {env = #{}, stack = [], frames = [], depth = 0, n = 0,
             nlocals = 0, nres = 0, inst, mut, d, cycle, unit = #{}, sigs = #{},
             u32 = #{}, i32l = #{}, rflags = [], disp = #{}, bounds = #{},
-            tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag,
+            tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag, nif,
             quality = full}).
 
 has_tail(IR) ->
@@ -1147,6 +1161,8 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
     %% pools in this module exist for.
     %% The cache starts empty: no page is -1.
     Tlb = case Shape of
+              %% A unit for a `native' memory 0 has no cache to carry.
+              stateful when Single =:= native -> {};
               stateful -> {cerl:abstract(-1), cerl:abstract(none),
                            cerl:abstract(0), cerl:abstract(-1),
                            cerl:abstract(none), cerl:abstract(0)};
@@ -1154,15 +1170,23 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
           end,
     %% How much of memory 0 one cache entry covers, decided once on entry and
     %% only where the body has a cached access: see `tag_bindings/4'.
-    Tag = case Tlb =/= undefined andalso cached_access(IR) of
+    Reads0 = Tlb =/= undefined andalso cached_access(IR),
+    Tag = case Reads0 andalso Single =/= native of
               true -> cerl:c_var('Ts');
+              false -> undefined
+          end,
+    %% The region of a `native' memory 0, bound once on entry: it is the same
+    %% for as long as the memory lives, so nothing has to carry it.
+    Nif = case Reads0 andalso Single =:= native of
+              true -> cerl:c_var('Nif');
               false -> undefined
           end,
     G0 = #g{env = Env, nlocals = NLocals, nres = NRes, n = N0,
             inst = Inst, mut = Mut, d = D, cycle = Cycle, unit = Unit,
             sigs = Sigs,
             tsigs = TSigs, mod = Mod, elsewhere = Elsewhere,
-            gen = Stamp, tlb = Tlb, tag = Tag, i32l = I32L, rflags = RFlags,
+            gen = Stamp, tlb = Tlb, tag = Tag, nif = Nif, i32l = I32L,
+            rflags = RFlags,
             disp = Disp, quality = Quality},
     %% An i32 parameter arrives `u32': every caller in the unit converts, and
     %% `invoke/6' converts what the interpreter hands in.
@@ -1175,7 +1199,13 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
     %% `i32.div_s(-10, 3)' answer 1431655762. Every operation now converts what
     %% it reads to the form it needs.
     cerl:c_fun(Extra ++ Params,
-               tag_bindings(Tag, Mut, Single, seq(carries(IR), G, return))).
+               nif_binding(Nif, Mut,
+                           tag_bindings(Tag, Mut, Single,
+                                        seq(carries(IR), G, return)))).
+
+nif_binding(undefined, _Mut, Body) -> Body;
+nif_binding(Nif, Mut, Body) ->
+    cerl:c_let([Nif], field(mem_at(Mut, 0), ?MEM_NIF), Body).
 
 %% The declared locals' types. A hand-made `#fn{}' without them is treated as
 %% having no i32 local, which keeps it `canon' and correct.
@@ -1239,7 +1269,10 @@ var(#g{n = N} = G) -> {cerl:c_var(N), G#g{n = N + 1}}.
 %% function of the module.
 frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G) ->
     NL = length(Carry),
-    NCarried = case Mut of undefined -> NL; _ -> NL + 1 + ?TLB_SIZE end,
+    NCarried = case Mut of
+                   undefined -> NL;
+                   _ -> NL + 1 + tuple_size(G#g.tlb)
+               end,
     Total = NCarried + NRes,
     Name = cerl:c_fname(frame_name(Depth), Total),
     Vars = [cerl:c_var(N) || N <- lists:seq(N0, N0 + Total - 1)],
@@ -1249,7 +1282,8 @@ frame(NRes, RFlags, Carry, #g{depth = Depth, n = N0, mut = Mut, env = Env0} = G)
         case Mut of
             undefined -> {undefined, undefined};
             _ -> {lists:nth(NL + 1, Vars),
-                  list_to_tuple(lists:sublist(Vars, NL + 2, ?TLB_SIZE))}
+                  list_to_tuple(lists:sublist(Vars, NL + 2,
+                                              tuple_size(G#g.tlb)))}
         end,
     G1 = lists:foldl(fun({I, V}, Acc) ->
                              case i32_local(I, Acc) of
@@ -1287,12 +1321,24 @@ lift(Defs) ->
     {Fns, lists:reverse(Lifted)}.
 
 lift_fn(Fun, {Lifted0, Used0}) ->
+    {Body0, St0} = scan(cerl:fun_body(Fun), #{}, [], scan_state()),
     {Body, #{defs := Defs, edges := Edges, loops := Loops}} =
-        scan(cerl:fun_body(Fun), #{}, [],
-             #{next => 0, defs => #{}, edges => #{}, loops => #{}}),
+        case in_place(St0) of
+            Placed when map_size(Placed) =:= 0 ->
+                {Body0, St0};
+            Placed ->
+                Top0 = lists:max([map_get(top, St0) |
+                                  [V || P <- cerl:fun_vars(Fun),
+                                        V <- [cerl:var_name(P)],
+                                        is_integer(V)]]),
+                scan(put_in_place(Body0, Placed, Top0), #{}, [], scan_state())
+        end,
     case map_size(Defs) of
         0 ->
-            {Fun, {Lifted0, Used0}};
+            %% None to lift. `Body' is not the function's own when every
+            %% continuation it had was put in place.
+            {cerl:update_c_fun(Fun, cerl:fun_vars(Fun), Body),
+             {Lifted0, Used0}};
         _ ->
             {_, {Free, Top}} = free(Body, {#{}, 0}),
             Ids = lists:sort(maps:keys(Defs)),
@@ -1318,19 +1364,41 @@ lift_fn(Fun, {Lifted0, Used0}) ->
 %% to it with its number. A call made inside another continuation that does not
 %% contain the callee's definition is an edge: the caller has to be handed what
 %% the callee reads, because it cannot bind it.
-scan(Node, Scope, Stack, St) ->
+%%
+%% It also takes what `in_place/1' decides from: how many calls each
+%% continuation has and where the last one is, how many Core nodes its body is,
+%% which ones say where their variables start, and the largest variable number.
+scan_state() ->
+    #{next => 0, defs => #{}, edges => #{}, loops => #{},
+      sites => #{}, nodes => 0, sizes => #{}, first => #{}, top => 0}.
+
+scan(Node, Scope, Stack, #{nodes := Nodes} = St0) ->
+    St = St0#{nodes := Nodes + 1},
     case cerl:type(Node) of
         letrec ->
             [{V, F}] = cerl:letrec_defs(Node),
-            #{next := Id, defs := Defs} = St,
+            #{next := Id, defs := Defs, first := First} = St,
             Scope1 = Scope#{cerl:var_name(V) => Id},
-            St1 = St#{next := Id + 1,
+            First1 = case lists:keyfind(first, 1, cerl:get_ann(Node)) of
+                         {first, N0} -> First#{Id => N0};
+                         false -> First
+                     end,
+            St1 = St#{next := Id + 1, first := First1,
                       defs := Defs#{Id => {Stack, length(cerl:fun_vars(F))}}},
             {FB, St2} = scan(cerl:fun_body(F), Scope1, [Id | Stack], St1),
-            {B, St3} = scan(cerl:letrec_body(Node), Scope1, Stack, St2),
+            #{nodes := After, sizes := Sizes} = St2,
+            St2a = St2#{sizes := Sizes#{Id => After - Nodes}},
+            {B, St3} = scan(cerl:letrec_body(Node), Scope1, Stack, St2a),
             F1 = cerl:update_c_fun(F, cerl:fun_vars(F), FB),
             {cerl:add_ann([{lift, Id}],
                           cerl:update_c_letrec(Node, [{V, F1}], B)), St3};
+        var ->
+            case cerl:var_name(Node) of
+                N when is_integer(N), N > map_get(top, St) ->
+                    {Node, St#{top := N}};
+                _ ->
+                    {Node, St}
+            end;
         apply ->
             Op = cerl:apply_op(Node),
             {As, St1} = scan_all(cerl:apply_args(Node), Scope, Stack, St),
@@ -1338,7 +1406,9 @@ scan(Node, Scope, Stack, St) ->
             case cerl:is_c_fname(Op) andalso
                 maps:find(cerl:var_name(Op), Scope) of
                 {ok, Id} ->
-                    #{defs := Defs, edges := E, loops := Loops} = St1,
+                    #{defs := Defs, edges := E, loops := Loops,
+                      sites := Sites} = St1,
+                    {Calls, _} = maps:get(Id, Sites, {0, []}),
                     {Anc, _} = maps:get(Id, Defs),
                     E1 = lists:foldl(
                            fun(D, Acc) ->
@@ -1354,7 +1424,8 @@ scan(Node, Scope, Stack, St) ->
                                  false -> Loops
                              end,
                     {cerl:add_ann([{call, Id}] ++ [inner || Inner], N1),
-                     St1#{edges := E1, loops := Loops1}};
+                     St1#{edges := E1, loops := Loops1,
+                          sites := Sites#{Id => {Calls + 1, Stack}}}};
                 _ ->
                     {N1, St1}
             end;
@@ -1373,6 +1444,247 @@ scan(Node, Scope, Stack, St) ->
 
 scan_all(Ns, Scope, Stack, St) ->
     lists:mapfoldl(fun(N, S) -> scan(N, Scope, Stack, S) end, St, Ns).
+
+%%% ------------------------------------------- continuations put in place ---
+%%
+%% A continuation called from one place does not have to be a function. Its
+%% body goes where the call is, each parameter bound to its argument, before
+%% the rest is lifted: the jump, the arguments moved to registers and the stack
+%% frame the continuation would have opened for its own calls into memory are
+%% not made. A guest's instruction loop entered a continuation 0.70 times for
+%% each memory access, and three in ten of those entries were of one with a
+%% single call (`test/audit/PERF.md', "A continuation put where its one call
+%% is").
+%%
+%% The order instructions run in does not change, so neither does the order of
+%% traps and effects. Each parameter is bound by a `let' of one variable, never
+%% a value list, so this is safe at `baseline' too: see `answer/3'.
+%%
+%% Three kinds stay functions:
+%%
+%%   * a loop head, which its own body calls;
+%%   * a continuation whose call is inside a loop it was defined outside of,
+%%     when its own body holds a loop: that loop would become part of the
+%%     outer one's nest and lose its tuple of outside values (`envs/5');
+%%   * one too large. A function the OTP compiler is handed costs it more than
+%%     in proportion to its size, which is why continuations are functions at
+%%     all, so a continuation over `?IN_PLACE_CAP' Core nodes stays one, and so
+%%     does one that would take the function it lands in over
+%%     `?IN_PLACE_BUDGET' nodes put in place.
+-ifndef(IN_PLACE_CAP).
+-define(IN_PLACE_CAP, 2048).
+-endif.
+-ifndef(IN_PLACE_BUDGET).
+-define(IN_PLACE_BUDGET, 8192).
+-endif.
+
+%% The continuations to put in place, as a set.
+in_place(#{sites := Sites}) when map_size(Sites) =:= 0 ->
+    #{};
+in_place(#{defs := Defs, loops := Loops, sites := Sites, sizes := Sizes,
+           first := First, nodes := Nodes}) ->
+    Anc = fun(Id) -> element(1, map_get(Id, Defs)) end,
+    %% Every continuation with a loop defined somewhere in its body.
+    Holds = maps:fold(fun(L, _, Acc) ->
+                              lists:foldl(fun(A, Acc1) -> Acc1#{A => true} end,
+                                          Acc, Anc(L))
+                      end, #{}, Loops),
+    Leaves = fun(Id, Stack) ->
+                     Out = Anc(Id),
+                     lists:any(fun(D) ->
+                                       is_map_key(D, Loops)
+                                           andalso not lists:member(D, Out)
+                               end, Stack)
+             end,
+    %% Each candidate under the function its call is in, `top' for the wasm
+    %% function's own body, with whether that call is inside a loop the
+    %% candidate was defined outside of.
+    Hosted = maps:fold(
+               fun(Id, {1, Stack}, Acc) when is_map_key(Id, First),
+                                             not is_map_key(Id, Loops) ->
+                       Host = case Stack of [H | _] -> H; [] -> top end,
+                       C = {Id, Leaves(Id, Stack)},
+                       maps:update_with(Host, fun(L) -> [C | L] end, [C], Acc);
+                  (_, _, Acc) -> Acc
+               end, #{}, Sites),
+    %% A body's own nodes: all of them less the continuations defined in it.
+    Inside = maps:fold(fun(Id, {Stack, _}, Acc) ->
+                               P = case Stack of [H | _] -> H; [] -> top end,
+                               maps:update_with(P, fun(N) -> N + map_get(Id, Sizes) end,
+                                                map_get(Id, Sizes), Acc)
+                       end, #{}, Defs),
+    Own = fun(top) -> Nodes - maps:get(top, Inside, 0);
+             (Id) -> map_get(Id, Sizes) - maps:get(Id, Inside, 0)
+          end,
+    Candidate = maps:from_keys([Id || Cs <- maps:values(Hosted), {Id, _} <- Cs],
+                               true),
+    Roots = [top | [Id || Id <- maps:keys(Defs), not is_map_key(Id, Candidate)]],
+    lists:foldl(fun(Root, Acc) ->
+                        {_, _, Acc1} = settle(Root, Hosted, Own, Holds, Acc),
+                        Acc1
+                end, #{}, Roots).
+
+%% The size of a body with everything put in place in it, whether it then
+%% holds a loop, and the set grown by what was put in place. Continuations are
+%% taken in the order they were defined, each only if it is under the cap, the
+%% function still has room for it, and it does not carry a loop into another
+%% loop. A body holds a loop when one is defined in it or in anything put in
+%% place in it, which is why this is decided here, from the inside out.
+settle(Host, Hosted, Own, Holds, Acc0) ->
+    {Size, _, Loop, Acc} =
+        lists:foldl(
+          fun({C, Leaves}, {Total, Used, Loop0, A0}) ->
+                  {Eff, CLoop, A1} = settle(C, Hosted, Own, Holds, A0),
+                  case Eff =< ?IN_PLACE_CAP
+                      andalso Used + Eff =< ?IN_PLACE_BUDGET
+                      andalso not (CLoop andalso Leaves) of
+                      true ->
+                          {Total + Eff, Used + Eff, Loop0 orelse CLoop,
+                           A1#{C => true}};
+                      false ->
+                          {Total, Used, Loop0, A1}
+                  end
+          end, {Own(Host), 0, is_map_key(Host, Holds), Acc0},
+          lists:sort(maps:get(Host, Hosted, []))),
+    {Size, Loop, Acc}.
+
+put_in_place(Body, Placed, Top) ->
+    {Body1, _} = place(Body, #{}, #{}, #{placed => Placed, top => Top,
+                                         kept => #{}}),
+    Body1.
+
+%% `Funs' holds the continuations in scope that are to be put in place, each
+%% with where its variables start and the named variables bound where it was
+%% defined. `Named' counts the bindings of each variable that has a name
+%% rather than a number, on the way down to here.
+place(Node, Funs, Named, S) ->
+    case cerl:type(Node) of
+        letrec ->
+            [{V, F}] = cerl:letrec_defs(Node),
+            Id = lift_id(Node),
+            case is_map_key(Id, map_get(placed, S)) of
+                true ->
+                    {first, N0} = lists:keyfind(first, 1, cerl:get_ann(Node)),
+                    {B, S1} = place(cerl:letrec_body(Node),
+                                    Funs#{Id => {F, N0, Named}}, Named, S),
+                    case is_map_key(Id, map_get(kept, S1)) of
+                        false ->
+                            {B, S1};
+                        true ->
+                            {F1, S2} = place(F, Funs, Named, S1),
+                            {cerl:c_letrec([{V, F1}], B), S2}
+                    end;
+                false ->
+                    {F1, S1} = place(F, Funs, Named, S),
+                    {B, S2} = place(cerl:letrec_body(Node), Funs, Named, S1),
+                    {cerl:c_letrec([{V, F1}], B), S2}
+            end;
+        apply ->
+            {Args, S1} = place_all(cerl:apply_args(Node), Funs, Named, S),
+            case lists:keyfind(call, 1, cerl:get_ann(Node)) of
+                {call, Id} when is_map_key(Id, Funs) ->
+                    place_call(Id, map_get(Id, Funs), Node, Args, Funs, Named,
+                               S1);
+                _ ->
+                    {cerl:c_apply(cerl:apply_op(Node), Args), S1}
+            end;
+        'let' ->
+            {Arg, S1} = place(cerl:let_arg(Node), Funs, Named, S),
+            {B, S2} = place(cerl:let_body(Node), Funs,
+                            named(cerl:let_vars(Node), Named), S1),
+            {cerl:update_c_let(Node, cerl:let_vars(Node), Arg, B), S2};
+        clause ->
+            Named1 = named(cerl:clause_vars(Node), Named),
+            {G, S1} = place(cerl:clause_guard(Node), Funs, Named1, S),
+            {B, S2} = place(cerl:clause_body(Node), Funs, Named1, S1),
+            {cerl:update_c_clause(Node, cerl:clause_pats(Node), G, B), S2};
+        'fun' ->
+            {B, S1} = place(cerl:fun_body(Node), Funs,
+                            named(cerl:fun_vars(Node), Named), S),
+            {cerl:update_c_fun(Node, cerl:fun_vars(Node), B), S1};
+        'try' ->
+            {Arg, S1} = place(cerl:try_arg(Node), Funs, Named, S),
+            {B, S2} = place(cerl:try_body(Node), Funs,
+                            named(cerl:try_vars(Node), Named), S1),
+            {H, S3} = place(cerl:try_handler(Node), Funs,
+                            named(cerl:try_evars(Node), Named), S2),
+            {cerl:update_c_try(Node, Arg, cerl:try_vars(Node), B,
+                               cerl:try_evars(Node), H), S3};
+        _ ->
+            case cerl:subtrees(Node) of
+                [] ->
+                    {Node, S};
+                Gs ->
+                    {Gs1, S1} =
+                        lists:mapfoldl(fun(Ns, S0) ->
+                                               place_all(Ns, Funs, Named, S0)
+                                       end, S, Gs),
+                    {cerl:update_tree(Node, Gs1), S1}
+            end
+    end.
+
+place_all(Ns, Funs, Named, S) ->
+    lists:mapfoldl(fun(N, S0) -> place(N, Funs, Named, S0) end, S, Ns).
+
+%% The one call of a continuation, replaced by its body.
+%%
+%% The body's own variables are numbered again past every number in use: its
+%% numbers were handed out from where the construct began, as the numbers of
+%% the code around the call were, so the two overlap. What the body reads from
+%% outside has a smaller number, or a name. A name bound again between the
+%% definition and the call could be a different variable here, so the
+%% continuation then stays a function.
+place_call(Id, {_, _, Named0}, Node, Args, _Funs, Named, #{kept := Kept} = S)
+  when Named0 =/= Named ->
+    {cerl:c_apply(cerl:apply_op(Node), Args), S#{kept := Kept#{Id => true}}};
+place_call(_Id, {F, N0, _}, _Node, Args, Funs, Named, #{top := Top} = S) ->
+    Shift = Top + 1 - N0,
+    {F1, Max} = cerl_trees:mapfold(
+                  fun(N, M) ->
+                          case cerl:type(N) of
+                              var ->
+                                  case cerl:var_name(N) of
+                                      V when is_integer(V), V >= N0 ->
+                                          {cerl:update_c_var(N, V + Shift),
+                                           max(M, V + Shift)};
+                                      _ ->
+                                          {N, M}
+                                  end;
+                              letrec ->
+                                  %% Where a continuation defined in this body
+                                  %% starts moves with its variables.
+                                  {renumbered(N, Shift), M};
+                              _ ->
+                                  {N, M}
+                          end
+                  end, Top, F),
+    {B, S1} = place(cerl:fun_body(F1), Funs, Named, S#{top := Max}),
+    {lists:foldr(fun({P, A}, Acc) -> cerl:c_let([P], A, Acc) end, B,
+                 lists:zip(cerl:fun_vars(F1), Args)), S1}.
+
+renumbered(Letrec, Shift) ->
+    Anns = cerl:get_ann(Letrec),
+    case lists:keyfind(first, 1, Anns) of
+        {first, N} ->
+            cerl:set_ann(Letrec, lists:keystore(first, 1, Anns,
+                                                {first, N + Shift}));
+        false ->
+            Letrec
+    end.
+
+%% A variable an underscore begins is one nothing reads.
+named(Vars, Named) ->
+    lists:foldl(fun(V, Acc) ->
+                        case cerl:var_name(V) of
+                            N when is_atom(N) ->
+                                case atom_to_list(N) of
+                                    [$_ | _] -> Acc;
+                                    _ -> maps:update_with(N, fun(C) -> C + 1 end,
+                                                          1, Acc)
+                                end;
+                            _ -> Acc
+                        end
+                end, Named, Vars).
 
 %% The variables a tree reads and does not bind, as a map used as a set, with
 %% each continuation's own recorded on the way and the largest variable number
@@ -1763,7 +2075,8 @@ instr({block, NPar, NRes, Body, {_, RTs, Carry}}, Rest, G, Exit) ->
                           Exit)),
     Inner = G1#g{stack = Top, frames = [{K, NRes, RF, Carry} | G#g.frames],
                  depth = G#g.depth + 1},
-    cerl:c_letrec([{K, Cont}], seq(Body, Inner, {K, NRes, RF, Carry}));
+    cerl:ann_c_letrec([{first, G#g.n}], [{K, Cont}],
+                      seq(Body, Inner, {K, NRes, RF, Carry}));
 
 %% Branching to a loop label means the top of the loop, so the loop's own frame
 %% takes its *parameters* where a block's takes its results, and falling off the
@@ -1804,7 +2117,8 @@ instr({loop, NPar, NRes, Body, {PTs, RTs, CarryK, CarryLp}}, Rest, G, Exit) ->
                  frames = [{Lp, NPar, PF, CarryLp} | G#g.frames],
                  depth = G2#g.depth + 1},
     Loop = cerl:c_fun(LpVars, seq(Body, Inner, {K, NRes, RF, CarryK})),
-    cerl:c_letrec(
+    cerl:ann_c_letrec(
+      [{first, G#g.n}],
       [{K, Cont}],
       cerl:c_letrec([{Lp, Loop}],
                     cerl:c_apply(Lp, carried(CarryLp, G) ++
@@ -1832,7 +2146,7 @@ instr({if_, NPar, NRes, Then, Else, {_, RTs, Carry}}, Rest, G0, Exit) ->
     Inner = G1#g{stack = Top, frames = [{K, NRes, RF, Carry} | G#g.frames],
                  depth = G#g.depth + 1},
     Arm = fun(Body) -> seq(Body, Inner, {K, NRes, RF, Carry}) end,
-    cerl:c_letrec([{K, Cont}],
+    cerl:ann_c_letrec([{first, G#g.n}], [{K, Cont}],
                   cerl:c_case(C, [cerl:c_clause([cerl:abstract(0)], Arm(Else)),
                                   cerl:c_clause([cerl:c_var('_C')], Arm(Then))]));
 
@@ -1913,6 +2227,60 @@ instr({f64_const, C}, Rest, G, Exit) ->
 %% it. A store writes into `atomics' in place and does not change `#mut{}',
 %% which is why only `global.set' rebinds it.
 
+instr({i64_load_2, Addr1, V1, Offset2}, Rest, #g{nif = Nif, mut = Mut} = G0,
+      Exit) ->
+    {Base2, G1} = pop_raw(G0),
+    {[V2, A1, A2, Pair, Got, L1, L2], G2} = vars(7, G1),
+    %% One value, a cons cell, on either path: the two loads one by one build
+    %% the cell the call would have answered, in their order, so the one that
+    %% is out of bounds traps as it would have alone. No `let' of two values,
+    %% and what follows is generated once.
+    Loads = cerl:c_let(
+              [L1], load_at(Mut, 0, 8, i64_s, A1),
+              cerl:c_let([L2], load_at(Mut, 0, 8, i64_s, A2),
+                         cerl:c_cons(L1, L2))),
+    Cell = cerl:c_cons(cerl:c_var('_H'), cerl:c_var('_T')),
+    cerl:c_let(
+      [A1], Addr1,
+      cerl:c_let(
+        [A2], address(Base2, Offset2, G0),
+        cerl:c_let(
+          [Pair],
+          cerl:c_case(native(ld64s_2, [Nif, A1, A2]),
+                      [cerl:c_clause([cerl:c_alias(Got, Cell)], Got),
+                       cerl:c_clause([cerl:c_var('_Oob')], Loads)]),
+          cerl:c_case(Pair,
+                      [cerl:c_clause([cerl:c_cons(V1, V2)],
+                                     seq(Rest, push(V2, G2), Exit))]))));
+instr({Op, {_Align, Offset, 0}}, Rest, #g{nif = Nif, mut = Mut} = G0, Exit)
+  when Nif =/= undefined, is_atom(Op), is_integer(Offset) ->
+    %% Memory 0 of the `native' kind: one call into the region.
+    case lists:member(Op, ?LOADS) of
+        true ->
+            {Base, G1} = pop_raw(G0),
+            {V, G2} = var(G1),
+            {load, N, Kind} = load_spec(Op),
+            case Op =:= i64_load andalso second_load(Rest, G1) of
+                {Between, Offset2, After} ->
+                    %% The first of two loads one call makes. Nothing is
+                    %% generated for it here: its result is a variable the
+                    %% call binds, where the second load is.
+                    Both = {i64_load_2, address(Base, Offset, G0), V, Offset2},
+                    seq(Between ++ [Both | After], push(V, G2), Exit);
+                false ->
+                    cerl:c_let([V], native_load(Mut, Nif, N, Kind,
+                                                address(Base, Offset, G0)),
+                               seq(Rest, push(V, loaded(Kind, V, G2)), Exit))
+            end;
+        false ->
+            true = lists:member(Op, ?STORES) orelse throw({unsupported, Op}),
+            {Val, G1} = stored(Op, G0), {Base, G2} = pop_raw(G1),
+            {Mut1, G3} = var(G2),
+            {store, N, Kind} = wasm_exec:store_spec(Op),
+            cerl:c_let([Mut1], native_store(Mut, Nif, N, Kind,
+                                            address(Base, Offset, G0), Val),
+                       seq(Rest, G3#g{mut = Mut1}, Exit))
+    end;
 instr({Op, {_Align, Offset, 0}}, Rest, #g{tlb = {_, _, _, _, _, _}} = G0,
       Exit)
   when is_atom(Op), is_integer(Offset) ->
@@ -2503,17 +2871,19 @@ emit2_canon(Op, Rest, G0, Exit) ->
     %% it can finish. Allocated here because this is where the counter lives.
     {W, G4} = var(G3),
     Expr = case fits_immediate(Op, A, B, G0) of
-               true -> wrap(64, unbounded(Op, A, B));
+               true -> unbounded(Op, A, B);
                false -> binop(Op, A, B, W)
            end,
     cerl:c_let([V], Expr, seq(Rest, push(V, G4), Exit)).
 
-%% A product or a left shift the BEAM compiler can bound by itself, because
-%% each operand is a constant or was widened from an i32. Its type pass then
-%% proves the result fits an immediate and the mask in `wrap(64, _)' costs
-%% nothing, where `wrap_small/2''s test would stay in the code: 0.45 against
-%% 0.67 nanoseconds an `i64.mul' in `perinstr'. Both forms are right for every
-%% input, so a bound that is too wide only picks the slower one.
+%% A product or a left shift whose result is known here to fit an immediate,
+%% because each operand is a constant or was widened from an i32. It is in
+%% range as it is, and is neither wrapped nor tested: `wrap(64, _)' on it was
+%% a mask and a fold with bignum literals, which the compiler removed only
+%% where its own type pass could see the operands' range, and `wrap_small/2''s
+%% test would stay in the code. A bound that is too wide only picks the
+%% slower form; one that is too narrow would be wrong, so `bound_of/2' answers
+%% a magnitude and nothing it cannot prove.
 fits_immediate(i64_mul, A, B, G) ->
     case {bound_of(A, G), bound_of(B, G)} of
         {{ok, X}, {ok, Y}} -> X * Y =< ?SMALL;
@@ -2771,13 +3141,27 @@ inline(i32_shr_u) -> fun(A, B) -> wrap(32, bif('bsr', [uns(32, A), shamt(32, B)]
 %% Shifted right by a constant from 1 to 63, an unsigned 64-bit value is below
 %% 2^63 and so already in the signed range: nothing to wrap. A guest JIT shifts
 %% by constants at nearly every step.
+%%
+%% By a constant of 5 or more the signed value is shifted as it is and the
+%% bits the sign filled in are masked off. The mask has at most 59 bits, an
+%% immediate, where masking first takes 2^64-1 and makes a bignum of every
+%% negative value and bignum work of every other. No test of the sign: a case
+%% on it was measured and lost to the mask (`test/audit/ATTEMPTS.md',
+%% "Avoiding `uns(64, _)` in `i64.shr_u`"), so a count below 5, or one not
+%% known here, keeps the mask.
 inline(i64_shr_u) ->
     fun(A, B) ->
             Shifted = bif('bsr', [uns(64, A), shamt(64, B)]),
-            case cerl:is_literal(B) andalso is_integer(cerl:concrete(B))
-                 andalso cerl:concrete(B) band 63 >= 1 of
-                true -> Shifted;
-                false -> wrap(64, Shifted)
+            case cerl:is_literal(B) andalso is_integer(cerl:concrete(B)) of
+                true ->
+                    case cerl:concrete(B) band 63 of
+                        0 -> wrap(64, Shifted);
+                        S when S < 5 -> Shifted;
+                        S -> bif('band', [bif('bsr', [A, cerl:abstract(S)]),
+                                          cerl:abstract((1 bsl (64 - S)) - 1)])
+                    end;
+                false ->
+                    wrap(64, Shifted)
             end
     end;
 inline(Op) -> relop(Op).
@@ -2789,8 +3173,34 @@ relop(Op) ->
     case cmp(Op) of
         false -> false;
         {Erl, signed} -> fun(A, B) -> test(Erl, A, B) end;
-        {Erl, W} -> fun(A, B) -> test(Erl, uns(W, A), uns(W, B)) end
+        {Erl, 32} -> fun(A, B) -> test(Erl, uns(32, A), uns(32, B)) end;
+        {Erl, 64} -> fun(A, B) -> unsigned64(Erl, A, B) end
     end.
+
+%% An unsigned comparison of two i64s, which are held signed. Two values of
+%% one sign are in the same order either way; of two of different signs the
+%% negative one is the larger. Masking both with 2^64-1 instead, a literal past
+%% the 60 bits of an immediate, made the comparison bignum work however small
+%% the values. An operand here is a variable or a literal, so naming it twice
+%% evaluates nothing twice.
+unsigned64(Erl, A, B) ->
+    Na = bif('<', [A, cerl:abstract(0)]),
+    Nb = bif('<', [B, cerl:abstract(0)]),
+    %% With different signs, `A' is the smaller when `B' is the negative one.
+    Differ = case Erl of
+                 '<' -> Nb;
+                 '=<' -> Nb;
+                 '>' -> Na;
+                 '>=' -> Na
+             end,
+    cerl:c_case(bif('=:=', [Na, Nb]),
+                [cerl:c_clause([cerl:abstract(true)], test(Erl, A, B)),
+                 cerl:c_clause([cerl:abstract(false)],
+                               cerl:c_case(Differ,
+                                           [cerl:c_clause([cerl:abstract(true)],
+                                                          cerl:abstract(1)),
+                                            cerl:c_clause([cerl:abstract(false)],
+                                                          cerl:abstract(0))]))]).
 
 cmp(i32_eq) -> {'=:=', signed};   cmp(i64_eq) -> {'=:=', signed};
 cmp(i32_ne) -> {'=/=', signed};   cmp(i64_ne) -> {'=/=', signed};
@@ -3134,6 +3544,135 @@ access(Dir, Mut, M, N, Kind, Addr, Val) ->
                                                            Kind, Bit, Val,
                                                            Slow))]),
                    Slow)))).
+
+%%% ---------------------------------------------------------- native memory ---
+%%
+%% An access to a memory 0 of the `native' kind is one call into the region
+%% that holds its bytes (`wasm_mem_nif'). The library does the bounds check
+%% and answers the value in the form the result is held in, so there is no
+%% word to shift and mask here and no cache to keep: a function of such a
+%% unit carries the state and its locals, and nothing for the memory.
+%%
+%% Anything but a value, or `ok' for a store, goes to the helper the other
+%% kinds use for what they do not inline. That is where an access out of
+%% bounds gets its trap, with the address and the limit, and it is also what
+%% makes this code right on a memory of another kind: its handle holds no
+%% region, the library answers `oob' for what is not one, and `wasm_exec'
+%% asks `wasm_memory', which knows every kind.
+native_load(Mut, Nif, N, Kind, Addr) ->
+    A = cerl:c_var('A'), R = cerl:c_var('R'),
+    cerl:c_let(
+      [A], Addr,
+      cerl:c_case(native(native_ld(N, Kind), [Nif, A]),
+                  [cerl:c_clause([R], bif(is_integer, [R]),
+                                 native_value(Kind, R)),
+                   cerl:c_clause([cerl:c_var('_Oob')],
+                                 load_at(Mut, 0, N, Kind, A))])).
+
+native_store(Mut, Nif, N, Kind, Addr, Val) ->
+    A = cerl:c_var('A'),
+    cerl:c_let(
+      [A], Addr,
+      cerl:c_case(native(native_st(N), [Nif, A, encode(Kind, Val)]),
+                  [cerl:c_clause([cerl:c_atom(ok)], Mut),
+                   cerl:c_clause([cerl:c_var('_Oob')],
+                                 call_op(store_at,
+                                         [Mut, cerl:abstract(0),
+                                          cerl:abstract(N), cerl:c_atom(Kind),
+                                          A, Val]))])).
+
+native(F, Args) -> cerl:c_call(cerl:c_atom(wasm_mem_nif), cerl:c_atom(F), Args).
+
+%%% -------------------------------------------------- two loads in one call ---
+%%
+%% A call into the region costs more than what it reads, about 4 of 6.6 ns, so
+%% two `i64.load's that follow each other are made by one call,
+%% `wasm_mem_nif:ld64s_2/3'. A guest's instruction loop made one call in nine
+%% as the second load of such a pair (`test/audit/PERF.md', "Two i64 loads in
+%% one call").
+%%
+%% The second address is worked out before the first load is made, which is
+%% only the same program when nothing between the two fixes their order:
+%%
+%%   * no access to any memory, no call and no control instruction;
+%%   * nothing that can trap, because a first load that is out of bounds has to
+%%     trap before it does;
+%%   * no global written, because that write would be seen after such a trap;
+%%   * nothing that takes the first load's result, which is not there yet. It
+%%     may stay on the stack under what the second address is made from, or go
+%%     straight into a local that is not read before the second load.
+%%
+%% A load changes nothing, so when either address is out of bounds the call
+%% answers `oob' and the two loads are made one by one, the helper's way.
+
+%% `{Between, Offset, After}' when a second `i64.load' follows under the rule:
+%% the instructions between the two, its offset, and what comes after it.
+second_load([{local_set, L} = I | Rest], G) ->
+    %% An i32 local would be converted where it is set, from a value that is
+    %% not there yet. A load of 64 bits never goes into one.
+    not i32_local(L, G) andalso second_load(Rest, {set, L}, 0, [I]);
+second_load(Rest, _G) ->
+    second_load(Rest, stack, 0, []).
+
+%% `Above' is how many values lie over the first load's result while it is on
+%% the stack: an instruction that takes more than that would take the result.
+second_load([{i64_load, {_, Offset, 0}} | After], Mode, Above, Acc)
+  when is_integer(Offset), Mode =/= stack orelse Above >= 1 ->
+    {lists:reverse(Acc), Offset, After};
+second_load([I | Rest], Mode, Above, Acc) ->
+    case orderless(I, Mode) of
+        {Takes, Gives} when Mode =/= stack; Takes =< Above ->
+            second_load(Rest, Mode, Above - Takes + Gives, [I | Acc]);
+        _ ->
+            false
+    end;
+second_load([], _, _, _) ->
+    false.
+
+%% What an instruction takes from the stack and leaves on it, for the ones that
+%% can run before the first load instead of after it; `false' for the rest.
+orderless({Local, L}, {set, L})
+  when Local =:= local_get; Local =:= local_set; Local =:= local_tee -> false;
+orderless({local_get, _}, _) -> {0, 1};
+orderless({local_set, _}, _) -> {1, 0};
+orderless({local_tee, _}, _) -> {1, 1};
+orderless({Const, _}, _)
+  when Const =:= i32_const; Const =:= i64_const;
+       Const =:= f32_const; Const =:= f64_const -> {0, 1};
+orderless({Global, _}, _)
+  when Global =:= global_get; Global =:= global_get_slot -> {0, 1};
+orderless({select, _}, _) -> {3, 1};
+orderless(select, _) -> {3, 1};
+orderless(drop, _) -> {1, 0};
+orderless(nop, _) -> {0, 0};
+orderless(Op, _) when is_atom(Op) ->
+    case {lists:member(Op, ?TRAPS), lists:member(Op, ?BINOPS),
+          lists:member(Op, ?UNOPS)} of
+        {false, true, _} -> {2, 1};
+        {false, _, true} -> {1, 1};
+        _ -> false
+    end;
+orderless(_, _) -> false.
+
+%% The load that answers each kind as it is held: an i32 read unsigned is
+%% `u32', every signed read is the signed value, a whole i64 is signed, and a
+%% float's bits are unsigned for `wasm_num'.
+native_ld(1, Kind) when Kind =:= i32_s; Kind =:= i64_s -> ld8s;
+native_ld(2, Kind) when Kind =:= i32_s; Kind =:= i64_s -> ld16s;
+native_ld(4, i64_s) -> ld32s;
+native_ld(8, Kind) when Kind =:= i64_u; Kind =:= i64_s -> ld64s;
+native_ld(1, _) -> ld8;
+native_ld(2, _) -> ld16;
+native_ld(4, _) -> ld32;
+native_ld(8, _) -> ld64.
+
+native_st(1) -> st8;
+native_st(2) -> st16;
+native_st(4) -> st32;
+native_st(8) -> st64.
+
+native_value(Kind, R) when Kind =:= f32; Kind =:= f64 -> decode(Kind, 0, R);
+native_value(_, R) -> R.
 
 %%% ----------------------------------------------------- translation cache ---
 
@@ -3881,10 +4420,17 @@ mask(N) -> wasm_memory:mask(N).
 %% `wasm_core_SUITE:every_memory_access_agrees_with_the_interpreter/1`, which
 %% walks every load and store against a spread of byte patterns. Change either
 %% of these and change that test's expectations at your peril.
+%%
+%% A load narrower than its type is in range as it comes: zero-extended it is
+%% below 2^32, and sign-extended `sign/2' leaves it between -2^31 and 2^31.
+%% Wrapping it to 64 bits as well masked and folded it with two literals past
+%% the 60 bits of an immediate, so every `i64.load8_u' and `i64.load32_s' was
+%% bignum work on a value that is always small. A full-width `i64.load' does
+%% not come here: see `load_word/4'.
 decode(u32, _N, Raw) -> Raw;
-decode(i64_u, _N, Raw) -> wrap(64, Raw);
-decode(i32_s, N, Raw) -> wrap(32, sign(N, Raw));
-decode(i64_s, N, Raw) -> wrap(64, sign(N, Raw));
+decode(i64_u, N, Raw) when N < 8 -> Raw;
+decode(i32_s, N, Raw) when N =< 4 -> sign(N, Raw);
+decode(i64_s, N, Raw) when N < 8 -> sign(N, Raw);
 decode(f32, _N, Raw) -> cerl:c_call(cerl:c_atom(wasm_num),
                                     cerl:c_atom(f32_from_bits), [Raw]);
 decode(f64, _N, Raw) -> cerl:c_call(cerl:c_atom(wasm_num),

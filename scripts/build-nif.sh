@@ -1,32 +1,32 @@
 #!/usr/bin/env bash
-# Build the optional WASI file NIF.
+# Build the optional NIFs: `wasi_file_nif' and `wasm_mem_nif'.
 #
-# Optional on purpose: it closes a time-of-check-to-time-of-use window in WASI
-# path resolution, but the runtime works without it and falls back to the pure
-# Erlang resolver. A missing C compiler must never fail the build, so this
-# script reports and exits 0.
+# Optional on purpose. The file NIF closes a time-of-check-to-time-of-use
+# window in WASI path resolution, and the runtime falls back to the pure
+# Erlang resolver without it. The memory NIF keeps a linear memory's bytes in
+# one mapping, and `wasm_mem_nif:available/0' says whether it is there. A
+# missing C compiler must never fail the build, so this script reports and
+# exits 0.
 #
-# Set WASM_NIF=off to build without it, whatever this machine has: the library
-# and its stamp are removed, so the runtime uses the fallback.
+# Set WASM_NIF=off to build without them, whatever this machine has: the
+# libraries and their stamps are removed, so the runtime uses the fallback.
 #
-# Set WASM_NIF_SANITIZE to build it under a sanitizer:
+# Set WASM_NIF_SANITIZE to build them under a sanitizer:
 #
 #   WASM_NIF_SANITIZE=address rebar3 compile
 #   WASM_NIF_SANITIZE=thread  rebar3 compile
 #
-# That instruments the NIF; it does not instrument the emulator, so the runtime
-# has to be loaded into the process first. See "Run the NIF under a sanitizer"
-# in `docs/contributing/nif.md` for the two ways to arrange that.
+# That instruments the NIFs; it does not instrument the emulator, so the
+# runtime has to be loaded into the process first. See "Run the NIFs under a
+# sanitizer" in `docs/contributing/nif.md' for the two ways to arrange that.
 #
-# A build that would produce the library already in place is skipped without
-# starting `erl' or the compiler: `priv/wasi_file_nif.stamp' records what the
-# last build used, and the library it produced.
+# A build that would produce a library already in place is skipped without
+# starting `erl' or the compiler: `priv/<library>.stamp' records what the
+# last build of that library used, and the library it produced.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$ROOT/c_src/wasi_file_nif.c"
 PRIV="$ROOT/priv"
-OUT="$PRIV/wasi_file_nif.so"
-STAMP="$PRIV/wasi_file_nif.stamp"
+LIBS="wasi_file_nif wasm_mem_nif"
 
 CC="${CC:-cc}"
 # Extra compiler flags, such as -DWASM_NIF_STACK_CHECK for the check build.
@@ -38,7 +38,7 @@ if [ -n "${WASM_NIF_SANITIZE:-}" ]; then
 fi
 
 if [ "${WASM_NIF:-}" = "off" ]; then
-    rm -f "$OUT" "$STAMP"
+    for L in $LIBS; do rm -f "$PRIV/$L.so" "$PRIV/$L.stamp"; done
     echo "wasm: WASM_NIF=off; pure Erlang fallback in use"
     exit 0
 fi
@@ -58,31 +58,50 @@ resolve() {
 ident() { ls -lL "$(resolve "$1")"; }
 sum() { cksum < "$1"; }
 
-# Everything the library depends on, one line each. The header directory is
-# the one the last build found by asking `erl', which is what lets an
-# unchanged build skip starting `erl' at all: if `erl' itself or anything in
-# that directory changed, a line differs and the build runs as before.
-inputs() {
-    echo "src $(sum "$SRC")"
-    echo "script $(sum "$0")"
-    echo "flags $CC|$SAN|$EXTRA|$OS"
-    echo "erl $(ident "$(command -v erl)")"
-    echo "cc $(ident "$(command -v "$CC")")"
-    echo "inc $1 $(cat "$1"/*.h | cksum)"
+# What every library depends on beside its own source, one line each, for the
+# header directory $1. That directory is the one the last build found by
+# asking `erl', which is what lets an unchanged build skip starting `erl' at
+# all: if `erl' itself or anything in that directory changed, a line differs
+# and the build runs as before. Kept from one library to the next, so an
+# unchanged build reads all of it once.
+SHARED=""
+SHARED_FOR=""
+shared() {
+    [ "$1" = "$SHARED_FOR" ] && return 0
+    SHARED_FOR="$1"
+    SHARED="script $(sum "$0")
+flags $CC|$SAN|$EXTRA|$OS
+erl $(ident "$(command -v erl)")
+cc $(ident "$(command -v "$CC")")
+inc $1 $(cat "$1"/*.h | cksum)"
 }
 
-# Up to date when the stamp's inputs are today's and the library on disk is
-# the one built with them. The second half is what two builds at once cannot
-# fool: each writes its stamp after its library, so a library paired with the
-# other build's stamp has the wrong checksum and the next build rebuilds.
-if [ -f "$STAMP" ] && [ -f "$OUT" ] && command -v erl >/dev/null \
-        && command -v "$CC" >/dev/null; then
-    OLD_INC="$(sed -n 's/^inc \([^ ]*\) .*/\1/p' "$STAMP")"
-    if [ -n "$OLD_INC" ] && [ -d "$OLD_INC" ] \
-            && [ "$(inputs "$OLD_INC"; echo "so $(sum "$OUT")")" \
-                 = "$(cat "$STAMP")" ]; then
-        exit 0
-    fi
+# Everything library $1 depends on, after `shared' has run.
+inputs() {
+    echo "src $(sum "$ROOT/c_src/$1.c")"
+    echo "$SHARED"
+}
+
+# Library $1 is up to date when its stamp's inputs are today's and the library
+# on disk is the one built with them. The second half is what two builds at
+# once cannot fool: each writes its stamp after its library, so a library
+# paired with the other build's stamp has the wrong checksum and the next
+# build rebuilds.
+fresh() {
+    [ -f "$PRIV/$1.stamp" ] && [ -f "$PRIV/$1.so" ] || return 1
+    OLD_INC="$(sed -n 's/^inc \([^ ]*\) .*/\1/p' "$PRIV/$1.stamp")"
+    [ -n "$OLD_INC" ] && [ -d "$OLD_INC" ] || return 1
+    shared "$OLD_INC"
+    [ "$(inputs "$1"; echo "so $(sum "$PRIV/$1.so")")" \
+      = "$(cat "$PRIV/$1.stamp")" ]
+}
+
+TODO=""
+if command -v erl >/dev/null && command -v "$CC" >/dev/null; then
+    for L in $LIBS; do fresh "$L" || TODO="$TODO $L"; done
+    [ -n "$TODO" ] || exit 0
+else
+    TODO="$LIBS"
 fi
 
 command -v erl >/dev/null || { echo "wasm: no erl; skipping NIF"; exit 0; }
@@ -101,24 +120,32 @@ case "$OS" in
     Darwin) LDFLAGS="-dynamiclib -undefined dynamic_lookup" ;;
     *)      LDFLAGS="-shared" ;;
 esac
+shared "$INC"
 
 # Built under a name of its own, then renamed into place. A rename is atomic,
 # so a runtime loading the NIF while another build runs sees the old file or
 # the new one, never one half-written, and two builds at once cannot mix
 # their output. Each build keeps its own log for the same reason. The stamp
 # goes in after the library, by rename too, and names the library it was
-# written for by its checksum.
-TMP="$OUT.$$.tmp"
-LOG="$(mktemp "${TMPDIR:-/tmp}/wasm_nif_build.XXXXXX")"
-if "$CC" -O2 -fPIC $SAN $EXTRA $LDFLAGS -I"$INC" -o "$TMP" "$SRC" 2>"$LOG" \
-        && mv -f "$TMP" "$OUT"; then
-    echo "wasm: built $OUT"
-    { inputs "$INC"; echo "so $(sum "$OUT")"; } > "$STAMP.$$.tmp" \
-        && mv -f "$STAMP.$$.tmp" "$STAMP"
-else
-    echo "wasm: NIF build failed, using pure Erlang fallback:"
-    sed 's/^/  /' "$LOG" | head -5
-    rm -f "$STAMP"
-fi
-rm -f "$TMP" "$LOG" "$STAMP.$$.tmp"
+# written for by its checksum. One library that fails to build does not stop
+# the other.
+build() {
+    OUT="$PRIV/$1.so"
+    STAMP="$PRIV/$1.stamp"
+    TMP="$OUT.$$.tmp"
+    LOG="$(mktemp "${TMPDIR:-/tmp}/wasm_nif_build.XXXXXX")"
+    if "$CC" -O2 -fPIC $SAN $EXTRA $LDFLAGS -I"$INC" -o "$TMP" \
+            "$ROOT/c_src/$1.c" 2>"$LOG" \
+            && mv -f "$TMP" "$OUT"; then
+        echo "wasm: built $OUT"
+        { inputs "$1"; echo "so $(sum "$OUT")"; } > "$STAMP.$$.tmp" \
+            && mv -f "$STAMP.$$.tmp" "$STAMP"
+    else
+        echo "wasm: $1 build failed, using pure Erlang fallback:"
+        sed 's/^/  /' "$LOG" | head -5
+        rm -f "$STAMP"
+    fi
+    rm -f "$TMP" "$LOG" "$STAMP.$$.tmp"
+}
+for L in $TODO; do build "$L"; done
 exit 0

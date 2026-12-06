@@ -1,0 +1,101 @@
+# G1 and G2: see ../live-locals/results.txt, the step1b/step1 lines. G3 likewise (second host).
+
+# P1, P2: perinstr, ns a snippet, lowest to highest of three fresh emulators a side (base = perf/live-continuation-locals)
+i64.add                    base   0.59-  0.68  change   0.63-  0.69  overlap
+i32.load                   base   3.68-  3.82  change   3.69-  3.82  overlap
+i32.load8_u                base   3.68-  3.85  change   3.71-  3.73  overlap
+i64.load                   base   3.70-  3.76  change   3.69-  4.29  overlap
+i64.store                  base   4.09-  4.45  change   4.36-  4.44  overlap
+i64.load8_u, summed        base  17.66- 17.79  change   4.34-  4.41  faster in every run
+i64.load32_u, summed       base  17.72- 17.81  change   4.41-  4.45  faster in every run
+i64.load32_s, summed       base  24.66- 25.16  change   4.58-  4.66  faster in every run
+i32.load16_s, summed       base   4.33-  4.46  change   4.15-  4.20  faster in every run
+f64.load                   base  18.23- 18.87  change  16.74- 18.74  overlap
+i64.shl                    base   7.14-  7.46  change   6.81-  7.34  overlap
+i64.mul, small             base   0.67-  0.70  change   0.39-  0.58  faster in every run
+i64.shl, small             base   0.50-  0.59  change   0.47-  0.57  overlap
+i64.mul, from memory       base   4.49-  4.53  change   4.48-  4.63  overlap
+i64.shl, from memory       base   9.47-  9.64  change   9.27-  9.65  overlap
+i64.lt_s, small            base   0.44-  0.45  change   0.44-  0.44  overlap
+i64.lt_u, small            base   0.44-  0.44  change   0.44-  0.44  overlap
+i64.lt_s, high bit         base   0.44-  0.44  change   0.44-  0.44  overlap
+i64.lt_u, high bit         base   0.32-  0.36  change   0.44-  0.44  slower in every run
+i64.ge_s, high bit         base   0.44-  0.44  change   0.44-  0.44  overlap
+i64.ge_u, high bit         base   0.30-  0.31  change   0.43-  0.44  slower in every run
+i64.shr_s, small           base  21.80- 22.55  change  22.04- 22.59  overlap
+i64.shr_u, small           base  28.72- 29.71  change  29.12- 30.03  overlap
+i64.shr_s, high bit        base  22.05- 22.37  change  22.04- 22.61  overlap
+i64.shr_u, high bit        base  41.29- 41.78  change  40.65- 42.11  overlap
+i64.shr_s, high >> 47      base   0.80-  0.93  change   0.86-  1.05  overlap
+i64.shr_u, high >> 47      base  15.40- 15.61  change   0.93-  1.53  faster in every run
+i64.shr_u, small >> 47     base   8.08-  8.18  change   0.92-  1.27  faster in every run
+i64.mul, from memory       base   4.27-  4.40  change   4.24-  4.30  overlap
+i64.shl, from memory       base   8.65-  8.91  change   8.72-  9.00  overlap
+i64.lt_u, from memory      base  10.41- 10.52  change   4.18-  4.20  faster in every run
+i64.ge_u, from memory      base  10.55- 10.67  change   4.08-  4.11  faster in every run
+i64.lt_s, from memory      base   3.94-  4.14  change   3.96-  3.99  overlap
+i64.shr_u 47, from memor   base  10.23- 10.69  change   3.96-  3.96  faster in every run
+i64.shr_u 1, from memory   base  10.63- 10.71  change  10.56- 10.60  faster in every run
+
+# R1: unkernel_beam bench/apk-search, guest JIT off, one worker stage a side
+== change 1.28 1.39 1.40
+unit=wasm_code_14 ready_ms=4382 load_start=1.26 1.39 1.40
+lookup 1 27.729 s python3-3.14.10-r2
+lookup 2 23.082 s python3-3.14.10-r2
+lookup 3 23.178 s python3-3.14.10-r2
+== base 1.22 1.34 1.38
+unit=wasm_code_7 ready_ms=4721 load_start=1.20 1.34 1.38
+lookup 1 33.138 s python3-3.14.10-r2
+lookup 2 28.311 s python3-3.14.10-r2
+lookup 3 28.325 s python3-3.14.10-r2
+== base 1.35 1.35 1.38
+unit=wasm_code_7 ready_ms=4999 load_start=1.32 1.34 1.37
+lookup 1 33.503 s python3-3.14.10-r2
+lookup 2 28.129 s python3-3.14.10-r2
+lookup 3 28.152 s python3-3.14.10-r2
+== change 1.10 1.26 1.34
+unit=wasm_code_14 ready_ms=4753 load_start=1.09 1.26 1.33
+lookup 1 28.338 s python3-3.14.10-r2
+lookup 2 23.500 s python3-3.14.10-r2
+lookup 3 23.493 s python3-3.14.10-r2
+== change 1.45 1.33 1.35
+unit=wasm_code_14 ready_ms=4394 load_start=1.41 1.32 1.35
+lookup 1 27.779 s python3-3.14.10-r2
+lookup 2 22.947 s python3-3.14.10-r2
+lookup 3 22.925 s python3-3.14.10-r2
+== base 1.34 1.31 1.34
+unit=wasm_code_7 ready_ms=4670 load_start=1.31 1.31 1.33
+lookup 1 32.972 s python3-3.14.10-r2
+lookup 2 28.732 s python3-3.14.10-r2
+lookup 3 28.366 s python3-3.14.10-r2
+
+# native sample of a later lookup, base
+active_self_samples=15715
+  6838  43.5% generated BEAM code
+  5705  36.3% big-integer helpers
+           1068 erts_band
+            766 erts_cmp_compound
+            511 big_norm
+            410 big_band
+            405 term_to_Uint
+            354 erts_mixed_minus
+            342 erts_shift
+            314 erts_bxor
+            227 I_btrail
+            193 I_band
+  1188   7.6% atomics get and put
+# change
+active_self_samples=14954
+  8043  53.8% generated BEAM code
+  4441  29.7% big-integer helpers
+            872 erts_cmp_compound
+            461 term_to_Uint
+            408 erts_shift
+            382 erts_mixed_minus
+            366 erts_bxor
+            344 big_norm
+            253 erts_band
+            249 I_lshift
+            173 I_sub
+            129 big_bxor
+  1473   9.9% atomics get and put

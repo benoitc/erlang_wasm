@@ -1,0 +1,87 @@
+--- a/src/wasm_core.erl	2026-12-05 18:16:01
++++ b/src/wasm_core.erl	2026-12-05 16:36:42
+@@ -1349,6 +1349,7 @@
+         letrec ->
+             [{V, F}] = cerl:letrec_defs(Node),
+             #{next := Id, defs := Defs} = St,
++            put({count_kind, Id}, proplists:get_value(kind, cerl:get_ann(Node), k)),
+             Scope1 = Scope#{cerl:var_name(V) => Id},
+             St1 = St#{next := Id + 1,
+                       defs := Defs#{Id => {Stack, length(cerl:fun_vars(F))}}},
+@@ -1467,7 +1468,8 @@
+               {_, NParams} = maps:get(Id, Defs),
+               Natural = length(maps:get(Id, Needs)) + NParams,
+               {Arity, N} = free_slot(Natural, Used),
+-              {Acc#{Id => {frame_name(N), Arity, Arity - Natural}},
++              true = N < ?MAX_FRAMES,
++              {Acc#{Id => {list_to_atom("wasm_" ++ atom_to_list(get({count_kind, Id})) ++ "_" ++ integer_to_list(N)), Arity, Arity - Natural}},
+                Used#{Arity => N + 1}}
+       end, {#{}, Used0}, Ids).
+ 
+@@ -1806,7 +1808,7 @@
+                  frames = [{Lp, NPar, PF, Carry} | G#g.frames],
+                  depth = G2#g.depth + 1},
+     Loop = cerl:c_fun(LpVars, seq(Body, Inner, Exit)),
+-    cerl:c_letrec([{Lp, Loop}],
++    cerl:ann_c_letrec([{kind, l}], [{Lp, Loop}],
+                   cerl:c_apply(Lp, carried(Carry, G) ++
+                                    as_slots(lists:reverse(Top), PF, G)));
+ %% The two frames of a loop take different locals: its head the ones an
+@@ -1830,9 +1832,9 @@
+                  frames = [{Lp, NPar, PF, CarryLp} | G#g.frames],
+                  depth = G2#g.depth + 1},
+     Loop = cerl:c_fun(LpVars, seq(Body, Inner, {K, NRes, RF, CarryK})),
+-    cerl:c_letrec(
++    cerl:ann_c_letrec([{kind, x}],
+       [{K, Cont}],
+-      cerl:c_letrec([{Lp, Loop}],
++      cerl:ann_c_letrec([{kind, l}], [{Lp, Loop}],
+                     cerl:c_apply(Lp, carried(CarryLp, G) ++
+                                      as_slots(lists:reverse(Top), PF, G))));
+ 
+@@ -1858,7 +1860,7 @@
+     Inner = G1#g{stack = Top, frames = [{K, NRes, RF, Carry} | G#g.frames],
+                  depth = G#g.depth + 1},
+     Arm = fun(Body) -> seq(Body, Inner, {K, NRes, RF, Carry}) end,
+-    cerl:c_letrec([{K, Cont}],
++    cerl:ann_c_letrec([{kind, count_if_kind(Then, Else)}], [{K, Cont}],
+                   cerl:c_case(C, [cerl:c_clause([cerl:abstract(0)], Arm(Else)),
+                                   cerl:c_clause([cerl:c_var('_C')], Arm(Then))]));
+ 
+@@ -4084,4 +4086,36 @@
+     {V, G} = var(G0),
+     cerl:c_let([V], cerl:c_call(cerl:c_atom(wasm_simd), cerl:c_atom(F), Args),
+                seq(Rest, push(V, G), Exit)).
++
++
++%% Measurement only: an if whose arms hold no branch and no block or loop could
++%% be a case that answers values. Named by the size of both arms together.
++count_if_kind(Then, Else) ->
++    case count_pure(Then) andalso count_pure(Else) of
++        false -> j;
++        true ->
++            case count_size(Then) + count_size(Else) of
++                N when N =< 8 -> p8;
++                N when N =< 16 -> p16;
++                N when N =< 32 -> p32;
++                N when N =< 64 -> p64;
++                _ -> pb
++            end
++    end.
+ 
++count_pure(Is) -> lists:all(fun count_pure1/1, Is).
++count_pure1({if_, _, _, T, E, _}) -> count_pure(T) andalso count_pure(E);
++count_pure1({block, _, _, _, _}) -> false;
++count_pure1({loop, _, _, _, _}) -> false;
++count_pure1({br, _}) -> false;
++count_pure1({br_if, _}) -> false;
++count_pure1({br_table, _, _}) -> false;
++count_pure1(return) -> false;
++count_pure1({return_call, _}) -> false;
++count_pure1({return_call_indirect, _, _}) -> false;
++count_pure1({return_call_ref, _}) -> false;
++count_pure1(_) -> true.
++
++count_size(Is) -> lists:sum([count_size1(I) || I <- Is]).
++count_size1({if_, _, _, T, E, _}) -> 1 + count_size(T) + count_size(E);
++count_size1(_) -> 1.

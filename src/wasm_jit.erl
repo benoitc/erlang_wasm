@@ -88,7 +88,7 @@ moved, because even with all three a refusal still interprets.
 -export([reentered/0, ensure_counts/0]).
 -export([compiler_loop/0]).
 -export([dump/1, dump/2, tsigs/1]).
--export([precompile/3, home_slot/1, preload_unit/2]).
+-export([precompile/3, home_slot/1, home_slot/2, preload_unit/2]).
 -export([compiled_functions/1, executed/1]).
 -export([abi/0]).
 
@@ -200,7 +200,25 @@ moved, because even with all three a refusal still interprets.
 %% read again from where it starts, a loop's head and its continuation each
 %% their own, and closes over the call depth. A 26 unit would still be right;
 %% it is rebuilt for the smaller and faster code.
--define(ABI, 27).
+%%
+%% 28: an unsigned comparison of two i64s reads their signs and masks neither,
+%% an `i64.shr_u' by a constant of 5 or more masks after the shift, and a load
+%% narrower than its type or a product known to fit an immediate is not
+%% wrapped. A 27 unit would still be right; it is rebuilt for the faster code.
+%%
+%% 29: a unit can be for a memory 0 of the `native' kind, whose accesses call
+%% the memory library and whose functions carry no translation cache. Code for
+%% any other memory is what 28 made; the number moved with the new kind of
+%% unit, which a 28 runtime would enter as if it were the other.
+%%
+%% 30: a unit for a `native' memory makes two `i64.load's that follow each
+%% other with one call, `wasm_mem_nif:ld64s_2/3'. A 29 unit would still be
+%% right; it is rebuilt for the faster code. Code for any other memory is what
+%% 29 made.
+%%
+%% 31: a continuation with one call is not a function: its body is where the
+%% call was. A 30 unit would still be right; it is rebuilt for the faster code.
+-define(ABI, 31).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 
@@ -1236,7 +1254,8 @@ admitted(Inst, Limits, Mode, Stamp, Unit, Parts, {Mod, Token}, COpts, Budget) ->
 %% and raise: it is a miss and must not reach `lookup/1`.
 cached(Inst, Mod, Unit, Mode, Stamp, [_]) ->
     case wasm_code_cache:key(wasm_instance:identity(Inst), ?ABI, Mod, Mode,
-                             [Idx || {_P, Idx, _F, _IR} <- Unit], Stamp) of
+                             [Idx || {_P, Idx, _F, _IR} <- Unit],
+                             cache_extra(Stamp, kind(Inst))) of
         undefined -> {miss, undefined};
         Key ->
             case wasm_code_cache:lookup(Key) of
@@ -1246,6 +1265,11 @@ cached(Inst, Mod, Unit, Mode, Stamp, [_]) ->
     end;
 cached(_Inst, _Mod, _Unit, _Mode, _Stamp, _Parts) ->
     {miss, undefined}.
+
+%% What a cached artifact was built for beside its functions. A `words64'
+%% entry keeps the key it had.
+cache_extra(Stamp, words64) -> Stamp;
+cache_extra(Stamp, Kind) -> {Stamp, Kind}.
 
 %% What one compiler may spend, which is what it is bounded at. Reserving a
 %% prediction instead was measured and rejected: peak memory per IR word spans
@@ -1583,7 +1607,8 @@ rest_shards(Inst, N, Acc) ->
 
 %% Shard one keeps the module's own key, so `maybe_adopt/3` finds a compiled
 %% module by asking the same question it always did.
-shard_key(Inst, N) -> {wasm_instance:identity(Inst), ?ABI, N}.
+shard_key(Inst, N) ->
+    {unit_id(wasm_instance:identity(Inst), kind(Inst)), ?ABI, N}.
 
 %% Take an instance lease on shards two and up, stopping at the first gap: the
 %% chain is contiguous by construction, so a gap means there is nothing further.
@@ -1698,9 +1723,10 @@ Compile `M`'s functions into one unit for slot `Slot` (0 to 15), as the bytes
 of a unit file (`wasm_unit_file`), without an instance.
 
 `M` is a module from the cache, with a content hash. `Opts` takes `functions`,
-`all` or a list of function indexes, and `quality`, `full` or `baseline`. A
-function the generator refuses is left out; `Info` counts both. It claims no
-slot and loads nothing. `wasm:precompile/2` is the documented way in and picks
+`all` or a list of function indexes, `quality`, `full` or `baseline`, and
+`memory`, the kind of memory 0 the unit is for (`t:wasm_memory:kind/0`,
+`words64` unless given). A function the generator refuses is left out; `Info`
+counts both. It claims no slot and loads nothing. `wasm:precompile/2` is the documented way in and picks
 the slot; the build script calls this to choose another.
 """.
 -spec precompile(#module{}, map(), 0..15) ->
@@ -1709,7 +1735,16 @@ the slot; the build script calls this to choose another.
           | {error, atom(), map()}.
 precompile(#module{identity = {sha256, Hash}} = M, Opts, Slot)
   when is_integer(Slot), Slot >= 0, Slot =< 15 ->
-    View = wasm_instance:compile_view(M),
+    Kind = maps:get(memory, Opts, words64),
+    case lists:member(Kind, wasm_memory:kinds()) of
+        true -> precompile_for(M, Hash, Opts, Slot, Kind);
+        false -> {error, bad_memory, #{memory => Kind}}
+    end;
+precompile(_M, _Opts, Slot) ->
+    {error, bad_slot, #{slot => Slot}}.
+
+precompile_for(M, Hash, Opts, Slot, Kind) ->
+    View = with_kind(wasm_instance:compile_view(M), Kind),
     All = tuple_to_list(View#inst.funcs),
     Own = [F#fn.idx || F <- All, is_record(F, fn)],
     Mode = maps:get(quality, Opts, full),
@@ -1731,9 +1766,7 @@ precompile(#module{identity = {sha256, Hash}} = M, Opts, Slot)
             end;
         {ok, _} ->
             {error, bad_quality, #{quality => Mode}}
-    end;
-precompile(_M, _Opts, Slot) ->
-    {error, bad_slot, #{slot => Slot}}.
+    end.
 
 %% Indexes are the module's, imports first, so an import or a number past the
 %% end names no function that can be compiled.
@@ -1748,6 +1781,10 @@ requested(L, Own, N) when is_list(L) ->
     end;
 requested(Other, _Own, _N) ->
     {error, bad_function, #{functions => Other}}.
+
+%% A view of the module as an instance on that kind of memory would see it.
+with_kind(View, words64) -> View;
+with_kind(#inst{limits = L} = View, Kind) -> View#inst{limits = L#{memory_kind => Kind}}.
 
 build_unit(View, Hash, Want, Mode, Slot, Opts) ->
     case unit(View, Want) of
@@ -1770,7 +1807,8 @@ build_unit(View, Hash, Want, Mode, Slot, Opts) ->
                             Fs = [Idx || {_, Idx, _, _} <- Unit],
                             Req = wasm_unit_file:request_digest(
                                     maps:get(functions, Opts, all)),
-                            {ok, unit_file(Hash, Mode, Slot, Req, Fs, Beam),
+                            {ok, unit_file(Hash, Mode, Slot, Req, Fs, Beam,
+                                           kind(View)),
                              #{compiled => length(Fs),
                                left_out => length(Want) - length(Fs)}};
                         {error, Why} ->
@@ -1781,10 +1819,11 @@ build_unit(View, Hash, Want, Mode, Slot, Opts) ->
             end
     end.
 
-unit_file(Hash, Mode, Slot, Req, Fs, Beam) ->
+unit_file(Hash, Mode, Slot, Req, Fs, Beam, Kind) ->
     {ok, Vsn} = application:get_key(wasm, vsn),
     wasm_unit_file:encode(
       #{hash => Hash, abi => ?ABI, quality => Mode, slot => Slot,
+        memory => Kind,
         emulator => erlang:system_info(emu_flavor),
         otp => list_to_binary(erlang:system_info(otp_release)),
         version => list_to_binary(Vsn),
@@ -1805,10 +1844,14 @@ not_compiled}` when nothing is compiled for it.
           {ok, [non_neg_integer()]} | {error, not_compiled}.
 compiled_functions({wasm_module, Hash}) ->
     Id = {sha256, Hash},
+    %% A unit's key, or a shard's with its number after: of any kind.
     Names = [N || {N, K, _} <- wasm_code_slots:resident(),
-                  K =:= {Id, ?ABI} orelse
-                  (tuple_size(K) =:= 3 andalso element(1, K) =:= Id
-                   andalso element(2, K) =:= ?ABI)],
+                  element(2, K) =:= ?ABI,
+                  case element(1, K) of
+                      Id -> true;
+                      {Id, _Kind} -> true;
+                      _ -> false
+                  end],
     case [Fs || N <- Names, {ok, Fs} <- [wasm_code_slots:functions(N)]] of
         [] -> {error, not_compiled};
         Sets -> {ok, lists:usort(lists:append(Sets))}
@@ -1835,8 +1878,12 @@ abi() -> ?ABI.
 
 -doc "The slot, 0 to 15, `M`'s compiled code is built for when nothing asks.".
 -spec home_slot(#module{}) -> 0..15.
-home_slot(#module{identity = Id}) ->
-    wasm_code_slots:home({Id, ?ABI}) - 1.
+home_slot(M) -> home_slot(M, words64).
+
+-doc "As `home_slot/1`, for the unit built for one kind of memory.".
+-spec home_slot(#module{}, wasm_memory:kind()) -> 0..15.
+home_slot(#module{identity = Id}, Kind) ->
+    wasm_code_slots:home({unit_id(Id, Kind), ?ABI}) - 1.
 
 -doc """
 Load a unit file's bytes into the slot it names and publish it, with `Owner`
@@ -1865,7 +1912,18 @@ preload_checked(#{hash := Hash, slot := Slot, beam := Beam,
                maps:get(K, U) =/= maps:get(K, Here)] of
         [otp | _] -> {miss, otp_release};
         [K | _] -> {miss, K};
-        [] -> claim_and_load({{sha256, Hash}, ?ABI}, Slot, Beam, Fs, Owner)
+        [] ->
+            Kind = maps:get(memory, U),
+            %% A unit for a `native' memory calls the memory library at every
+            %% access. Without the library that call raises, where code the
+            %% tier compiles for the memory the module then gets would run.
+            case Kind =:= native andalso not wasm_mem_nif:available() of
+                true ->
+                    {miss, no_memory_library};
+                false ->
+                    Key = {unit_id({sha256, Hash}, Kind), ?ABI},
+                    claim_and_load(Key, Slot, Beam, Fs, Owner)
+            end
     end.
 
 claim_and_load(Key, Slot, Beam, Fs, Owner) ->
@@ -1976,6 +2034,8 @@ dump(Inst, Which) ->
 %% What the unit can know ahead of time about memory 0's layout, for
 %% `wasm_core:forms/10': the host lays out a memory it hands in, and a memory
 %% the module defines is one chunk exactly when its declared type says so.
+single_chunk(#inst{limits = #{memory_kind := native}}) ->
+    native;
 single_chunk(#inst{ctx = #ctx{n_imported_mems = N}}) when N > 0 ->
     imported;
 single_chunk(#inst{ctx = #ctx{mems = Mems}}) when tuple_size(Mems) > 0 ->
@@ -2082,7 +2142,21 @@ slot_of(Mod) ->
 
 forced(Limits) -> maps:get(compile_force, Limits, false).
 
-key(Inst) -> {wasm_instance:identity(Inst), ?ABI}.
+key(Inst) -> {unit_id(wasm_instance:identity(Inst), kind(Inst)), ?ABI}.
+
+%% The kind of memory 0 the instance runs on, which `wasm_instance' reads off
+%% the memory when it builds the instance. A unit is built for one kind, so
+%% the kind is part of what names it: an instance on another kind of memory
+%% neither adopts the unit nor compiles into its slot.
+kind(#inst{limits = #{memory_kind := Kind}}) -> Kind;
+kind(#inst{}) -> words64.
+
+%% Folded into the identity, and not a third element of the key: a shard's key
+%% has one there (`shard_key/2'), and whatever reads a key by its size would
+%% take a kind for a shard number. `words64' keeps the bare identity, so the
+%% keys of every unit there was before are what they were.
+unit_id(Id, words64) -> Id;
+unit_id(Id, Kind) -> {Id, Kind}.
 
 %% What generated code is built for and what a caller must present to enter it.
 %%

@@ -13317,3 +13317,240 @@ did and runs a quarter faster; QuickJS, whose functions are small, gains a
 tenth, and nothing got slower. The compile is faster too, because there is
 less to compile. Raw files: `raw/live-locals/` (`gates.md`, `results.txt`,
 `sweeps/`).
+
+## i64 operations that keep a small value small (2026-12-05)
+
+**The question.** `wrap(64, _)` and `uns(64, _)` mask with literals of 64
+bits, past the 60 of a BEAM immediate, so an operation that uses one is
+bignum work however small its value. Five places used one where the value
+is already in range or a mask of 59 bits does: a load of 1, 2 or 4 bytes
+into an i64, a product or shift known to fit an immediate, the four
+unsigned i64 comparisons, and `i64.shr_u` by a constant of 5 or more. With
+them gone, how much of the 30.5% of the kernel's apk lookup that the
+big-integer helpers took was the generator's own doing?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3; G3 on a MacBook Pro,
+Apple M2. `base` is the change before it (`perf/live-continuation-locals`).
+Gates were written first (`raw/i64-small/gates.md`); G1 to G3 share their
+sweeps with that change's gates. A fresh emulator per run, the 5-minute
+load 1.3 to 2.0 on the mini.
+
+| gate | measure | first / second ordering | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| G1 | QuickJS `realbench`, compiled | 0.924 / 0.913 | 42.2 ms | 38.85 ms | **at most 1.03, passes** |
+| G2 | SQLite point select | 0.983 / 0.994 | 98.1 µs | 97.1 µs | **at most 1.03, passes** |
+| G3 | SQLite hot set's compile, second host | 0.995 / 1.008 | 298.1 s | 298.6 s | **at most 1.05, passes** |
+| P1 | `perinstr`, each of the five on a value that fits 60 bits | see below | | | **faster in every run: not met as written** |
+| P2 | `perinstr`, `i64.shr_u` by 1 and by a variable count, the signed comparisons | every range overlaps | | | **within 5%, passes** |
+| R1 | the kernel's offline apk lookup, later lookups, three pairs | 0.817 (0.803 to 0.835) | 28.1 to 28.7 s | 22.9 to 23.5 s | reported |
+
+P1, nanoseconds a snippet, lowest to highest of three emulators a side:
+
+| snippet | base | change | |
+| --- | ---: | ---: | --- |
+| `i64.load8_u`, summed | 17.66 to 17.79 | 4.34 to 4.41 | faster in every run |
+| `i64.load32_u`, summed | 17.72 to 17.81 | 4.41 to 4.45 | faster in every run |
+| `i64.load32_s`, summed | 24.66 to 25.16 | 4.58 to 4.66 | faster in every run |
+| `i64.mul`, small | 0.67 to 0.70 | 0.39 to 0.58 | faster in every run |
+| `i64.shl`, small | 0.50 to 0.59 | 0.47 to 0.57 | overlaps |
+| `i64.lt_u`, small | 0.44 | 0.44 | the same |
+| `i64.lt_u`, a value read from memory | 10.41 to 10.52 | 4.18 to 4.20 | faster in every run |
+| `i64.ge_u`, a value read from memory | 10.55 to 10.67 | 4.08 to 4.11 | faster in every run |
+| `i64.shr_u` by 47, small | 8.08 to 8.18 | 0.92 to 1.27 | faster in every run |
+| `i64.shr_u` by 47, a value read from memory | 10.23 to 10.69 | 3.96 | faster in every run |
+| `i64.lt_u`, `i64.ge_u`, high bit set, constants | 0.30 to 0.36 | 0.43 to 0.44 | slower in every run, by 0.1 ns |
+
+The gate asked for every one of the five to be faster in every run, and
+two rows are not. `i64.shl` on a small constant overlaps: the compiler had
+already folded most of it. The unsigned comparisons of two constants are
+the same or 0.1 ns slower, because a comparison of constants was folded
+before and a branch on the sign is not. On a value the compiler cannot see,
+which is what a guest compares, they are 2.5 times faster. The rows from
+memory were added after the first read for that reason, and were not what
+the gate named.
+
+R1: the big-integer helpers' share of a native sample of a later lookup
+went from 36.3% to 29.7%, and generated code's from 43.5% to 53.8%.
+
+**What it says.** The kernel's lookup is 18% faster and QuickJS 8%, with
+no cost to compile time. What is left in the helpers is arithmetic on
+values that do not fit 60 bits. Raw files: `raw/i64-small/` (`gates.md`,
+`results.txt`, `jobs/`).
+
+## A memory whose bytes a NIF holds (2026-12-05)
+
+**The question.** A memory is `atomics` arrays of 64-bit words. A word at
+or past 2^59 is a bignum on the BEAM, so a guest that works on 64-bit
+values pays big-integer arithmetic on its accesses, and compiled code
+carries six values of translation cache for memory 0 through every join.
+After the two changes above, unkernel_beam's offline apk lookup still had
+31% of its time in the big-integer helpers. The `native` kind keeps a
+memory's bytes in a region the optional `wasm_mem_nif` library maps, where
+a load or a store is one call. A NIF call costs more than an `atomics`
+call. Does a guest of 64-bit values win anyway, and does a guest that does
+not ask for the kind pay anything?
+
+**Go or no-go, before wiring.** `bench/paths/nifmem.erl`, the Mac mini,
+three fresh emulators, nanoseconds an access with the loop's 0.7 in:
+
+| access | `atomics`, small words | `atomics`, high-bit words | NIF |
+| --- | ---: | ---: | ---: |
+| a call that does nothing | 4.2 (`get`) | | 4.8 to 5.1 |
+| i32 load | 4.3 to 4.4 | 11.5 to 11.6 | 7.4 to 7.8 |
+| i8 load | 4.5 | 11.4 to 11.5 | 7.3 |
+| i32 store | 8.4 | 32 | 7.6 to 8.0 |
+| i8 store | 8.7 | 47 | 7.8 to 8.0 |
+
+As expected: a loss on a load of a small word, a win on every store and on
+any word with its high bits set. Raising on out of bounds against answering
+`oob`, and reading the size with acquire against relaxed order, made no
+difference that could be measured. It went ahead on that.
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. Gates were set with
+the request for the kind (`raw/native-memory/gates.md`). A fresh emulator
+per run, orderings interleaved, the 5-minute load 1.2 to 1.8.
+
+| gate | measure | first / second ordering | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| U | the kernel's lookup, later lookups, a native guest memory against an ordinary one, same tree and stage, three pairs | 0.903 (0.902 to 0.905) | 22.5 to 22.8 s | 20.3 to 20.6 s | **at least 10% faster: 9.7%, fails** |
+| H | big-integer helpers, share of a native sample | | 30.8% | 24.2% | **lower, passes** |
+| M | peak resident size, the 512 MiB guest | | 1,146 to 1,171 MB | 594 to 599 MB | **not higher, passes** |
+| Q | QuickJS on an ordinary memory, compiled, this branch against the one before | 0.992 / 0.977 | 39.3 ms | 39.0 ms | **at most 1.03, passes** |
+| Q | the same, interpreted | 1.002 / 1.006 | 1,248 ms | 1,255 ms | **at most 1.03, passes** |
+| S | SQLite's point select on an ordinary memory | 1.009 / 1.009 | 96.3 µs | 97.8 µs | **at most 1.03, passes** |
+
+The first lookup of a run went from 27.0 to 27.4 s to 23.3 to 23.6 s. The
+kernel's unit for a native memory is 6,639,002 bytes against 14,680,590:
+no cache carried, and no inline word arithmetic at each access. In the
+sample of the native run, 32% of the time is the machinery of the NIF
+calls themselves, which is what the next entry goes after.
+
+U asked for 10% and the kind gives 9.7%. It is reported as failed and was
+not moved; the maintainer took the kind for what it gives with half the
+memory. The 32-bit `atomics` slots built to be compared with it were 14%
+slower than the default on the same lookup (`ATTEMPTS.md`, "32-bit slots as
+an opt-in kind").
+
+**What it says.** For a guest of 64-bit values with a large memory the
+native kind is a tenth faster and half the size. A guest that does not ask
+for it pays nothing that can be measured. A guest of small 32-bit values
+should not ask: its loads would cost more. Raw files:
+`raw/native-memory/` (`gates.md`, `results.txt`, `jobs/`).
+## Two i64 loads in one call (2026-12-05)
+
+**The question.** On a `native` memory a load or a store is one call of
+`wasm_mem_nif`. A call costs about 6.6 ns whatever it reads, 4.1 of them
+the call itself (`bench/paths/nifmem.erl`), and a native sample of
+unkernel_beam's offline apk lookup has 32% of its time in that machinery.
+One lookup makes 1,197 million calls, 64% of them `ld64s`. Does making two
+loads with one call pay, and how many loads can be paired?
+
+**Counted first.** A measurement copy of the generator marked the second
+load of every pair one call could take: two `i64.load`s with no memory
+access, call, control or trapping instruction between them, no global
+written, and the first result not taken before the second load. 132.5
+million marks in a lookup, 11.1% of the calls. Two loads in a row with only
+arithmetic between, the looser count made first, would have promised
+twice that: in `kw_run` 47% of the `i64.load`s are in such a pair and 23% in
+one that qualifies, because the first result is usually used first.
+`raw/load-pair/counts/` has the counts and what was left out for coming
+under 2% (`ATTEMPTS.md`, "Fewer calls of the memory library").
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. Gates were written
+before any code (`raw/load-pair/gates.md`). They name as base the native
+memory with a change to continuations merged in, because the two were
+built together. That change is proposed apart, as a follow-up, so the
+lookup was measured again on the native memory alone, which is what this
+change stands on: both are below. A fresh emulator per run, three pairs an
+ordering, the 5-minute load 1.2 to 1.6.
+
+| gate | measure | first / second ordering | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| B-U | the kernel's lookup, later lookups, on the native memory alone | 0.972 / 0.966 | 20.94 s | 20.35 s | **at most 0.985, passes** |
+| | the same on the base the gate names | 0.973 / 0.974 | 20.43 s | 19.87 s | passes there too |
+| B-R | calls of `wasm_mem_nif` in a later lookup, on the base the gate names | | 1,195.7 million | 1,063.0 million | **11.1% fewer; at least 10%, passes** |
+| B-C | QuickJS's hot-set unit for an ordinary memory, 223 functions | | 11,430,896 bytes | the same bytes with the ABI number held equal | **passes, see below** |
+| B-S | AddressSanitizer and UndefinedBehaviorSanitizer over the suites that reach the call | | | no report | ThreadSanitizer runs in CI only |
+| B-T | both tiers against the interpreter at each boundary, eight deliberate faults each caught first | | | all agree | **passes** |
+| End | the native memory with both changes against it alone | 0.958 / 0.954 | 20.81 s | 19.87 s | **at most 0.95, fails** |
+
+`ld64s_2` was called 132.5 million times in the lookup, the number the
+marking predicted. B-C as written asked for the same bytes; the unit holds
+the ABI number, which this change moves, so the bytes differ in that number
+and nowhere else: built with the number held at the base's, the unit is
+byte for byte the base's.
+
+The end gate was set for the two changes together. The change to
+continuations gave 0.986 / 0.981 where its own gate asked for 0.97, and the
+two together miss 0.95 by under half a point. It is reported as failed and
+was not moved.
+
+**What it says.** One call in nine goes, and the lookup takes 3% less.
+What is left of the calls is single loads and stores whose order is fixed
+by what lies between them. Raw files: `raw/load-pair/` (`gates.md`,
+`results.txt`, `uk.py`, `jobs/`, `counts/`).
+
+## A continuation put where its one call is (2026-12-05)
+
+**The question.** The code after a block, a loop or an `if` is a function of
+the module, and every way out of the construct calls it with the values
+that are live. Entering one that calls into memory costs a frame of its own
+with every live value saved again: with 25 values live, 4.0 ns more than
+the same code in line (`bench/paths/nifmem.erl`, "join after an if"). One
+later lookup of unkernel_beam's offline apk search enters a continuation
+839 million times, and 255 million of those entries, 30.5%, are of one with
+a single call in Core. `lift/1` now puts the body of such a continuation
+where its call is. The estimate was 0.8 s of a 20.4 s lookup. Does it give
+that, and what does it cost to compile?
+
+**The setting.** A function the OTP compiler is handed costs it more than
+in proportion to its size, so the pass has a cap on a continuation and a
+budget for a function, in Core nodes. Three settings were measured on the
+compile gates alone, before any run-time number was read
+(`raw/single-site/gates.md` has the grid and the choice):
+
+| gate | none | wide: 2,048 and 8,192 | narrow: 512 and 2,048 |
+| --- | --- | --- | --- |
+| A-G3, QuickJS's hot set (base 106.1 s) | 1.065 / 1.070, fails | 1.015 / 1.014 | 1.004 / 1.010 |
+| A-G3, SQLite's hot set, second host (base 298.9 s) | 1.045 / 1.039 | 0.989 / 0.975 | 0.990 / 0.980 |
+| A-G4, the fixture's compile, second run, null 0.997 / 1.003 | 1.001 / 0.996 | 1.001 / 1.000 | 1.006 / 1.004 |
+| A-G6, peak resident size, the kernel's unit build | 1.009 / 1.008 | 1.018 / 1.015 | 0.981 / 1.018 |
+| A-G6, the same, QuickJS's hot set | 0.957 / 0.973 | 0.970 / 0.986 | 0.964 / 0.982 |
+
+`wide` is the least limited setting that passes, and is what ships. A-G4's
+first run, five pairs an ordering and no null, read 0.991 / 1.126 for it:
+the fixture's Core is the same on every arm and its compile time has two
+modes, base included, so it was measured again with a null and fifteen
+pairs.
+
+**Measured, at the wide setting.** The Mac mini, Apple M5 Pro, OTP 29.1.3.
+`base` is `perf/i64-small-values` for QuickJS and SQLite, and the native
+memory (`mem/native-bytes`) for the kernel, the change merged in. A fresh
+emulator per run, the 5-minute load 1.3 to 1.8.
+
+| gate | measure | first / second ordering | base | change | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| N0 | QuickJS `realbench`, compiled, null against base | 1.003 / 1.010 | 38.85 ms | 39.15 ms | readable |
+| A-U (the claim) | the kernel's lookup on a native memory, later lookups, three pairs an ordering | 0.986 / 0.981 | 20.81 s | 20.43 s | **at most 0.97: fails** |
+| A-R | continuation entries in a later lookup | | 836.9 million | 727.7 million | **13.0% fewer; at least 20%: fails** |
+| A-G1 | QuickJS `realbench`, compiled | 0.997 / 0.985 | 38.85 ms | 38.50 ms | **at most 1.03, passes** |
+| A-G2 | SQLite's point select | 0.980 / 0.977 | 97.05 µs | 94.81 µs | **at most 1.03, passes** |
+| A-G5 | the kernel's 329-function unit, ordinary memory | 0.968 | 14,680,589 bytes | 14,207,713 bytes | **at most 1.02, passes** |
+
+**The claim is not met.** The gates asked for 3% on the kernel's lookup and
+a fifth of the entries gone; the change gives 1.4 to 1.9% and an eighth.
+Neither mark was moved. The estimate held for each entry that went: 109
+million entries at about 3 ns is the 0.33 s measured. What it did not
+foresee is the cap. At the wide setting 3,067 of the kernel's 3,516
+continuations with one call are put in place, 87% of them, and they carry
+43% of those entries: the ones entered most are the large ones the cap
+leaves functions. With no limit 3,426 are put in place, and QuickJS's hot
+set then takes 6.5 to 7% longer to compile, which A-G3 does not allow.
+
+**What it says.** A small gain everywhere it was measured, about 2% on the
+kernel and on SQLite and up to 1.5% on QuickJS, a kernel unit 3% smaller,
+SQLite's hot set compiled 1 to 2.5% sooner and QuickJS's 1.5% later. It was
+kept on that, as its own change, with the claim it was built on reported as
+missed. Getting the rest needs a way to put a large continuation in place
+without the compiler paying for the size of the function it lands in. Raw
+files: `raw/single-site/` (`gates.md`, `results.txt`, `sweeps/`).

@@ -25,7 +25,8 @@ stops one guest from using all the memory of the node.
 
 ## Memory is chunked atomics arrays
 
-Linear memory is a tuple of `atomics` arrays, not a binary and not a NIF.
+Linear memory is a tuple of `atomics` arrays, not a binary and, unless you
+ask for the `native` kind, not a NIF.
 
 - A binary cannot be mutated in place, so every store would copy the page.
 - `atomics` is mutable in place and word-addressable,
@@ -60,12 +61,14 @@ Four cases check the bulk operations. Run them before you change one:
   place only while nothing but appends reach it, and one segment of variable
   width is enough to stop that, with no other sign.
 
-A NIF would be faster and was declined. It puts the sandbox boundary in C,
-where a bug is a node crash rather than a trap, and the pure Erlang version is
-what makes the safety claims checkable.
+A NIF is not the default. It puts the sandbox boundary in C, where a bug is a
+node crash rather than a trap, and the pure Erlang version is what makes the
+safety claims checkable. The optional `native` kind keeps a memory's bytes in
+one; see [A native memory](#a-native-memory).
 `wasm_prop_SUITE:memory_matches_model` runs random sequences of load, store,
-fill, copy and grow against a plain binary model; it is what would validate a
-native backend if one ever arrives.
+fill, copy and grow against a plain binary model, and
+`native_memory_matches_model` and `native_bulk_ops_match_model` run the same
+sequences on a `native` memory.
 
 ## Chunk size
 
@@ -101,6 +104,94 @@ Generated code reads `#mem{}` by literal field index.
 `wasm_core_SUITE:the_memory_field_indices_match_the_record` pins those indices
 to `wasm_memory:field_indices/0`. If you add a field to `#mem{}`, that test
 fails, instead of memory being corrupted without any error.
+
+## A native memory
+
+`wasm_memory:kind/1` says how a memory holds its bytes. The default,
+`words64`, is everything above. A `native` memory keeps its bytes in a region
+the optional memory library owns (`wasm_mem_nif`), and every access goes
+through that library. You get one only when you ask for it, and only where
+the library is built:
+
+```erlang
+{ok, Mem} = wasm_memory:new(1, 16, #{kind => native}),
+native = wasm_memory:kind(Mem).
+```
+
+**When to use it.** For a guest that works on 64-bit values or on single bytes
+of them, and whose memory is large. On the default kind a word at or past 2^59
+is a bignum, and a guest like an emulator pays for that on most accesses.
+unkernel_beam's kernel ran an offline package lookup 10% faster on a `native`
+memory, in 0.6 GB of resident memory instead of 1.2 GB. A guest of 32-bit
+values, such as QuickJS or SQLite, has no reason to ask for it: a call into
+the library costs more than an access to a small word.
+
+**What you trade.** For this memory the bounds of an access are checked by C
+code, and a defect in that code is a crashed node where a defect in
+`wasm_memory` is a trap. The library is small, every access checks against the
+published size without computing an end that can wrap, and it runs under
+AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer in CI. That
+is still less than the default kind gives you, so keep the default for guests
+you do not trust unless you have decided otherwise.
+
+**Compiled code.** A unit is built for one kind of memory. Build the one for
+this kind with `wasm:precompile(Handle, #{memory => native})`, and name its
+file with `wasm_unit_file:name/2`. A unit of one kind running on a memory of
+the other still answers right, through the slower helper path. On a node
+without the library, `wasm:preload/1` answers `{miss, no_memory_library}` for
+a `native` unit.
+
+- The whole range up to the maximum is reserved when the memory is made, so
+  the region never moves. Pages are mapped as the memory grows.
+- It is refused, with `{error, {memory_kind, native, Why}}`, for a shared
+  memory (`shared`), for a memory laid over an image (`image`), for a 64-bit
+  memory (`memory64`) and where the library is not built (`unavailable`).
+- `wasm_memory` checks the bounds of each access against the published size
+  before it calls the library, so a trap carries the same `addr`, `size` and
+  `limit` as on a default memory. The library checks again. An access that
+  loses a race with the memory's release is the same trap.
+- Its handle keeps no size and no chunks. The size is in a cell every handle
+  reads, so a handle taken before a growth sees it.
+- The keeper charges exactly its pages: one page for each page of the memory,
+  no page table and no arena.
+
+**Growth** is the same two stages as for any memory, and the keeper is what
+makes the new pages reachable:
+
+```text
+  wasm_memory:grow/2, in the growing process
+    wasm_keeper:grow_begin/4        check every limit, charge the pages
+    wasm_mem_nif:grow_stage/2       map the pages; nothing is reachable yet
+    wasm_keeper:grow_commit/3
+      wasm_mem_nif:grow_publish/2   in the keeper: a lock and a store
+      the size cell, then the end of the transaction in the row
+```
+
+A grower that dies before the commit leaves the size where it was. The keeper
+gives the charge back, and the pages it mapped stay unreachable until a later
+growth uses them or the memory is released. A keeper killed in the middle of
+a commit leaves the growth in the row. A grower that is still alive asks the
+next keeper again, and the growth completes. For a grower that is not, the
+next keeper keeps the growth when the region is already at the new size, and
+gives it back when it is not.
+
+**Release** happens when the keeper drops the last holder:
+
+```text
+  wasm_keeper, dropping the last holder
+    mark the row as retiring
+    wasm_mem_nif:retire/1           the size is 0 from here on, in every handle
+    spawn a process                 when there are pages to give back
+      wasm_mem_nif:finish_release/1 give the pages to the operating system
+    delete the row, give the charged pages back
+```
+
+Giving the pages of a large region back takes time, so it never runs in the
+keeper. A handle you kept past the release reads a size of 0, and every access
+through it is an out-of-bounds trap.
+
+`wasm_native_kind_SUITE` checks all of this through `wasm_memory` and through
+an interpreted instance. `wasm_native_memory_SUITE` checks the library alone.
 
 ## Atomic instructions and `wait`
 

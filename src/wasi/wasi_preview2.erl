@@ -63,6 +63,9 @@ in its options. `docs/components.md` shows both from the caller's side.
 %% The compiled tier's options a run's caller may set on the guest it runs.
 %% The runner's own `compile' is not one of them: it picks the loader.
 -define(TIER_OPTS, [profile, compile_quality, compile_after]).
+%% The kinds of memory a run's caller may ask for, as `wasm:precompile/2'
+%% names them.
+-define(MEMORY_KINDS, [words64, native]).
 -define(STREAM_ERROR,
         {variant, [{<<"last-operation-failed">>, handle}, {<<"closed">>, none}]}).
 -define(WRITE_RESULT, {result, none, ?STREAM_ERROR}).
@@ -472,7 +475,8 @@ give the command a directory to read (a mount), or `network => Grant` to grant t
                     compile => boolean(),
                     profile => plugin | script,
                     compile_quality => baseline | full,
-                    compile_after => non_neg_integer()}) ->
+                    compile_after => non_neg_integer(),
+                    memory => wasm_memory:kind()}) ->
           {ok, #{stdout := binary(), stderr := binary(),
                  exit_code := integer()}} | {error, term()}.
 run_command(Bin, Stdin, Extra) ->
@@ -487,6 +491,12 @@ together.
           {ok, #{stdout := binary(), stderr := binary(),
                  exit_code := integer()}} | {error, term()}.
 run_command_with(Bin, Stdin, Extra, Host) ->
+    case memory_kind(Extra) of
+        ok -> command_with(Bin, Stdin, Extra, Host);
+        {error, _} = E -> E
+    end.
+
+command_with(Bin, Stdin, Extra, Host) ->
     _ = erase(?EXIT_STATUS),
     _ = erase(?INSECURE_SEED),
     OutRef = make_ref(),
@@ -505,8 +515,8 @@ run_command_with(Bin, Stdin, Extra, Host) ->
              end,
     %% Stdin redirected from a directory reads as an operation failure, not bytes.
     Source = case maps:get(stdin_dir, Extra, false) of true -> eisdir; false -> Stdin end,
-    Opts = (maps:without([compile, stdout_limit, stdin_dir, resource_limit
-                          | ?EXEC_LIMITS ++ ?TIER_OPTS], Extra))#{
+    Opts = (maps:without([compile, memory, stdout_limit, stdin_dir,
+                          resource_limit | ?EXEC_LIMITS ++ ?TIER_OPTS], Extra))#{
              stdin => Source,
              stdout => Stdout,
              stderr => fun(B) -> Self ! {ErrRef, B}, ok end},
@@ -595,6 +605,7 @@ options (a `network` grant lets the reactor make its own outbound requests).
                   profile => plugin | script,
                   compile_quality => baseline | full,
                   compile_after => non_neg_integer(),
+                  memory => wasm_memory:kind(),
                   config => wasi_config:values()}) ->
           {ok, 0..65535, [{binary(), binary()}], binary()} | {error, term()}.
 run_serve(Bin, Request, Extra) ->
@@ -608,6 +619,12 @@ built once beforehand, and the request served by `Serve(Instance, Request)`:
 -spec run_serve_with(wasi_preview3:component(), map(), map(), fun((map()) -> map()) | map(),
                      fun((wasm_component:instance(), map()) -> term())) -> term().
 run_serve_with(Bin, Request, Extra, Host, Serve) ->
+    case memory_kind(Extra) of
+        ok -> serve_with(Bin, Request, Extra, Host, Serve);
+        {error, _} = E -> E
+    end.
+
+serve_with(Bin, Request, Extra, Host, Serve) ->
     _ = erase(?EXIT_STATUS),
     _ = erase(?INSECURE_SEED),
     Loader = case maps:get(compile, Extra, false) of true -> compile; false -> load end,
@@ -631,12 +648,40 @@ run_serve_with(Bin, Request, Extra, Host, Serve) ->
 %% so to every core. Before, they went to the WASI import builder with
 %% everything else, which ignored them, so a `fuel' or `max_memory_pages' set
 %% here bounded nothing and a `profile' could not turn the tier on.
-core_opts(Extra) -> maps:with(?EXEC_LIMITS ++ ?TIER_OPTS, Extra).
+%% `memory' becomes the kind of each core's first memory: a core that defines
+%% one makes it of that kind, and one that imports it takes the kind of the
+%% memory it is given.
+core_opts(Extra) ->
+    Opts = maps:with(?EXEC_LIMITS ++ ?TIER_OPTS, Extra),
+    case maps:find(memory, Extra) of
+        {ok, Kind} -> Opts#{memory_opts => #{0 => #{kind => Kind}}};
+        error -> Opts
+    end.
+
+%% A kind the runtime does not have is refused here, before anything is
+%% built, as `wasm:precompile/2' refuses it. One it has but cannot make, a
+%% `native' memory where the library is not built or for a shared memory,
+%% is refused where the memory is made.
+memory_kind(Extra) ->
+    case maps:get(memory, Extra, words64) of
+        Kind when is_atom(Kind) ->
+            case lists:member(Kind, ?MEMORY_KINDS) of
+                true -> ok;
+                false -> bad_memory(Kind)
+            end;
+        Kind ->
+            bad_memory(Kind)
+    end.
+
+bad_memory(Kind) ->
+    {error, #{class => invalid, kind => bad_memory,
+              msg => ~"memory is words64 or native", ctx => #{memory => Kind}}}.
 
 -doc "The options of `run_serve/3`'s `Extra` that shape its imports, not its instance.".
 -spec serve_options(map()) -> map().
 serve_options(Extra) ->
-    maps:without([compile, resource_limit | ?EXEC_LIMITS ++ ?TIER_OPTS], Extra).
+    maps:without([compile, memory, resource_limit | ?EXEC_LIMITS ++ ?TIER_OPTS],
+                 Extra).
 
 -doc "Serve `Request` through the 0.2 `incoming-handler` export of `Instance`.".
 -spec serve(wasm_component:instance(), map()) -> term().

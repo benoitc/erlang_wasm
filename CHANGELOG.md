@@ -7,6 +7,10 @@
   process that asked could be asked about, so a guest that runs in threads,
   or in a process you cannot reach, could not give the hot list a unit file
   needs. Pass the list to `wasm:precompile/2`.
+- `run_command/3` and `run_serve/3`, 0.2 and 0.3, take `memory`, `words64`
+  or `native`, as `wasm:precompile/2` does: a WASI command or handler can
+  now keep its memory in the native memory library. A kind the runtime does
+  not have is an error, and `native` is still refused for a shared memory.
 - A WASI command run with `run_command/3`, 0.2 or 0.3, could not run
   compiled, because the runner did not pass the compiled tier's options to
   the guest's modules. It now takes `profile`, `compile_quality` and

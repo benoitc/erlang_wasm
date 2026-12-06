@@ -65,6 +65,19 @@ tier on: it only picks how the core modules are built, and modules built
 that way are new for each run, so no run can use another run's compiled
 code or a unit file.
 
+To keep the guest's memory in the native memory library, pass
+`memory => native`; the default is `words64`. It is the same option
+`wasm:precompile/2` takes, and it sets the kind of each core module's first
+memory. Read [A native memory](memory.md#a-native-memory) before you use it:
+it suits a guest that works on 64-bit values, and it is refused for a
+shared memory and on a node where the library is not built. Any other
+value is `{error, #{kind := bad_memory}}`:
+
+```erlang
+{ok, #{exit_code := 0}} =
+    wasi_preview2:run_command(Bin, <<>>, #{memory => native}).
+```
+
 The exit code is 0 when `run` returns `ok` and 1 when it returns `err`.
 `wasi:cli/exit.exit` works the same way. `exit-with-code` reports the code
 it was given. A trap that is not an exit is `{error, Reason}`.
@@ -176,6 +189,7 @@ names and shapes. `wasi_preview3:run_command/3` takes the same options as
 | fuel and limits | none on `wasi:run/2`: call `wasm:instantiate/3` with `wasi:imports/1` and a limits map | `fuel`, `max_depth`, `max_memory_pages`, `max_heap_words`, `max_host_calls` in the same map, and `resource_limit` |
 | how core modules are built | your choice before the call: `wasm:load_file/1` (the cache) or `wasm:compile/1` | `compile => true` builds them in the calling process; without it, the module cache |
 | compiled tier | none on `wasi:run/2`: call `wasm:instantiate/3` with `profile` | `profile`, `compile_quality`, `compile_after` in the same map, given to every core module |
+| kind of memory | none on `wasi:run/2`: make the memory with `wasm_memory:new/3` and import it | `memory => words64 \| native` in the same map, for each core module's first memory |
 | directory listing | `readdir_batch_bytes`, `readdir_fallback` | none |
 | outgoing HTTP | none | `http`, `http_authorize`, `http_transport`, `http_tls`, `http_max_body_bytes` |
 

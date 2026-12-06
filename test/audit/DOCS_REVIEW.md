@@ -2698,3 +2698,122 @@ wrote a compiled unit and captured a core and component after each
 incremented its counter once. On 0.19.0 the old unit returned
 `{miss, abi}`, the rebuilt unit preloaded, and each restored counter
 returned two on the next call. The maintainer will handle Hex publication.
+
+## Release review after 0.19.0 (2026-12-06)
+
+Compared tag `0.19.0` (`c02915c`) with `main` at `ec2ad03`, after six pull
+requests: #224 a continuation takes only live locals, #225 small i64 values
+stay small, #226 a compiled unit is named by the kind of memory it is for,
+#227 the opt-in `native` memory and its NIF, #228 two i64 loads in one
+call, #229 a continuation with one call put where the call is. It was
+written on the head of the stack before the last four merged, and `main`
+is that tree. 109 modules (108), 71,290 lines (69,899), 123 suites
+(121). One module is new, `wasm_mem_nif` (224 lines), with `c_src/
+wasm_mem_nif.c` (814 lines) and two suites, `wasm_native_memory_SUITE` and
+`wasm_native_kind_SUITE`. The generated-code ABI is 31 (26) and the unit
+file format is 2 (1), so unit files have to be built again. Image formats
+did not change.
+
+| module | at 0.19.0 | now | what grew |
+| --- | --- | --- | --- |
+| `wasm_core` | 3,798 lines | 4,480, 27 banners | liveness (`carries/1`), continuations put in place (`in_place/1`, `place/4`), the native access and the paired load |
+| `wasm_memory` | 1,505 | 1,788 | the `native` clauses beside each operation, `create_native/3`, `grow_native/4` |
+| `wasm_jit` | 2,147 | 2,226 | the kind in a unit's key, the preload check for the memory library |
+| `wasm_keeper` | 1,527 | 1,579 | publishing a region's growth, retiring a region |
+
+**What is already right.** `wasm_mem_nif` is in `map.md`, `architecture.md`
+and an ex_doc group, and `ex_doc` builds with no warning. The README,
+`AGENTS.md`, the design principles and `security.md` no longer say the file
+NIF is the only native code, and `memory.md` has when to use the native
+kind and what it trades. Each of the six changes has its `PERF.md` entry
+with gates written first; three record a gate that failed and was not
+moved (the native memory's 10%, the single-site claim and its entry count,
+the end gate of the pair). `ATTEMPTS.md` has the 32-bit slots, the three
+ways to make fewer memory calls that were not built, and the
+value-answering block. `nif.md` covers both libraries, and CI's NIF checks
+and the ThreadSanitizer job run `wasm_native_memory_SUITE`. `c_src` is in
+the Hex package's files. No em-dash.
+
+**Found.**
+
+- **P64. `wasm:precompile/2` does not document `memory`.** The option is
+  what builds a unit for a native memory, `memory.md` tells the reader to
+  pass it, and neither the function's doc nor its spec has it: a caller who
+  follows the guide breaks the spec. Add it to both. Its refusal message
+  names `words32`, which no memory can be (Q59).
+- **P65. Three pages still describe one NIF.** `wasi.md`'s glossary says
+  "only one small, optional file NIF exists", its build paragraph says
+  `WASM_NIF=off` builds without "the NIF", and `features.md`, Platforms,
+  says CI runs "with the optional file NIF built". Each should name both
+  libraries, and one of them should say that `WASM_NIF=off` leaves out
+  both.
+- **P66. `memory.md` does not say how the memory library gets built.** It
+  says a native memory is refused "where the library is not built" and
+  stops. Say it is built by `rebar3 compile` when there is a C compiler,
+  on the platforms the file NIF is, that `wasm_mem_nif:available/0`
+  answers whether it is there, and link the build section of `wasi.md`.
+- **P67. `compiled-tier.md` does not show a unit for a native memory.**
+  "Build compiled code ahead of time" explains that a unit is for one
+  kind, and its `wasm_modules` example has no `memory`. Add the entry with
+  `memory => native`, the file name it writes, and the miss a node without
+  the library answers.
+- **P68. The ABI history in `compiled-tier-internals.md` skips 29 and
+  30.** It goes from 28 to 31. Add the native kind and the paired load.
+- **P69. `wasm_core`'s "Where things are" table has no row for what this
+  release added.** Three rows: a continuation put in place (`in_place/1`,
+  under `%%% continuations put in place`), an access to a native memory
+  (`native_load/5`, `native_store/6`), two loads in one call
+  (`second_load/2`).
+- **P70. The release section of the changelog.** It needs its opening
+  paragraph, and its order: the two changes every guest gets first, then
+  the native memory, then the unit file note. The paired load has no
+  entry; fold it into the native memory's. "10% faster" is 9.7% measured:
+  say "about 10%".
+- **P71. Nothing points a reader with a slow 64-bit guest at the native
+  memory.** `tuning.md` is where they look. One row: a guest that works on
+  64-bit values with a large memory, linking `memory.md`.
+
+**Code, no action asked before the release.**
+
+- **C4. `wasm_core` is 4,480 lines.** It was the largest module and grew
+  by 682. Its responsibilities are still one pipeline (subset, liveness,
+  generation, lifting, memory access), and the banners and the table make
+  it navigable, so this is genuine complexity and not a split to make now.
+  The memory access part (the translation cache, the miss functions, the
+  native access, about 900 lines under seven banners) is the piece with
+  the clearest boundary if it is ever split.
+- **C5. `wasm_memory` holds two kinds in one module.** Each operation has
+  a `words64` clause and a `native` one. With two kinds that is readable;
+  a third would make a behaviour per kind the better shape.
+
+**Questions for the maintainer.**
+
+- **Q58. The version.** Generated code changed ABI, the unit file format
+  changed and a kind of memory is new: 0.20.0 by the release recipe.
+- **Q59. `words32` in the public type.** `wasm_memory:kind/0`,
+  `wasm_unit_file` and the precompile message name `words32`, and
+  `wasm_memory:new/3` refuses it as unavailable. Keep it as a reserved
+  name, or take it out until a kind of that name exists?
+- **Q60. A shard that hung once.** On #227, at `fd31ebb`, the Linux job
+  "Tests (3 of 3)" ran for 35 minutes where it takes 9 and was cancelled
+  at its limit; its log was not kept, so the suite it was in is not known.
+  The same shard passed on the next push of #227, on every run of #228 and
+  #229 with the same code, and four times in a Linux container. Nothing
+  points at a cause. Release with it noted, or hold for more runs?
+
+**What CI showed on the way in.** ThreadSanitizer ran on `wasm_mem_nif`
+for the first time and reported nothing with a NIF frame, on #227, #228
+and #229. Its job failed once, on a test and not a report:
+`a_dropped_memory_is_unmapped` reserved a terabyte at a time, which stops
+fitting in the address space a sanitizer leaves; it now reserves 64 GiB.
+`an_unpublished_growth_is_undone_for_a_dead_grower` failed once on Linux
+because the test killed the grower after the keeper and the grower
+sometimes reached the next keeper first; the keeper's hook now kills both.
+Two macOS shards failed on a `git` fetch of the test suites, and one on
+`wasm_worker_kernel_SUITE`, `cleanup_capacity_refuses_admission`, which
+passed on the next run and is in code this release did not touch.
+
+**Suggested order.** P64 and P70 before the release, since one is a public
+function whose doc is wrong and the other is the release's own text; P65
+to P69 and P71 in the same documentation pull request, an hour's work
+together; C4 and C5 stay as notes.

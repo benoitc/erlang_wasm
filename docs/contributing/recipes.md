@@ -569,7 +569,7 @@ pin](fixtures.md#bump-an-upstream-pin) has the steps for each script.
    | job | run locally |
    | --- | --- |
    | Compile | `rebar3 compile`, then check that `priv/wasi_file_nif.so` and `priv/wasm_mem_nif.so` exist: CI fails when a NIF falls back |
-   | Tests | `scripts/fetch-suites.sh`, `scripts/fetch-qjs-fixture.sh`, then `rebar3 ct`; for one shard, `rebar3 ct --suite="$(scripts/ct-shard.escript 3 N)"` |
+   | Tests | `scripts/fetch-suites.sh`, `scripts/fetch-qjs-fixture.sh`, then `rebar3 ct`; for one shard, `scripts/ct-shard.sh 3 N` |
    | Integration | the fixtures in [Get the fixtures for a run](fixtures.md#get-the-fixtures-for-a-run), then `rebar3 ct --suite=test/wasm_worker_lang_SUITE` and the strict run in [Test the documentation](testing.md#test-the-documentation) |
    | wasmtime programs | the commands under "One 0.3 program is slow" in [What CI runs](../../CONTRIBUTING.md#what-ci-runs) |
    | Lint, Xref, Dialyzer | `rebar3 lint`, `rebar3 xref`, `rebar3 dialyzer` |

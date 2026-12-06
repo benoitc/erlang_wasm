@@ -142,8 +142,10 @@ jobs:
         run: rebar3 ct --suite=test/wasm_docs_SUITE
 
   # Three shards in parallel, each under its own time limit. One `rebar3 ct'
-  # took 13 to 18 minutes and, when a suite hung, ran until it was cancelled;
-  # a shard that hangs now stops at 30 minutes and names the suites it held.
+  # took 13 to 18 minutes and, when a suite hung, ran until it was cancelled.
+  # A cancelled job keeps no log, so `scripts/ct-shard.sh' stops a shard that
+  # hangs before the job's limit: the log then says which suite it was in,
+  # and the crash dump and the suites' logs are kept as an artifact.
   # `scripts/ct-shard.escript' puts every suite under test/ in exactly one.
   tests:
     name: Tests (${{ matrix.shard }} of 3)
@@ -181,7 +183,16 @@ jobs:
       - name: Fetch the QuickJS fixture
         run: scripts/fetch-qjs-fixture.sh
       - name: Run this shard's suites
-        run: rebar3 ct --suite="$(scripts/ct-shard.escript 3 ${{ matrix.shard }})"
+        run: scripts/ct-shard.sh 3 ${{ matrix.shard }}
+      - name: Keep what a failed shard left
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-${{ matrix.shard }}-linux-x64
+          path: |
+            erl_crash.dump
+            _build/test/logs
+          retention-days: 14
 
   # One check named Tests, green only when every shard is.
   tests-all:
@@ -227,7 +238,16 @@ jobs:
       - name: Fetch the QuickJS fixture
         run: scripts/fetch-qjs-fixture.sh
       - name: Run this shard's suites
-        run: rebar3 ct --suite="$(scripts/ct-shard.escript 3 ${{ matrix.shard }})"
+        run: scripts/ct-shard.sh 3 ${{ matrix.shard }}
+      - name: Keep what a failed shard left
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-${{ matrix.shard }}-${{ matrix.os }}
+          path: |
+            erl_crash.dump
+            _build/test/logs
+          retention-days: 14
 
   platforms-all:
     name: Tests on other platforms

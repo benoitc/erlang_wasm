@@ -256,6 +256,20 @@ To build at compile time instead, declare the modules in your application's
 
 A `.hot` file holds one function index per line.
 
+An entry builds the unit for the default kind of memory. For a module whose
+first memory is [a native memory](memory.md#a-native-memory), add an entry
+with `memory => native`: it writes `<file>.native.unit` beside the other, and
+a module can have both.
+
+```erlang
+{env, [{wasm_modules, [#{file => "priv/kernel.wasm", functions => "priv/kernel.hot"},
+                       #{file => "priv/kernel.wasm", functions => "priv/kernel.hot",
+                         memory => native}]}]}
+```
+
+On a node without the memory library, the native unit is
+`{miss, no_memory_library}` and the other loads as usual.
+
 Short notes:
 
 - **A unit is built for one runtime**: the module's bytes, this version's

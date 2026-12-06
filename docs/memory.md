@@ -111,7 +111,11 @@ fails, instead of memory being corrupted without any error.
 `words64`, is everything above. A `native` memory keeps its bytes in a region
 the optional memory library owns (`wasm_mem_nif`), and every access goes
 through that library. You get one only when you ask for it, and only where
-the library is built:
+the library is built. `rebar3 compile` builds it when there is a C compiler,
+on Linux, macOS and the BSDs, as it builds the file NIF
+([Check which backend you have](wasi.md#check-which-backend-you-have));
+`WASM_NIF=off` leaves both out. `wasm_mem_nif:available/0` says whether this
+node has it:
 
 ```erlang
 {ok, Mem} = wasm_memory:new(1, 16, #{kind => native}),

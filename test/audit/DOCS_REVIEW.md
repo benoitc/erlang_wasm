@@ -2817,3 +2817,19 @@ passed on the next run and is in code this release did not touch.
 function whose doc is wrong and the other is the release's own text; P65
 to P69 and P71 in the same documentation pull request, an hour's work
 together; C4 and C5 stay as notes.
+
+**Decision.** The maintainer asked for P64 to P71 in one pull request
+before the release, with C4 and C5 left as notes, and the release as
+0.20.0 (Q58). `words32` goes from the public API (Q59): the type, `kinds/0`,
+the unit file's specs, the precompile message and the handle's unused
+`pages32` field. A unit file keeps 1 reserved between 0, `words64`, and 2,
+`native`, so the file format does not move. The handle's layout does, by
+that one field, so the ABI is 32: a unit for a native memory reads the
+library's region by position, and no release had 31. The shard that hung
+once is noted here and does not hold the release (Q60); `main`'s runs after
+the last merges were green.
+
+This pull request does all of it. The release section of the changelog has
+its opening paragraph, the changes every guest gets first, the paired load
+inside the native memory's entry and "about 10%".
+

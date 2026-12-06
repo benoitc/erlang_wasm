@@ -2,26 +2,38 @@
 
 ## Unreleased
 
+Compiled code is faster on large functions and on 64-bit values: a guest
+that is an emulator ran a workload in under two thirds of the time. A linear
+memory can now keep its bytes in an optional native library, for guests of
+that kind. **Rebuild any precompiled unit files you ship.** The
+generated-code ABI is now 32 and the unit file format changed.
+[Upgrade instructions](https://github.com/benoitc/erlang_wasm/blob/main/docs/upgrading.md#unreleased).
+
 - **Compiled code passes fewer values between the parts of a function.** A
   block, loop or `if` handed what follows it every local it writes. It now
-  hands over only the ones that are read again. Large functions with many
+  hands over only the ones that are read again, and code reached from one
+  place only runs in line where it is reached. Large functions with many
   locals, such as an interpreter's main loop, get smaller and faster code.
-  **Rebuild any precompiled unit files you ship.** The generated-code ABI is
-  now 31, and a unit file now says which kind of memory it was built for.
-- **A linear memory can keep its bytes in an optional native library.**
-  Create it with `kind => native`. A guest that works on 64-bit values, such
-  as an emulator, ran its workload 10% faster and in half the memory. No
-  memory uses the library unless you ask, and the runtime still builds and
-  runs without a C compiler. For such a memory the bounds check is C code:
-  read [A native memory](docs/memory.md#a-native-memory) before using it for
-  guests you do not trust.
-- **Compiled code jumps less between the parts of a function.** The code
-  after a block, loop or `if` that is reached from one place only now runs
-  in line where it is reached, with no jump and no values handed over.
+  On the Mac mini the instruction loop of an aarch64 emulator ran a package
+  lookup in 0.76 of the time and QuickJS a script in 0.90.
+  [Measurements](https://github.com/benoitc/erlang_wasm/blob/main/test/audit/PERF.md#a-continuation-that-takes-only-live-locals-2026-12-05).
 - **64-bit values that are small stay cheap in compiled code.** Unsigned
   comparisons of 64-bit integers, unsigned shifts right by a constant of 5
   or more, and loads of 1, 2 or 4 bytes into a 64-bit value no longer go
-  through big-integer arithmetic when the values fit 60 bits.
+  through big-integer arithmetic when the values fit 60 bits. The same
+  lookup took 0.82 of the time again, and QuickJS 0.92.
+  [Measurements](https://github.com/benoitc/erlang_wasm/blob/main/test/audit/PERF.md#i64-operations-that-keep-a-small-value-small-2026-12-05).
+- **A linear memory can keep its bytes in an optional native library.**
+  Create it with `kind => native`. A guest that works on 64-bit values ran
+  that lookup about 10% faster on one, and 3% more with two loads made in
+  one call, in half the memory. No memory uses the library unless you ask,
+  and the runtime still builds and runs without a C compiler. For such a
+  memory the bounds check is C code: read
+  [A native memory](docs/memory.md#a-native-memory) before using it for
+  guests you do not trust.
+- **A unit file says which kind of memory it was built for.**
+  `wasm:precompile/2` takes `memory`, and the build hook writes
+  `<file>.native.unit` for an entry that asks for it.
 
 ## 0.19.0
 

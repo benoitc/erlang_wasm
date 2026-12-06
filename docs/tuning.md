@@ -248,6 +248,13 @@ the time with only that change (`test/audit/PERF.md`, "What pdp11_beam
 measured"). It costs memory: each instance holds the whole memory, zeroed,
 from the start.
 
+A guest that works on 64-bit values, such as an emulator of a 64-bit
+processor, has a second choice: [a native memory](memory.md#a-native-memory),
+which you ask for when you create the memory. The aarch64 emulator in
+unkernel_beam's kernel ran a package lookup about 10% faster on one, in half
+the resident memory. Its bounds are checked by C code, so read what it trades
+first. A guest of 32-bit values gains nothing from it.
+
 ## Size a node for many workers
 
 A runner's floor exists only while it runs a request, so the extra memory is

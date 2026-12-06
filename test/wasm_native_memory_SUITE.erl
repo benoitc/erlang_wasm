@@ -474,15 +474,21 @@ a_reservation_the_host_cannot_give_is_halved(_Config) ->
     ?assertEqual(oob, wasm_mem_nif:grow_stage(M, Reserved + ?PAGE)),
     ?assertEqual(oob, wasm_mem_nif:grow_stage(M, 1 bsl 62)).
 
-%% A memory nothing refers to gives its reservation back. Reservations of a
-%% terabyte, made and dropped until they add up to more address space than a
+%% A memory nothing refers to gives its reservation back. Reservations of
+%% 64 GiB, made and dropped until they add up to more address space than a
 %% process has: were one of them kept, a later one would be halved.
+%%
+%% Not a terabyte at a time. Under ThreadSanitizer a process has a few
+%% terabytes of address space in fixed windows, and a reservation that takes a
+%% sixth of one stops fitting after a handful of rounds although each was
+%% given back: the job failed here at the tenth, with no report.
 a_dropped_memory_is_unmapped(_Config) ->
-    Reserved = reservation(1 bsl 40),
+    Max = 1 bsl 36,
+    Reserved = reservation(Max),
     Times = min(((1 bsl 48) div Reserved) + 1, 20_000),
     [begin
          erlang:garbage_collect(),
-         ?assertEqual({I, Reserved}, {I, reservation(1 bsl 40)})
+         ?assertEqual({I, Reserved}, {I, reservation(Max)})
      end || I <- lists:seq(1, Times)],
     ok.
 

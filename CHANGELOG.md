@@ -2,32 +2,44 @@
 
 ## Unreleased
 
-- `wasm_jit:executed_functions/1` says which functions of a loaded module
-  any process has run, threads of a component included. Before, only the
-  process that asked could be asked about, so a guest that runs in threads,
-  or in a process you cannot reach, could not give the hot list a unit file
-  needs. Pass the list to `wasm:precompile/2`.
-- `run_command/3` and `run_serve/3`, 0.2 and 0.3, take `memory`, `words64`
-  or `native`, as `wasm:precompile/2` does: a WASI command or handler can
-  now keep its memory in the native memory library. A kind the runtime does
-  not have is an error, and `native` is still refused for a shared memory.
-- A WASI command run with `run_command/3`, 0.2 or 0.3, could not run
-  compiled, because the runner did not pass the compiled tier's options to
-  the guest's modules. It now takes `profile`, `compile_quality` and
-  `compile_after`. With a unit file preloaded and `profile => plugin`, a
-  command whose run never returns, such as a language runtime that boots
-  and then waits, runs compiled from its first instruction.
-  `run_serve/3` takes the same options.
-- A component guest's threads each started with a copy of the guest's
-  modules that had lost all its internal sharing: for beam.wasm, about a
-  gigabyte per thread and 12 to 16 GB for one boot. Threads now start with
-  about 1.5 MB, and that boot holds about 190 MB.
-- A component guest's threads, and the stackful tasks of a component
-  called by another, ran with no heap ceiling, even inside a worker that
-  set `max_heap_words`, and could not be given a heap floor. They now take
-  the heap floor and ceiling of the process running the guest call. Give
-  that process a floor for a threaded guest: beam.wasm boots in 20 s with
-  one instead of about 53 s.
+A component guest built with cooperative threads, such as OTP's emulator,
+now holds a small fraction of the memory it did, and can run compiled. Its
+threads no longer copy the guest's modules and they take the heap limits
+of the process that runs it; the WASI runners pass the compiled tier's
+options and the kind of memory to the guest; and a new function gives the
+hot list such a guest needs. Nothing has to be rebuilt: unit files and
+images from 0.20.0 load as they are. Options that were ignored now take
+effect. [Upgrade instructions](https://github.com/benoitc/erlang_wasm/blob/main/docs/upgrading.md#unreleased).
+
+- **Guest threads no longer copy the guest.** A thread started with a copy
+  of the guest's modules that had lost all its internal sharing: for
+  beam.wasm, about a gigabyte per thread, and 12 to 16 GB for one boot.
+  Threads now start with about 1.5 MB, and that boot holds about 190 MB.
+  [Measurements](https://github.com/benoitc/erlang_wasm/blob/main/test/audit/PERF.md#a-guest-threads-process).
+- **Guest threads take the caller's heap limits.** A component guest's
+  threads, and the stackful tasks of a component called by another, ran
+  with no heap ceiling, even inside a worker that set `max_heap_words`,
+  and could not be given a heap floor. They now take the heap floor and
+  ceiling of the process running the guest call. Give that process a floor
+  for a threaded guest: beam.wasm boots in 20 s with one instead of about
+  53 s.
+- **A WASI command can run compiled.** `run_command/3` and `run_serve/3`,
+  0.2 and 0.3, did not pass the compiled tier's options to the guest's
+  modules. They now take `profile`, `compile_quality` and `compile_after`.
+  With a unit file preloaded and `profile => plugin`, a command whose run
+  never returns, such as a language runtime that boots and then waits, runs
+  compiled from its first instruction.
+- **A WASI command can use a native memory.** The same runners take
+  `memory`, `words64` or `native`, as `wasm:precompile/2` does. A kind the
+  runtime does not have is an error, and `native` is still refused for a
+  shared memory.
+- **Which functions any process ran.** `wasm_jit:executed_functions/1`
+  says which functions of a loaded module any process has run, threads of
+  a component included. Before, only the process that asked could be asked
+  about, so a guest that runs in threads, or in a process you cannot reach,
+  could not give the hot list a unit file needs. Pass the list to
+  `wasm:precompile/2`.
+  [Measurements](https://github.com/benoitc/erlang_wasm/blob/main/test/audit/PERF.md#which-functions-any-process-ran).
 
 ## 0.20.0
 

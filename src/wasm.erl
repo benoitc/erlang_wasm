@@ -1409,8 +1409,9 @@ at boot. Takes a handle from `load/1`, because the file names the module by its
 content hash. `Opts`:
 
 - `functions`: `all`, the default, or a list of function indexes, at most
-  4,096. A list is what a large guest needs; `wasm_jit:compiled_functions/1`
-  and `wasm_jit:executed/1` give one.
+  4,096. A list is what a large guest needs: `wasm_jit:compiled_functions/1`
+  gives what the tier compiled, and `wasm_jit:executed_functions/1` what any
+  process ran, threads of a component included.
 - `quality`: `full`, the default, or `baseline`.
 - `memory`: the kind of memory the code is for, `words64`, the default, or
   `native` (`t:wasm_memory:kind/0`). Compiled code reads the module's first

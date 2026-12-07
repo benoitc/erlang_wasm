@@ -606,6 +606,11 @@ numbered from 1; `thread.index` gives the running thread's number.
 - An explicit thread, from `thread.new-indirect`, is a process that calls
   its start function and calls its built-ins through the owner, as a fiber
   does. It stops by waiting for the answer to one of them.
+- A thread's process, and a fiber's, starts with a copy of the
+  component's core instances, made when it is spawned and without the
+  sharing they have in the owner. It takes the owner's heap floor and
+  ceiling (`min_heap_size`, `max_heap_size`), so a worker's
+  `max_heap_words` bounds it too.
 - Ready threads run oldest first; a waiting thread runs once its event has
   come.
 - When nothing can run, a fiber's task gives its caller the turn, as a wait
@@ -660,6 +665,19 @@ a closer clause for your tag. Each drop takes one route, so each resource is
 freed once. `wasi_nn:close_resource/1` and the clause that calls it in
 `wasi_preview2:close_resource/1` are a small example, and
 `wasm_wasi2_nn_SUITE` has a guest for each route.
+
+**A function in a core's table.** A host function, a realloc binding or a
+sibling's export that the linker puts in a core's function table must not
+hold an instance record in its closure. A thread's process copies every
+table when it starts, and the copy keeps no sharing: each closure holding
+the guest's instance copied it again, and beam.wasm's threads started at
+137 million words (`test/audit/PERF.md`, "A guest thread's process").
+Capture the instance's id with `wasm_instance:id/1` and find it when called
+with `wasm_instance:lookup/1`, as `wasm_component_link`'s `bind_realloc` and
+`wasm`'s `extern_sibling` do. A process that does not know the instance traps
+with `foreign_reference`, as a `funcref` to it does.
+`wasm_component_coop_threads_SUITE`'s `no_core_function_holds_an_instance`
+fails on a closure that holds one.
 
 **A canonical type.** Every layer has to agree on it:
 

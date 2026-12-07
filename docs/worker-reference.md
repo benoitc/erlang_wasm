@@ -33,7 +33,9 @@ CPython needs, with the measured values.
 `max_heap_words` in a limits map is applied by the process that owns the
 instance, when it starts the request's runner (the process that runs the
 request). A direct `wasm:call/3` does not apply it, even if you pass the
-key.
+key. A component guest's threads, and the stackful tasks of a component
+called by another, run in processes of their own that take the runner's
+heap floor and ceiling, so the same limit bounds each of them.
 
 ## Per worker, in the options map
 

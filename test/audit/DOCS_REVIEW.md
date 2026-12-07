@@ -2956,3 +2956,13 @@ CI passes it.
 function's doc and the release's own text); P74, P75 and P77 in the same
 documentation pull request; C6 and C7 as notes, or C6 in that pull request
 since it is a one-macro change with the test it already has.
+
+**Decision.** The maintainer asked for P72 to P77 and C6 in one pull
+request before the release, C7 left as a note, an upgrade section for this
+release (Q61) and the version 0.21.0 (Q62).
+
+This pull request does all of it. C6 is one macro, `?RUNNER_KEYS`, which
+both runners take out of what the import builder sees. The upgrade section
+names the three changes to what running code does: the runner's tier
+options now act, an unknown `memory` is refused, and a guest's threads are
+bounded by the worker's `max_heap_words`.

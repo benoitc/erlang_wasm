@@ -1882,9 +1882,10 @@ executed_functions({wasm_module, Hash}) ->
     end.
 
 -doc """
-The function indexes the calling process has run in `Inst`, for a guest whose
-calls never return and so never reach the tier: ask in each process that runs
-it and take the union, for `wasm:precompile/2`'s `functions`.
+The function indexes the calling process has run in `Inst`, and only that
+process. For the hot list of a guest whose calls never return, which is
+every process that ran it, threads of a component included, use
+`executed_functions/1`.
 
 Empty for a module of 256 functions or fewer, whose functions are prepared up
 front rather than on first call: there it says nothing about what ran.

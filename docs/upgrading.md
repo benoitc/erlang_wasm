@@ -6,10 +6,11 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
-## Unreleased
+## 0.21.0
 
-Nothing has to be rebuilt: unit files and images from 0.20.0 load as they
-are. Three things change what running code does.
+**Nothing has to be rebuilt when upgrading from 0.20.0.** Unit files and
+images from 0.20.0 load as they are. Three things change what running code
+does.
 
 **A runner's tier options now act.** `profile`, `compile_quality` and
 `compile_after` given to `run_command/3` or `run_serve/3` went nowhere; they

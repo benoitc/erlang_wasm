@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
 
 A component guest built with cooperative threads, such as OTP's emulator,
 now holds a small fraction of the memory it did, and can run compiled. Its
@@ -9,13 +9,13 @@ of the process that runs it; the WASI runners pass the compiled tier's
 options and the kind of memory to the guest; and a new function gives the
 hot list such a guest needs. Nothing has to be rebuilt: unit files and
 images from 0.20.0 load as they are. Options that were ignored now take
-effect. [Upgrade instructions](https://github.com/benoitc/erlang_wasm/blob/main/docs/upgrading.md#unreleased).
+effect. [Upgrade instructions](https://github.com/benoitc/erlang_wasm/blob/0.21.0/docs/upgrading.md#0210).
 
 - **Guest threads no longer copy the guest.** A thread started with a copy
   of the guest's modules that had lost all its internal sharing: for
   beam.wasm, about a gigabyte per thread, and 12 to 16 GB for one boot.
   Threads now start with about 1.5 MB, and that boot holds about 190 MB.
-  [Measurements](https://github.com/benoitc/erlang_wasm/blob/main/test/audit/PERF.md#a-guest-threads-process).
+  [Measurements](https://github.com/benoitc/erlang_wasm/blob/0.21.0/test/audit/PERF.md#a-guest-threads-process).
 - **Guest threads take the caller's heap limits.** A component guest's
   threads, and the stackful tasks of a component called by another, ran
   with no heap ceiling, even inside a worker that set `max_heap_words`,
@@ -39,7 +39,7 @@ effect. [Upgrade instructions](https://github.com/benoitc/erlang_wasm/blob/main/
   about, so a guest that runs in threads, or in a process you cannot reach,
   could not give the hot list a unit file needs. Pass the list to
   `wasm:precompile/2`.
-  [Measurements](https://github.com/benoitc/erlang_wasm/blob/main/test/audit/PERF.md#which-functions-any-process-ran).
+  [Measurements](https://github.com/benoitc/erlang_wasm/blob/0.21.0/test/audit/PERF.md#which-functions-any-process-ran).
 
 ## 0.20.0
 

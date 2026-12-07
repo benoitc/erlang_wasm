@@ -2966,3 +2966,16 @@ both runners take out of what the import builder sees. The upgrade section
 names the three changes to what running code does: the runner's tier
 options now act, an unknown `memory` is refused, and a guest's threads are
 bounded by the worker's `max_heap_words`.
+
+**Release.** Released as 0.21.0 from main at 25e9cb3, a minor version for
+the new runner options and `wasm_jit:executed_functions/1`; the
+generated-code ABI stays 32 and no file format changed. The release renames
+the unreleased sections of the changelog and of the upgrade guide, and
+points the changelog's links at the tag.
+
+Verified the upgrade in two fresh OTP 29 VMs. The first, on 0.20.0, wrote a
+compiled unit, captured a core after its counter was incremented once, and
+saved a component image after one bump. On 0.21.0 the 0.20.0 unit
+preloaded with no rebuild, the restored core's counter returned two on the
+next call and the restored component's bump returned two. The maintainer
+will handle Hex publication.

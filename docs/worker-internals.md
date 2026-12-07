@@ -241,6 +241,12 @@ created. It is not set with `process_flag` inside the runner: the closure and
 the request are copied onto the new heap before such a call could run. If
 you call the guest inline, passing the key does nothing.
 
+A component guest's threads and stackful tasks are processes the runtime
+spawns from the runner, and `wasm_async` gives each the runner's
+`min_heap_size` and `max_heap_size` at its spawn, for the same reason: the
+copy of the guest's instances lands on the new heap first. So the runner's
+ceiling bounds them too, and the runner's floor applies to each of them.
+
 ## Why a reactor uses compiled code from its first request
 
 A reactor makes a new instance for each request. If an instance could adopt

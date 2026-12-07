@@ -6,6 +6,32 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
+## Unreleased
+
+Nothing has to be rebuilt: unit files and images from 0.20.0 load as they
+are. Three things change what running code does.
+
+**A runner's tier options now act.** `profile`, `compile_quality` and
+`compile_after` given to `run_command/3` or `run_serve/3` went nowhere; they
+now reach the guest's modules. If you pass them, expect what they ask for:
+`profile => script` compiles a short command in the background after its
+first run, and `profile => plugin` turns the tier on. Remove them if you do
+not want that. `compile => true` still only picks how the modules are
+built. [Run a command component](wasi-0-2.md#run-a-command-component).
+
+**A runner refuses a `memory` value it does not know.** It ignored any
+`memory` key. It now takes `words64` or `native` and answers anything else
+with `{error, #{kind := bad_memory}}` before it builds anything.
+
+**A guest's threads are bounded by the worker's `max_heap_words`.** A
+component guest's threads and the stackful tasks of a component called by
+another had no heap ceiling; they now take the heap floor and ceiling of
+the process running the guest call. A thread that goes past the ceiling is
+killed and the call returns `{error, _}`. If a threaded guest's threads did
+work that needed more, raise `max_heap_words`. They also start far smaller
+than before, since they no longer copy the guest's modules.
+[Give a floor to any process that calls a busy guest](tuning.md#give-a-floor-to-any-process-that-calls-a-busy-guest).
+
 ## 0.20.0
 
 **Rebuild precompiled unit files when upgrading from 0.19.0.** The

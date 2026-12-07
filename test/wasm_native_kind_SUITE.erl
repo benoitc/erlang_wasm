@@ -31,10 +31,12 @@ all() -> [{group, refused}, {group, native}].
 groups() ->
     [{refused, [],
       [native_is_refused_where_the_library_is_not_built,
+       a_runner_refuses_a_kind_it_does_not_have,
        native_is_refused_for_a_memory_it_cannot_be,
        a_restore_into_a_native_memory_is_refused]},
      {native, [],
       [a_native_memory_is_a_memory,
+       a_command_runs_on_a_native_memory,
        every_width_traps_at_the_end_of_memory,
        an_address_that_overflows_traps,
        an_empty_range_is_in_bounds_up_to_the_size,
@@ -122,6 +124,29 @@ native_is_refused_where_the_library_is_not_built(_Config) ->
         persistent_term:put({wasm_mem_nif, available}, Available)
     end,
     ?assertEqual({Base, Rows}, {pages(), wasm_keeper:resources()}).
+
+%% A WASI runner takes `memory' as `wasm:precompile/2' does, and answers a
+%% kind it does not have, or one it cannot make here, as an error. Fail-first:
+%% the runners gave `memory' to the import builder, which ignored it.
+a_runner_refuses_a_kind_it_does_not_have(_Config) ->
+    Cat = catcat(),
+    ?assertMatch({error, #{kind := bad_memory, ctx := #{memory := bogus}}},
+                 wasi_preview2:run_command(Cat, <<>>, #{memory => bogus})),
+    ?assertMatch({error, #{kind := bad_memory}},
+                 wasi_preview3:run_command(Cat, <<>>, #{memory => "native"})),
+    ?assertMatch({error, #{kind := bad_memory}},
+                 wasi_preview2:run_serve(Cat, #{}, #{memory => 7})),
+    Available = wasm_mem_nif:available(),
+    try
+        persistent_term:put({wasm_mem_nif, available}, false),
+        ?assertMatch({error, _},
+                     wasi_preview2:run_command(Cat, <<>>, #{memory => native}))
+    after
+        persistent_term:put({wasm_mem_nif, available}, Available)
+    end,
+    ?assertMatch({ok, #{stdout := <<"hi">>}},
+                 wasi_preview2:run_command(Cat, <<"hi">>,
+                                           #{memory => words64})).
 
 %% A thread-shared memory and one laid over an image are never of this kind,
 %% whether or not the library is built, and a 64-bit one is not where it is.
@@ -1608,3 +1633,33 @@ restarted(Old) ->
     %% And through `init/1', so recovery has run.
     _ = sys:get_state(wasm_keeper),
     ok.
+
+%% A command run with `memory => native' makes its guest's memory of that
+%% kind. Fail-first: the option did not reach the cores.
+a_command_runs_on_a_native_memory(_Config) ->
+    Self = self(),
+    Tracer = spawn_link(fun() -> kinds(Self, []) end),
+    1 = erlang:trace_pattern({wasm_memory, create, 2}, true, [global]),
+    1 = erlang:trace(self(), true, [call, {tracer, Tracer}]),
+    Result = wasi_preview2:run_command(catcat(), <<"hi there">>,
+                                       #{memory => native}),
+    _ = erlang:trace(self(), false, [call]),
+    _ = erlang:trace_pattern({wasm_memory, create, 2}, false, [global]),
+    Tracer ! {done, Self},
+    Kinds = receive {kinds, K} -> K after 5000 -> timeout end,
+    ?assertMatch({ok, #{stdout := <<"hi there">>, exit_code := 0}}, Result),
+    ?assert(lists:member(native, Kinds), #{kinds => Kinds}).
+
+kinds(To, Acc) ->
+    receive
+        {trace, _, call, {wasm_memory, create, [_Limits, Opts]}} ->
+            kinds(To, [maps:get(kind, Opts, words64) | Acc]);
+        {done, To} ->
+            To ! {kinds, Acc}
+    end.
+
+catcat() ->
+    Path = filename:join([code:lib_dir(wasm), "..", "..", "..", "..", "test",
+                          "fixtures", "component", "catcat.component.wasm"]),
+    {ok, Bin} = file:read_file(Path),
+    Bin.

@@ -138,6 +138,12 @@ AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer in CI. That
 is still less than the default kind gives you, so keep the default for guests
 you do not trust unless you have decided otherwise.
 
+**A WASI command or handler.** `wasi_preview2:run_command/3` and
+`run_serve/3`, and their 0.3 forms, take `memory => native` and make each
+core module's first memory of that kind; see
+[Run a command component](wasi-0-2.md#run-a-command-component). A guest
+whose memory is shared is refused, as above.
+
 **Compiled code.** A unit is built for one kind of memory. Build the one for
 this kind with `wasm:precompile(Handle, #{memory => native})`, and name its
 file with `wasm_unit_file:name/2`. A unit of one kind running on a memory of

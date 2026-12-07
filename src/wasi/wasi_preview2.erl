@@ -66,6 +66,12 @@ in its options. `docs/components.md` shows both from the caller's side.
 %% The kinds of memory a run's caller may ask for, as `wasm:precompile/2'
 %% names them.
 -define(MEMORY_KINDS, [words64, native]).
+%% The keys a runner reads itself or hands to the cores, and never to the
+%% import builder: both runners take them out of what the imports see, from
+%% this one list, so a key cannot reach one runner's cores and the other's
+%% imports.
+-define(RUNNER_KEYS, [compile, memory, resource_limit
+                      | ?EXEC_LIMITS ++ ?TIER_OPTS]).
 -define(STREAM_ERROR,
         {variant, [{<<"last-operation-failed">>, handle}, {<<"closed">>, none}]}).
 -define(WRITE_RESULT, {result, none, ?STREAM_ERROR}).
@@ -515,8 +521,7 @@ command_with(Bin, Stdin, Extra, Host) ->
              end,
     %% Stdin redirected from a directory reads as an operation failure, not bytes.
     Source = case maps:get(stdin_dir, Extra, false) of true -> eisdir; false -> Stdin end,
-    Opts = (maps:without([compile, memory, stdout_limit, stdin_dir,
-                          resource_limit | ?EXEC_LIMITS ++ ?TIER_OPTS], Extra))#{
+    Opts = (maps:without([stdout_limit, stdin_dir | ?RUNNER_KEYS], Extra))#{
              stdin => Source,
              stdout => Stdout,
              stderr => fun(B) -> Self ! {ErrRef, B}, ok end},
@@ -680,8 +685,7 @@ bad_memory(Kind) ->
 -doc "The options of `run_serve/3`'s `Extra` that shape its imports, not its instance.".
 -spec serve_options(map()) -> map().
 serve_options(Extra) ->
-    maps:without([compile, memory, resource_limit | ?EXEC_LIMITS ++ ?TIER_OPTS],
-                 Extra).
+    maps:without(?RUNNER_KEYS, Extra).
 
 -doc "Serve `Request` through the 0.2 `incoming-handler` export of `Instance`.".
 -spec serve(wasm_component:instance(), map()) -> term().

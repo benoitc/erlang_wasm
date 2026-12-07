@@ -2855,3 +2855,104 @@ library is not the cause. The same shard on arm64 Linux and on macOS has not
 hung. The cause is still not known. Pull request #232 makes a shard stop
 itself before the job's limit, with a crash dump, so that the next one says
 where it was.
+
+## Release review after 0.20.0 (2026-12-07)
+
+Compared tag `0.20.0` with `main` at `03a695f`, after five pull requests:
+#232 a hung CI shard stops itself and keeps a crash dump, #223 the WASI
+runners pass the compiled tier's options to the guest's modules, #233 a
+guest thread no longer copies whole instances and takes the caller's heap
+floor and ceiling, #234 `wasm_jit:executed_functions/1`, #235 the runners
+take `memory => words64 | native`. 109 modules (109), 71,468 lines
+(71,290), 123 suites (123). No module is new. The generated-code ABI is
+still 32 and no file format changed, so unit files and images from 0.20.0
+load as they are.
+
+| module | at 0.20.0 | now | what grew |
+| --- | --- | --- | --- |
+| `wasi_preview2` | 1,293 lines | 1,348 | the runners' option lists, `core_opts/1`, `memory_kind/1` |
+| `wasm_instance` | 2,862 | 2,912 | the module's record of what ran (`ran/2`, `ran_table/1`, `executed_in_module/1`) |
+| `wasm_jit` | 2,230 | 2,250 | `executed_functions/1` |
+| `wasm` | 1,728 | 1,749 | `extern_sibling/2` names its instance by id |
+
+**What is already right.** Each change has its tests, failing on the
+commit before it, and its page: `wasi-0-2.md` has the runners' tier and
+memory options and the option table rows, `wasi-0-3.md` says 0.3 takes the
+same, `compiled-tier.md` shows a component's unit and points the hot-list
+step at `executed_functions/1`, `tuning.md` says a threaded guest's caller
+needs a floor and what N threads cost, `memory.md` sends a WASI command to
+the runners' option, `start-here.md` names the new function. `PERF.md` has
+"A guest thread's process" (with a gate that failed on 0.19.0's code and
+passed on 0.20.0's, both recorded) and "Which functions any process ran"
+(four gates, every pair of the bimodal one listed). No em-dash.
+
+**Found.**
+
+- **P72. `wasm:precompile/2` names the wrong function for a hot list.** Its
+  `functions` option says `compiled_functions/1` and `executed/1` give one.
+  `executed/1` answers for the calling process only, which is what a
+  threaded guest cannot use; name `executed_functions/1`.
+- **P73. `wasm_jit:executed/1` still tells you to ask every process.** Its
+  doc says to ask in each process that runs the guest and take the union.
+  Say what it answers (this process) and point to `executed_functions/1`
+  for the union.
+- **P74. The rule #233 relies on is written nowhere a contributor reads.**
+  A function placed in a core's function table must not hold an instance
+  record: a thread process copies every table at its start, without
+  sharing, and one closure holding the instance cost beam.wasm 137 million
+  words a thread. `wasm_component_coop_threads_SUITE`'s
+  `no_core_function_holds_an_instance` enforces it. Say it in
+  `component-internals.md`, "Cooperative threads" (a thread starts with
+  the instances, takes the caller's heap floor and ceiling) and in "Where to
+  add things" (capture an instance's id and `wasm_instance:lookup/1` it).
+- **P75. The worker pages say `max_heap_words` bounds the runner.**
+  `worker-reference.md` and `worker-internals.md` ("Why `max_heap_words`
+  is applied at spawn") should add that a component guest's threads and
+  stackful tasks take the runner's floor and ceiling too.
+- **P76. The changelog's release section.** It needs its opening
+  paragraph and an order by what a reader gains: the guest-thread fixes
+  first (12 to 16 GB down to about 190 MB for a beam.wasm boot, and 20 s
+  against 53 with a floor), then the runners' options (tier and memory, one
+  entry or two), then `executed_functions/1`.
+- **P77. The upgrade guide has no 0.21.0 section.** Two changes can change
+  what running code does: a guest thread inside a worker is now bounded by
+  `max_heap_words` (before, it had no ceiling), and `profile`,
+  `compile_quality` and `compile_after` given to a runner now take effect
+  (before, they were ignored; a caller who passed `profile => script` now
+  gets a background compile). The runners also refuse a `memory` value
+  they do not know, where they ignored it. See Q61.
+
+**Code, no action asked before the release.**
+
+- **C6. Two option lists in `wasi_preview2` must stay in step.** The
+  command runner and `serve_options/1` each list the keys that go to the
+  cores and not to the import builder; #235's review found `memory`
+  missing from one of them. One macro for the keys the cores take, used by
+  both lists and by `core_opts/1`, would make a new option impossible to
+  route to one runner only.
+- **C7. The cached module's entry has its shape in two modules.**
+  `wasm_module_cache` builds `{Module, Prep, Ran}` and `wasm_instance`
+  matches it in four places. An accessor in one module, or a record, would
+  keep the next element from being added to one side only.
+
+**Questions for the maintainer.**
+
+- **Q61. An upgrade section for 0.21.0?** The decision recorded so far is
+  one section per breaking release. None of this release's changes breaks
+  an API, and each one makes a documented option do what it says; P77's two
+  changes still alter what running code does. Add a short section, or
+  leave them to the changelog?
+- **Q62. The version.** No ABI or format change, new public options and a
+  new function: 0.21.0, as the release request says.
+
+**CI.** No shard has hung since #232 merged: the five runs on `main` since,
+and every pull request run, passed; #235's merge run was in progress when
+this was written. Locally, `p2_http_outbound_request_timeout` fails on a
+network whose gateway answers port 80 for any address (TEST-NET-3's
+203.0.113.12 connected in 0.04 s), in both the 0.2 and 0.3 program suites;
+CI passes it.
+
+**Suggested order.** P72, P73 and P76 before the release (a public
+function's doc and the release's own text); P74, P75 and P77 in the same
+documentation pull request; C6 and C7 as notes, or C6 in that pull request
+since it is a one-macro change with the test it already has.

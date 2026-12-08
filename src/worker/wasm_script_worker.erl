@@ -38,14 +38,15 @@ These are covered by compatibility and the release notes:
 | `wasm_instance_worker` | the simple worker: one instance, one process, a deadline |
 
 So are the option keys this module takes (`root`, `timeout`, `trusted`,
-`limits`, `capture_timeout`, `runner_min_heap_words`,
+`limits`, `artifact_timeout`, `capture_timeout`, `runner_min_heap_words`,
 `capture_min_heap_words`, `restore_ahead`, `compiled`, and the
 `limits` keys `docs/worker-reference.md` lists), the
 `wasm` application settings `scratch_roots` and `reaper_options`, and the
 error shapes: a running worker answers `{error, wasm_worker_error:worker_error()}`,
 and `start_link/2,3` fails with a `gen_server` start reason, one of
 `{missing_option, Key}`, `{bad_option, Key, Why}`,
-`{unknown_root, Root, Known}`, `{unknown_reaper_option, Keys}` or the adapter's
+`{unknown_root, Root, Known}`, `{unknown_reaper_option, Keys}`,
+`{bad_reaper_option, Key, Value}` or the adapter's
 own `wasm_worker_error()`.
 
 `wasm_worker_reaper`, `wasm_worker_sup`, `wasm_script_v1`, `wasm_worker_fs`
@@ -208,6 +209,9 @@ has already exited it exits with `noproc`.
 %% deadline because it is a whole language runtime coming up once, and finite
 %% because the alternative is a start that never returns. A guest that needs
 %% longer says so: CPython's takes about ninety seconds.
+%% Bound on `Adapter:artifact/1' at `start_link/2' so a hanging adapter
+%% callback cannot stall worker or supervisor startup forever.
+-define(ARTIFACT_TIMEOUT, 30_000).
 -define(CAPTURE_TIMEOUT, 60_000).
 %% How long a capturer holds the image open waiting for the worker to take its
 %% own holder. The worker acquires immediately, so this only bounds a worker
@@ -587,6 +591,14 @@ loaded(Adapter, Opts) ->
 %% comes back is the artifact alone. A raise in the adapter is raised again
 %% here, so a start fails exactly as it did when it ran here.
 artifact_elsewhere(Adapter, Opts) ->
+    case maps:get(artifact_timeout, Opts, ?ARTIFACT_TIMEOUT) of
+        Timeout when Timeout =:= infinity; is_integer(Timeout), Timeout > 0 ->
+            run_artifact_elsewhere(Adapter, Opts, Timeout);
+        Bad ->
+            {error, {bad_option, artifact_timeout, Bad}}
+    end.
+
+run_artifact_elsewhere(Adapter, Opts, Timeout) ->
     Parent = self(),
     %% Bound to the caller: a load that never finishes would otherwise go on
     %% holding the file and the claims it took after the caller has gone.
@@ -605,6 +617,11 @@ artifact_elsewhere(Adapter, Opts) ->
         {'DOWN', Mon, process, Pid, Reason} ->
             {error, wasm_worker_error:worker(crashed, ~"the artifact load died",
                                              #{reason => reason_of(Reason)})}
+    after Timeout ->
+        exit(Pid, kill),
+        reap(Pid, Mon),
+        {error, wasm_worker_error:worker(timeout, ~"the artifact load did not finish",
+                                         #{artifact_timeout => Timeout})}
     end.
 
 artifact_proc(Parent, Adapter, Opts) ->

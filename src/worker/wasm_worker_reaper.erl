@@ -114,7 +114,7 @@ supervised reaper will almost always perform.
 -behaviour(gen_server).
 
 -export([start_link/1, start_link/2, start_link/3, stop/0, alive/0, roots/0]).
--export([setting_keys/0, setting/2]).
+-export([setting_keys/0, setting/2, validate_options/1, validate_manager_options/1]).
 -export([reserve/4, register/2, withdraw/2, transfer/3, finish/1]).
 -export([unreachable_operation/1]).
 -export([authorise/2, generation/0, incarnation/0, stats/0, requests/0]).
@@ -152,6 +152,9 @@ supervised reaper will almost always perform.
 %% id, so they happen in the order the reaper issued them; different requests
 %% write in parallel, and none of it holds the reaper.
 -define(WRITERS, 4).
+%% Bound on a synchronous journal write so a wedged writer never stalls
+%% the reaper forever.
+-define(JOURNAL_WRITE_TIMEOUT, 30_000).
 
 %% Defined in `wasm_worker_adapter`, beside the callbacks that name them.
 -type root_id() :: wasm_worker_adapter:root_id().
@@ -474,23 +477,68 @@ setting_keys() ->
      cleanup_timeout, cleanup_job_deadline, max_cleanup_actions,
      max_cleanup_operations_per_request].
 
+-doc "Validate a `reaper_options` map (keys and values).".
+-spec validate_options(term()) -> ok | {error, term()}.
+validate_options(Opts) when not is_map(Opts) ->
+    {error, {bad_reaper_options, Opts}};
+validate_options(Opts) ->
+    case maps:keys(Opts) -- setting_keys() of
+        []      -> validate_values(setting_keys(), Opts);
+        Unknown -> {error, {unknown_reaper_option, Unknown}}
+    end.
+
+-doc "Validate the subset of `reaper_options` that `wasm_cleanup_manager` reads.".
+-spec validate_manager_options(term()) -> ok | {error, term()}.
+validate_manager_options(Opts) when not is_map(Opts) ->
+    {error, {bad_reaper_options, Opts}};
+validate_manager_options(Opts) ->
+    validate_values([max_cleanup_jobs, cleanup_queue_len], Opts).
+
+validate_values([], _Opts) ->
+    ok;
+validate_values([K | Rest], Opts) ->
+    V = setting(Opts, K),
+    case valid_setting(K, V) of
+        true  -> validate_values(Rest, Opts);
+        false -> {error, {bad_reaper_option, K, V}}
+    end.
+
+valid_setting(max_cleanup_jobs, V)     -> is_integer(V) andalso V > 0;
+valid_setting(cleanup_queue_len, V)    -> is_integer(V) andalso V >= 0;
+valid_setting(cleanup_retries, V)      -> is_integer(V) andalso V >= 0;
+valid_setting(cleanup_backoff, V)      ->
+    is_list(V) andalso V =/= [] andalso
+        lists:all(fun(N) -> is_integer(N) andalso N >= 0 end, V);
+valid_setting(cleanup_timeout, V)      -> is_integer(V) andalso V > 0;
+valid_setting(cleanup_job_deadline, V) -> is_integer(V) andalso V > 0;
+valid_setting(max_cleanup_actions, V)  -> is_integer(V) andalso V > 0;
+valid_setting(max_cleanup_operations_per_request, V) ->
+    is_integer(V) andalso V > 0.
+
 %%% -------------------------------------------------------------- server ---
 
 init({Roots, Opts, Generated}) ->
     process_flag(trap_exit, true),
-    Incarnation = incarnation_of_node(),
-    Gen = next_generation(),
-    ok = ensure_journals(Roots),
-    %% Normalised once, so every read is a `map_get' on a complete map rather
-    %% than a default lookup in a guard, which cannot call a function.
-    Settings = maps:from_list([{K, setting(Opts, K)} || K <- setting_keys()]),
-    St = #st{roots = Roots, gen = Gen, incarnation = Incarnation,
-             opts = Settings,
-             generated = [G || G <- Generated, maps:is_key(G, Roots)],
-             writers = start_writers()},
-    St1 = sweep(St),
-    ok = announce_generation(St1),
-    {ok, push_view(St1)}.
+    case validate_options(Opts) of
+        {error, Reason} ->
+            {stop, Reason};
+        ok ->
+            Incarnation = incarnation_of_node(),
+            Gen = next_generation(),
+            ok = ensure_journals(Roots),
+            %% Normalised once, so every read is a `map_get' on a complete map
+            %% rather than a default lookup in a guard, which cannot call a
+            %% function.
+            Settings = maps:from_list([{K, setting(Opts, K)}
+                                       || K <- setting_keys()]),
+            St = #st{roots = Roots, gen = Gen, incarnation = Incarnation,
+                     opts = Settings,
+                     generated = [G || G <- Generated, maps:is_key(G, Roots)],
+                     writers = start_writers()},
+            St1 = sweep(St),
+            ok = announce_generation(St1),
+            {ok, push_view(St1)}
+    end.
 
 %% Tell the manager, if one is running, this reaper's generation and how many
 %% records the sweep recovered. Addressed to the manager's pid, never a module
@@ -1339,10 +1387,22 @@ record_path(St, #req{root = Root, id = Id}) ->
 %% is recorded in the ledger. It is rare, and the reservation that must precede
 %% it went through the same writer, so the two cannot land out of order.
 write_record(#st{} = St, #req{id = Id} = Req) ->
+    Path = record_path(St, Req),
+    Writer = writer_for(St, Id),
+    Mon = erlang:monitor(process, Writer),
     Ref = make_ref(),
-    ok = journal(St, Id, {write, record_path(St, Req), encode_record(St, Req),
-                          self(), Ref}),
-    receive {Ref, Result} -> Result end.
+    Writer ! {write, Path, encode_record(St, Req), self(), Ref},
+    receive
+        {Ref, Result} ->
+            _ = erlang:demonitor(Mon, [flush]),
+            Result;
+        {'DOWN', Mon, process, Writer, Why} ->
+            {error, io_error({journal_writer, Why}, Path)}
+    after ?JOURNAL_WRITE_TIMEOUT ->
+        _ = erlang:demonitor(Mon, [flush]),
+        exit(Writer, kill),
+        {error, io_error(timeout, Path)}
+    end.
 
 remove_record(St, #req{id = Id} = Req) ->
     journal(St, Id, {delete, record_path(St, Req)}).
@@ -1353,16 +1413,29 @@ quarantine_record(St, #req{root = Root, id = Id} = Req) ->
     journal(St, Id, {rename, record_path(St, Req),
                      filename:join(Dir, binary_to_list(Id) ++ ".rec")}).
 
-journal(#st{writers = Ws}, Id, Op) ->
-    element(1 + erlang:phash2(Id, tuple_size(Ws)), Ws) ! Op,
+writer_for(#st{writers = Ws}, Id) ->
+    element(1 + erlang:phash2(Id, tuple_size(Ws)), Ws).
+
+journal(#st{} = St, Id, Op) ->
+    writer_for(St, Id) ! Op,
     ok.
 
 %% Every writer has done what it was sent before this returns, so a clean
 %% shutdown looks at a journal with nothing still on its way to it.
 flush_journal(#st{writers = Ws}) ->
-    Refs = [begin R = make_ref(), W ! {flush, self(), R}, R end
-            || W <- tuple_to_list(Ws), is_process_alive(W)],
-    _ = [receive {R, flushed} -> ok after 5_000 -> ok end || R <- Refs],
+    Monitors = [begin
+                    Mon = erlang:monitor(process, W),
+                    R = make_ref(),
+                    W ! {flush, self(), R},
+                    {Mon, W, R}
+                end || W <- tuple_to_list(Ws)],
+    _ = [receive
+             {R, flushed}                -> _ = erlang:demonitor(Mon, [flush]), ok;
+             {'DOWN', Mon, process, W, _} -> ok
+         after 5_000 ->
+             _ = erlang:demonitor(Mon, [flush]),
+             ok
+         end || {Mon, W, R} <- Monitors],
     ok.
 
 start_writers() ->

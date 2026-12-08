@@ -122,13 +122,14 @@ node has it:
 native = wasm_memory:kind(Mem).
 ```
 
-**When to use it.** For a guest that works on 64-bit values or on single bytes
-of them, and whose memory is large. On the default kind a word at or past 2^59
-is a bignum, and a guest like an emulator pays for that on most accesses.
-unkernel_beam's kernel ran an offline package lookup 10% faster on a `native`
-memory, in 0.6 GB of resident memory instead of 1.2 GB. A guest of 32-bit
-values, such as QuickJS or SQLite, has no reason to ask for it: a call into
-the library costs more than an access to a small word.
+**When to use it.** For a guest that runs compiled, if you accept what it
+trades, below. On the default kind a word at or past 2^59 is a bignum, and a
+guest like an emulator pays for that on most accesses: unkernel_beam's
+kernel ran an offline package lookup 10% faster on a `native` memory, in
+0.6 GB of resident memory instead of 1.2 GB. Guests of 32-bit values gain
+too, each run from a unit built for the kind: QuickJS ran a script in 0.70
+of the time and SQLite answered a point select in 0.66 of it
+(`test/audit/PERF.md`, "A native memory under QuickJS and SQLite").
 
 **What you trade.** For this memory the bounds of an access are checked by C
 code, and a defect in that code is a crashed node where a defect in

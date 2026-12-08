@@ -1,0 +1,84 @@
+== q-null  5-min load 0.98 to 1.26
+  pair 1 (base first): base 41076.000 change 41863.000 ratio 1.019
+  pair 2 (change first): base 42119.000 change 41057.000 ratio 0.975
+  pair 3 (base first): base 40828.000 change 41128.000 ratio 1.007
+  pair 4 (change first): base 41974.000 change 41710.000 ratio 0.994
+  pair 5 (base first): base 41059.000 change 40960.000 ratio 0.998
+  pair 6 (change first): base 41211.000 change 41107.000 ratio 0.997
+  pair 7 (base first): base 41291.000 change 41554.000 ratio 1.006
+  pair 8 (change first): base 40837.000 change 41170.000 ratio 1.008
+  pair 9 (base first): base 41383.000 change 41247.000 ratio 0.997
+  pair 10 (change first): base 41208.000 change 41064.000 ratio 0.997
+  pair 11 (base first): base 41906.000 change 40814.000 ratio 0.974
+  pair 12 (change first): base 41135.000 change 41327.000 ratio 1.005
+  median: base first 1.002, change first 0.997
+== q-native  5-min load 1.26 to 1.29
+  pair 1 (base first): base 40659.000 change 28802.000 ratio 0.708
+  pair 2 (change first): base 40912.000 change 28774.000 ratio 0.703
+  pair 3 (base first): base 41859.000 change 28888.000 ratio 0.690
+  pair 4 (change first): base 41571.000 change 29237.000 ratio 0.703
+  pair 5 (base first): base 41033.000 change 28622.000 ratio 0.698
+  pair 6 (change first): base 41647.000 change 28721.000 ratio 0.690
+  pair 7 (base first): base 41423.000 change 29117.000 ratio 0.703
+  pair 8 (change first): base 41260.000 change 28830.000 ratio 0.699
+  pair 9 (base first): base 41600.000 change 28854.000 ratio 0.694
+  pair 10 (change first): base 41641.000 change 28831.000 ratio 0.692
+  pair 11 (base first): base 41173.000 change 28645.000 ratio 0.696
+  pair 12 (change first): base 41127.000 change 28751.000 ratio 0.699
+  median: base first 0.697, change first 0.699
+== s-null  5-min load 1.30 to 1.36
+  pair 1 (base first): base 75.082 change 74.434 ratio 0.991
+  pair 2 (change first): base 73.406 change 74.544 ratio 1.016
+  pair 3 (base first): base 73.477 change 72.613 ratio 0.988
+  pair 4 (change first): base 74.325 change 74.371 ratio 1.001
+  pair 5 (base first): base 74.973 change 75.319 ratio 1.005
+  pair 6 (change first): base 73.910 change 74.369 ratio 1.006
+  pair 7 (base first): base 73.334 change 75.157 ratio 1.025
+  pair 8 (change first): base 74.153 change 73.169 ratio 0.987
+  pair 9 (base first): base 74.309 change 74.941 ratio 1.009
+  pair 10 (change first): base 72.852 change 74.383 ratio 1.021
+  pair 11 (base first): base 73.587 change 73.217 ratio 0.995
+  pair 12 (change first): base 73.478 change 73.851 ratio 1.005
+  median: base first 1.000, change first 1.006
+== s-native  5-min load 1.34 to 1.39
+  pair 1 (base first): base 73.384 change 48.522 ratio 0.661
+  pair 2 (change first): base 73.631 change 48.575 ratio 0.660
+  pair 3 (base first): base 74.676 change 49.423 ratio 0.662
+  pair 4 (change first): base 74.161 change 48.743 ratio 0.657
+  pair 5 (base first): base 75.082 change 49.471 ratio 0.659
+  pair 6 (change first): base 74.188 change 49.469 ratio 0.667
+  pair 7 (base first): base 74.271 change 49.885 ratio 0.672
+  pair 8 (change first): base 73.566 change 48.567 ratio 0.660
+  pair 9 (base first): base 73.905 change 48.565 ratio 0.657
+  pair 10 (change first): base 74.544 change 50.116 ratio 0.672
+  pair 11 (base first): base 74.124 change 48.967 ratio 0.661
+  pair 12 (change first): base 74.539 change 49.600 ratio 0.665
+  median: base first 0.661, change first 0.663
+== i-null  5-min load 1.34 to 1.44
+  pair 1 (base first): base 3002127.000 change 2997692.000 ratio 0.999
+  pair 2 (change first): base 2998812.000 change 2922516.000 ratio 0.975
+  pair 3 (base first): base 2939229.000 change 2945873.000 ratio 1.002
+  pair 4 (change first): base 2995278.000 change 2987232.000 ratio 0.997
+  pair 5 (base first): base 3014103.000 change 2945124.000 ratio 0.977
+  pair 6 (change first): base 3032111.000 change 2986239.000 ratio 0.985
+  pair 7 (base first): base 2989546.000 change 3339786.000 ratio 1.117
+  pair 8 (change first): base 2919154.000 change 2940203.000 ratio 1.007
+  pair 9 (base first): base 3003002.000 change 2951089.000 ratio 0.983
+  pair 10 (change first): base 2968538.000 change 2934685.000 ratio 0.989
+  pair 11 (base first): base 3006729.000 change 2959306.000 ratio 0.984
+  pair 12 (change first): base 3009197.000 change 2981899.000 ratio 0.991
+  median: base first 0.991, change first 0.990
+== i-native  5-min load 1.28 to 1.41
+  pair 1 (base first): base 2990289.000 change 1329818.000 ratio 0.445
+  pair 2 (change first): base 2955985.000 change 1326373.000 ratio 0.449
+  pair 3 (base first): base 2995216.000 change 1353990.000 ratio 0.452
+  pair 4 (change first): base 2998956.000 change 1335817.000 ratio 0.445
+  pair 5 (base first): base 2946636.000 change 1327255.000 ratio 0.450
+  pair 6 (change first): base 2952975.000 change 1331082.000 ratio 0.451
+  pair 7 (base first): base 2938149.000 change 1321786.000 ratio 0.450
+  pair 8 (change first): base 2936896.000 change 1324824.000 ratio 0.451
+  pair 9 (base first): base 2942896.000 change 1328828.000 ratio 0.452
+  pair 10 (change first): base 2949066.000 change 1345807.000 ratio 0.456
+  pair 11 (base first): base 2998316.000 change 1317148.000 ratio 0.439
+  pair 12 (change first): base 2986924.000 change 1316773.000 ratio 0.441
+  median: base first 0.450, change first 0.450

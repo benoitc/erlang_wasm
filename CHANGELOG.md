@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Compiled code reaches a fixed memory faster.** When a module's memory
+  can never change shape, because its type fixes its size or because the
+  module keeps it to itself and never grows it, compiled code now reaches
+  it directly instead of through a cache of recent pages. pdp11_beam boots
+  20% faster, and its compiled code builds in two thirds of the time.
+  Modules that export their memory, as toolchains' output does, are
+  unchanged. Unit files built by 0.21.0 are refused and must be built
+  again.
 - **A worker's reaper no longer hangs when a journal writer dies.** A writer
   that died during a write left the reaper waiting for ever, and with it
   every request that needed cleanup. The write now fails, the reaper

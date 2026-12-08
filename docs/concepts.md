@@ -313,7 +313,7 @@ internals pages read without surprises.
 | **keeper**, **holder** | `wasm_keeper` records which processes hold each memory, table or image (the holders), and frees it when the last holder is gone | [Memory](memory.md) |
 | **lease** | a word used in three internal places: an instance's hold on a slot of compiled code, a running call's shared hold on a garbage-collected object store, and the counters that let a snapshot capture prove that no call is running. You never take or give back a lease yourself; `snapshotable => true` only creates the last kind | [Architecture](architecture.md), [Garbage collection](gc.md), [Snapshots](snapshots.md) |
 | **page table** | for each restored memory, one entry per 4 KiB page, saying whether the page is still the image's or a copy in the arena | [Memory](memory.md) |
-| **translation cache** | two entries in compiled code that remember where recently used memory pages are, so most memory accesses skip the page table | [The compiled tier](compiled-tier.md) |
+| **translation cache** | two entries in compiled code that remember where recently used memory pages are, so most memory accesses skip the page table. A memory that is one array for its whole life, because its type fixes its size or the module keeps it to itself and never grows it, has no cache: it is reached directly | [The compiled tier](compiled-tier.md) |
 
 ## Read this next
 

@@ -3066,3 +3066,15 @@ and neither touched the code under test.
 
 **Suggested order.** P78 to P81 in one documentation pull request before
 the release; C7, C8 and T1 as notes.
+
+**Decision.** The maintainer asked for P78 to P81 in one pull request
+before the release, C7, C8 and T1 left as notes, and the version 0.22.0
+(Q63).
+
+This pull request does all four. `wasm_core`'s table has a row for the
+fixed path and the glossary says a fixed memory has no cache; the upgrade
+guide has a 0.22.0 section naming the rebuild, the reaper's value checks
+and the artifact timeout; the changelog's section has its opening paragraph
+and leads with the fixed memory; `worker-internals.md` says how a journal
+writer's death or silence now ends in a restart, and that the artifact load
+is bounded.

@@ -1,0 +1,234 @@
+# PR A results (2026-12-08). Ratios are change / base; pair i ran base first when i is odd.
+
+## Range in the guard: timed screens
+== sqlite-null  5-min load 2.49 to 2.56
+  pair 1 (base first): base 49.836 change 50.490 ratio 1.013
+  pair 2 (change first): base 50.723 change 50.858 ratio 1.003
+  pair 3 (base first): base 50.598 change 50.399 ratio 0.996
+  pair 4 (change first): base 50.246 change 51.368 ratio 1.022
+  pair 5 (base first): base 50.384 change 50.712 ratio 1.007
+  pair 6 (change first): base 51.320 change 50.652 ratio 0.987
+  pair 7 (base first): base 50.697 change 52.023 ratio 1.026
+  pair 8 (change first): base 50.522 change 50.857 ratio 1.007
+  pair 9 (base first): base 50.721 change 51.513 ratio 1.016
+  pair 10 (change first): base 50.987 change 50.566 ratio 0.992
+  pair 11 (base first): base 50.894 change 49.736 ratio 0.977
+  pair 12 (change first): base 50.710 change 51.300 ratio 1.012
+  median: base first 1.010, change first 1.005
+== sqlite-prA  5-min load 2.54 to 2.58
+  pair 1 (base first): base 50.987 change 48.040 ratio 0.942
+  pair 2 (change first): base 50.103 change 48.506 ratio 0.968
+  pair 3 (base first): base 58.302 change 47.818 ratio 0.820
+  pair 4 (change first): base 50.418 change 47.580 ratio 0.944
+  pair 5 (base first): base 51.508 change 47.432 ratio 0.921
+  pair 6 (change first): base 50.224 change 48.252 ratio 0.961
+  pair 7 (base first): base 50.652 change 48.039 ratio 0.948
+  pair 8 (change first): base 51.468 change 47.227 ratio 0.918
+  pair 9 (base first): base 50.773 change 47.473 ratio 0.935
+  pair 10 (change first): base 50.675 change 47.742 ratio 0.942
+  pair 11 (base first): base 50.654 change 47.679 ratio 0.941
+  pair 12 (change first): base 51.064 change 47.253 ratio 0.925
+  median: base first 0.938, change first 0.943
+== qjsn-null  5-min load 2.51 to 2.54
+  pair 1 (base first): base 29823.000 change 29851.000 ratio 1.001
+  pair 2 (change first): base 29861.000 change 30117.000 ratio 1.009
+  pair 3 (base first): base 30157.000 change 30052.000 ratio 0.997
+  pair 4 (change first): base 30224.000 change 29749.000 ratio 0.984
+  pair 5 (base first): base 29972.000 change 29993.000 ratio 1.001
+  pair 6 (change first): base 29831.000 change 29943.000 ratio 1.004
+  pair 7 (base first): base 29887.000 change 30256.000 ratio 1.012
+  pair 8 (change first): base 30340.000 change 30166.000 ratio 0.994
+  pair 9 (base first): base 29973.000 change 30201.000 ratio 1.008
+  pair 10 (change first): base 29938.000 change 29807.000 ratio 0.996
+  pair 11 (base first): base 30060.000 change 29688.000 ratio 0.988
+  pair 12 (change first): base 30158.000 change 29822.000 ratio 0.989
+  median: base first 1.001, change first 0.995
+== qjsn-prA  5-min load 2.54 to 2.55
+  pair 1 (base first): base 29963.000 change 29738.000 ratio 0.992
+  pair 2 (change first): base 29951.000 change 29536.000 ratio 0.986
+  pair 3 (base first): base 29775.000 change 29680.000 ratio 0.997
+  pair 4 (change first): base 29781.000 change 29557.000 ratio 0.992
+  pair 5 (base first): base 29827.000 change 29912.000 ratio 1.003
+  pair 6 (change first): base 30595.000 change 30094.000 ratio 0.984
+  pair 7 (base first): base 30007.000 change 29889.000 ratio 0.996
+  pair 8 (change first): base 30041.000 change 29629.000 ratio 0.986
+  pair 9 (base first): base 30110.000 change 29586.000 ratio 0.983
+  pair 10 (change first): base 29778.000 change 29752.000 ratio 0.999
+  pair 11 (base first): base 30078.000 change 29823.000 ratio 0.992
+  pair 12 (change first): base 29915.000 change 29554.000 ratio 0.988
+  median: base first 0.994, change first 0.987
+
+## Range in the guard: compile time and peak RSS (precompile at full, native)
+kernel-1-base precompile_s 40.570 rss 4389306368
+kernel-1-change precompile_s 41.334 rss 4412686336
+kernel-2-base precompile_s 40.516 rss 4894441472
+kernel-2-change precompile_s 41.680 rss 4274946048
+kernel-3-base precompile_s 39.979 rss 5027135488
+kernel-3-change precompile_s 41.409 rss 4247109632
+kernel-4-base precompile_s 40.533 rss 4249714688
+kernel-4-change precompile_s 41.404 rss 4277207040
+kernel-5-base precompile_s 40.226 rss 4850188288
+kernel-5-change precompile_s 41.448 rss 4405444608
+kernel-6-base precompile_s 40.440 rss 5026758656
+kernel-6-change precompile_s 41.395 rss 4406788096
+qjs-1-base precompile_s 25.176 rss 2902245376
+qjs-1-change precompile_s 26.997 rss 2942582784
+qjs-2-base precompile_s 24.853 rss 3056287744
+qjs-2-change precompile_s 26.754 rss 2942255104
+qjs-3-base precompile_s 25.073 rss 2904440832
+qjs-3-change precompile_s 26.837 rss 2942255104
+qjs-4-base precompile_s 25.233 rss 3056189440
+qjs-4-change precompile_s 26.803 rss 2942631936
+qjs-5-base precompile_s 24.993 rss 3057156096
+qjs-5-change precompile_s 26.940 rss 2942042112
+qjs-6-base precompile_s 24.968 rss 3056517120
+qjs-6-change precompile_s 26.769 rss 2942451712
+sqlite-1-base precompile_s 55.561 rss 5293981696
+sqlite-1-change precompile_s 61.469 rss 6722895872
+sqlite-2-base precompile_s 54.916 rss 5293899776
+sqlite-2-change precompile_s 61.443 rss 6254100480
+sqlite-3-base precompile_s 55.245 rss 6097453056
+sqlite-3-change precompile_s 61.032 rss 5387632640
+sqlite-4-base precompile_s 55.356 rss 6094503936
+sqlite-4-change precompile_s 61.314 rss 6102122496
+sqlite-5-base precompile_s 54.967 rss 6309036032
+sqlite-5-change precompile_s 61.714 rss 5400346624
+sqlite-6-base precompile_s 54.645 rss 5293752320
+sqlite-6-change precompile_s 61.738 rss 6723272704
+
+## Range by a mask: timed screens
+== sqlite-null  5-min load 1.52 to 1.77
+  pair 1 (base first): base 50.763 change 50.632 ratio 0.997
+  pair 2 (change first): base 50.468 change 51.433 ratio 1.019
+  pair 3 (base first): base 50.835 change 50.548 ratio 0.994
+  pair 4 (change first): base 51.217 change 50.933 ratio 0.994
+  pair 5 (base first): base 50.637 change 51.124 ratio 1.010
+  pair 6 (change first): base 50.809 change 50.630 ratio 0.996
+  pair 7 (base first): base 51.411 change 51.035 ratio 0.993
+  pair 8 (change first): base 51.411 change 51.391 ratio 1.000
+  pair 9 (base first): base 51.073 change 51.100 ratio 1.001
+  pair 10 (change first): base 50.887 change 50.315 ratio 0.989
+  pair 11 (base first): base 50.791 change 50.518 ratio 0.995
+  pair 12 (change first): base 50.777 change 51.111 ratio 1.007
+  median: base first 0.996, change first 0.998
+== sqlite-prA  5-min load 1.51 to 1.57
+  pair 1 (base first): base 50.298 change 48.509 ratio 0.964
+  pair 2 (change first): base 50.483 change 48.160 ratio 0.954
+  pair 3 (base first): base 51.370 change 48.538 ratio 0.945
+  pair 4 (change first): base 51.780 change 49.012 ratio 0.947
+  pair 5 (base first): base 51.097 change 48.921 ratio 0.957
+  pair 6 (change first): base 50.725 change 48.963 ratio 0.965
+  pair 7 (base first): base 50.878 change 48.409 ratio 0.951
+  pair 8 (change first): base 50.288 change 48.469 ratio 0.964
+  pair 9 (base first): base 50.956 change 49.363 ratio 0.969
+  pair 10 (change first): base 51.061 change 48.594 ratio 0.952
+  pair 11 (base first): base 50.690 change 48.902 ratio 0.965
+  pair 12 (change first): base 51.075 change 48.568 ratio 0.951
+  median: base first 0.961, change first 0.953
+== qjsn-null  5-min load 1.39 to 1.42
+  pair 1 (base first): base 30053.000 change 29660.000 ratio 0.987
+  pair 2 (change first): base 29550.000 change 30016.000 ratio 1.016
+  pair 3 (base first): base 29973.000 change 29642.000 ratio 0.989
+  pair 4 (change first): base 29692.000 change 30015.000 ratio 1.011
+  pair 5 (base first): base 30315.000 change 30015.000 ratio 0.990
+  pair 6 (change first): base 30235.000 change 29548.000 ratio 0.977
+  pair 7 (base first): base 29879.000 change 29850.000 ratio 0.999
+  pair 8 (change first): base 29847.000 change 29878.000 ratio 1.001
+  pair 9 (base first): base 30178.000 change 29901.000 ratio 0.991
+  pair 10 (change first): base 30017.000 change 29907.000 ratio 0.996
+  pair 11 (base first): base 29857.000 change 30510.000 ratio 1.022
+  pair 12 (change first): base 29816.000 change 29855.000 ratio 1.001
+  median: base first 0.990, change first 1.001
+== qjsn-prA  5-min load 1.39 to 1.50
+  pair 1 (base first): base 29782.000 change 29789.000 ratio 1.000
+  pair 2 (change first): base 29753.000 change 29836.000 ratio 1.003
+  pair 3 (base first): base 29962.000 change 29920.000 ratio 0.999
+  pair 4 (change first): base 29774.000 change 29758.000 ratio 0.999
+  pair 5 (base first): base 29847.000 change 29678.000 ratio 0.994
+  pair 6 (change first): base 29892.000 change 29762.000 ratio 0.996
+  pair 7 (base first): base 29732.000 change 29803.000 ratio 1.002
+  pair 8 (change first): base 29835.000 change 29550.000 ratio 0.990
+  pair 9 (base first): base 30048.000 change 29921.000 ratio 0.996
+  pair 10 (change first): base 29685.000 change 29904.000 ratio 1.007
+  pair 11 (base first): base 30193.000 change 29930.000 ratio 0.991
+  pair 12 (change first): base 30055.000 change 29998.000 ratio 0.998
+  median: base first 0.997, change first 0.999
+== kernel-null  5-min load 1.29 to 1.51
+  pair 1 (base first): base 18.598 change 18.916 ratio 1.017
+  pair 2 (change first): base 18.591 change 18.600 ratio 1.000
+  pair 3 (base first): base 18.627 change 18.623 ratio 1.000
+  pair 4 (change first): base 18.742 change 18.681 ratio 0.997
+  pair 5 (base first): base 18.753 change 18.650 ratio 0.995
+  pair 6 (change first): base 18.560 change 19.090 ratio 1.029
+  pair 7 (base first): base 18.534 change 18.777 ratio 1.013
+  pair 8 (change first): base 18.712 change 18.745 ratio 1.002
+  pair 9 (base first): base 18.849 change 18.523 ratio 0.983
+  pair 10 (change first): base 18.648 change 18.703 ratio 1.003
+  pair 11 (base first): base 18.651 change 18.721 ratio 1.004
+  pair 12 (change first): base 18.695 change 18.713 ratio 1.001
+  median: base first 1.002, change first 1.001
+
+## Range by a mask: compile time and peak RSS
+qjs-1-base precompile_s 25.052 rss 2902507520
+qjs-1-change precompile_s 24.524 rss 2941419520
+qjs-2-base precompile_s 24.863 rss 2902802432
+qjs-2-change precompile_s 24.689 rss 2852847616
+qjs-3-base precompile_s 28.659 rss 3055845376
+qjs-3-change precompile_s 24.261 rss 2819620864
+qjs-4-base precompile_s 24.807 rss 2904064000
+qjs-4-change precompile_s 24.444 rss 2906161152
+qjs-5-base precompile_s 25.099 rss 2904522752
+qjs-5-change precompile_s 24.589 rss 2914353152
+qjs-6-base precompile_s 24.924 rss 2902622208
+qjs-6-change precompile_s 24.232 rss 2824962048
+sqlite-1-base precompile_s 54.899 rss 5293424640
+sqlite-1-change precompile_s 55.693 rss 5771067392
+sqlite-2-base precompile_s 54.701 rss 5293670400
+sqlite-2-change precompile_s 56.035 rss 6739902464
+sqlite-3-base precompile_s 54.906 rss 5294063616
+sqlite-3-change precompile_s 55.465 rss 6525714432
+sqlite-4-base precompile_s 55.545 rss 6310313984
+sqlite-4-change precompile_s 56.181 rss 6543572992
+sqlite-5-base precompile_s 63.779 rss 6094848000
+sqlite-5-change precompile_s 55.767 rss 6739918848
+sqlite-6-base precompile_s 54.829 rss 5293113344
+sqlite-6-change precompile_s 56.092 rss 6739460096
+
+## Units (bytes)
+-- A-W / A-S
+kernel native full: base 6395366 change 6394034 differs
+kernel native baseline: base 6589090 change 6589090 same
+kernel words64 full: base 14661886 change 14661886 same
+kernel words64 baseline: base 12436478 change 12436478 same
+qjs native full: base 3679206 change 3712170 differs
+qjs native baseline: base 3831918 change 3831918 same
+qjs words64 full: base 11070622 change 11070622 same
+qjs words64 baseline: base 9214946 change 9214946 same
+sqlite native full: base 6642954 change 6723430 differs
+sqlite native baseline: base 6911842 change 6911842 same
+sqlite words64 full: base 20568642 change 20568642 same
+sqlite words64 baseline: base 17163130 change 17163130 same
+-- A-M
+size qjs: base 3679206 change 3547958 0.9643
+size sqlite: base 6642954 change 6376326 0.9599
+kernel native full, mask: base 6395366 change 6324782
+
+## A-M, SQLite native ARM64
+guard: is_integer_fs 196396 -> 9076; total 3005107 -> 2276603 (0.758); entry-weighted 0.740
+mask:  is_integer_fs 196396 -> 196396; total 3005107 -> 2454158 (0.817); entry-weighted 0.841
+
+## Range by a mask: kernel lookup
+== kernel-prA  5-min load 1.34 to 1.53
+  pair 1 (base first): base 18.680 change 18.549 ratio 0.993
+  pair 2 (change first): base 18.791 change 18.456 ratio 0.982
+  pair 3 (base first): base 18.641 change 18.566 ratio 0.996
+  pair 4 (change first): base 18.775 change 18.651 ratio 0.993
+  pair 5 (base first): base 18.765 change 18.878 ratio 1.006
+  pair 6 (change first): base 18.703 change 18.459 ratio 0.987
+  pair 7 (base first): base 18.664 change 18.526 ratio 0.993
+  pair 8 (change first): base 18.783 change 18.456 ratio 0.983
+  pair 9 (base first): base 18.557 change 18.557 ratio 1.000
+  pair 10 (change first): base 18.768 change 18.450 ratio 0.983
+  pair 11 (base first): base 18.677 change 18.370 ratio 0.984
+  pair 12 (change first): base 18.679 change 18.712 ratio 1.002
+  median: base first 0.994, change first 0.985

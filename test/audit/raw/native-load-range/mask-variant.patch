@@ -1,0 +1,264 @@
+diff --git a/docs/compiled-tier-internals.md b/docs/compiled-tier-internals.md
+index 3113abc..22cdf34 100644
+--- a/docs/compiled-tier-internals.md
++++ b/docs/compiled-tier-internals.md
+@@ -621,7 +621,10 @@ memory is what 28 made, and the number moved with the new kind of unit. ABI
+ continuation with one call put where the call is: a 30 artifact would still
+ be right, and it is rebuilt for the faster code. ABI 32 is the memory handle
+ without a field no kind used: a 31 artifact for a native memory would read
+-the library's region from the wrong position. No release had 27 to 31.
++the library's region from the wrong position. No release had 27 to 31. ABI
++33 is a load of fewer than eight bytes from a native memory that states
++the range of its answer at `full` quality: a 32 artifact would still be
++right, and it is rebuilt for the faster code.
+ 
+ Nothing derives the number, so nothing reminds you. Three other version
+ numbers are bumped by hand the same way, and each one answers a different
+diff --git a/src/wasm_core.erl b/src/wasm_core.erl
+index d4cef8d..019d6f1 100644
+--- a/src/wasm_core.erl
++++ b/src/wasm_core.erl
+@@ -24,7 +24,7 @@ is inside the subset at all, and `wasm_jit` asks them before building anything.
+ | a loop's outside values handed on as one tuple | `envs/5`, under `%%% loop environments` |
+ | the bounds a generator refuses past | `limits/0`, and the table below |
+ | a load or store generated inline | `access/7`, under `%%% inline memory access` and the banners after it: `%%% translation cache`, `%%% miss functions`, `%%% answers and their order`, `%%% image regions`, `%%% words in bounds`, `%%% word splicing`, `%%% widening` |
+-| a load or store on a memory of the `native` kind | `native_load/5`, `native_store/6`, and `second_load/2` under `%%% two loads in one call` |
++| a load or store on a memory of the `native` kind | `native_load/6`, `native_store/6`, `cold_fn/1`, and `second_load/2` under `%%% two loads in one call` |
+ 
+ The rest of this doc is about naming, which is one concern of several here but
+ the one that can leak the node.
+@@ -722,7 +722,7 @@ As `forms/9`, for a memory 0 that may be one chunk.
+ - `imported`: the host made memory 0, and only the memory can say.
+ - `native`: the unit is for a memory 0 of the `native` kind
+   (`t:wasm_memory:kind/0`). An access is then a call into the memory library
+-  and there is no cache: see `native_load/5`.
++  and there is no cache: see `native_load/6`.
+ 
+ A function that accesses memory 0 then checks on entry whether the memory it
+ was handed is one chunk, and when it is, one cache entry covers the whole
+@@ -759,8 +759,9 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
+         Exports = [cerl:c_fname(invoke, 6)],
+         %% The out-of-line half of every memory-0 access the unit makes: see
+         %% `cached/8'.
+-        Misses = case Single of
+-                     native -> [];
++        Misses = case {Single, Quality} of
++                     {native, full} -> [cold_fn(Sp) || Sp <- cold_shapes(Unit)];
++                     {native, baseline} -> [];
+                      _ -> [miss_fn(Sp) || Sp <- miss_shapes(Unit)]
+                  end,
+         {ok, cerl:c_module(cerl:c_atom(Name), Exports, [],
+@@ -2270,7 +2271,8 @@ instr({Op, {_Align, Offset, 0}}, Rest, #g{nif = Nif, mut = Mut} = G0, Exit)
+                     Both = {i64_load_2, address(Base, Offset, G0), V, Offset2},
+                     seq(Between ++ [Both | After], push(V, G2), Exit);
+                 false ->
+-                    cerl:c_let([V], native_load(Mut, Nif, N, Kind,
++                    cerl:c_let([V], native_load(G0#g.quality, Mut, Nif, N,
++                                                Kind,
+                                                 address(Base, Offset, G0)),
+                                seq(Rest, push(V, loaded(Kind, V, G2)), Exit))
+             end;
+@@ -3561,7 +3563,29 @@ access(Dir, Mut, M, N, Kind, Addr, Val) ->
+ %% makes this code right on a memory of another kind: its handle holds no
+ %% region, the library answers `oob' for what is not one, and `wasm_exec'
+ %% asks `wasm_memory', which knows every kind.
+-native_load(Mut, Nif, N, Kind, Addr) ->
++%%
++%% At `full' quality a load of one, two or four bytes into an integer also
++%% states the range of what it answers, in the value the call's answer is
++%% made (`in_range_value/2') and in what the cold arm returns, so the
++%% compiler's type pass knows it and
++%% BeamAsm drops the bignum and overflow checks of what is computed from it:
++%% on SQLite's point select, 12% fewer machine instructions and 3 to 6% less
++%% time (`test/audit/PERF.md', "A narrow native load states its range"). The
++%% cold arm is a function of the unit, one for each kind of load
++%% (`cold_fn/1'), whose answer's type the compiler works out once, so the
++%% range is not repeated at every load. `baseline' has no type pass to read
++%% the range and keeps the plain test.
++native_load(full, Mut, Nif, N, Kind, Addr) when N < 8, Kind =/= f32 ->
++    A = cerl:c_var('A'), R = cerl:c_var('R'),
++    cerl:c_let(
++      [A], Addr,
++      cerl:c_case(native(native_ld(N, Kind), [Nif, A]),
++                  [cerl:c_clause([R], bif(is_integer, [R]),
++                                 in_range_value(R, native_range(N, Kind))),
++                   cerl:c_clause([cerl:c_var('_Oob')],
++                                 cerl:c_apply(cold_fname(N, Kind),
++                                              [Mut, A]))]));
++native_load(_Quality, Mut, Nif, N, Kind, Addr) ->
+     A = cerl:c_var('A'), R = cerl:c_var('R'),
+     cerl:c_let(
+       [A], Addr,
+@@ -4480,3 +4504,61 @@ simd(F, Args, Rest, G0, Exit) ->
+     cerl:c_let([V], cerl:c_call(cerl:c_atom(wasm_simd), cerl:c_atom(F), Args),
+                seq(Rest, push(V, G), Exit)).
+ 
++
++%%% ------------------------------------------------- narrow native loads ---
++
++%% The range a load of `N' bytes answers, in the form its kind holds: `u32'
++%% and `i64_u' unsigned, `i32_s' and `i64_s' signed.
++native_range(N, Kind) when Kind =:= i32_s; Kind =:= i64_s ->
++    {-(1 bsl (8 * N - 1)), (1 bsl (8 * N - 1)) - 1};
++native_range(N, Kind) when Kind =:= u32; Kind =:= i64_u ->
++    {0, (1 bsl (8 * N)) - 1}.
++
++%% The value in its range by arithmetic, which states the range to the type
++%% pass without a branch: a mask, or for a signed value a mask between a
++%% shift up and back down. A value already in range comes out as it went in.
++%% Two comparisons in the guard stated it too, and made the compile of
++%% SQLite's hot set 11% slower.
++in_range_value(V, {0, Hi}) -> bif('band', [V, cerl:abstract(Hi)]);
++in_range_value(V, {Lo, Hi}) ->
++    bif('-', [bif('band', [bif('+', [V, cerl:abstract(-Lo)]),
++                           cerl:abstract(Hi - Lo)]),
++              cerl:abstract(-Lo)]).
++
++in_range(V, Lo, Hi) ->
++    conj([bif(is_integer, [V]), bif('>=', [V, cerl:abstract(Lo)]),
++          bif('=<', [V, cerl:abstract(Hi)])]).
++
++%% The kinds of narrow integer load a unit for a `native' memory makes, each
++%% of which gets a cold arm.
++cold_shapes(Unit) ->
++    lists:usort(
++      fold([IR || {_Pos, _Idx, _F, IR} <- Unit],
++           fun({Op, {_Align, Offset, 0}}, Acc)
++                 when is_atom(Op), is_integer(Offset) ->
++                   case load_spec(Op) of
++                       {load, N, Kind} when N < 8, Kind =/= f32 ->
++                           [{N, Kind} | Acc];
++                       _ -> Acc
++                   end;
++              (_, Acc) -> Acc
++           end, [])).
++
++%% The cold arm of a narrow load: what the helper every other kind of memory
++%% uses answers, out of bounds included, with its range stated once. An
++%% unsigned answer is masked, which states the range without a way to fail;
++%% a signed one is matched against it, and `load_at/5' answers nothing else.
++%% The name is the miss function's, at another arity: a unit for a `native'
++%% memory has no miss functions, and the set of names stays fixed.
++cold_fn({N, Kind}) ->
++    Mut = cerl:c_var('Mu'), A = cerl:c_var('A'), V = cerl:c_var('V'),
++    Load = load_at(Mut, 0, N, Kind, A),
++    Body = case native_range(N, Kind) of
++               {0, Hi} -> bif('band', [Load, cerl:abstract(Hi)]);
++               {Lo, Hi} ->
++                   cerl:c_case(Load, [cerl:c_clause([V], in_range(V, Lo, Hi),
++                                                    V)])
++           end,
++    {cold_fname(N, Kind), cerl:c_fun([Mut, A], Body)}.
++
++cold_fname(N, Kind) -> cerl:c_fname(miss_name(load, N, Kind), 2).
+diff --git a/src/wasm_jit.erl b/src/wasm_jit.erl
+index 3cc1e5a..77131ee 100644
+--- a/src/wasm_jit.erl
++++ b/src/wasm_jit.erl
+@@ -222,7 +222,13 @@ moved, because even with all three a refusal still interprets.
+ %% 32: the memory handle lost a field no kind used, so a unit for a `native'
+ %% memory finds the library's region one position earlier. A 31 unit for
+ %% such a memory would read the wrong field. No release had 27 to 31.
+--define(ABI, 32).
++%%
++%% 33: at `full' quality a load of one, two or four bytes from a `native'
++%% memory states the range of its answer, and its cold arm is a function of
++%% the unit for each kind of load. A 32 unit would still be right; it is
++%% rebuilt for the faster code. Units for any other memory, and every
++%% `baseline' unit, are what 32 made.
++-define(ABI, 33).
+ 
+ -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
+ 
+diff --git a/test/wasm_core_SUITE.erl b/test/wasm_core_SUITE.erl
+index 1020957..04bf5a4 100644
+--- a/test/wasm_core_SUITE.erl
++++ b/test/wasm_core_SUITE.erl
+@@ -503,7 +503,8 @@ check(Name, Src, ArgSets, How) -> check(Name, Src, ArgSets, How, #{}).
+ 
+ %% `memory' is the kind of memory 0 the instances are given, and `unit' what
+ %% the generated code is built for (`wasm_core:forms/10'): each the ordinary
+-%% one unless said, so that a case can put either on the other.
++%% one unless said, so that a case can put either on the other. `quality' is
++%% the compiler's, `full' unless said.
+ check(Name, Src, ArgSets, How, Kinds) ->
+     Wat = iolist_to_binary(["(module ", Src, ")"]),
+     {ok, P} = wasm_wat:module(Wat),
+@@ -536,7 +537,8 @@ check(Name, Src, ArgSets, How, Kinds) ->
+             orelse ct:fail({not_compiled, Name})),
+ 
+     Mod = 'wasm_code_0',
+-    {ok, Bin} = wasm_core:module(Mod, Unit, Sigs, TSigs, full, 0, undefined,
++    {ok, Bin} = wasm_core:module(Mod, Unit, Sigs, TSigs,
++                                 maps:get(quality, Kinds, full), 0, undefined,
+                                  Mod, #{},
+                                  #{single_chunk => maps:get(unit, Kinds, undefined)}),
+     {module, Mod} = code:load_binary(Mod, "generated", Bin),
+@@ -788,28 +790,36 @@ native_values() ->
+ %% each access, and the library answers a value in the form it is held in.
+ %% Every load and every store against the interpreter on the same kind of
+ %% memory, inside the page, across its end and past it, where the call
+-%% answers `oob' and the helper gives the trap.
++%% answers `oob' and the helper gives the trap. Both qualities: at `full' a
++%% load of fewer than eight bytes states the range of its answer, which the
++%% values at each edge of each width would cross if it were too narrow.
+ every_access_to_a_native_memory_agrees_with_the_interpreter(_) ->
+     case wasm_mem_nif:available() of
+         false ->
+             {skip, "the memory NIF is not built"};
+         true ->
+-            Native = #{memory => native, unit => native},
+-            [check(io_lib:format("native ~s at ~p", [Op, A]),
+-                   roundtrip_wat(Op, A), native_values(), fresh, Native)
+-             || Op <- native_loads(),
+-                A <- [0, 1, 3, 4, 7, 8, 13, 65528, 65529, 65533, 65535, 65536]],
+-            [check(io_lib:format("native ~s at ~p", [Op, A]),
+-                   store_wat(Op, A), native_values(), fresh, Native)
+-             || Op <- native_stores(), A <- [0, 1, 3, 4, 5, 7, 8, 9, 12, 15]],
++            [begin
++                 Native = #{memory => native, unit => native, quality => Q},
++                 [check(io_lib:format("native ~s at ~p, ~s", [Op, A, Q]),
++                        roundtrip_wat(Op, A), native_values(), fresh, Native)
++                  || Op <- native_loads(),
++                     A <- [0, 1, 3, 4, 7, 8, 13, 65528, 65529, 65533, 65535,
++                           65536]],
++                 [check(io_lib:format("native ~s at ~p, ~s", [Op, A, Q]),
++                        store_wat(Op, A), native_values(), fresh, Native)
++                  || Op <- native_stores(),
++                     A <- [0, 1, 3, 4, 5, 7, 8, 9, 12, 15]]
++             end || Q <- [full, baseline]],
+             ok
+     end.
+ 
+ %% Generated code reads one kind of memory inline, and a memory of another
+ %% kind is still read right: its handle holds nothing the code can take for
+ %% its own, the access takes the helper, and the helper asks the memory.
+-%% Each kind of unit on the other kind of memory. The stored bytes read back
+-%% a word at a time are what would differ if either took the other's layout.
++%% Each kind of unit on the other kind of memory, and every width of load,
++%% since on a memory of the other kind each one answers through the cold arm
++%% of its kind. The stored bytes read back a word at a time are what would
++%% differ if either took the other's layout.
+ a_unit_is_right_on_a_memory_of_another_kind(_) ->
+     case wasm_mem_nif:available() of
+         false ->
+@@ -818,8 +828,7 @@ a_unit_is_right_on_a_memory_of_another_kind(_) ->
+             [begin
+                  [check(io_lib:format("~p ~s at ~p", [Kinds, Op, A]),
+                         roundtrip_wat(Op, A), native_values(), fresh, Kinds)
+-                  || Op <- ["i32.load", "i32.load8_s", "i64.load",
+-                            "i64.load16_u", "i64.load32_s"],
++                  || Op <- native_loads(),
+                      A <- [0, 3, 8, 13, 65533, 65536]],
+                  [check(io_lib:format("~p ~s at ~p", [Kinds, Op, A]),
+                         store_wat(Op, A), native_values(), fresh, Kinds)
+@@ -827,7 +836,8 @@ a_unit_is_right_on_a_memory_of_another_kind(_) ->
+                             "i64.store16", "i64.store32"],
+                      A <- [0, 1, 4, 5, 8, 9]]
+              end || Kinds <- [#{memory => native},     % ordinary unit
+-                              #{unit => native}]],     % ordinary memory
++                              #{unit => native},       % ordinary memory
++                              #{unit => native, quality => baseline}]],
+             ok
+     end.
+ 

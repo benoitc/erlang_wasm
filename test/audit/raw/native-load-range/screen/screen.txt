@@ -1,0 +1,64 @@
+== qjsn-null  5-min load 1.42 to 1.58
+  pair 1 (base first): base 29471.000 change 29527.000 ratio 1.002
+  pair 2 (change first): base 29842.000 change 29978.000 ratio 1.005
+  pair 3 (base first): base 30248.000 change 30102.000 ratio 0.995
+  pair 4 (change first): base 29702.000 change 29762.000 ratio 1.002
+  pair 5 (base first): base 29587.000 change 29616.000 ratio 1.001
+  pair 6 (change first): base 29708.000 change 29695.000 ratio 1.000
+  median: base first 1.001, change first 1.002
+== qjsn-A2  5-min load 1.57 to 1.58
+  pair 1 (base first): base 29582.000 change 29547.000 ratio 0.999
+  pair 2 (change first): base 30112.000 change 29399.000 ratio 0.976
+  pair 3 (base first): base 29773.000 change 29580.000 ratio 0.994
+  pair 4 (change first): base 29853.000 change 29838.000 ratio 0.999
+  pair 5 (base first): base 29931.000 change 29796.000 ratio 0.995
+  pair 6 (change first): base 29593.000 change 29653.000 ratio 1.002
+  median: base first 0.995, change first 0.999
+== qjs-null  5-min load 1.54 to 1.57
+  pair 1 (base first): base 42830.000 change 42817.000 ratio 1.000
+  pair 2 (change first): base 43192.000 change 42809.000 ratio 0.991
+  pair 3 (base first): base 42502.000 change 42456.000 ratio 0.999
+  pair 4 (change first): base 43413.000 change 42312.000 ratio 0.975
+  pair 5 (base first): base 42229.000 change 43240.000 ratio 1.024
+  pair 6 (change first): base 42904.000 change 42500.000 ratio 0.991
+  median: base first 1.000, change first 0.991
+== qjs-A2  5-min load 1.53 to 1.72
+  pair 1 (base first): base 42725.000 change 43455.000 ratio 1.017
+  pair 2 (change first): base 42727.000 change 42654.000 ratio 0.998
+  pair 3 (base first): base 42906.000 change 42939.000 ratio 1.001
+  pair 4 (change first): base 42672.000 change 43300.000 ratio 1.015
+  pair 5 (base first): base 42557.000 change 42551.000 ratio 1.000
+  pair 6 (change first): base 42771.000 change 43710.000 ratio 1.022
+  median: base first 1.001, change first 1.015
+== sqlite-null  5-min load 1.66 to 1.70
+  pair 1 (base first): base 50.834 change 51.876 ratio 1.020
+  pair 2 (change first): base 50.750 change 51.352 ratio 1.012
+  pair 3 (base first): base 51.704 change 51.304 ratio 0.992
+  pair 4 (change first): base 50.679 change 50.673 ratio 1.000
+  pair 5 (base first): base 50.507 change 50.528 ratio 1.000
+  pair 6 (change first): base 51.339 change 50.962 ratio 0.993
+  median: base first 1.000, change first 1.000
+== sqlite-A2  5-min load 1.62 to 1.67
+  pair 1 (base first): base 51.993 change 48.481 ratio 0.932
+  pair 2 (change first): base 50.861 change 48.436 ratio 0.952
+  pair 3 (base first): base 51.783 change 48.906 ratio 0.944
+  pair 4 (change first): base 50.893 change 49.835 ratio 0.979
+  pair 5 (base first): base 50.608 change 48.974 ratio 0.968
+  pair 6 (change first): base 50.428 change 48.747 ratio 0.967
+  median: base first 0.944, change first 0.967
+== kernel-null  5-min load 1.42 to 1.64
+  pair 1 (base first): base 18.659 change 18.586 ratio 0.996
+  pair 2 (change first): base 18.643 change 18.600 ratio 0.998
+  pair 3 (base first): base 18.634 change 18.547 ratio 0.995
+  pair 4 (change first): base 18.609 change 18.872 ratio 1.014
+  pair 5 (base first): base 18.824 change 18.636 ratio 0.990
+  pair 6 (change first): base 18.553 change 18.581 ratio 1.002
+  median: base first 0.995, change first 1.002
+== kernel-A2  5-min load 1.36 to 1.64
+  pair 1 (base first): base 18.731 change 18.401 ratio 0.982
+  pair 2 (change first): base 18.626 change 18.550 ratio 0.996
+  pair 3 (base first): base 18.590 change 18.440 ratio 0.992
+  pair 4 (change first): base 18.622 change 18.508 ratio 0.994
+  pair 5 (base first): base 18.398 change 18.549 ratio 1.008
+  pair 6 (change first): base 18.742 change 18.651 ratio 0.995
+  median: base first 0.992, change first 0.995

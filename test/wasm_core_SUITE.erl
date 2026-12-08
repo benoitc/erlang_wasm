@@ -53,6 +53,9 @@ all() ->
      every_access_to_a_native_memory_agrees_with_the_interpreter,
      a_unit_is_right_on_a_memory_of_another_kind,
      a_unit_for_a_native_memory_carries_no_cache,
+     a_memory_the_module_fixes_is_reached_without_the_cache,
+     every_access_to_a_fixed_memory_agrees_with_the_interpreter,
+     a_fixed_unit_is_right_on_a_memory_that_grows,
      two_loads_in_one_call_agree_with_the_interpreter,
      two_loads_one_call_cannot_take_stay_two,
      a_caller_with_a_stale_generation_is_refused,
@@ -503,7 +506,8 @@ check(Name, Src, ArgSets, How) -> check(Name, Src, ArgSets, How, #{}).
 
 %% `memory' is the kind of memory 0 the instances are given, and `unit' what
 %% the generated code is built for (`wasm_core:forms/10'): each the ordinary
-%% one unless said, so that a case can put either on the other.
+%% one unless said, so that a case can put either on the other. `quality' is
+%% the compiler's, `full' unless said.
 check(Name, Src, ArgSets, How, Kinds) ->
     Wat = iolist_to_binary(["(module ", Src, ")"]),
     {ok, P} = wasm_wat:module(Wat),
@@ -536,7 +540,8 @@ check(Name, Src, ArgSets, How, Kinds) ->
             orelse ct:fail({not_compiled, Name})),
 
     Mod = 'wasm_code_0',
-    {ok, Bin} = wasm_core:module(Mod, Unit, Sigs, TSigs, full, 0, undefined,
+    {ok, Bin} = wasm_core:module(Mod, Unit, Sigs, TSigs,
+                                 maps:get(quality, Kinds, full), 0, undefined,
                                  Mod, #{},
                                  #{single_chunk => maps:get(unit, Kinds, undefined)}),
     {module, Mod} = code:load_binary(Mod, "generated", Bin),
@@ -687,12 +692,19 @@ every_access_over_an_image_agrees_with_the_interpreter(_) ->
              "i64.load16_s", "i64.load16_u", "i64.load32_s", "i64.load32_u",
              "f32.load", "f64.load"],
     Addrs = [B + D || B <- [4096, 65536], D <- lists:seq(-16, 15)],
-    [over_image(A, Stores, Loads, Image) || A <- Addrs],
+    %% A unit that takes memory 0 for one array, on a memory restored over
+    %% an image, which is not one: every access goes to the helper. A
+    %% restored memory of one page is a single chunk with an image, the case
+    %% the image test on entry is for.
+    [over_image(A, Stores, Loads, Image, Single, 2)
+     || Single <- [undefined, fixed], A <- Addrs],
+    [over_image(4096 + D, Stores, Loads, Image, fixed, 1)
+     || D <- lists:seq(-16, 15)],
     ok.
 
-over_image(A, Stores, Loads, Image) ->
+over_image(A, Stores, Loads, Image, Single, Pages) ->
     Src = iolist_to_binary(
-            ["(memory 2)\n",
+            ["(memory ", integer_to_list(Pages), ")\n",
              [["(func (export \"", S, "\") (param ", atom_to_list(T), ") i32.const ",
                integer_to_list(A), " local.get 0 ", S, ")\n"]
               || {S, T, _} <- Stores],
@@ -708,7 +720,8 @@ over_image(A, Stores, Loads, Image) ->
             || {Pos, F} <- lists:enumerate(0, Fns)],
     Sigs = maps:from_list([{F#fn.idx, {F#fn.nparams, F#fn.nresults}} || F <- Fns]),
     Mod = 'wasm_code_0',
-    {ok, Bin} = wasm_core:module(Mod, Unit, Sigs, #{}),
+    {ok, Bin} = wasm_core:module(Mod, Unit, Sigs, #{}, full, 0, undefined, Mod,
+                                 #{}, #{single_chunk => Single}),
     {module, Mod} = code:load_binary(Mod, "generated", Bin),
     ok = wasm:destroy(I0),
     [begin
@@ -732,8 +745,8 @@ over_image(A, Stores, Loads, Image) ->
                                         Target(list_to_binary(L)), [], 0, 0),
               ?assertEqual({A, S, L, Want}, {A, S, L, Got})
           end || L <- Loads],
-         ?assertEqual({A, S, wasm:read_memory(Ii, 0, 2 * 65536)},
-                      {A, S, wasm:read_memory(Ic, 0, 2 * 65536)}),
+         ?assertEqual({A, S, wasm:read_memory(Ii, 0, Pages * 65536)},
+                      {A, S, wasm:read_memory(Ic, 0, Pages * 65536)}),
          [ok = wasm:destroy(X) || X <- [Ii, Ic]]
      end || {S, _T, V} <- Stores],
     _ = code:purge(Mod), _ = code:delete(Mod), _ = code:purge(Mod),
@@ -830,6 +843,70 @@ a_unit_is_right_on_a_memory_of_another_kind(_) ->
                               #{unit => native}]],     % ordinary memory
             ok
     end.
+
+%% A memory 0 that is one array for its whole life has no translation cache
+%% in the code that reaches it: no miss functions, nothing carried for it.
+%% `wasm_jit' decides which memories those are; each case here is on one side
+%% of that line, and a memory on the wrong side shows in the dump.
+a_memory_the_module_fixes_is_reached_without_the_cache(_) ->
+    Body = ~"(func (export \"f\") (param i32) (result i32)
+               local.get 0 local.get 0 i32.store local.get 0 i32.load)",
+    Misses = fun(Mem) ->
+                     Wat = iolist_to_binary(["(module ", Mem, " ", Body, ")"]),
+                     {ok, I} = wasm:instantiate(build(Wat), #{}, #{}),
+                     Text = unicode:characters_to_list(wasm_jit:dump(I)),
+                     ok = wasm:destroy(I),
+                     %% The cache's miss functions take nine or ten
+                     %% arguments; the out-of-line access of a fixed
+                     %% memory, two or three.
+                     re:run(Text, "'wasm_m_[a-z0-9_]+'/(9|10) =") =/= nomatch
+             end,
+    %% Kept to itself, within one chunk, never grown: no cache.
+    ?assertNot(Misses(~"(memory 1)")),
+    ?assertNot(Misses(~"(memory 16)")),
+    %% Its type fixes it: no cache, exported or not.
+    ?assertNot(Misses(~"(memory (export \"m\") 32 32)")),
+    %% Exported, more than one chunk, no pages, or grown: the cache.
+    ?assert(Misses(~"(memory (export \"m\") 1)")),
+    ?assert(Misses(~"(memory 17)")),
+    ?assert(Misses(~"(memory 0 1)")),
+    ?assert(Misses(~"(memory 1) (func (export \"g\") (result i32)
+                        i32.const 1 memory.grow)")),
+    ok.
+
+%% Every load and store on a memory 0 the unit takes for one array, against
+%% the interpreter, at both qualities: inside the page, across its end and
+%% past it, and straddling a word, where the access goes to the helper.
+every_access_to_a_fixed_memory_agrees_with_the_interpreter(_) ->
+    [begin
+         Fixed = #{unit => fixed, quality => Q},
+         [check(io_lib:format("fixed ~s at ~p, ~s", [Op, A, Q]),
+                roundtrip_wat(Op, A), native_values(), fresh, Fixed)
+          || Op <- native_loads(),
+             A <- [0, 1, 3, 4, 7, 8, 13, 65528, 65529, 65533, 65535, 65536]],
+         [check(io_lib:format("fixed ~s at ~p, ~s", [Op, A, Q]),
+                store_wat(Op, A), native_values(), fresh, Fixed)
+          || Op <- native_stores(),
+             A <- [0, 1, 3, 4, 5, 7, 8, 9, 12, 15]]
+     end || Q <- [full, baseline]],
+    ok.
+
+%% A unit that takes memory 0 for one array stays right when the memory grows
+%% past its chunk, during the call and before the next one: what the function
+%% bound on entry falls short of the memory, and the rest is the helper's.
+a_fixed_unit_is_right_on_a_memory_that_grows(_) ->
+    Src = ~"(memory 1)
+            (func (export \"f\") (param i64) (result i64)
+              i32.const 65528 local.get 0 i64.store
+              i32.const 20 memory.grow drop
+              i32.const 655360 local.get 0 i64.const 3 i64.mul i64.store
+              i32.const 655360 i64.load
+              i32.const 65528 i64.load i64.add
+              i32.const 1310712 i64.load i64.add)",
+    [check(io_lib:format("fixed, growing, ~s", [Q]), Src, native_values(),
+           fresh, #{unit => fixed, quality => Q})
+     || Q <- [full, baseline]],
+    ok.
 
 %% Two `i64.load's that follow each other are one call on a native memory.
 %% Each shape the generator takes, with each address inside the memory, at its
@@ -976,7 +1053,9 @@ a_unit_for_a_native_memory_carries_no_cache(_) ->
         false ->
             {skip, "the memory NIF is not built"};
         true ->
-            Wat = ~"(module (memory 1)
+            %% Exported, so the ordinary unit keeps its translation cache:
+            %% a memory the module kept to itself would have none.
+            Wat = ~"(module (memory (export \"m\") 1)
               (func (export \"f\") (param i32) (result i32) (local i32)
                 loop $l
                   local.get 0 i32.const 4 i32.mul local.get 0 i32.store

@@ -1,0 +1,88 @@
+use erlang:size/1 or "-compile({no_auto_import,[size/1]})." to resolve name clash
+
+use erlang:size/1 or "-compile({no_auto_import,[size/1]})." to resolve name clash
+
+
+== kernel: 347 hot functions
+entries: wasm functions 3,011,336, continuations 728,666,766, miss functions 3,002,951
+
+P1 leaves (no call, no call_indirect): 72
+  <= 15 ops: 51 leaves, 4 call sites, entries 2,853,939 (94.8% of wasm-function entries), memory-touching entries 2,853,525 (95.0% of miss-function entries as a floor)
+  <= 25 ops: 52 leaves, 4 call sites, entries 2,857,356 (94.9% of wasm-function entries), memory-touching entries 2,856,942 (95.1% of miss-function entries as a floor)
+  <= 40 ops: 55 leaves, 4 call sites, entries 2,859,297 (95.0% of wasm-function entries), memory-touching entries 2,858,883 (95.2% of miss-function entries as a floor)
+  hottest small leaves {idx, ops, accesses, call sites, entries, shape}:
+    {15183,7,1,0,998126,stateful}
+    {15279,7,1,0,989109,stateful}
+    {15203,7,1,0,183315,stateful}
+    {15229,7,1,0,182182,stateful}
+    {15182,7,1,0,119135,stateful}
+    {15261,7,1,0,62668,stateful}
+    {15283,7,1,0,62510,stateful}
+    {15289,7,1,0,46444,stateful}
+
+P2 memory 0: defined [] imported true exported false, memory.grow anywhere false
+  continuation jumps carrying the cache 804,131,387; hot functions that cannot grow memory (no grow, no call) 72, entries 2,869,275
+
+P3 per straight-line run: extra accesses on a base already accessed 64 static (weighted at most 22,631); extra narrow loads in the same 8-byte window 0 static (at most 0)
+
+P5a static: local.get;local.set copies 163, const;local.set 620, over 74340 IR ops
+
+P5b the function with the most accesses (379): {257,122}
+
+P5b the function with the most accesses is 1371: 1 params, 11 locals: i64 9, i32 3, other 0; entries 872
+use erlang:size/1 or "-compile({no_auto_import,[size/1]})." to resolve name clash
+
+use erlang:size/1 or "-compile({no_auto_import,[size/1]})." to resolve name clash
+
+
+== qjs: 223 hot functions
+entries: wasm functions 23,070, continuations 2,521,067, miss functions 208,851
+
+P1 leaves (no call, no call_indirect): 21
+  <= 15 ops: 3 leaves, 0 call sites, entries 185 (0.8% of wasm-function entries), memory-touching entries 128 (0.1% of miss-function entries as a floor)
+  <= 25 ops: 5 leaves, 8 call sites, entries 191 (0.8% of wasm-function entries), memory-touching entries 134 (0.1% of miss-function entries as a floor)
+  <= 40 ops: 8 leaves, 43 call sites, entries 699 (3.0% of wasm-function entries), memory-touching entries 642 (0.3% of miss-function entries as a floor)
+  hottest small leaves {idx, ops, accesses, call sites, entries, shape}:
+    {1323,32,2,23,446,stateful}
+    {1599,6,2,0,128,stateful}
+    {1247,40,10,4,60,stateful}
+    {1700,1,0,0,56,pure}
+    {1454,20,6,6,5,stateful}
+    {1312,34,1,8,2,stateful}
+    {1709,1,0,0,1,pure}
+    {1443,22,5,2,1,stateful}
+
+P2 memory 0: defined [{25,undefined}] imported false exported true, memory.grow anywhere true
+  continuation jumps carrying the cache 2,566,773; hot functions that cannot grow memory (no grow, no call) 20, entries 4,256
+
+P3 per straight-line run: extra accesses on a base already accessed 1229 static (weighted at most 149,421); extra narrow loads in the same 8-byte window 322 static (at most 33,239)
+
+P5a static: local.get;local.set copies 455, const;local.set 1145, over 146096 IR ops
+use erlang:size/1 or "-compile({no_auto_import,[size/1]})." to resolve name clash
+
+use erlang:size/1 or "-compile({no_auto_import,[size/1]})." to resolve name clash
+
+
+== sqlite: 382 hot functions
+entries: wasm functions 1,185,000, continuations 8,273,264, miss functions 3,428,526
+
+P1 leaves (no call, no call_indirect): 39
+  <= 15 ops: 11 leaves, 7 call sites, entries 70,000 (5.9% of wasm-function entries), memory-touching entries 15,000 (0.4% of miss-function entries as a floor)
+  <= 25 ops: 14 leaves, 7 call sites, entries 75,000 (6.3% of wasm-function entries), memory-touching entries 20,000 (0.6% of miss-function entries as a floor)
+  <= 40 ops: 16 leaves, 21 call sites, entries 75,000 (6.3% of wasm-function entries), memory-touching entries 20,000 (0.6% of miss-function entries as a floor)
+  hottest small leaves {idx, ops, accesses, call sites, entries, shape}:
+    {237,1,0,0,55000,pure}
+    {147,7,1,2,10000,stateful}
+    {725,25,7,0,5000,stateful}
+    {153,11,1,3,5000,stateful}
+    {1408,37,1,7,0,stateful}
+    {1401,32,2,7,0,stateful}
+    {1360,1,0,0,0,pure}
+    {1358,1,0,0,0,pure}
+
+P2 memory 0: defined [{10,undefined}] imported false exported true, memory.grow anywhere true
+  continuation jumps carrying the cache 8,970,531; hot functions that cannot grow memory (no grow, no call) 38, entries 235,000
+
+P3 per straight-line run: extra accesses on a base already accessed 3636 static (weighted at most 15,125,000); extra narrow loads in the same 8-byte window 688 static (at most 2,845,000)
+
+P5a static: local.get;local.set copies 1001, const;local.set 2963, over 240461 IR ops

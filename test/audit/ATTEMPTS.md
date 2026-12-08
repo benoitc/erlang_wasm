@@ -1656,3 +1656,43 @@ memory shift found first. The code is
 in the fast arm's clause); every pair and count is in
 `raw/native-load-range/`.
 
+
+## Five more ways to close the gap to Erlang, screened by count
+
+2026-12-08, on `main` at 530f9b8, before anything was built. Six ideas for
+bringing compiled wasm closer to the same work in Erlang were counted over
+the hot sets of the kernel, QuickJS and SQLite on the default kind of
+memory (one offline apk lookup, one realbench run, 5,000 point selects),
+from the counts of "Types and calls in generated code: the 0.21.0 screen",
+which still described `main`. One was built: `PERF.md`, "A memory the
+module fixes, reached without the cache". These were not.
+
+- **Inlining small functions that call nothing.** In the kernel, 95% of
+  the 3.0 M calls a lookup reach functions of 7 instructions with one
+  memory access, but none of them has a call site in the unit: they are
+  reached through `call_indirect`, so there is nothing to inline. QuickJS
+  makes 23,070 calls a run in all; SQLite 15 calls a select to functions of
+  40 instructions or fewer. Under 1% everywhere.
+- **Sharing one word between narrow loads, and one block between accesses
+  from the same base.** In straight-line code, the kernel has 64 accesses
+  on a base already accessed and none in the same word; QuickJS at most
+  149,421 and 33,239 a run; SQLite at most 3,025 and 570 a select. Those
+  are upper bounds, weighted by function entries as the 0.21.0 screen's
+  were, which overcounted there; a marked count was not run.
+- **Unboxed floats in a loop.** Only `gap.erl`'s mandelbrot kernel has
+  them: ten float operations an inner iteration, each guarded by an
+  `is_float` test and boxed. The guard stays: NaN and the infinities are not
+  Erlang floats, so what the cold arm answers cannot be typed as one.
+  QuickJS and CPython spend under 1% on floats.
+- **Folding constants and copies before continuations are cut.** 783, 1,600
+  and 3,964 candidate instructions in hot sets of 74,340, 146,096 and
+  240,461; the OTP compiler folds the Core afterwards anyway. Under 1%.
+- **Splitting an i64 into two 32-bit halves.** The kernel's function with
+  the most accesses holds 9 i64 locals of 12: up to 9 more arguments on
+  every jump, the direction that "Carrying the block's shift and mask
+  through memory 0's cache" already lost on size and compile time.
+
+**What would reopen them**: direct calls to small functions in a guest's
+hot loop; a marked count showing shared words or blocks past 2% of a run;
+a float-heavy guest; constants and copies in a continuation's carried
+locals. Counts and the script: `raw/fixed-memory-no-cache/screen/`.

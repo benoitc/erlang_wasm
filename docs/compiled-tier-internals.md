@@ -219,15 +219,27 @@ a memory access.
   private slot or a growth chunk. An untouched image page is read from its
   binary and never cached.
 - A memory that can never grow and is a power of two of bytes above 1 MiB is
-  one array (`wasm_memory:single_chunk_shift/2`), and then the block is the
-  whole memory: every access in bounds hits after the first, and one past the
-  end falls in another block, misses, and meets the bounds test. Generated
-  code checks for it on entry when memory 0 is imported, because the host
-  chose its layout, or when the module defines it with a type that fixes its
-  size; any other module's code is unchanged. Without it, a guest that works
-  across more than two 64 KiB blocks at a time misses on every one of them:
-  a Linux kernel's emulator sent half its accesses to the miss function
-  (`test/audit/PERF.md`, "A memory that cannot grow is one array").
+  one array (`wasm_memory:single_chunk_shift/2`). When memory 0 is imported,
+  generated code checks for it on entry, because the host chose its layout,
+  and then the block is the whole memory: every access in bounds hits after
+  the first, and one past the end falls in another block, misses, and meets
+  the bounds test. Without it, a guest that works across more than two
+  64 KiB blocks at a time misses on every one of them: a Linux kernel's
+  emulator sent half its accesses to the miss function (`test/audit/PERF.md`,
+  "A memory that cannot grow is one array").
+- A memory 0 the module defines and that is one array for its whole life has
+  no cache at all. That is one whose type fixes its size as above, or one the
+  module keeps to itself (neither imported nor exported), that starts within
+  one chunk (16 pages or fewer) and that no function of the module grows
+  (`wasm_jit`, `single_chunk/1`). A function binds the array and how far it
+  reaches once, on entry, and each access is one bounds test against that
+  (`fixed_access/8`). What the array does not cover, a restored memory's
+  image, pages grown during the call, an access out of bounds, goes to an
+  out-of-line function for its shape of access, which reads an image in
+  place as the miss functions do (`fixed_slow_fn/1`). Nothing is carried
+  into a continuation for the memory but the array and the limit
+  (`test/audit/PERF.md`, "A memory the module fixes, reached without the
+  cache").
 - A hit is one compare per entry, with no bounds test: a block that was in
   bounds stays in bounds, because a memory is a whole number of 64 KiB pages
   and never shrinks. Two entries, not one, because guests alternate between
@@ -621,7 +633,10 @@ memory is what 28 made, and the number moved with the new kind of unit. ABI
 continuation with one call put where the call is: a 30 artifact would still
 be right, and it is rebuilt for the faster code. ABI 32 is the memory handle
 without a field no kind used: a 31 artifact for a native memory would read
-the library's region from the wrong position. No release had 27 to 31.
+the library's region from the wrong position. No release had 27 to 31. ABI
+33 is a memory 0 that is one array for its whole life reached without the
+translation cache: a 32 artifact would still be right, and it is rebuilt for
+the faster code.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

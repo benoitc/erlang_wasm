@@ -1,0 +1,119 @@
+# Gates of perf/fixed-memory-no-cache (2026-12-08). Ratio = change / base; pair i ran base first when i is odd.
+
+## sieve null (ns an element)
+  pair 1 (base first): base 51.41 change 51.32 ratio 0.998 load 1.14 1.24 1.20 / 1.14 1.24 1.20
+  pair 2 (change first): base 52.22 change 50.71 ratio 0.971 load 1.14 1.24 1.20 / 1.14 1.24 1.20
+  pair 3 (base first): base 50.93 change 53.86 ratio 1.058 load 1.37 1.28 1.21 / 1.37 1.28 1.21
+  pair 4 (change first): base 51.85 change 53.65 ratio 1.035 load 1.37 1.28 1.21 / 1.37 1.28 1.21
+  pair 5 (base first): base 54.81 change 54.04 ratio 0.986 load 1.37 1.28 1.21 / 1.34 1.28 1.21
+  pair 6 (change first): base 50.87 change 51.68 ratio 1.016 load 1.34 1.28 1.21 / 1.34 1.28 1.21
+  pair 7 (base first): base 50.43 change 52.82 ratio 1.047 load 1.34 1.28 1.21 / 1.34 1.28 1.21
+  pair 8 (change first): base 50.71 change 52.05 ratio 1.026 load 1.31 1.27 1.21 / 1.31 1.27 1.21
+  pair 9 (base first): base 51.77 change 51.68 ratio 0.998 load 1.31 1.27 1.21 / 1.31 1.27 1.21
+  pair 10 (change first): base 52.8 change 51.3 ratio 0.972 load 1.37 1.28 1.22 / 1.31 1.27 1.21
+  pair 11 (base first): base 50.36 change 50.85 ratio 1.010 load 1.37 1.28 1.22 / 1.37 1.28 1.22
+  pair 12 (change first): base 51.94 change 51.55 ratio 0.992 load 1.37 1.28 1.22 / 1.37 1.28 1.22
+  median: base first 1.004, change first 1.004
+
+## sieve fm (ns an element)
+  pair 1 (base first): base 52.7 change 45.87 ratio 0.870 load 1.34 1.28 1.21 / 1.34 1.28 1.21
+  pair 2 (change first): base 51.71 change 46.0 ratio 0.890 load 1.34 1.28 1.21 / 1.34 1.28 1.21
+  pair 3 (base first): base 51.76 change 40.04 ratio 0.774 load 1.34 1.28 1.21 / 1.31 1.27 1.21
+  pair 4 (change first): base 53.76 change 40.93 ratio 0.761 load 1.31 1.27 1.21 / 1.31 1.27 1.21
+  pair 5 (base first): base 52.91 change 39.48 ratio 0.746 load 1.31 1.27 1.21 / 1.31 1.27 1.21
+  pair 6 (change first): base 51.85 change 40.16 ratio 0.775 load 1.28 1.27 1.21 / 1.28 1.27 1.21
+  pair 7 (base first): base 51.04 change 40.58 ratio 0.795 load 1.28 1.27 1.21 / 1.28 1.27 1.21
+  pair 8 (change first): base 49.93 change 39.28 ratio 0.787 load 1.74 1.36 1.25 / 1.28 1.27 1.21
+  pair 9 (base first): base 50.73 change 40.57 ratio 0.800 load 1.74 1.36 1.25 / 1.74 1.36 1.25
+  pair 10 (change first): base 50.65 change 43.41 ratio 0.857 load 1.74 1.36 1.25 / 1.74 1.36 1.25
+  pair 11 (base first): base 53.92 change 44.48 ratio 0.825 load 1.68 1.36 1.24 / 1.68 1.36 1.24
+  pair 12 (change first): base 54.8 change 40.03 ratio 0.730 load 1.68 1.36 1.24 / 1.68 1.36 1.24
+  median: base first 0.797, change first 0.781
+
+## rmw null (ns a byte)
+  pair 1 (base first): base 58.8 change 58.58 ratio 0.996 load 1.68 1.36 1.24 / 1.71 1.37 1.25
+  pair 2 (change first): base 58.47 change 57.94 ratio 0.991 load 1.71 1.37 1.25 / 1.71 1.37 1.25
+  pair 3 (base first): base 59.63 change 57.59 ratio 0.966 load 1.65 1.36 1.25 / 1.65 1.36 1.25
+  pair 4 (change first): base 58.34 change 58.59 ratio 1.004 load 1.60 1.36 1.25 / 1.65 1.36 1.25
+  pair 5 (base first): base 57.88 change 58.12 ratio 1.004 load 1.60 1.36 1.25 / 1.60 1.36 1.25
+  pair 6 (change first): base 57.82 change 58.1 ratio 1.005 load 1.63 1.37 1.25 / 1.60 1.36 1.25
+  pair 7 (base first): base 58.12 change 58.37 ratio 1.004 load 1.63 1.37 1.25 / 1.63 1.37 1.25
+  pair 8 (change first): base 58.09 change 57.7 ratio 0.993 load 1.58 1.36 1.25 / 1.58 1.36 1.25
+  pair 9 (base first): base 58.59 change 58.3 ratio 0.995 load 1.58 1.36 1.25 / 1.58 1.36 1.25
+  pair 10 (change first): base 57.96 change 58.57 ratio 1.011 load 1.53 1.35 1.25 / 1.53 1.35 1.25
+  pair 11 (base first): base 59.07 change 58.13 ratio 0.984 load 1.53 1.35 1.25 / 1.49 1.35 1.25
+  pair 12 (change first): base 58.6 change 58.85 ratio 1.004 load 1.49 1.35 1.25 / 1.49 1.35 1.25
+  median: base first 0.996, change first 1.004
+
+## rmw fm (ns a byte)
+  pair 1 (base first): base 58.21 change 56.67 ratio 0.974 load 1.45 1.34 1.24 / 1.45 1.34 1.24
+  pair 2 (change first): base 58.04 change 56.67 ratio 0.976 load 1.45 1.34 1.24 / 1.45 1.34 1.24
+  pair 3 (base first): base 57.8 change 55.84 ratio 0.966 load 1.41 1.34 1.24 / 1.41 1.34 1.24
+  pair 4 (change first): base 57.95 change 56.21 ratio 0.970 load 1.38 1.33 1.24 / 1.41 1.34 1.24
+  pair 5 (base first): base 58.63 change 55.91 ratio 0.954 load 1.38 1.33 1.24 / 1.38 1.33 1.24
+  pair 6 (change first): base 61.93 change 56.19 ratio 0.907 load 1.35 1.32 1.24 / 1.38 1.33 1.24
+  pair 7 (base first): base 59.19 change 55.81 ratio 0.943 load 1.35 1.32 1.24 / 1.35 1.32 1.24
+  pair 8 (change first): base 58.95 change 56.52 ratio 0.959 load 1.40 1.33 1.24 / 1.40 1.33 1.24
+  pair 9 (base first): base 59.03 change 58.97 ratio 0.999 load 1.40 1.33 1.24 / 1.40 1.33 1.24
+  pair 10 (change first): base 57.79 change 56.63 ratio 0.980 load 1.37 1.33 1.24 / 1.37 1.33 1.24
+  pair 11 (base first): base 59.38 change 57.78 ratio 0.973 load 1.37 1.33 1.24 / 1.34 1.32 1.24
+  pair 12 (change first): base 58.29 change 56.81 ratio 0.975 load 1.34 1.32 1.24 / 1.34 1.32 1.24
+  median: base first 0.970, change first 0.972
+
+## pdp11 null (ms, W1 wall time)
+  pair 1 (base first): base 10254.0 change 10317.0 ratio 1.006 load 1.37 1.33 1.24 / 1.51 1.36 1.26 reference ok
+  pair 2 (change first): base 10338.0 change 10404.0 ratio 1.006 load 1.42 1.35 1.25 / 1.50 1.36 1.26 reference ok
+  pair 3 (base first): base 10366.0 change 10323.0 ratio 0.996 load 1.36 1.34 1.25 / 1.38 1.35 1.25 reference ok
+  pair 4 (change first): base 10431.0 change 10334.0 ratio 0.991 load 1.32 1.33 1.25 / 1.32 1.33 1.25 reference ok
+  pair 5 (base first): base 10327.0 change 10684.0 ratio 1.035 load 1.27 1.32 1.25 / 1.23 1.31 1.24 reference ok
+  pair 6 (change first): base 10557.0 change 10423.0 ratio 0.987 load 1.16 1.29 1.24 / 1.19 1.30 1.24 reference ok
+  pair 7 (base first): base 10342.0 change 10663.0 ratio 1.031 load 1.20 1.29 1.24 / 1.17 1.28 1.24 reference ok
+  pair 8 (change first): base 10287.0 change 10911.0 ratio 1.061 load 1.12 1.26 1.23 / 1.14 1.27 1.23 reference ok
+  pair 9 (base first): base 10575.0 change 10540.0 ratio 0.997 load 1.09 1.25 1.23 / 1.15 1.26 1.23 reference ok
+  pair 10 (change first): base 10304.0 change 10228.0 ratio 0.993 load 1.18 1.25 1.23 / 1.13 1.25 1.23 reference ok
+  pair 11 (base first): base 10393.0 change 10388.0 ratio 1.000 load 1.31 1.28 1.24 / 1.42 1.30 1.25 reference ok
+  pair 12 (change first): base 10564.0 change 10373.0 ratio 0.982 load 1.71 1.39 1.28 / 1.75 1.38 1.28 reference ok
+  median: base first 1.003, change first 0.992
+
+## pdp11 fm (ms, W1 wall time)
+  pair 1 (base first): base 10407.0 change 8363.0 ratio 0.804 load 1.60 1.37 1.27 / 1.82 1.43 1.29 reference ok
+  pair 2 (change first): base 10567.0 change 8470.0 ratio 0.802 load 1.77 1.45 1.30 / 1.91 1.46 1.31 reference ok
+  pair 3 (base first): base 10568.0 change 8325.0 ratio 0.788 load 1.65 1.43 1.30 / 1.55 1.42 1.30 reference ok
+  pair 4 (change first): base 10337.0 change 8528.0 ratio 0.825 load 1.54 1.42 1.30 / 1.54 1.42 1.30 reference ok
+  pair 5 (base first): base 10541.0 change 8336.0 ratio 0.791 load 1.53 1.42 1.30 / 1.45 1.41 1.30 reference ok
+  pair 6 (change first): base 10581.0 change 8464.0 ratio 0.800 load 1.32 1.38 1.29 / 1.38 1.39 1.29 reference ok
+  pair 7 (base first): base 10558.0 change 8389.0 ratio 0.795 load 1.27 1.37 1.29 / 1.23 1.36 1.28 reference ok
+  pair 8 (change first): base 10352.0 change 8398.0 ratio 0.811 load 1.23 1.35 1.28 / 1.19 1.34 1.28 reference ok
+  pair 9 (base first): base 10345.0 change 8583.0 ratio 0.830 load 1.20 1.34 1.28 / 1.17 1.32 1.27 reference ok
+  pair 10 (change first): base 10323.0 change 8317.0 ratio 0.806 load 1.18 1.32 1.27 / 1.23 1.33 1.28 reference ok
+  pair 11 (base first): base 10955.0 change 8382.0 ratio 0.765 load 1.15 1.31 1.27 / 1.13 1.30 1.26 reference ok
+  pair 12 (change first): base 10598.0 change 8474.0 ratio 0.800 load 1.63 1.40 1.30 / 1.20 1.31 1.27 reference ok
+  median: base first 0.793, change first 0.804
+
+## pdp11 unit compile, wasm:precompile/2 at full, all functions
+  1 base: 71.220 s, peak RSS 6314 MB
+  1 fm: 44.284 s, peak RSS 4780 MB
+  2 base: 71.753 s, peak RSS 6314 MB
+  2 fm: 43.953 s, peak RSS 5025 MB
+  3 base: 71.431 s, peak RSS 6315 MB
+  3 fm: 44.393 s, peak RSS 4780 MB
+  4 base: 71.178 s, peak RSS 6315 MB
+  4 fm: 44.034 s, peak RSS 4969 MB
+  5 base: 71.708 s, peak RSS 6315 MB
+  5 fm: 44.354 s, peak RSS 5090 MB
+  6 base: 71.068 s, peak RSS 6314 MB
+  6 fm: 44.838 s, peak RSS 5239 MB
+-- F-W / F-S
+kernel-words64-baseline: base 12436478 change 12436478 same
+kernel-words64-full: base 14661886 change 14661886 same
+pdp11-words64-full: base 9933482 change 6405478 differs
+py-words64-baseline: base 2070198 change 2070198 same
+py-words64-full: base 2454866 change 2454866 same
+qjs-words64-baseline: base 9214946 change 9214946 same
+qjs-words64-full: base 11070622 change 11070622 same
+sqlite-words64-baseline: base 17163130 change 17163130 same
+sqlite-words64-full: base 20568642 change 20568642 same
+gap sieve base 8238
+gap rmw base 6962
+gap sieve fm 6434
+gap rmw fm 5442

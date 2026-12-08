@@ -52,7 +52,7 @@ all() ->
      a_read_appends_its_words_in_place,
      a_bulk_operation_touches_each_word_once,
      a_memory_that_cannot_grow_is_one_chunk,
-     one_entry_covers_a_memory_that_is_one_chunk,
+     a_memory_its_type_fixes_takes_no_cache,
      one_entry_covers_an_imported_memory_that_is_one_chunk,
      an_imported_memory_grown_in_chunks_takes_a_block,
      the_end_of_a_memory_of_one_chunk_traps,
@@ -886,8 +886,16 @@ load_at_calls(I, F, Opts) ->
 %% bytes out of the page binary, signed or not per load. Every load at every
 %% offset 0..15 of a page of 0xFF, a page of mixed bytes and a page of zeros
 %% answers what the interpreter answers, under either quality. The offsets
-%% that straddle a word go to the helper and are checked all the same.
+%% that straddle a word go to the helper and are checked all the same. Both
+%% ways generated code reaches memory 0: through the translation cache, for a
+%% memory the module exports, and without it, for one it keeps to itself and
+%% never grows, whose out-of-line access reads the image in place too.
 an_untouched_page_reads_every_width_in_place(_Config) ->
+    [untouched_page(Decl) || Decl <- [~"(memory (export \"m\") 3)",
+                                      ~"(memory 3)"]],
+    ok.
+
+untouched_page(Decl) ->
     ct:timetrap({minutes, 3}),
     Bin = <<(binary:copy(<<16#FF>>, ?PAGE))/binary,
             << <<((I * 37 + 11) band 16#FF)>>
@@ -896,7 +904,7 @@ an_untouched_page_reads_every_width_in_place(_Config) ->
     Calls = [{Op, [P * ?PAGE + Off]}
              || Op <- width_loads(), P <- [0, 1, 2], Off <- lists:seq(0, 15)],
     Run = fun(Q, Extra) ->
-                  {ok, M} = wasm:compile({wat, width_wat(Q)}),
+                  {ok, M} = wasm:compile({wat, width_wat(Q, Decl)}),
                   Opts = Extra#{fuel => infinity,
                                 memory_opts =>
                                     #{0 => #{image =>
@@ -958,13 +966,13 @@ width_loads() ->
      ~"i64.load16_s", ~"i64.load16_u", ~"i64.load32_s", ~"i64.load32_u",
      ~"f32.load", ~"f64.load"].
 
-width_wat(Q) ->
+width_wat(Q, Mem) ->
     Fns = [begin
                [T | _] = binary:split(Op, ~"."),
                <<"(func (export \"", Op/binary, "\") (param i32) (result ",
                  T/binary, ") local.get 0 ", Op/binary, ")\n">>
            end || Op <- width_loads()],
-    iolist_to_binary(["(module (memory 3)\n", Fns,
+    iolist_to_binary(["(module ", Mem, "\n", Fns,
                       "(func (export \"", atom_to_binary(Q), "\")))"]).
 
 %%% ------------------------------------------------ the out-of-line path ---
@@ -1112,7 +1120,7 @@ miss_wat(Q) ->
                     ") local.get 0 local.get 1 ", Op/binary, ")\n">>
               end || {Op, _} <- miss_stores()],
     iolist_to_binary(
-      ["(module (memory 3 8)\n", Loads, Stores,
+      ["(module (memory (export \"m\") 3 8)\n", Loads, Stores,
        ~"(func (export \"grow\") (result i32) i32.const 2 memory.grow)
        (func (export \"rw\") (param i32 i32) (result i32)
          local.get 0 local.get 1 i32.store
@@ -1190,7 +1198,7 @@ miss_wat(Q) ->
 %% the straddle's. The miss path inlined again puts the page table, and with
 %% it more calls to the helper, back at every access.
 the_miss_path_is_one_function_per_access_shape(_Config) ->
-    {ok, M} = wasm:compile({wat, ~"(module (memory 1)
+    {ok, M} = wasm:compile({wat, ~"(module (memory (export \"m\") 1)
       (func (export \"f\") (param i32) (result i32)
         local.get 0 i32.load
         local.get 0 i32.load offset=4 i32.add
@@ -1245,7 +1253,7 @@ pairs([]) -> [].
 %% switch went through the miss function for the second entry.
 a_cache_entry_covers_a_whole_block_without_an_image(_Config) ->
     ct:timetrap({minutes, 3}),
-    Wat = ~"(module (memory 1)
+    Wat = ~"(module (memory (export \"m\") 1)
       (func (export \"put\") (param i32 i32) local.get 0 local.get 1 i32.store)
       (func (export \"alt\") (param i32) (result i32) (local i32)
         (loop $l
@@ -1266,7 +1274,7 @@ a_cache_entry_covers_a_whole_block_without_an_image(_Config) ->
 %% block's entry must point half way into the chunk.
 two_blocks_of_one_chunk_read_their_own_words(_Config) ->
     ct:timetrap({minutes, 3}),
-    Wat = ~"(module (memory 2)
+    Wat = ~"(module (memory (export \"m\") 2)
       (func (export \"put\") (param i32 i32) local.get 0 local.get 1 i32.store)
       (func (export \"get\") (param i32) (result i32) local.get 0 i32.load)
       (func (export \"pair\") (param i32 i32) (result i32)
@@ -1363,13 +1371,16 @@ spread_warm() ->
     [{~"put", [0, 3]}, {~"put", [327680, 5]}, {~"put", [1966080, 7]},
      {~"spread", [1]}].
 
-one_entry_covers_a_memory_that_is_one_chunk(_Config) ->
+%% A memory whose type fixes it is one array for its whole life, and the code
+%% that reaches it carries no translation cache: the spread's reads, two
+%% megabytes apart, never miss, because nothing is cached to miss.
+a_memory_its_type_fixes_takes_no_cache(_Config) ->
     ct:timetrap({minutes, 3}),
     {I, Opts} = forced(spread_wat(~"(memory 32 32)"), spread_warm()),
     {Got, Misses} = misses(I, wasm_m_load_4_u32,
                            fun() -> wasm:call(I, ~"spread", [100], Opts) end),
     ?assertEqual({ok, [1500]}, Got),
-    ?assertEqual(1, Misses),
+    ?assertEqual(0, Misses),
     ok = wasm:destroy(I).
 
 %% The module's type lets the host's memory grow to 64 pages; the host made it

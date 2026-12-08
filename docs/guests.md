@@ -169,13 +169,13 @@ check it.
 
 Compiled code reaches a guest's memory faster when that memory can never
 grow. Compiled code remembers the last two blocks of 64 KiB it used, and an
-access anywhere else takes a slower path. A memory that cannot grow is kept
-in one piece, and then the block is the whole memory, so every access in
-bounds takes the fast path. Do this for a guest you run compiled that works
+access anywhere else takes a slower path. A memory that cannot grow is kept in
+one piece, and compiled code then reaches every byte of it with one bounds
+test and nothing to remember. Do this for a guest you run compiled that works
 across much of its memory: an emulator, a database, a language runtime.
-Toolchains do not do it for you: wasi-sdk gives a C program the pages its
-data and stack need, two pages of 64 KiB for an empty one, and lets it grow;
-Rust starts at 17.
+Toolchains do not do it for you: wasi-sdk gives a C program the pages its data
+and stack need, two pages of 64 KiB for an empty one, and lets it grow; Rust
+starts at 17.
 
 The rule: memory 0 has a maximum equal to its size, and that size is a power
 of two from 2 MiB to 4 GiB. Set both at link time. For C or C++, 16 MiB:

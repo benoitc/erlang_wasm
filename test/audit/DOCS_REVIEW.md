@@ -3078,3 +3078,16 @@ and the artifact timeout; the changelog's section has its opening paragraph
 and leads with the fixed memory; `worker-internals.md` says how a journal
 writer's death or silence now ends in a restart, and that the artifact load
 is bounded.
+
+**Release.** Released as 0.22.0 from main at dfb3ea7, a minor version
+because the generated-code ABI moved from 32 to 33 and unit files must be
+built again; no other file format changed. The release names the
+changelog's section and points its upgrade link at the tag.
+
+Verified the upgrade in two fresh OTP 29 VMs. The first, on 0.21.0, wrote a
+compiled unit, captured a core after its counter was incremented once, and
+saved a component image after one bump. On 0.22.0 the 0.21.0 unit was
+refused with `{miss, abi}` and a new instance of its module answered its
+first call right without it; the restored core's counter returned two on
+the next call and the restored component's bump returned two. The
+maintainer will handle Hex publication.

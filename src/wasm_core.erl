@@ -25,6 +25,7 @@ is inside the subset at all, and `wasm_jit` asks them before building anything.
 | the bounds a generator refuses past | `limits/0`, and the table below |
 | a load or store generated inline | `access/7`, under `%%% inline memory access` and the banners after it: `%%% translation cache`, `%%% miss functions`, `%%% answers and their order`, `%%% image regions`, `%%% words in bounds`, `%%% word splicing`, `%%% widening` |
 | a load or store on a memory of the `native` kind | `native_load/5`, `native_store/6`, and `second_load/2` under `%%% two loads in one call` |
+| a load or store on a memory 0 that is one array for its whole life, with no cache | `fixed_access/8`, `fixed_slow_fn/1`, and the `fixed` case of `tag_bindings/4` |
 
 The rest of this doc is about naming, which is one concern of several here but
 the one that can leak the node.

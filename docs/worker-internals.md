@@ -223,6 +223,15 @@ node name, the OS process and a unique integer, so two running nodes never
 share it. The path is fixed in the child spec, so after a reaper crash the
 supervisor restarts it on the same directory and journal.
 
+The journal is written by four writer processes linked to the reaper, each
+request always by the same one, so one request's writes stay in order and
+different requests write in parallel. A write the reaper waits for, a
+request's record, watches its writer: if the writer dies the write fails at
+once, and if it has not answered after 30 seconds the reaper kills it.
+Either way the reaper receives the writer's exit, stops, and its supervisor
+starts it again on the same journal, where it used to wait for ever with
+every request that needed cleanup behind it.
+
 The list of roots the reaper created itself is a separate start argument.
 Only the supervisor passes it; it is not a key in `reaper_options`. So no
 configuration can mark one of your directories for deletion. A created root
@@ -320,7 +329,11 @@ short-lived process exits, it lists its claims (`wasm_module_cache:claims/1`)
 and takes each one again for the worker (`wasm_module_cache:claim_for/2`).
 So the module always has a claim. Then the process exits, and the file
 memory is freed with it. If the adapter raises an exception, the worker
-raises it again, so a failed start looks the same as before.
+raises it again, so a failed start looks the same as before. The load is
+bounded by the worker's `artifact_timeout`, 30 seconds unless set: a load
+still running then is killed and the start fails with a `timeout` worker
+error, where a hanging adapter used to hold the start, and the supervisor
+starting the worker, for ever.
 
 Two things a change here has to keep:
 

@@ -6,6 +6,29 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
+## 0.22.0
+
+**Build your unit files again.** The generated-code ABI is now 33. A unit
+file built by 0.21.0 is refused with `{miss, abi}` and the module runs
+interpreted, without an error, until you build its unit again with
+`wasm:precompile/2`. A build hook that writes units at compile time
+rebuilds its own. [Build compiled code ahead of
+time](compiled-tier.md#build-compiled-code-ahead-of-time).
+
+**A `reaper_options` value a setting cannot take refuses the start.** Only
+unknown keys were refused; a value such as `max_cleanup_jobs => 0` was
+taken and stalled cleanup later. Every value is now checked when the reaper
+starts, and `max_cleanup_jobs` and `cleanup_queue_len` when the `wasm`
+application starts, even with no `scratch_roots`: a bad one fails the start
+with `{bad_reaper_option, Key, Value}`. Fix the value.
+[Worker configuration](worker-reference.md#per-node-for-the-reaper).
+
+**A script worker's start fails if its adapter does not load the guest in
+30 seconds.** `start_link/2` waited for ever on `Adapter:artifact/1`. It now
+waits 30 seconds, stops the load and fails with a `timeout` worker error.
+Every shipped adapter loads in under a second; an adapter of your own that
+needs longer sets `artifact_timeout`, or `infinity` to wait as before.
+
 ## 0.21.0
 
 **Nothing has to be rebuilt when upgrading from 0.20.0.** Unit files and

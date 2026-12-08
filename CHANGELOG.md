@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Compiled code reaches a memory that can never change shape directly, which
+makes a guest such as pdp11_beam boot a fifth faster and compile in two
+thirds of the time; unit files must be built again. Three ways a worker
+node could stop doing work without saying so are fixed, and the advice on
+which guests gain from a native memory is corrected. [Upgrade
+instructions](docs/upgrading.md#0220).
+
 - **Compiled code reaches a fixed memory faster.** When a module's memory
   can never change shape, because its type fixes its size or because the
   module keeps it to itself and never grows it, compiled code now reaches
@@ -17,13 +24,13 @@
 - **`reaper_options` values are checked.** A value a setting cannot take,
   such as `max_cleanup_jobs => 0`, now refuses the start instead of
   stalling cleanup later.
+- **A worker's start no longer waits for ever on its adapter.** Loading the
+  guest is bounded by the new `artifact_timeout` option, 30 seconds unless
+  you set it.
 - **The advice on a native memory was wrong for 32-bit guests.** The
   pages said QuickJS and SQLite gain nothing from it. Measured, compiled
   QuickJS takes 0.70 of the time and SQLite's point select 0.66 of it, so
   such guests can ask for it like any other.
-- **A worker's start no longer waits for ever on its adapter.** Loading the
-  guest is bounded by the new `artifact_timeout` option, 30 seconds unless
-  you set it.
 
 ## 0.21.0
 

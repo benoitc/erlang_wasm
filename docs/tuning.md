@@ -274,7 +274,9 @@ processor, has a second choice: [a native memory](memory.md#a-native-memory),
 which you ask for when you create the memory. The aarch64 emulator in
 unkernel_beam's kernel ran a package lookup about 10% faster on one, in half
 the resident memory. Its bounds are checked by C code, so read what it trades
-first. A guest of 32-bit values gains nothing from it.
+first. Guests of 32-bit values gain as well: QuickJS ran a script in 0.70 of
+the time and SQLite answered a point select in 0.66 of it, compiled from a
+unit built for that kind.
 
 ## Size a node for many workers
 

@@ -9,6 +9,10 @@
 - **`reaper_options` values are checked.** A value a setting cannot take,
   such as `max_cleanup_jobs => 0`, now refuses the start instead of
   stalling cleanup later.
+- **The advice on a native memory was wrong for 32-bit guests.** The
+  pages said QuickJS and SQLite gain nothing from it. Measured, compiled
+  QuickJS takes 0.70 of the time and SQLite's point select 0.66 of it, so
+  such guests can ask for it like any other.
 - **A worker's start no longer waits for ever on its adapter.** Loading the
   guest is bounded by the new `artifact_timeout` option, 30 seconds unless
   you set it.

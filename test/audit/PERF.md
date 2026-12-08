@@ -13620,3 +13620,39 @@ change first, in ms:
 
 Five of the twelve runs of each side fell in the slower mode.
 [Driver, gates and every pair](raw/executed-functions/README.md).
+
+## A native memory under QuickJS and SQLite (2026-12-08)
+
+**The question.** The memory and tuning pages told the reader that a guest
+of 32-bit values, such as QuickJS or SQLite, gains nothing from a `native`
+memory: a call into the library costs more than an access to a small word.
+That was reasoned from single accesses ("A memory whose bytes a NIF holds"),
+never measured on either guest. A screen for another question measured the
+opposite. Does it hold under the protocol?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, `main` at bcddb7d.
+Gates were written before measuring (`raw/native-32bit/gates.md`). Each
+guest's hot-set unit was built once for each kind with `wasm:precompile/2`
+(QuickJS: the 223 functions realbench's tier compiles; SQLite: the 382 the
+bench's tier compiles) and preloaded in every run. A fresh emulator per run,
+six pairs per ordering, a null set of the default kind against itself
+first, the 5-minute load 0.98 to 1.44. A ratio is native over default.
+
+| gate | measure | null | first / second ordering | default | native | pass |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| N-Q | QuickJS realbench's script, compiled, minimum of 20 `_start`s | 1.002 / 0.997 | 0.697 / 0.699 | 41.3 ms | 28.8 ms | **at most 0.95, passes** |
+| N-S | wasm_sqlite point select, minimum of five rounds of 5,000 | 1.000 / 1.006 | 0.661 / 0.663 | 74.2 us | 49.2 us | **at most 0.95, passes** |
+| N-I | QuickJS realbench's script, interpreted, minimum of three | 0.991 / 0.990 | 0.450 / 0.450 | 2.95 s | 1.33 s | reported, no mark |
+
+Every pair of every set is in `raw/native-32bit/results.txt`; the twelve
+pairs of N-Q fall between 0.690 and 0.708, those of N-S between 0.657 and
+0.672. The interpreted runs had no heap floor, where realbench gives one
+and measures the default kind at about 1.25 s, so N-I says how the two
+kinds collect without a floor and not what an embedder with one sees. The
+pages claim only the compiled results.
+
+**What it says.** For both guests the reasoning was wrong: compiled from a
+unit built for the kind, QuickJS takes 0.70 of the time and SQLite 0.66 of
+it on a `native` memory. `docs/memory.md` and `docs/tuning.md` now say so.
+Not measured here: resident memory, and any other 32-bit guest. Raw files:
+`raw/native-32bit/` (`gates.md`, `results.txt`, `jobs/`).

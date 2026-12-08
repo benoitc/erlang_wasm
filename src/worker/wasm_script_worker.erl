@@ -205,13 +205,14 @@ has already exited it exits with `noproc`.
 
 -define(DEFAULT_TIMEOUT, 5_000).
 -define(GUARDIAN_READY_TIMEOUT, 30_000).
+%% `Adapter:artifact/1' at `start_link/2': loading a module and its files,
+%% under a second for every shipped adapter, so a load still running after
+%% this has hung, and a start must not wait on it for ever.
+-define(ARTIFACT_TIMEOUT, 30_000).
 %% One `init()` and its hooks, at `start_link/2`. Generous next to a request's
 %% deadline because it is a whole language runtime coming up once, and finite
 %% because the alternative is a start that never returns. A guest that needs
 %% longer says so: CPython's takes about ninety seconds.
-%% Bound on `Adapter:artifact/1' at `start_link/2' so a hanging adapter
-%% callback cannot stall worker or supervisor startup forever.
--define(ARTIFACT_TIMEOUT, 30_000).
 -define(CAPTURE_TIMEOUT, 60_000).
 %% How long a capturer holds the image open waiting for the worker to take its
 %% own holder. The worker acquires immediately, so this only bounds a worker

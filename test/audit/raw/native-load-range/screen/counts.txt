@@ -1,0 +1,292 @@
+######## kernel native
+base: function entries 733,814,118, memory library calls 1,063,427,926
+memory library by call:
+  ld64s 505,066,860
+  st64 225,503,763
+  ld64s_2 133,279,248
+  ld32 78,738,893
+  ld16 41,043,073
+  ld8 34,054,678
+  st8 23,933,191
+  st32 19,654,542
+  st16 1,451,729
+
+Track A sites executed (marked run):
+  ld64s_2                            133,297,176
+  wrap_sum64                         1,072,881,769
+  {unsigned64,'<'}                   19,856,433
+  {unsigned64,'=<'}                  209,992
+  {unsigned64,'>'}                   30,524,290
+  {unsigned64,'>='}                  16,605,705
+  {nload,1,i32_s}                    3,856
+  {nload,1,i64_u}                    61,756
+  {nload,1,u32}                      34,060,910
+  {nload,2,i32_s}                    14
+  {nload,2,i64_u}                    22,992,181
+  {nload,2,u32}                      18,065,718
+  {nload,4,i64_s}                    111,433
+  {nload,4,i64_u}                    15,968,422
+  {nload,4,u32}                      62,883,007
+  {nload,8,i64_u}                    505,199,149
+
+Track C, op1/op2 from generated code:
+  {op2,i32_rotl}                     2,153,060
+  {op2,i64_div_u}                    168,975
+  {op1,i32_clz}                      47,472
+  {op1,i32_ctz}                      24,362
+  {op2,i64_div_s}                    21,716
+  {op2,i64_rotl}                     18,120
+  {op1,i64_extend32_s}               3,002
+  {op2,i32_div_u}                    2,584
+  {op1,i64_extend16_s}               1,678
+  {op1,i64_clz}                      826
+  {op2,i32_div_s}                    231
+  {op1,i32_popcnt}                   128
+  {op2,i32_rotr}                     107
+  {op1,i32_extend8_s}                27
+  {op1,i32_extend16_s}               8
+  {op2,i64_rem_u}                    1
+
+Track C, i32 pairs one call could take:
+  {pair,load_direct,i32_load}        1,930
+  {pair,load_set,i32_load}           732,025
+  {pair,store,i32_store}             142,626
+  i32 loads 62,883,007, i32 stores 19,682,200 (all nload 4 u32 / st32)
+
+Track B, state handed back unchanged / changed:
+  mut        2,971,050 / 0 (100.0% unchanged)
+  out        47,271 / 0 (100.0% unchanged)
+  entry      45,874 / 0 (100.0% unchanged)
+  carry      804,284,945 / 0 (100.0% unchanged)
+  callees called inside the unit: 182, never changed it: 182 (2,971,050 of the calls)
+
+row (a): stateful functions 347, read-only or slot-only 18; entries 11,341 of 2,986,092 (0.4%)
+shapes: #{stateful => 347}
+######## kernel words64
+base: function entries 734,785,045, memory library calls 0
+memory library by call:
+
+Track A sites executed (marked run):
+  wrap_sum64                         1,072,235,968
+  {unsigned64,'<'}                   19,823,473
+  {unsigned64,'=<'}                  208,444
+  {unsigned64,'>'}                   30,519,931
+  {unsigned64,'>='}                  16,602,883
+
+Track C, op1/op2 from generated code:
+  {op2,i32_rotl}                     2,153,060
+  {op2,i64_div_u}                    168,698
+  {op1,i32_clz}                      47,439
+  {op1,i32_ctz}                      24,362
+  {op2,i64_div_s}                    21,539
+  {op2,i64_rotl}                     17,474
+  {op1,i64_extend32_s}               3,049
+  {op2,i32_div_u}                    2,447
+  {op1,i64_extend16_s}               1,676
+  {op1,i64_clz}                      826
+  {op2,i32_div_s}                    231
+  {op1,i32_popcnt}                   128
+  {op2,i32_rotr}                     107
+  {op1,i32_extend8_s}                27
+  {op1,i32_extend16_s}               8
+  {op2,i64_rem_u}                    1
+
+Track C, i32 pairs one call could take:
+  i32 loads 0, i32 stores 0 (all nload 4 u32 / st32)
+
+Track B, state handed back unchanged / changed:
+  mut        2,975,806 / 0 (100.0% unchanged)
+  out        44,149 / 0 (100.0% unchanged)
+  entry      43,324 / 0 (100.0% unchanged)
+  carry      804,131,387 / 0 (100.0% unchanged)
+  callees called inside the unit: 182, never changed it: 182 (2,975,806 of the calls)
+
+row (a): stateful functions 347, read-only or slot-only 18; entries 11,233 of 3,011,336 (0.4%)
+shapes: #{stateful => 347}
+######## qjs native
+base: function entries 2,544,639, memory library calls 2,497,215
+memory library by call:
+  ld32 640,452
+  ld8 575,421
+  ld64s 520,163
+  st64 488,629
+  st32 135,985
+  ld64s_2 60,031
+  ld8s 35,217
+  ld16s 30,069
+  st8 4,222
+  write 4,037
+
+Track A sites executed (marked run):
+  ld64s_2                            60,031
+  wrap_sum64                         60,108
+  {unsigned64,'<'}                   583
+  {unsigned64,'=<'}                  91,248
+  {unsigned64,'>'}                   30,202
+  {unsigned64,'>='}                  30,479
+  {nload,1,i32_s}                    35,217
+  {nload,1,i64_u}                    1
+  {nload,1,u32}                      575,420
+  {nload,2,i32_s}                    68
+  {nload,2,i64_s}                    30,001
+  {nload,2,i64_u}                    1
+  {nload,2,u32}                      929
+  {nload,4,i64_s}                    1
+  {nload,4,i64_u}                    705
+  {nload,4,u32}                      639,747
+  {nload,8,i64_u}                    520,163
+
+Track C, op1/op2 from generated code:
+  {op2,i32_rotl}                     731
+  {op2,i32_div_s}                    265
+  {op2,i64_rotl}                     92
+  {op2,i32_div_u}                    68
+  {op1,i64_reinterpret_f64}          32
+  {op1,i64_ctz}                      9
+  {op1,i32_trunc_f64_s}              8
+  {op1,f64_neg}                      8
+  {op1,f64_abs}                      8
+  {op2,i64_div_u}                    1
+
+Track C, i32 pairs one call could take:
+  {pair,load_direct,i32_load}        10,829
+  {pair,load_set,i32_load}           2,173
+  {pair,store,i32_store}             21,059
+  i32 loads 639,747, i32 stores 135,985 (all nload 4 u32 / st32)
+
+Track B, state handed back unchanged / changed:
+  mut        17,924 / 0 (100.0% unchanged)
+  out        16 / 0 (100.0% unchanged)
+  entry      1 / 0 (100.0% unchanged)
+  carry      2,566,773 / 0 (100.0% unchanged)
+  callees called inside the unit: 191, never changed it: 191 (17,924 of the calls)
+
+row (a): stateful functions 221, read-only or slot-only 7; entries 1,643 of 23,013 (7.1%)
+shapes: #{stateful => 221,pure => 2}
+######## qjs words64
+base: function entries 2,758,134, memory library calls 0
+memory library by call:
+
+Track A sites executed (marked run):
+  wrap_sum64                         60,108
+  {unsigned64,'<'}                   583
+  {unsigned64,'=<'}                  91,248
+  {unsigned64,'>'}                   30,202
+  {unsigned64,'>='}                  30,479
+
+Track C, op1/op2 from generated code:
+  {op2,i32_rotl}                     731
+  {op2,i32_div_s}                    265
+  {op2,i64_rotl}                     92
+  {op2,i32_div_u}                    68
+  {op1,i64_reinterpret_f64}          32
+  {op1,i64_ctz}                      9
+  {op1,i32_trunc_f64_s}              8
+  {op1,f64_neg}                      8
+  {op1,f64_abs}                      8
+  {op2,i64_div_u}                    1
+
+Track C, i32 pairs one call could take:
+  i32 loads 0, i32 stores 0 (all nload 4 u32 / st32)
+
+Track B, state handed back unchanged / changed:
+  mut        17,918 / 6 (100.0% unchanged)
+  out        16 / 0 (100.0% unchanged)
+  entry      0 / 1 (0.0% unchanged)
+  carry      2,566,358 / 415 (100.0% unchanged)
+  callees called inside the unit: 191, never changed it: 185 (15,881 of the calls)
+
+row (a): stateful functions 221, read-only or slot-only 7; entries 1,643 of 23,013 (7.1%)
+shapes: #{stateful => 221,pure => 2}
+######## sqlite native
+base: function entries 9,223,264, memory library calls 20,503,047
+memory library by call:
+  ld32 8,005,000
+  st32 3,705,000
+  ld8 3,270,701
+  ld16 1,890,000
+  st16 980,155
+  st64 830,000
+  st8 470,000
+  ld64s 450,000
+  ld8s 442,191
+  ld16s 290,000
+  copy 95,000
+  ld32s 35,000
+  fill 25,000
+
+Track A sites executed (marked run):
+  ld64s_2                            5,000
+  wrap_sum64                         515,000
+  {unsigned64,'<'}                   120,000
+  {unsigned64,'=<'}                  30,000
+  {unsigned64,'>'}                   135,000
+  {unsigned64,'>='}                  5,000
+  {nload,1,i32_s}                    437,191
+  {nload,1,i64_s}                    5,000
+  {nload,1,i64_u}                    70,000
+  {nload,1,u32}                      3,200,701
+  {nload,2,i32_s}                    290,000
+  {nload,2,i64_u}                    125,000
+  {nload,2,u32}                      1,765,000
+  {nload,4,i64_s}                    35,000
+  {nload,4,i64_u}                    30,000
+  {nload,4,u32}                      7,975,000
+  {nload,8,i64_u}                    450,000
+
+Track C, op1/op2 from generated code:
+  {op1,i32_extend16_s}               25,000
+  {op2,i64_rem_s}                    20,000
+  {op2,i32_rotr}                     20,000
+  {op2,i32_div_u}                    20,000
+  {op1,i32_extend8_s}                10,000
+  {op2,i32_div_s}                    5,000
+  {op1,i64_clz}                      5,000
+
+Track C, i32 pairs one call could take:
+  {pair,load_direct,i32_load}        265,000
+  {pair,load_set,i32_load}           185,000
+  {pair,store,i32_store}             710,000
+  i32 loads 7,975,000, i32 stores 3,705,000 (all nload 4 u32 / st32)
+
+Track B, state handed back unchanged / changed:
+  mut        1,030,000 / 0 (100.0% unchanged)
+  out        0 / 0 (0.0% unchanged)
+  entry      5,000 / 0 (100.0% unchanged)
+  carry      8,970,531 / 0 (100.0% unchanged)
+  callees called inside the unit: 105, never changed it: 105 (1,030,000 of the calls)
+
+row (a): stateful functions 752, read-only or slot-only 42; entries 130,000 of 2,260,000 (5.8%)
+shapes: #{stateful => 752,pure => 12}
+######## sqlite words64
+base: function entries 13,041,790, memory library calls 0
+memory library by call:
+
+Track A sites executed (marked run):
+  wrap_sum64                         515,000
+  {unsigned64,'<'}                   120,000
+  {unsigned64,'=<'}                  30,000
+  {unsigned64,'>'}                   135,000
+  {unsigned64,'>='}                  5,000
+
+Track C, op1/op2 from generated code:
+  {op1,i32_extend16_s}               25,000
+  {op2,i64_rem_s}                    20,000
+  {op2,i32_rotr}                     20,000
+  {op2,i32_div_u}                    20,000
+  {op1,i32_extend8_s}                10,000
+  {op2,i32_div_s}                    5,000
+  {op1,i64_clz}                      5,000
+
+Track C, i32 pairs one call could take:
+  i32 loads 0, i32 stores 0 (all nload 4 u32 / st32)
+
+Track B, state handed back unchanged / changed:
+  mut        1,030,000 / 0 (100.0% unchanged)
+  out        0 / 0 (0.0% unchanged)
+  entry      5,000 / 0 (100.0% unchanged)
+  carry      8,970,531 / 0 (100.0% unchanged)
+  callees called inside the unit: 105, never changed it: 105 (1,030,000 of the calls)
+
+row (a): stateful functions 752, read-only or slot-only 42; entries 130,000 of 2,260,000 (5.8%)
+shapes: #{stateful => 752,pure => 12}

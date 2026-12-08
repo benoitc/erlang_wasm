@@ -1528,3 +1528,131 @@ continuation with one call where the call is took the 30.5% instead.
 a compiler that emits `if` and `select` freely would give. A third of the
 lifted `if`s of QuickJS and SQLite are branch-free statically; their share
 of entries was not counted.
+
+## Types and calls in generated code: the 0.21.0 screen
+
+2026-12-08. An outside review of `wasm_core` on 0.21.0, from the BEAM
+assembly (`'S'`) and BeamAsm's ARM64 (`+JDdump`), proposed ten changes in
+three families: types the compiler loses (A), a calling convention that
+does not hand back `#mut{}` (B), and the remaining operations that cross
+into `wasm_exec` (C). They were screened before any was built for real,
+on the Mac mini, with the rule written first: build only what is estimated
+at 2% or more of one workload (unkernel_beam's offline apk lookup on a
+native memory, QuickJS realbench, SQLite's point select, each on both kinds
+of memory), and drop anything that grows a unit by more than 2% or its
+compile by more than 3%. One survived the screen and missed its own
+gates once built: the next entry. These did not.
+
+What each candidate's sites run, counted in a measurement copy of the
+generator (one lookup, one QuickJS run, 5,000 selects; native memory):
+
+| site | kernel | QuickJS | SQLite |
+| --- | ---: | ---: | ---: |
+| narrow native loads | 154 M | 1.28 M | 13.9 M |
+| 8-byte native loads | 505 M | 0.52 M | 0.45 M |
+| two `i64.load`s in one call | 133 M | 60 k | 5 k |
+| unsigned 64-bit comparisons | 67 M | 152 k | 290 k |
+| i64 add and subtract with their wrap | 1,072 M | 60 k | 515 k |
+| `global.get` through `wasm_exec:global_at/2` | 0 | 0 | 0 |
+| `op1`/`op2` from compiled code | 2.44 M | 0 | 105 k |
+| `i32` load or store pairs one call could take | 0.88 M | 34 k | 1.16 M |
+| stateful calls inside the unit | 2.97 M | 18 k | 1.03 M |
+| continuation jumps that carry `#mut{}` | 804 M | 2.6 M | 9.0 M |
+
+All of family A built together was screened, three pairs per ordering
+against `main`, nulls first: SQLite native 0.944 / 0.967, the kernel native
+0.992 / 0.995, QuickJS native 0.995 / 0.999 and on the default kind 1.001 /
+1.015.
+
+- **The range of a narrow native load, stated at every load.** It made the
+  gain above and cut SQLite's machine code by 12%, but it repeated a
+  guarded cold arm at every load: native units grew 2.7% (kernel) to 9.0%
+  (SQLite) at `full` and up to 14.2% at `baseline`, which has no type pass
+  to use it. Built instead: the range at `full` only, and the cold arm a
+  function of the unit for each kind of load.
+- **`is_integer` on 64-bit parameters at the interpreter's edge, on the
+  cold arm of an 8-byte native load, on the two values of a paired load
+  (as a guard, or as a value list at `full`, within 0.03% of each other in
+  ARM64), and on what `op1`/`op2` answer.** Each types its own sites, but
+  none of SQLite's reduction is theirs: the narrow-load range alone gives
+  2,645,931 ARM64 instructions against 2,647,013 with everything and
+  3,005,107 on `main`.
+- **Unsigned 64-bit comparisons as guarded branches.** It removes every
+  boolean-building `is_lt` from the kernel's unit (10,268 instructions),
+  but 67 M of them a lookup sit inside the kernel's 0.992 / 0.995.
+- **Wider bounds for i64 arithmetic** (sign extension, narrow loads,
+  constant masks and shifts, additions of two bounded values). The kernel
+  runs 1,072 M wrapped additions a lookup; with these in, it still measured
+  0.992 / 0.995.
+- **`global.get` as `element/2`.** No hot set reaches a global through
+  `global_at/2`: their globals are slots or cells.
+- **Family B: a function that does not change `#mut{}` returns its bare
+  result.** It never changed on a native memory in any workload, but the
+  tuple is built on 2.97 M calls of a 20 s lookup, about 15 ms, and a
+  continuation still needs `#mut{}` for its cold arms and traps: closed
+  over instead of carried, it is appended to the lifted function's
+  arguments all the same, so no jump gets shorter. Stateful functions that
+  write nothing are 0.4% of the kernel's stateful entries, 7.1% of
+  QuickJS's, 5.8% of SQLite's.
+- **Family C: `extend*_s`, rotations, `div`/`rem` and `clz`/`ctz` inline.**
+  At about 30 ns a crossing: 0.4% of the kernel lookup, about 1% of a
+  SQLite select, nothing on QuickJS.
+- **Two `i32` loads or stores in one library call.** On SQLite native, 232
+  pairs a select, about 1.15 us of 50.4 us (2.3%) at the 4.95 ns
+  "Fewer calls of the memory library" priced, and close to nothing
+  elsewhere; left out as borderline, since it needs new library entry
+  points.
+
+**What would reopen them**: a guest whose time is in 64-bit arithmetic on
+values the generator can bound (the bounds and the comparisons); a way for
+a cold arm to reach `#mut{}` without carrying it (family B); a guest whose
+crossings or `i32` pairs pass 3% of its time (family C). Counts, sizes,
+ARM64 counts, every pair and the measurement copies of the generator:
+`raw/native-load-range/screen/`.
+
+## A narrow native load that states its range
+
+`native-load-ranges`, 2026-12-08. The one candidate of the screen above
+that paid. On a `native` memory a load of one, two or four bytes answers
+an integer of a range the generator knows, but generated code tests only
+`is_integer`, so the compiler's type pass sees an integer of any size and
+BeamAsm keeps the bignum and overflow checks of everything computed from
+it. At `full` quality the load was made to state the range, in the value
+on the fast arm and in a function of the unit per kind of load for the
+cold arm, whose answer's type the compiler infers once; `baseline`, which
+has no type pass, was left as it was. Gates were written before any run
+(`raw/native-load-range/gates.md`); the Mac mini, OTP 29.1.3, fresh
+emulators, six pairs per ordering, nulls first.
+
+**Not built.** Two designs were measured, and each missed declared gates:
+
+| gate | range in the guard | range by a mask | pass |
+| --- | --- | --- | --- |
+| A-U, SQLite's point select, native | 0.938 / 0.943 | 0.961 / 0.953 | at most 0.98 |
+| A-Q, QuickJS realbench, native | 0.994 / 0.987 | 0.997 / 0.999 | at most 1.03 |
+| A-K, the kernel's lookup, native | not finished | 0.994 / 0.985 | at most 1.03 |
+| A-C, compile time, QuickJS / SQLite | **1.072 / 1.072, 1.106 / 1.119** | 0.979 / 0.985, 1.010 / 1.023 | at most 1.03 |
+| A-H, compile peak RSS, SQLite | **0.884 / 1.181** | **1.106 / 1.273** | at most 1.03 |
+| A-S, native unit bytes | 0.9998 to 1.012 | 0.960 to 0.989 | at most 1.02 |
+| A-W, words64 and `baseline` units | byte for byte the base's | the same code | the same bytes |
+| A-M, SQLite ARM64: `is_integer` / entry-weighted total | 0.046 / 0.740 | **1.00** / 0.841 | at most 0.2 / 0.92 |
+
+In the guard (`is_integer(R), R >= Lo, R =< Hi`), each narrow load gave
+every SSA pass two more branches: the generated Core grew 6.1% and the
+compile 7 to 12%. By a mask (`R band Mask`, and for a signed load the same
+between adding and taking away half the range) the range costs no branch,
+the Core shrinks 2.5% and the compile is unchanged, but the load keeps its
+`is_integer` test, which A-M's first half, written for the guard, asked to
+see replaced. Its SQLite compile's peak resident size sat in the higher of
+two modes in five runs of six against two of six for the base: a shift, not
+explained. Every case of `wasm_core_SUITE` on a native memory agreed with
+the interpreter at both qualities for both designs, and each caught a
+range one too narrow.
+
+**What would reopen it**: a gate set written for the mask design, with a
+mechanism measure that fits it, and the cause of the SQLite compile's
+memory shift found first. The code is
+`raw/native-load-range/mask-variant.patch` (the guard design differs only
+in the fast arm's clause); every pair and count is in
+`raw/native-load-range/`.
+

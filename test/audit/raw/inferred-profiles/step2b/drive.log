@@ -1,0 +1,39 @@
+== start Wed Dec  9 00:07:27 CET 2026 { 1.18 2.13 2.71 }
+build full.hot 197892027 us 20568642 bytes #{compiled => 382,left_out => 0}
+-- null
+N1-AB-a time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.84 1.82 :: rounds [76.1214,75.6742,76.3852,75.6492,75.6778] min 75.649 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N1-AB-b time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.82 1.82 :: rounds [75.5074,75.3342,75.3756,75.3092,75.197] min 75.197 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N2-AB-a time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.82 1.81 :: rounds [75.5366,75.1302,75.2734,75.2642,75.1146] min 75.115 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N2-AB-b time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.81 1.80 :: rounds [74.6462,75.259,74.3074,74.2668,74.5316] min 74.267 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N3-AB-a time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.80 1.80 :: rounds [75.3486,74.981,75.0204,75.2104,75.1098] min 74.981 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N3-AB-b time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.80 1.78 :: rounds [76.7992,75.9022,75.9432,75.7304,75.3976] min 75.398 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N1-BA-b time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.78 1.77 :: rounds [75.826,75.4596,75.3364,75.2596,75.0668] min 75.067 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N1-BA-a time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.77 1.77 :: rounds [75.8504,75.6074,75.5944,76.2434,75.6002] min 75.594 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N2-BA-b time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.77 1.77 :: rounds [75.0592,74.7952,74.7442,74.7424,74.6574] min 74.657 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N2-BA-a time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.77 1.81 :: rounds [74.9984,74.3,74.0132,74.244,73.9458] min 73.946 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N3-BA-b time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.81 1.80 :: rounds [74.636,74.5766,76.1214,74.7134,74.0436] min 74.044 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+N3-BA-a time /Users/benoitc/bench-shared/prof/step2b/full0.unit load 1.80 1.80 :: rounds [76.204,75.975,75.908,76.0578,76.055] min 75.908 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+-- compile
+C1-FR build /Users/benoitc/bench-shared/prof/step2b/full.hot load 1.80 1.77 :: build full.hot 198579793 us 20568642 bytes #{compiled => 382,left_out => 0}
+C1-FR build /Users/benoitc/bench-shared/prof/step2b/req.hot load 1.77 1.68 :: build req.hot 103982144 us 11571798 bytes #{compiled => 116,left_out => 0}
+C2-FR build /Users/benoitc/bench-shared/prof/step2b/full.hot load 1.68 1.54 :: build full.hot 197832631 us 20568642 bytes #{compiled => 382,left_out => 0}
+C2-FR build /Users/benoitc/bench-shared/prof/step2b/req.hot load 1.54 1.46 :: build req.hot 104414661 us 11571798 bytes #{compiled => 116,left_out => 0}
+C1-RF build /Users/benoitc/bench-shared/prof/step2b/req.hot load 1.46 1.55 :: build req.hot 103490182 us 11571798 bytes #{compiled => 116,left_out => 0}
+C1-RF build /Users/benoitc/bench-shared/prof/step2b/full.hot load 1.55 1.43 :: build full.hot 200081052 us 20568642 bytes #{compiled => 382,left_out => 0}
+C2-RF build /Users/benoitc/bench-shared/prof/step2b/req.hot load 1.43 1.46 :: build req.hot 103891763 us 11571798 bytes #{compiled => 116,left_out => 0}
+C2-RF build /Users/benoitc/bench-shared/prof/step2b/full.hot load 1.46 1.65 :: build full.hot 197080399 us 20568642 bytes #{compiled => 382,left_out => 0}
+-- warm
+W1-FR time /Users/benoitc/bench-shared/prof/step2b/full.unit load 1.65 1.66 :: rounds [74.411,74.1452,73.9318,73.843,74.1924] min 73.843 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W1-FR time /Users/benoitc/bench-shared/prof/step2b/req.unit load 1.66 1.65 :: rounds [74.741,74.3714,74.6212,74.5372,74.3552] min 74.355 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W2-FR time /Users/benoitc/bench-shared/prof/step2b/full.unit load 1.65 1.64 :: rounds [75.4388,75.0422,75.7082,74.8506,74.7962] min 74.796 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W2-FR time /Users/benoitc/bench-shared/prof/step2b/req.unit load 1.64 1.64 :: rounds [75.974,75.694,75.4868,75.3788,75.2714] min 75.271 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W3-FR time /Users/benoitc/bench-shared/prof/step2b/full.unit load 1.64 1.66 :: rounds [75.8182,74.8462,74.7936,74.583,74.7754] min 74.583 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W3-FR time /Users/benoitc/bench-shared/prof/step2b/req.unit load 1.66 1.66 :: rounds [75.4888,75.3578,76.159,75.3378,75.3646] min 75.338 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W1-RF time /Users/benoitc/bench-shared/prof/step2b/req.unit load 1.66 1.66 :: rounds [75.335,75.1296,74.9386,74.9476,74.6974] min 74.697 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W1-RF time /Users/benoitc/bench-shared/prof/step2b/full.unit load 1.66 1.65 :: rounds [73.8956,73.6394,73.667,73.9874,73.5118] min 73.512 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W2-RF time /Users/benoitc/bench-shared/prof/step2b/req.unit load 1.65 1.64 :: rounds [74.6326,74.61,74.4076,76.2548,74.78] min 74.408 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W2-RF time /Users/benoitc/bench-shared/prof/step2b/full.unit load 1.64 1.64 :: rounds [75.8698,75.2206,75.4822,75.0802,75.0022] min 75.002 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W3-RF time /Users/benoitc/bench-shared/prof/step2b/req.unit load 1.64 1.63 :: rounds [76.0132,75.379,75.2932,75.0682,75.138] min 75.068 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+W3-RF time /Users/benoitc/bench-shared/prof/step2b/full.unit load 1.63 1.62 :: rounds [75.87,75.3784,77.2064,75.8796,75.2268] min 75.227 counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0, 
+== end Wed Dec  9 00:32:20 CET 2026 { 1.68 1.62 1.73 }
+

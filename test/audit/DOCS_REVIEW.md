@@ -2979,3 +2979,90 @@ saved a component image after one bump. On 0.21.0 the 0.20.0 unit
 preloaded with no rebuild, the restored core's counter returned two on the
 next call and the restored component's bump returned two. The maintainer
 will handle Hex publication.
+
+## Release review after 0.21.0 (2026-12-08)
+
+Compared tag `0.21.0` with `main` at `4da406e`, after four pull requests:
+#238 three worker and reaper faults that could stop a node doing work
+without saying so, #239 the native-memory advice for 32-bit guests, #240 the
+records of the 0.21.0 generated-code screen, #241 compiled code reaches a
+memory the module fixes without the translation cache. 109 modules (109),
+71,727 lines (71,474), 123 suites (123). No module is new. The
+generated-code ABI is now 33, so unit files built by 0.21.0 are refused
+(`{miss, abi}`) and must be built again; no other file format changed.
+
+| module | at 0.21.0 | now | what grew |
+| --- | --- | --- | --- |
+| `wasm_core` | 4,482 lines | 4,585 | `fixed_access/8`, `fixed_slow_fn/1`, the `fixed` case of `tag_bindings/4` |
+| `wasm_worker_reaper` | 1,697 | 1,770 | `validate_options/1`, `validate_manager_options/1`, a bounded `write_record/2` |
+| `wasm_jit` | 2,251 | 2,289 | `single_chunk/1` and `kept/2` decide a fixed memory |
+| `wasm_validate` | 696 | 719 | `grown_memories/1` |
+| `wasm_script_worker` | 2,297 | 2,315 | `artifact_timeout` |
+
+**What is already right.** Each change has its tests, each seen failing on
+the code before it (#241: five deliberate faults, each caught by its own
+case). `worker-reference.md` has `artifact_timeout` and the values each
+reaper setting takes; `memory.md`, `tuning.md`, `guests.md` and
+`compiled-tier-internals.md` say how a fixed memory is reached and what
+32-bit guests gain from a native one; `compiled-tier.md` already explains
+the ABI and the rebuild a new one asks for. `PERF.md` has "A native memory
+under QuickJS and SQLite" and "A memory the module fixes, reached without
+the cache", every pair listed; `ATTEMPTS.md` has both screens' dropped
+candidates. No em-dash.
+
+**Found.**
+
+- **P78. `wasm_core`'s map of where things are misses the third memory
+  path.** Its table names the cached path (`access/7` and its banners) and
+  the native one (`native_load/5`); add a row for a memory 0 that is one
+  array for good: `fixed_access/8`, `fixed_slow_fn/1`, and the `fixed`
+  case of `tag_bindings/4`. `concepts.md`'s entry for **translation cache**
+  should say it is not used for such a memory.
+- **P79. The upgrade guide has no section for this release.** Three things
+  change what an upgrade does: unit files must be built again (ABI 33); a
+  `reaper_options` value a setting cannot take now refuses the start, of
+  the `wasm` application itself for `max_cleanup_jobs` and
+  `cleanup_queue_len`; a script worker's start fails after 30 seconds of
+  `artifact/1` unless `artifact_timeout` says otherwise.
+- **P80. The changelog's release section.** It needs its opening paragraph
+  and an order by what a reader gains: the fixed memory (and the rebuild it
+  asks for) first, then the three worker faults, then the corrected advice.
+- **P81. `worker-internals.md` does not say what happens when a journal
+  writer fails.** The reaper now watches the writer for the length of a
+  synchronous write and gives up after 30 seconds, killing a wedged writer,
+  so it restarts under its supervisor instead of waiting for ever; and the
+  artifact load, already in a process of its own ("Why the artifact is
+  loaded in a process of its own"), is now bounded by `artifact_timeout`.
+  A sentence in each place.
+
+**Code, no action asked before the release.**
+
+- **C7 (still open).** The cached module's entry has its shape in two
+  modules.
+- **C8. Two walks over every function body in `wasm_validate`.**
+  `written_tables/1` and `grown_memories/1` repeat the same descent through
+  blocks, loops, `if`s and `try_table`s, each with its own instruction
+  clauses. One walk taking the clause as a fun would keep the next module
+  fact from copying the descent a third time.
+
+**Questions for the maintainer.**
+
+- **Q63. The version.** The release request says 0.22.0, a minor version
+  because the ABI moved from 32 to 33 and unit files must be rebuilt. Kept.
+
+**CI.** The four runs on `main` since 0.21.0 passed. The run on the
+0.21.0 merge itself failed once on macOS: `wasm_worker_kernel_SUITE`,
+`typed.the_job_deadline_bounds_the_whole_chain`, whose marker file did not
+appear within 60 seconds while the reaper logged its actions as out of
+deadline. It has not failed since, here or on any pull request, which reads
+as a timing case on a loaded runner; it is listed as T1 below so it is not
+lost. #240's pull request run had one test shard stall at 28 minutes, and
+#241's one macOS job fail while downloading Erlang/OTP; both reran green
+and neither touched the code under test.
+
+- **T1. A worker deadline case that failed once on macOS.** Worth reading
+  for a fixed wait that a slow runner can miss, before it fails a release
+  run again. Not a release blocker.
+
+**Suggested order.** P78 to P81 in one documentation pull request before
+the release; C7, C8 and T1 as notes.

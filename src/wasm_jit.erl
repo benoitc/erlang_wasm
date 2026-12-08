@@ -222,7 +222,15 @@ moved, because even with all three a refusal still interprets.
 %% 32: the memory handle lost a field no kind used, so a unit for a `native'
 %% memory finds the library's region one position earlier. A 31 unit for
 %% such a memory would read the wrong field. No release had 27 to 31.
--define(ABI, 32).
+%%
+%% 33: a unit for a memory 0 that is one array for its whole life reaches it
+%% without the translation cache: no cache values carried, no miss
+%% functions, one bounds test per access. A memory the module keeps to itself
+%% and never grows counts now too. A 32 unit for such a memory would be right
+%% and slower.
+-define(ABI, 33).
+%% The most pages a memory can start with and still be created as one chunk.
+-define(ONE_CHUNK_PAGES, 16).
 
 -define(IDENTIFIED(Inst), (Inst#inst.identity =/= undefined)).
 
@@ -2057,16 +2065,46 @@ dump(Inst, Which) ->
 %%% --------------------------------------------------------------- helpers ---
 
 %% What the unit can know ahead of time about memory 0's layout, for
-%% `wasm_core:forms/10': the host lays out a memory it hands in, and a memory
-%% the module defines is one chunk exactly when its declared type says so.
+%% `wasm_core:forms/10': the host lays out a memory it hands in. A memory the
+%% module defines is one array for its whole life, `fixed', when its
+%% declared type fixes it so (`wasm_memory:single_chunk_shift/2'), or when the
+%% module keeps it to itself, it starts with at least one page and within one
+%% chunk, and no function of the module grows it: nothing else can, so it
+%% stays the one chunk it was created as (`wasm_memory:chunk_shift/1' sizes
+%% the chunk of a memory of 1 to 16 pages to hold all of it). A memory of no
+%% pages has no chunk, and one past 16 pages is two chunks or more, so
+%% neither qualifies.
 single_chunk(#inst{limits = #{memory_kind := native}}) ->
     native;
 single_chunk(#inst{ctx = #ctx{n_imported_mems = N}}) when N > 0 ->
     imported;
-single_chunk(#inst{ctx = #ctx{mems = Mems}}) when tuple_size(Mems) > 0 ->
+single_chunk(#inst{ctx = #ctx{mems = Mems}} = Inst) when tuple_size(Mems) > 0 ->
     #memtype{limits = #limits{min = Min, max = Max}} = element(1, Mems),
-    wasm_memory:single_chunk_shift(Min, Max);
+    case wasm_memory:single_chunk_shift(Min, Max) of
+        undefined -> kept(Inst, Min);
+        _Shift -> fixed
+    end;
 single_chunk(#inst{}) ->
+    undefined.
+
+%% A memory the module keeps to itself and never grows. The bodies are read
+%% only after everything cheaper has said yes, as `static_tables/2' reads
+%% them, so a module that exports its memory, as toolchains' output does,
+%% pays nothing.
+kept(#inst{funcs = Funcs, ctx = #ctx{shared_mems = Shared}}, Min)
+  when Min >= 1, Min =< ?ONE_CHUNK_PAGES ->
+    case maps:is_key(0, Shared) of
+        true -> undefined;
+        false ->
+            Grown = wasm_validate:grown_memories(
+                      [F#fn.raw || F <- tuple_to_list(Funcs),
+                                   is_record(F, fn)]),
+            case maps:is_key(0, Grown) of
+                true -> undefined;
+                false -> fixed
+            end
+    end;
+kept(_Inst, _Min) ->
     undefined.
 
 %% Every function of the instance, compiled or not, host or guest: a call has to

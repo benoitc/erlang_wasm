@@ -13656,3 +13656,52 @@ unit built for the kind, QuickJS takes 0.70 of the time and SQLite 0.66 of
 it on a `native` memory. `docs/memory.md` and `docs/tuning.md` now say so.
 Not measured here: resident memory, and any other 32-bit guest. Raw files:
 `raw/native-32bit/` (`gates.md`, `results.txt`, `jobs/`).
+
+## A memory the module fixes, reached without the cache (2026-12-08)
+
+**The question.** Compiled code reaches memory 0 of the default kind
+through a translation cache of six values, two entries of a block, its
+array and where it starts, and every continuation carries the six. A memory
+whose layout cannot change is one array for its whole life: its type fixes
+its size ("A memory that cannot grow is one array"), or the module keeps it
+to itself, starts within one chunk and never grows it. For such a memory
+the cache only adds work: the six values on every jump, a tag compare on
+every access, and a miss on the first access of every call. What does
+reaching it without the cache give, and what does it cost?
+
+**What changed.** For such a memory, decided when the unit is built
+(`wasm_jit`, `single_chunk/1`; the module's bodies are read for
+`memory.grow` only when the memory is private and small), a function binds
+the array and how far it reaches once on entry, and each access is one
+bounds test against that. What the array does not cover, a restored
+memory's image, pages grown during the call, an access out of bounds, goes
+to an out-of-line function per shape of access that reads an image in
+place, as the miss functions do. A first version sent those accesses to
+`wasm_exec` instead: a restored instance's untouched-page reads then left
+generated code 672 times where they leave it 180, and that version was not
+kept. Units for any other memory are unchanged. `ABI` 33.
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. Gates were written
+before measuring (`raw/fixed-memory-no-cache/gates.md`). `base` is `main`
+at 530f9b8, `change` this branch with the ABI number held at the base's. A
+fresh emulator per run, six pairs per ordering, a null set first, the
+5-minute load 1.24 to 1.46. A ratio is change over base.
+
+| gate | measure | null | first / second ordering | base | change | pass |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| F-U | `gap.erl` sieve, compiled, per element | 1.004 / 1.004 | 0.797 / 0.781 | 51.8 ns | 40.6 ns | **at most 0.95, passes** |
+| F-R | `gap.erl` rmw, compiled, per byte | 0.996 / 1.004 | 0.970 / 0.972 | 58.5 ns | 56.6 ns | **at most 1.03, passes** |
+| F-P | pdp11_beam's W1 (boot, `ls /`, halt) from its unit, each run equal to the reference | 1.003 / 0.992 | 0.793 / 0.804 | 10.55 s | 8.39 s | **at most 1.03, passes** |
+| F-W | QuickJS, SQLite, the kernel and a CPython subset, both qualities | | | | the same bytes | **passes** |
+| F-S | unit bytes: pdp11_beam, sieve, rmw | | 0.645, 0.781, 0.782 | 9.93 MB (pdp11) | 6.41 MB | **at most 1.02, passes** |
+| F-C | `wasm:precompile/2` of pdp11_beam's unit, three pairs an ordering | | 0.621 / 0.619 | 71.4 s | 44.3 s | **at most 1.03, passes** |
+| F-H | peak resident size of those runs | | 0.757 / 0.796 | 6,315 MB | 4,780 to 5,239 MB | **at most 1.03, passes** |
+| F-T | every access against the interpreter at both qualities, at the end of memory, out of bounds, across a word, over a restored image of one and two pages, on a memory that grows during and between calls; five deliberate faults, each caught by its own case first | | | | all agree | **passes** |
+
+**What it says.** A guest whose memory is fixed runs a fifth faster from
+code that compiles in two thirds of the time into two thirds of the bytes:
+pdp11_beam's boot, an emulator with a 16 MiB memory, went from 10.55 to
+8.39 s. Toolchains export the memory they give a program, so QuickJS,
+SQLite, CPython and the kernel build the same units as before and gain
+nothing. Raw files: `raw/fixed-memory-no-cache/` (`gates.md`,
+`results.txt`, `jobs/`, and `screen/` for the counts that chose it).

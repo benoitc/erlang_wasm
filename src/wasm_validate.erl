@@ -20,7 +20,7 @@ start function, and constant expressions.
 -include("wasm_validate.hrl").
 
 -export([module/1, module_unchecked/1, context/1, cached_context/1]).
--export([written_tables/1, body/1]).
+-export([written_tables/1, grown_memories/1, body/1]).
 
 %%% ----------------------------------------------------------------- api ---
 
@@ -177,6 +177,29 @@ Every table some of these function bodies write, raw or validated.
 -spec written_tables([body()]) -> #{non_neg_integer() => true}.
 written_tables(Bodies) ->
     lists:foldl(fun(B, Acc) -> writes(body_of(B), Acc) end, #{}, Bodies).
+
+-doc """
+Every memory some of these function bodies grow, raw or validated.
+
+`wasm_jit` asks it of a memory the module keeps to itself: one that no
+function grows keeps the layout it was created with, which compiled code
+can then reach without the translation cache. Read when, and only when,
+there is such a memory to decide about.
+""".
+-spec grown_memories([body()]) -> #{non_neg_integer() => true}.
+grown_memories(Bodies) ->
+    lists:foldl(fun(B, Acc) -> grows(body_of(B), Acc) end, #{}, Bodies).
+
+grows(Is, Acc) -> lists:foldl(fun grow/2, Acc, Is).
+
+grow({H, _Base, I}, Acc) when is_integer(H) -> grow(I, Acc);
+grow({H, I}, Acc) when is_integer(H) -> grow(I, Acc);
+grow({memory_grow, M}, Acc) -> Acc#{M => true};
+grow({block, _, B}, Acc) -> grows(B, Acc);
+grow({loop, _, B}, Acc) -> grows(B, Acc);
+grow({if_, _, T, E}, Acc) -> grows(E, grows(T, Acc));
+grow({try_table, _, _, B}, Acc) -> grows(B, Acc);
+grow(_, Acc) -> Acc.
 
 body_of({validated, Ann}) -> Ann;
 body_of(B) -> wasm_validate_code:strip(B).

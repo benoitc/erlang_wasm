@@ -551,7 +551,7 @@ which `forms/10` describes.
              binary() | non_neg_integer(), undefined | module(), module(),
              #{non_neg_integer() => module()},
              #{max_heap_words => pos_integer(),
-               single_chunk => undefined | 21..32 | imported | native}) ->
+               single_chunk => undefined | fixed | imported | native}) ->
           {ok, binary()} | {error, term()}.
 module(Name, Unit, Sigs, TSigs, Mode, Stamp, Next, Head, Elsewhere, Opts) ->
     case forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Mode,
@@ -717,22 +717,26 @@ As `forms/9`, for a memory 0 that may be one chunk.
 `Single` says what the unit knows about memory 0 ahead of time:
 
 - `undefined`: it is never one chunk. Generated code is what `forms/9` emits.
-- a shift: the module defines memory 0 with a type that makes it one chunk,
-  `wasm_memory:single_chunk_shift/2` of that type.
-- `imported`: the host made memory 0, and only the memory can say.
+- `fixed`: the module defines memory 0 and it is one array for its whole
+  life (`wasm_jit` decides). There is no cache: a function binds the array
+  and how far it reaches on entry and tests each access against that
+  (`fixed_access/8`).
+- `imported`: the host made memory 0, and only the memory can say. A
+  function that accesses it checks on entry whether the memory it was
+  handed is one chunk, and when it is, one cache entry covers the whole
+  memory (`tag_bindings/4`).
 - `native`: the unit is for a memory 0 of the `native` kind
   (`t:wasm_memory:kind/0`). An access is then a call into the memory library
   and there is no cache: see `native_load/5`.
 
-A function that accesses memory 0 then checks on entry whether the memory it
-was handed is one chunk, and when it is, one cache entry covers the whole
-memory (`tag_bindings/4`). A memory that is not, such as a host's memory that
-grew to its maximum in chunks, takes the usual block, so `Single` only ever
-chooses the faster of two correct paths.
+Whatever the unit assumed, a memory that is not what it assumed, such as a
+restored one with an image or a host's memory that grew in chunks, is read
+right: the access takes the helper every kind answers to, so `Single` only
+ever chooses the faster of two correct paths.
 """.
 -spec forms(module(), [term()], map(), map(), binary() | non_neg_integer(),
             undefined | module(), module(), #{non_neg_integer() => module()},
-            baseline | full, undefined | 21..32 | imported | native) ->
+            baseline | full, undefined | fixed | imported | native) ->
           {ok, cerl:c_module()} | {error, term()}.
 forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
       Single) ->
@@ -761,6 +765,7 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
         %% `cached/8'.
         Misses = case Single of
                      native -> [];
+                     fixed -> [fixed_slow_fn(Sp) || Sp <- miss_shapes(Unit)];
                      _ -> [miss_fn(Sp) || Sp <- miss_shapes(Unit)]
                  end,
         {ok, cerl:c_module(cerl:c_atom(Name), Exports, [],
@@ -1165,6 +1170,8 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
     Tlb = case Shape of
               %% A unit for a `native' memory 0 has no cache to carry.
               stateful when Single =:= native -> {};
+              %% Nor for one array bound on entry: see `fixed_access/8'.
+              stateful when Single =:= fixed -> {};
               stateful -> {cerl:abstract(-1), cerl:abstract(none),
                            cerl:abstract(0), cerl:abstract(-1),
                            cerl:abstract(none), cerl:abstract(0)};
@@ -1173,9 +1180,11 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
     %% How much of memory 0 one cache entry covers, decided once on entry and
     %% only where the body has a cached access: see `tag_bindings/4'.
     Reads0 = Tlb =/= undefined andalso cached_access(IR),
-    Tag = case Reads0 andalso Single =/= native of
-              true -> cerl:c_var('Ts');
-              false -> undefined
+    Tag = case {Reads0, Single} of
+              {false, _} -> undefined;
+              {true, native} -> undefined;
+              {true, fixed} -> {fixed, cerl:c_var('Fa'), cerl:c_var('Fl')};
+              {true, _} -> cerl:c_var('Ts')
           end,
     %% The region of a `native' memory 0, bound once on entry: it is the same
     %% for as long as the memory lives, so nothing has to carry it.
@@ -2281,6 +2290,29 @@ instr({Op, {_Align, Offset, 0}}, Rest, #g{nif = Nif, mut = Mut} = G0, Exit)
             {store, N, Kind} = wasm_exec:store_spec(Op),
             cerl:c_let([Mut1], native_store(Mut, Nif, N, Kind,
                                             address(Base, Offset, G0), Val),
+                       seq(Rest, G3#g{mut = Mut1}, Exit))
+    end;
+instr({Op, {_Align, Offset, 0}}, Rest, #g{tag = {fixed, Arr, Lim}} = G0,
+      Exit)
+  when is_atom(Op), is_integer(Offset) ->
+    %% Memory 0 is one array bound on entry: one bounds test, no cache.
+    case lists:member(Op, ?LOADS) of
+        true ->
+            {Base, G1} = pop_raw(G0),
+            {V, G2} = var(G1),
+            {load, N, Kind} = load_spec(Op),
+            cerl:c_let([V], fixed_access(load, G0#g.mut, N, Kind,
+                                         address(Base, Offset, G0), undefined,
+                                         Arr, Lim),
+                       seq(Rest, push(V, loaded(Kind, V, G2)), Exit));
+        false ->
+            true = lists:member(Op, ?STORES) orelse throw({unsupported, Op}),
+            {Val, G1} = stored(Op, G0), {Base, G2} = pop_raw(G1),
+            {Mut1, G3} = var(G2),
+            {store, N, Kind} = wasm_exec:store_spec(Op),
+            cerl:c_let([Mut1], fixed_access(store, G0#g.mut, N, Kind,
+                                            address(Base, Offset, G0), Val,
+                                            Arr, Lim),
                        seq(Rest, G3#g{mut = Mut1}, Exit))
     end;
 instr({Op, {_Align, Offset, 0}}, Rest, #g{tlb = {_, _, _, _, _, _}} = G0,
@@ -3818,6 +3850,52 @@ load_at(Mut, M, N, Kind, A) ->
 loaded(u32, V, G) -> mark(V, G);
 loaded(_, _V, G) -> G.
 
+%% An access to a memory 0 that is one array, bound with how far it reaches
+%% on the function's entry (`tag_bindings/4'). An access that fits in one word
+%% and ends at or before the limit is that word of the array; anything else
+%% calls the function of the unit for its shape (`fixed_slow_fn/1'). The limit
+%% only ever falls short of the memory: a memory that grows during the call
+%% reaches the new pages that way, and the next call binds them.
+fixed_access(Dir, Mut, N, Kind, Addr, Val, Arr, Lim) ->
+    A = cerl:c_var('Fx'), Bit = cerl:c_var('Fb'), Ix = cerl:c_var('Fi'),
+    Fast = case Dir of
+               load -> inline_load(N, Kind, A, undefined, Ix, Arr, Bit);
+               store -> cerl:c_seq(inline_store(N, Kind, A, undefined, Ix, Arr,
+                                                Bit, Val), Mut)
+           end,
+    cerl:c_let([A], Addr,
+      cerl:c_let([Bit], bif('*', [bif('band', [A, cerl:abstract(7)]),
+                                  cerl:abstract(8)]),
+        all([bif('=<', [bif('+', [Bit, cerl:abstract(N * 8)]),
+                        cerl:abstract(64)]),
+             bif('=<', [bif('+', [A, cerl:abstract(N)]), Lim])],
+            cerl:c_let([Ix], bif('+', [bif('bsr', [A, cerl:abstract(3)]),
+                                       cerl:abstract(1)]), Fast),
+            cerl:c_apply(fixed_slow_fname(Dir, N, Kind),
+                         [Mut, A | case Dir of
+                                       load -> [];
+                                       store -> [Val]
+                                   end])))).
+
+%% What an access to a fixed memory does when the array bound on entry does
+%% not cover it: the access every other memory but memory 0 takes
+%% (`access/7'), which reads a restored memory's image in place, reaches a
+%% growth chunk, and leaves the rest, out of bounds included, to the helper.
+%% Out of line, one function for each shape of access the unit makes, as the
+%% translation cache's miss functions are, so a restored instance pays a
+%% local call where the cache would have hit, not a call into `wasm_exec'.
+%% The name is the miss function's at another arity: a unit for a fixed
+%% memory has no miss functions, and the set of names stays fixed.
+fixed_slow_fn({Dir, N, Kind}) ->
+    Mut = cerl:c_var('Mu'), A = cerl:c_var('A'), Val = cerl:c_var('Val'),
+    Vals = case Dir of load -> []; store -> [Val] end,
+    {fixed_slow_fname(Dir, N, Kind),
+     cerl:c_fun([Mut, A | Vals], access(Dir, Mut, 0, N, Kind, A, Val))}.
+
+fixed_slow_fname(Dir, N, Kind) ->
+    cerl:c_fname(miss_name(Dir, N, Kind),
+                 case Dir of load -> 2; store -> 3 end).
+
 %% The tested implementation, for whatever the inline paths exclude.
 helper(load, Mut, N, Kind, A, _Val) ->
     load_at(Mut, 0, N, Kind, A);
@@ -3942,16 +4020,45 @@ cached_access(IR) ->
 %% is the same for every word of a block whatever the block's size.
 %%
 %% `Single' says what the unit knows ahead of time (`forms/10'). `undefined'
-%% emits exactly the two-way choice above. Otherwise a memory with no image
+%% emits exactly the two-way choice above. `imported': a memory with no image
 %% whose own shift is above 20 is the single chunk of a memory that can never
 %% grow (`wasm_memory:single_chunk_shift/2'), and the block is the whole
 %% memory: every access in bounds hits after the first, and one past the end
 %% is in another block, misses, and meets the bounds test. A shift above 20
 %% belongs to no other memory, so a memory 0 that is not one chunk takes
-%% 64 KiB as before. A module that defines memory 0 knows which shift it will
-%% have; for an imported one the shift is read, and the guard keeps it a small
-%% integer the compiler can shift by.
+%% 64 KiB as before. The shift is read, and the guard keeps it a small integer
+%% the compiler can shift by. A memory the module defines and that is one
+%% array for good has no cache at all: `fixed', below.
 tag_bindings(undefined, _Mut, _Single, Body) -> Body;
+%% Memory 0 is one array for its whole life: the array, and how far it
+%% reaches, bound once. Anything but one chunk with no image reaches nothing,
+%% so every access takes the helper, which is right for any memory. A memory
+%% of no pages has no chunk, which is why the chunk count is tested before
+%% the chunk is read.
+tag_bindings({fixed, Arr, Lim}, Mut, fixed, Body) ->
+    Mz = cerl:c_var('Mz'), Cs = cerl:c_var('Cs'), One = cerl:c_var('One'),
+    cerl:c_let([Mz], mem_at(Mut, 0),
+      cerl:c_let([Cs], field(Mz, ?MEM_CHUNKS),
+        cerl:c_let([One],
+                   bif('and', [bif('=:=', [field(Mz, ?MEM_IMG_BYTES),
+                                          cerl:abstract(0)]),
+                               bif('=:=', [bif(tuple_size, [Cs]),
+                                          cerl:abstract(1)])]),
+          cerl:c_let([Arr],
+                     cerl:c_case(One, [cerl:c_clause([cerl:abstract(true)],
+                                                     bif(element,
+                                                         [cerl:abstract(1),
+                                                          Cs])),
+                                       cerl:c_clause([cerl:c_var('_No')],
+                                                     cerl:abstract(none))]),
+            cerl:c_let([Lim],
+                       cerl:c_case(One, [cerl:c_clause(
+                                           [cerl:abstract(true)],
+                                           bif('*', [field(Mz, ?MEM_PAGES),
+                                                     cerl:abstract(65536)])),
+                                         cerl:c_clause([cerl:c_var('_No')],
+                                                       cerl:abstract(0))]),
+                       Body)))));
 tag_bindings(Ts, Mut, undefined, Body) ->
     Ib = cerl:c_var('Ib'),
     cerl:c_let([Ib], field(mem_at(Mut, 0), ?MEM_IMG_BYTES),
@@ -3963,17 +4070,13 @@ tag_bindings(Ts, Mut, undefined, Body) ->
                  Body));
 tag_bindings(Ts, Mut, Single, Body) ->
     Mz = cerl:c_var('Mz'), Ib = cerl:c_var('Ib'), Sm = cerl:c_var('Sm'),
-    One = case Single of
-              imported ->
-                  cerl:c_clause(
-                    [Sm],
-                    conj([bif(is_integer, [Sm]),
-                          bif('>', [Sm, cerl:abstract(20)]),
-                          bif('=<', [Sm, cerl:abstract(32)])]),
-                    Sm);
-              Shift ->
-                  cerl:c_clause([cerl:abstract(Shift)], cerl:abstract(Shift))
-          end,
+    imported = Single,
+    One = cerl:c_clause(
+            [Sm],
+            conj([bif(is_integer, [Sm]),
+                  bif('>', [Sm, cerl:abstract(20)]),
+                  bif('=<', [Sm, cerl:abstract(32)])]),
+            Sm),
     Whole = cerl:c_case(field(Mz, ?MEM_SHIFT),
                         [One, cerl:c_clause([cerl:c_var('_Sm')],
                                             cerl:abstract(16))]),

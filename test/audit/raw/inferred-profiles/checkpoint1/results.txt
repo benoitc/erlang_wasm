@@ -1,0 +1,37 @@
+== qjs words64, requests 1
+functions 223, BEAM instructions 2184726, work 2544137 (2544137.0 per request)
+ran 0 times in the counted run: 0 functions, 0.0% of instructions
+at most once per request: 18 functions, 0.3% of instructions, 0.00% of work
+top 5% of instructions by work/size holds 0.6% of work
+top 10% of instructions by work/size holds 0.6% of work
+top 25% of instructions by work/size holds 99.4% of work
+top 50% of instructions by work/size holds 99.9% of work
+90% of work: 5 functions, 14.6% of instructions
+99% of work: 42 functions, 22.1% of instructions
+100% of work: 223 functions, 100.0% of instructions
+fn 46: rank 221 of 223 by work/size (99% cut at 42), entries 5, work 88, instructions 205594
+fn 47: rank 155 of 223 by work/size (99% cut at 42), entries 1, work 639, instructions 186376
+fn 48: rank 186 of 223 by work/size (99% cut at 42), entries 15, work 176, instructions 105002
+fn 158: rank 167 of 223 by work/size (99% cut at 42), entries 1, work 695, instructions 277635
+== sqlite words64, requests 5000
+functions 382, BEAM instructions 4129744, work 9458264 (1891.7 per request)
+ran 0 times in the counted run: 266 functions, 43.7% of instructions
+at most once per request: 10 functions, 0.6% of instructions, 0.53% of work
+top 5% of instructions by work/size holds 47.3% of work
+top 10% of instructions by work/size holds 49.4% of work
+top 25% of instructions by work/size holds 84.1% of work
+top 50% of instructions by work/size holds 97.7% of work
+90% of work: 109 functions, 32.7% of instructions
+99% of work: 115 functions, 55.9% of instructions
+100% of work: 116 functions, 56.3% of instructions
+== kernel words64, requests 1
+functions 347, BEAM instructions 2653213, work 731678102 (731678102.0 per request)
+ran 0 times in the counted run: 94 functions, 21.0% of instructions
+at most once per request: 0 functions, 0.0% of instructions, 0.00% of work
+top 5% of instructions by work/size holds 0.0% of work
+top 10% of instructions by work/size holds 98.6% of work
+top 25% of instructions by work/size holds 99.9% of work
+top 50% of instructions by work/size holds 100.0% of work
+90% of work: 1 functions, 7.5% of instructions
+99% of work: 16 functions, 20.0% of instructions
+100% of work: 253 functions, 79.0% of instructions

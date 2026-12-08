@@ -1696,3 +1696,43 @@ module fixes, reached without the cache". These were not.
 hot loop; a marked count showing shared words or blocks past 2% of a run;
 a float-heavy guest; constants and copies in a continuation's carried
 locals. Counts and the script: `raw/fixed-memory-no-cache/screen/`.
+
+## Choosing the compiled set by counts or by sampled time
+
+2026-12-08, before anything was built. Today a unit holds every function
+that ran (`wasm_jit:executed_functions/1`), which compiles one-shot setup
+code with the code requests run. Ranking functions by their work for
+their size, and keeping the best under a size budget, was screened two
+ways on QuickJS's 223-function set. Neither ranks the functions a run
+cannot do without.
+
+- **By count.** Entries of each function and of its loop and block
+  continuations over one realbench run, from the 0.21.0 screen's counts,
+  against its BEAM instructions. 99% of the counts are in 42 functions,
+  22.1% of the code. The parser functions 46, 47 and 48 rank 221st, 155th
+  and 186th, yet leaving the three out cost every warm `_start` 6 to 7%
+  ("Leaving QuickJS's parser out of the compiled set"); the Rust wrapper,
+  158, cheap to leave out, ranks 167th among them.
+- **By sampled time.** The set compiled at baseline, 200 `_start` runs in
+  fresh processes, each sampled about every 2 ms for the function it is
+  in (9,499 samples). Gate, written first: 46, 47 and 48 each rank ahead
+  of 158, with the same order in both halves of the runs. Failed: 46 and
+  158 were never sampled, 47 and 48 had 5 and 4 samples and swapped order
+  between the halves.
+
+Compiled, the three parser functions take about 0.1 ms of a run; left
+interpreted they cost about 15 ms. Their own work cannot account for that,
+and the run that left them out counted 19 calls out of compiled code and
+287 entries back into it per `_start`: the crossings are the likely cost,
+and neither measure sees them. In the same counts, SQLite's 5,000 point
+selects never entered 266 of the 382 functions its unit holds; built
+without them, the unit was cheaper and as fast (`PERF.md`, "A unit built
+from what requests run, on SQLite").
+
+**What would reopen it**: a measure of the calls across each function's
+edges to compiled code, checked by leaving out alone a function it ranks
+as cheap. Promoting functions that turn hot after a unit is preloaded was
+not screened: a resident unit is adopted and never extended
+(`wasm_jit:compile/4`), a unit names the next as a literal, and counting
+hotness would be on the dispatch path. Counts, scripts and samples:
+`raw/inferred-profiles/` (`checkpoint1/`, `step2a/`).

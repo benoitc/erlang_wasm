@@ -25,7 +25,10 @@ all() ->
      a_killed_reaper_comes_back_on_the_same_root,
      reaper_options_reach_the_reaper,
      an_unknown_reaper_option_refuses_the_start,
+     invalid_reaper_option_values_are_refused,
      generated_cannot_be_set_through_reaper_options,
+     a_dead_journal_writer_during_write_does_not_wedge_reaper,
+     a_hanging_artifact_times_out,
      cleanup_requests_names_the_guardian,
      a_supervised_reaper_kill_is_survived,
      a_manager_restart_is_survived,
@@ -159,6 +162,123 @@ an_unknown_reaper_option_refuses_the_start(Config) ->
     Dir = dir(Config, "boot"),
     {error, _} = boot(#{scratch_roots => #{scratch => Dir},
                         reaper_options => #{bogus => 1}}).
+
+invalid_reaper_option_values_are_refused(Config) ->
+    %% `max_cleanup_jobs => 0` is refused at boot even without `scratch_roots`,
+    %% because `wasm_cleanup_manager` reads it for its local job lease cap.
+    {error, _} = boot(#{reaper_options => #{max_cleanup_jobs => 0}}),
+    {error, _} = boot(#{reaper_options => not_a_map}),
+    Dir = dir(Config, "bad_opts"),
+    Bad = [
+        #{max_cleanup_jobs => 0},
+        #{max_cleanup_jobs => -1},
+        #{cleanup_queue_len => -1},
+        #{cleanup_retries => -1},
+        #{cleanup_backoff => []},
+        #{cleanup_backoff => [-1]},
+        #{cleanup_timeout => 0},
+        #{cleanup_job_deadline => 0},
+        #{max_cleanup_actions => 0},
+        #{max_cleanup_operations_per_request => 0},
+        not_a_map
+    ],
+    lists:foreach(
+      fun(Opts) ->
+          {error, _} = boot(#{scratch_roots => #{scratch => Dir},
+                              reaper_options => Opts})
+      end,
+      Bad),
+    with_peer(#{}, fun(H) ->
+        {error, {bad_reaper_option, max_cleanup_jobs, 0}} =
+            on(H, fun() ->
+                wasm_worker_reaper:validate_options(#{max_cleanup_jobs => 0})
+            end)
+    end).
+
+%% Killing the selected journal writer while `write_record/2` is blocked must
+%% not wedge the reaper: the synchronous call returns an error, the reaper
+%% stops on the writer's exit, the supervisor restarts it, and new requests
+%% succeed.
+a_dead_journal_writer_during_write_does_not_wedge_reaper(Config) ->
+    Dir = dir(Config, "writer_kill"),
+    with_peer(#{scratch_roots => #{scratch => Dir}}, fun(H) ->
+        ok = on(H, fun() ->
+            Old = whereis(wasm_worker_reaper),
+            Id = <<"writer-kill-req">>,
+            {ok, _} = wasm_worker_reaper:reserve(Id, self(), scratch, <<"r">>),
+            St = sys:get_state(Old),
+            Writers = element(tuple_size(St), St),
+            true = is_tuple(Writers),
+            Writer = element(1 + erlang:phash2(Id, tuple_size(Writers)), Writers),
+            true = erlang:suspend_process(Writer),
+            Self = self(),
+            Caller = spawn(fun() ->
+                Self ! {reg, wasm_worker_reaper:register(
+                               Id, {delete_file, scratch, <<"f">>})}
+            end),
+            ok = wait_in_write_record(Old, 200),
+            exit(Writer, kill),
+            true = erlang:resume_process(Writer),
+            receive
+                {reg, {error, #{class := worker, kind := crashed}, cleanup_failed}} ->
+                    ok;
+                {reg, Other} ->
+                    error({unexpected_register_result, Other})
+            after 5_000 ->
+                exit(Caller, kill),
+                error(register_wedged)
+            end,
+            ok = wait_reaper_restarted(Old, 200),
+            #{generation := _} = wasm_worker_reaper:stats(),
+            ok
+        end),
+        ok = on(H, fun serves_a_request/0)
+    end).
+
+wait_in_write_record(_Pid, 0) ->
+    error(not_in_write_record);
+wait_in_write_record(Pid, N) ->
+    case erlang:process_info(Pid, current_function) of
+        {current_function, {wasm_worker_reaper, write_record, 2}} ->
+            ok;
+        _ ->
+            timer:sleep(10),
+            wait_in_write_record(Pid, N - 1)
+    end.
+
+wait_reaper_restarted(_Old, 0) ->
+    error(reaper_not_restarted);
+wait_reaper_restarted(Old, N) ->
+    case whereis(wasm_worker_reaper) of
+        P when is_pid(P), P =/= Old -> ok;
+        _ ->
+            timer:sleep(25),
+            wait_reaper_restarted(Old, N - 1)
+    end.
+
+%% A hanging `Adapter:artifact/1` callback is bounded by `artifact_timeout` so
+%% `start_link/2` (and supervisor init) cannot block forever.
+a_hanging_artifact_times_out(_Config) ->
+    with_peer(#{}, fun(H) ->
+        ok = on(H, fun() ->
+            {error, {bad_option, artifact_timeout, 0}} =
+                wasm_script_worker:start_link(
+                  fake_reactor_adapter, #{artifact_timeout => 0}),
+            Self = self(),
+            {error, #{class := worker, kind := timeout,
+                      ctx := #{artifact_timeout := 100}}} =
+                wasm_script_worker:start_link(
+                  fake_reactor_adapter,
+                  #{artifact_hang => Self, artifact_timeout => 100}),
+            receive
+                {artifact_hang, Child} ->
+                    false = is_process_alive(Child),
+                    ok
+            after 1_000 ->
+                error(no_artifact_child)
+            end
+        end)
+    end).
 
 %% Which roots the reaper may delete is not configuration: a `generated' key
 %% in `reaper_options' is refused like any other unknown one, so no setting can

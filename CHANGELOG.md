@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **A worker's reaper no longer hangs when a journal writer dies.** A writer
+  that died during a write left the reaper waiting for ever, and with it
+  every request that needed cleanup. The write now fails, the reaper
+  restarts under its supervisor, and the next request is served.
+- **`reaper_options` values are checked.** A value a setting cannot take,
+  such as `max_cleanup_jobs => 0`, now refuses the start instead of
+  stalling cleanup later.
+- **A worker's start no longer waits for ever on its adapter.** Loading the
+  guest is bounded by the new `artifact_timeout` option, 30 seconds unless
+  you set it.
+
 ## 0.21.0
 
 A component guest built with cooperative threads, such as OTP's emulator,

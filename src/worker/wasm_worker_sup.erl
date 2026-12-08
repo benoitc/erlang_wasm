@@ -159,15 +159,8 @@ configured() ->
     end.
 
 check_options() ->
-    case application:get_env(wasm, reaper_options, #{}) of
-        Opts when is_map(Opts) ->
-            case maps:keys(Opts) -- wasm_worker_reaper:setting_keys() of
-                []      -> ok;
-                Unknown -> {error, {unknown_reaper_option, Unknown}}
-            end;
-        Other ->
-            {error, {bad_reaper_options, Other}}
-    end.
+    wasm_worker_reaper:validate_options(
+      application:get_env(wasm, reaper_options, #{})).
 
 %% Named for this node and this OS process, and made unique within them, so no
 %% two live nodes can share it and one node's recovery never deletes another's

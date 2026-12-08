@@ -156,9 +156,14 @@ run_bounded_action(Action, ReplyTo, Tag) when is_function(Action, 0) ->
 
 init([]) ->
     Opts = application:get_env(wasm, reaper_options, #{}),
-    Jobs = wasm_worker_reaper:setting(Opts, max_cleanup_jobs),
-    Cap = Jobs + wasm_worker_reaper:setting(Opts, cleanup_queue_len),
-    {ok, #s{cap = Cap, job_cap = Jobs}}.
+    case wasm_worker_reaper:validate_manager_options(Opts) of
+        ok ->
+            Jobs = wasm_worker_reaper:setting(Opts, max_cleanup_jobs),
+            Cap = Jobs + wasm_worker_reaper:setting(Opts, cleanup_queue_len),
+            {ok, #s{cap = Cap, job_cap = Jobs}};
+        {error, Reason} ->
+            {stop, Reason}
+    end.
 
 handle_call(capacity, _From, #s{cap = Cap} = S) ->
     {reply, Cap, S};

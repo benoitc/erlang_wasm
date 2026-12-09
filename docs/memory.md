@@ -55,11 +55,13 @@ Four cases check the bulk operations. Run them before you change one:
 - `wasm_paged_memory_SUITE:a_bulk_operation_touches_each_word_once` counts
   the `atomics` calls, and fails when an operation reads a word it needs, or
   writes a word it changes, more than once.
-- `wasm_paged_memory_SUITE:a_read_appends_its_words_in_place` fails when a
-  4 KiB read allocates 64 heap words or more, which is what happens when
-  every append builds a new binary. The compiler appends to the result in
-  place only while nothing but appends reach it, and one segment of variable
-  width is enough to stop that, with no other sign.
+- `wasm_paged_memory_SUITE:a_read_grows_its_binary_without_copying_it`
+  fails when a read creates binaries of four times its length or more,
+  which is what happens when each append copies what the read has built
+  so far, or when it builds a heap term for every word. Up to OTP 29.1 the
+  compiler also appends to the result in place, with no term on the heap,
+  while nothing but appends reach it; OTP 29.2 no longer does, and a read
+  there is a fifth to a quarter slower.
 
 A NIF is not the default. It puts the sandbox boundary in C, where a bug is a
 node crash rather than a trap, and the pure Erlang version is what makes the

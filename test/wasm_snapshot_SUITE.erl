@@ -969,62 +969,53 @@ tiered(compiled, Fresh) ->
 answer({ok, _} = R)                  -> R;
 answer({error, #{class := trap}})    -> trap.
 
-%% Decoding a file's funcref table builds the packed words and no list: the
-%% list form is at least two words a slot (a cons, and four more for a
-%% funcref's tuple), and the decode's whole allocation here stays under a
-%% quarter of a word a slot. Counted in a fresh process whose heap is fixed
-%% large enough that nothing is collected until the decode is done.
+%% Decoding a file's funcref table builds the packed words and no list. A
+%% list holds at least two words a slot (a cons, and four more for a
+%% funcref's tuple) until the decode ends; the packed words are one binary
+%% that grows where it is, so what the decode keeps live on its heap stays
+%% under a quarter of a word a slot at every collection. Total allocation is
+%% no measure: from OTP 29.2 each append leaves a few words of garbage
+%% (`test/audit/PERF.md', "Appending on OTP 29.2"), as many as the list
+%% would, but none of it lives.
 a_file_table_is_packed_without_a_list(_Config) ->
     N = 20000,
     Table = [case I rem 3 of 0 -> null; _ -> {funcref, self, I} end
              || I <- lists:seq(1, N)],
     Bin = wasm_snapshot_file:encode(bare_parts(#{tables => [Table]})),
     {ok, Lim} = wasm_snapshot_file:limits(),
-    {Words, Minor, Result} =
-        allocated(fun() -> wasm_snapshot_file:decode(Bin, Lim) end),
-    ct:pal("decode of ~b slots allocated ~b words", [N, Words]),
-    ?assert(Words < N div 4),
-    ?assertEqual(0, Minor),
+    {Live, Result} =
+        peak_live(fun() -> wasm_snapshot_file:decode(Bin, Lim) end),
+    ct:pal("decode of ~b slots kept at most ~b words live", [N, Live]),
+    ?assert(Live < N div 4, {live, Live}),
     {ok, #{tables := [Packed]}} = Result,
     ?assertEqual(<< <<(case E of null -> 16#FFFFFFFF;
                                  {funcref, self, F} -> F
                        end):32>> || E <- Table >>, Packed).
 
-%% Words a fun allocates, from the collections traced in its process: each
-%% starts with what the last one left plus what was allocated since. The heap
-%% and the binary heap are fixed too large to fill, so the one collection is
-%% normally the explicit one at the end.
-allocated(Fun) ->
+%% The most words live on a fresh process's heap after any collection while
+%% it runs `Fun', from the collections traced in it, and what `Fun' answers.
+peak_live(Fun) ->
     Self = self(),
-    P = spawn_opt(fun() ->
-                          receive go -> ok end,
-                          R = Fun(),
-                          GC = process_info(self(), garbage_collection),
-                          true = erlang:garbage_collect(),
-                          Self ! {done, self(), GC, R}
-                  end, [{min_heap_size, 4000000},
-                        {min_bin_vheap_size, 100000000}]),
+    P = spawn(fun() ->
+                      receive go -> ok end,
+                      R = Fun(),
+                      Self ! {done, self(), R}
+              end),
     1 = erlang:trace(P, true, [garbage_collection]),
     P ! go,
-    {GC, R} = receive {done, P, {garbage_collection, GC0}, R0} -> {GC0, R0} end,
+    R = receive {done, P, R0} -> R0 end,
     Ref = erlang:trace_delivered(P),
     receive {trace_delivered, P, Ref} -> ok end,
-    {gc_alloc(0, 0), proplists:get_value(minor_gcs, GC), R}.
+    {most_live(0), R}.
 
-gc_alloc(After, Acc) ->
-    receive
-        {trace, _, S, I} when S =:= gc_major_start; S =:= gc_minor_start ->
-            gc_alloc_end(Acc + used(I) - After);
-        {trace, _, _, _} ->
-            gc_alloc(After, Acc)
-    after 0 ->
-        Acc
-    end.
-
-gc_alloc_end(Acc) ->
+most_live(Max) ->
     receive
         {trace, _, E, I} when E =:= gc_major_end; E =:= gc_minor_end ->
-            gc_alloc(used(I), Acc)
+            most_live(max(Max, used(I)));
+        {trace, _, _, _} ->
+            most_live(Max)
+    after 0 ->
+        Max
     end.
 
 used(Info) ->

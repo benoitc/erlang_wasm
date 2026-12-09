@@ -1809,3 +1809,56 @@ checks `{tr, ...}` annotations soundly, such as a validator that proves
 each type it is given, or a documented way to hand the compiler SSA and
 let its own type pass state the types. Scripts and every output:
 `raw/from-asm/`.
+
+## A narrow native load's range by `erlang:is_integer/3`
+
+2026-12-09, on `main` at 302c66d. The range of a narrow native load is
+worth 4 to 6% of SQLite's point select, and both designs of "A narrow
+native load that states its range" lost it in compile time or peak RSS. OTP 29's guard BIF
+`erlang:is_integer/3` states a range as one test: in SSA it is one
+instruction, where `is_integer`, `>=` and `=<` were three joined by two
+`and`s, and only code generation expands it, to the same three tests. It
+looked like the guard design's type information without its branches.
+Gates as before: unit at most 1.02, compile time and compile peak RSS at
+most 1.03, on the Mac mini, nulls first, three pairs per ordering.
+
+**Not built.** Two designs were tried, and each failed a gate on SQLite's
+382-function hot set:
+
+| | the cold arm a function of the unit | the cold arm inline, no local call |
+| --- | --- | --- |
+| unit bytes | 1.011 | **1.073** (1.068 with signed loads as they were) |
+| compile time | **1.073 / 1.056** (QuickJS 1.030 / **1.032**) | not run |
+| compile peak RSS | **1.212 / 1.228** (QuickJS null failed) | not run |
+| `core_lint_module` | **0.89 s to 1.77 s** | 0.88 s, as the base |
+| operands typed to a narrow range | 28,304 to 59,311 | 59,309 |
+
+Both made the same code agree with the interpreter at both qualities, and
+the suite caught a range one too narrow, signed and unsigned, in each.
+`baseline` and `words64` units stayed byte for byte the base's.
+
+- **A local call at every load is not free to compile.** The cold arm as
+  a function of the unit put 16,054 local calls into SQLite's Core, one
+  per narrow load. `core_lint` checks each called name with
+  `ordsets:is_element/2` against everything defined where it is called,
+  and a name, being a tuple, sorts after every variable, so each check
+  walks the whole set: 202 M calls of `is_element/2` against 85 M,
+  0.9 s. The SSA passes that work across local calls grew another 0.9 s:
+  alias analysis 0.49 s, then `dead`, `type_continue` and `cse`. PR A's
+  mask design had the same helper, which may be part of why its compile
+  sat close to its gate.
+- **The peak RSS is not the compiler's.** Compiled alone from the
+  captured Core, both use 4.65 to 4.69 GB; through `wasm:precompile/2` the
+  helper design used 0.85 GB more in every run. Where in the tier's path
+  it goes was not found, and PR A's mask design had the same shift.
+- **Inline, the cold arms cost the unit 7%.** A mask after the remote
+  `load_at/5` at each of SQLite's narrow loads, and the guard on signed
+  ones, grew the unit 330 KB. Leaving signed loads as they were saved
+  only 23 KB of it.
+
+**What would reopen it**: a way to state the cold arm's range that adds
+neither a local call nor code at each site, such as a remote helper whose
+answer the type pass knows; or the RSS shift found and gone, with a gate
+on compile time that the helper design then passes. Every pair, the
+patches, the pass times and the `core_lint` profile:
+`raw/native-load-range/c3b/`.

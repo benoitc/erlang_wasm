@@ -1,0 +1,32 @@
+qjs    c3b  base-first  compile 1.023 1.030 1.033 median 1.030 | rss 0.998 1.008 0.998 median 0.998
+       pair 1: base 25.3 s 3.10 GB, other 25.9 s 3.09 GB, bytes 3679206/3703262, load 1.67-1.62 / 1.62-1.68
+       pair 2: base 25.3 s 3.07 GB, other 26.1 s 3.09 GB, bytes 3679206/3703262, load 1.67-1.68 / 1.68-1.73
+       pair 3: base 25.3 s 3.10 GB, other 26.2 s 3.09 GB, bytes 3679206/3703262, load 1.72-1.79 / 1.79-1.73
+qjs    c3b  other-first compile 1.041 1.032 1.029 median 1.032 | rss 0.998 0.998 0.998 median 0.998
+       pair 4: base 25.1 s 3.10 GB, other 26.1 s 3.10 GB, bytes 3679206/3703262, load 1.71-1.67 / 1.68-1.71
+       pair 5: base 25.3 s 3.10 GB, other 26.1 s 3.09 GB, bytes 3679206/3703262, load 1.77-1.72 / 1.73-1.77
+       pair 6: base 25.4 s 3.10 GB, other 26.1 s 3.10 GB, bytes 3679206/3703262, load 1.78-1.78 / 1.73-1.78
+qjs    null base-first  compile 1.006 0.998 0.992 median 0.998 | rss 0.941 1.024 1.078 median 1.024
+       pair 1: base 25.3 s 3.10 GB, other 25.4 s 2.92 GB, bytes 3679206/3679206, load 1.36-1.33 / 1.33-1.36
+       pair 2: base 25.5 s 2.85 GB, other 25.4 s 2.92 GB, bytes 3679206/3679206, load 1.45-1.50 / 1.50-1.54
+       pair 3: base 25.5 s 2.88 GB, other 25.4 s 3.10 GB, bytes 3679206/3679206, load 1.55-1.54 / 1.54-1.54
+qjs    null other-first compile 1.002 0.989 0.994 median 0.994 | rss 1.000 1.063 1.063 median 1.063
+       pair 4: base 25.1 s 3.10 GB, other 25.2 s 3.10 GB, bytes 3679206/3679206, load 1.49-1.45 / 1.36-1.49
+       pair 5: base 25.5 s 2.92 GB, other 25.2 s 3.10 GB, bytes 3679206/3679206, load 1.52-1.55 / 1.54-1.52
+       pair 6: base 25.4 s 2.92 GB, other 25.2 s 3.10 GB, bytes 3679206/3679206, load 1.65-1.67 / 1.54-1.65
+sqlite c3b  base-first  compile 1.067 1.074 1.073 median 1.073 | rss 1.212 1.236 1.204 median 1.212
+       pair 1: base 36.5 s 3.80 GB, other 39.0 s 4.61 GB, bytes 4533038/4583394, load 1.34-1.35 / 1.35-1.39
+       pair 2: base 36.6 s 3.78 GB, other 39.3 s 4.67 GB, bytes 4533038/4583394, load 1.34-1.30 / 1.30-1.26
+       pair 3: base 36.5 s 3.80 GB, other 39.1 s 4.58 GB, bytes 4533038/4583394, load 1.33-1.30 / 1.30-1.30
+sqlite c3b  other-first compile 1.048 1.074 1.056 median 1.056 | rss 1.228 1.228 1.227 median 1.228
+       pair 4: base 36.7 s 3.80 GB, other 38.5 s 4.67 GB, bytes 4533038/4583394, load 1.39-1.34 / 1.39-1.39
+       pair 5: base 36.5 s 3.80 GB, other 39.2 s 4.67 GB, bytes 4533038/4583394, load 1.33-1.33 / 1.26-1.33
+       pair 6: base 37.0 s 3.80 GB, other 39.0 s 4.67 GB, bytes 4533038/4583394, load 1.39-1.36 / 1.30-1.39
+sqlite null base-first  compile 0.995 1.001 1.002 median 1.001 | rss 0.994 0.994 1.000 median 0.994
+       pair 1: base 36.8 s 3.80 GB, other 36.6 s 3.78 GB, bytes 4533038/4533038, load 1.42-1.41 / 1.41-1.40
+       pair 2: base 36.5 s 3.80 GB, other 36.5 s 3.78 GB, bytes 4533038/4533038, load 1.36-1.38 / 1.38-1.37
+       pair 3: base 36.6 s 3.78 GB, other 36.6 s 3.78 GB, bytes 4533038/4533038, load 1.33-1.34 / 1.34-1.37
+sqlite null other-first compile 0.999 0.994 1.010 median 0.999 | rss 1.006 1.000 1.000 median 1.000
+       pair 4: base 36.6 s 3.78 GB, other 36.5 s 3.80 GB, bytes 4533038/4533038, load 1.42-1.36 / 1.40-1.42
+       pair 5: base 36.7 s 3.80 GB, other 36.5 s 3.80 GB, bytes 4533038/4533038, load 1.34-1.33 / 1.37-1.34
+       pair 6: base 36.3 s 3.80 GB, other 36.7 s 3.80 GB, bytes 4533038/4533038, load 1.33-1.34 / 1.37-1.33

@@ -1,0 +1,52 @@
+OTP 29.1.3, erts-17.1.2, BeamAsm on ARM64 (M-series laptop), 2026-12-09.
+Load average (5 minute) 5.1 to 6.3 during the timed runs.
+
+== mech: an annotation the validator cannot check
+erl -noshell -eval 'mech:run([])'
+lie: ok
+honest ok, Type chunk [{"Type",<<0,0,0,4,0,0,0,2,31,255,96,32,...>>}]
+
+Both compile: x0 is a parameter, so the validator's type for it is any,
+and beam_validator:unpack_typed_arg/2 only refuses a meet of none.
+
+== lie: m_lie:f/1 is X + 1 with x0 annotated {t_integer,{0,255}}
+erl -noshell -eval 'lie:go(["<arg>"])'
+small (5)           -> 6
+atom (foo)          beam/erl_term.h:1557:tag_val_def() Assertion failed:
+                    tag_val_def error  (emulator aborted)
+big (1 bsl 62)      exit status 139 (segmentation fault)
+max ((1 bsl 59)-1)  -> -576460752303423488
+float (1.5)         -> 105
+
+== pre: preemption of an endless loop, erl +S 1:1
+spawn the loop, wait 200 ms in the caller, exit(P, kill), wait 50 ms
+tail:  main resumed after 201 ms, alive after kill: false
+frame: main resumed after 201 ms, alive after kill: false
+raw:   the caller never ran again; SIGTERM from timeout(1) did not stop
+       the node (it asks init to stop, which needs a scheduler); SIGKILL
+       did: exit status 137 after 10 s
+
+== pre: cost per iteration, 200,000,000 iterations, best of 2 in a launch
+launch 1: raw 0.71  tail 0.72  frame 1.31 ns/iter
+launch 2: raw 0.70  tail 0.72  frame 1.29 ns/iter
+launch 3: raw 0.53  tail 0.69  frame 1.30 ns/iter
+
+== ty: Erlang's own loop (t1:loop/3), 4,000,000 iterations, best of 5
+launch 1: typed 1.81  untyped 2.35 ns/iter
+launch 2: typed 1.82  untyped 2.27 ns/iter
+launch 3: typed 2.00  untyped 2.31 ns/iter
+result 231064491 in every run
+
+== gap loop kernel on main 584c6aa, for scale (bench/paths/gap.erl)
+loop native   1.72  1.61  1.54 ns/unit
+loop compiled 1.47  1.46  1.44 ns/unit   (wasm_core, full)
+
+== inf: what BeamAsm emits without annotations, erl +JDdump true
+masked/1: band 4294967295, + 1, band 4294967295
+  each i_band_jIssd keeps "and x8, x0, 15; cmp x8, 15" and a call to
+  the generic path; i_plus_jIssd keeps "test for not overflow and small
+  operands" (adds, ccmp, call to the generic path)
+guarded/1: is_integer, 0 =< x0, x0 =< 4294967295, + 1
+  the three tests load as one is_int_in_range_fScc; the i_plus_jIssd
+  after it keeps the same overflow and small-operand test
+Both answer 8 for 7.

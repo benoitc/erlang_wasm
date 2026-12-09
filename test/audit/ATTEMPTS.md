@@ -1742,3 +1742,70 @@ after a unit is preloaded was not screened: a resident unit is adopted and
 never extended (`wasm_jit:compile/4`), a unit names the next as a literal,
 and counting hotness would be on the dispatch path. Counts, scripts and
 samples: `raw/inferred-profiles/` (`checkpoint1/`, `step2a/`).
+
+## A BEAM assembly back end in place of Core Erlang
+
+2026-12-09, on OTP 29.1.3, before any generator was written. The idea:
+emit BEAM assembly and compile it with `compile:forms(Asm, [from_asm,
+binary])` instead of `from_core`. That skips `sys_core_fold` and every
+SSA pass, lets a forward `block`, `if` or `br_table` be a jump inside one
+function instead of a lifted continuation, and states the types
+WebAssembly validation already knows as `{tr, Reg, Type}` annotations,
+which BeamAsm reads from the module's Type chunk. The premise was that
+`beam_validator` would refuse a wrong annotation at load, so a generator
+bug would still be a refused module and never a crashed node.
+
+**Stopped at the mechanics, before an emitter.** That premise is false.
+`from_asm` runs only the weak validator, and it refuses an annotation
+only when it contradicts what the validator already knows
+(`beam_validator:unpack_typed_arg/2`). On a register it knows nothing
+about, a parameter or anything a `call_ext` returns (every `atomics` and
+`wasm_mem_nif` read), any annotation passes, and the JIT trusts it.
+`X + 1` with `X` annotated as an integer from 0 to 255:
+
+| argument | what happened |
+| --- | --- |
+| 5 | 6 |
+| the atom `foo` | the emulator aborted (`tag_val_def` assertion) |
+| `1 bsl 62` | the emulator segfaulted, exit status 139 |
+| `2^59 - 1` | -576460752303423488, silently |
+| 1.5 | 105, silently |
+
+So a generator that annotates is native code by another name: a bug in it
+takes the node down, which is what "Pure Erlang, not a binding" in
+`docs/design-principles.md` rules out. Annotating only after a test or a
+mask the generator emitted itself does not fix that, because nothing
+checks that the test is there. Checking our own annotations would need
+`beam_types`, which is not a documented OTP API.
+
+Without annotations nothing is inferred instead. `+JDdump` shows that
+BeamAsm does no type inference of its own at load: after `band
+4294967295`, and after range guards loaded as one `is_int_in_range_fScc`,
+the next `+` and `band` keep their small-operand and overflow checks and
+their calls to the generic path. What is left without annotations is less
+than the idea needed:
+
+- **Arithmetic loses its types.** Erlang's own loop compiled to assembly
+  and back ran 1.81 to 2.00 ns an iteration with its annotations and 2.27
+  to 2.35 without them, about 20%. On `gap.erl`'s `loop` kernel the tier
+  already runs at 1.44 to 1.47 ns against 1.54 to 1.72 for hand-written
+  Erlang, so there is no room there for a slower code shape.
+- **A loop's back edge cannot keep a frame.** A raw backward `jump` is
+  never preempted: on `+S 1:1` the caller never ran again and only
+  SIGKILL stopped the node. A `call_only` to a loop-header function is
+  preempted and costs what the jump does (0.69 to 0.72 ns against 0.53 to
+  0.71), but the validator wants the frame gone before it, so values kept
+  in Y registers must travel as arguments again. Keeping the frame with a
+  `call` to a function that does nothing, then a `jump`, is preempted too
+  and costs 1.29 to 1.31 ns, about 0.6 ns more for every back edge.
+- **The compile saves at most about 5x.** "Where the compiler's time goes
+  on QuickJS's hot set" in `PERF.md` puts `beam_ssa_opt` at 57% of the
+  compile, not most of it. Everything `from_asm` skips is about 80% of
+  the 184 s, and `beam_validator_weak`, which it still runs, is 8.5 s of
+  it alone.
+
+**What would reopen it**: a documented OTP compiler entry point that
+checks `{tr, ...}` annotations soundly, such as a validator that proves
+each type it is given, or a documented way to hand the compiler SSA and
+let its own type pass state the types. Scripts and every output:
+`raw/from-asm/`.

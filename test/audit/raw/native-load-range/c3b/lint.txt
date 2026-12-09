@@ -1,0 +1,18 @@
+core_lint:module/1 on the captured SQLite Core (382 functions, native,
+full), Mac mini, OTP 29.1.3, load 1.6. lint.escript, three rounds each,
+two launches in both orders:
+  base          0.943 0.896 0.892 | 0.879 0.877 0.882 s
+  helper (C3b)  1.769 1.771 1.780 | 1.793 1.750 1.745 s
+  inline        0.879 0.878 0.878 s (inline-variant.txt)
+
+tprof call_time (lintprof.escript), top rows:
+  base:   ordsets:is_element/2  85,002,796 calls  2.83 s  64%
+          ordsets:add_element/2 16,194,001 calls  1.01 s  23%
+  helper: ordsets:is_element/2 202,196,969 calls  6.85 s  81%
+          ordsets:add_element/2 16,266,467 calls  1.03 s  12%
+
+The helper variant's Core holds 16,054 applies of the cold helper, one
+per narrow load. core_lint:expr_fname/3 checks each applied {Name, Arity}
+with ordsets:is_element/2 against everything defined in scope, and a
+tuple sorts after every variable name and atom, so each check walks the
+whole set.

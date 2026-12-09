@@ -1,0 +1,16 @@
+functions 382 unit 4533038 bytes cores 1 precompile 36.1 s
+functions 382 unit 4863662 bytes cores 1 precompile 39.9 s
+base: instructions 1011284, arith/tests 146107, with a narrow-typed operand 28304, is_integer tests 17331
+change2: instructions 1040913, arith/tests 178215, with a narrow-typed operand 59309, is_integer tests 17550
+cap2-base/core-1.bin 0.924 s
+cap2-change2/core-1.bin 0.879 s
+cap2-base/core-1.bin 0.890 s
+cap2-change2/core-1.bin 0.878 s
+cap2-base/core-1.bin 0.894 s
+cap2-change2/core-1.bin 0.878 s
+4533038 cap2-base/unit.bin
+4863662 cap2-change2/unit.bin
+===> Compiling wasm
+1
+functions 382 unit 4841062 bytes cores 1 precompile 39.7 s
+change3: instructions 1038471, arith/tests 176241, with a narrow-typed operand 58865, is_integer tests 17155

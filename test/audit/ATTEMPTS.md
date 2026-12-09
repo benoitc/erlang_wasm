@@ -1720,19 +1720,25 @@ cannot do without.
   158 were never sampled, 47 and 48 had 5 and 4 samples and swapped order
   between the halves.
 
-Compiled, the three parser functions take about 0.1 ms of a run; left
-interpreted they cost about 15 ms. Their own work cannot account for that,
-and the run that left them out counted 19 calls out of compiled code and
-287 entries back into it per `_start`: the crossings are the likely cost,
-and neither measure sees them. In the same counts, SQLite's 5,000 point
-selects never entered 266 of the 382 functions its unit holds; built
-without them, the unit was cheaper and as fast (`PERF.md`, "A unit built
-from what requests run, on SQLite").
+What Step 2a measured is compiled self-time: about 0.1 ms of a run for
+the three parser functions together, under the sampling resolution of
+about 2 ms. Leaving a function uncompiled costs instead its interpreted
+self-time and the lowering of its body, which is what the 2026-11-23
+record already asked a selection rule to measure. Crossings do not explain
+the parser's cost: leaving out 158, which passed, made 725 crossings a
+`_start` (1 call out, 724 entries back), more than the parser's 306 (19
+and 287). And that record predates the later changes to lowering (bodies
+shared between the processes of one instance, 2026-11-28; bodies kept as
+bytes and lowered in one pass, 2026-12-02), so its 6 to 7% may not hold on
+0.22.0. In the same counts, SQLite's 5,000 point selects never entered 266
+of the 382 functions its unit holds; built without them, the unit was
+cheaper and as fast (`PERF.md`, "A unit built from what requests run, on
+SQLite").
 
-**What would reopen it**: a measure of the calls across each function's
-edges to compiled code, checked by leaving out alone a function it ranks
-as cheap. Promoting functions that turn hot after a unit is preloaded was
-not screened: a resident unit is adopted and never extended
-(`wasm_jit:compile/4`), a unit names the next as a literal, and counting
-hotness would be on the dispatch path. Counts, scripts and samples:
-`raw/inferred-profiles/` (`checkpoint1/`, `step2a/`).
+**What would reopen it**: leaving the parser out again on 0.22.0, and if
+it still costs 6 to 7%, measuring each function's interpreted self-time,
+with its lowering, and ranking by that. Promoting functions that turn hot
+after a unit is preloaded was not screened: a resident unit is adopted and
+never extended (`wasm_jit:compile/4`), a unit names the next as a literal,
+and counting hotness would be on the dispatch path. Counts, scripts and
+samples: `raw/inferred-profiles/` (`checkpoint1/`, `step2a/`).

@@ -1,0 +1,32 @@
+K3a trivial call ns null AB (second launch over first): 1.1094 0.9348 0.9240 median 0.9348
+K3a trivial call ns null BA (second launch over first): 1.0992 1.0371 1.0909 median 1.0909
+K3a trivial call ns change over base BC: 1.0325 1.0534 1.0048 median 1.0325
+K3a trivial call ns change over base CB: 0.9964 0.8611 1.0794 median 0.9964
+Q3a interpreted select us null AB (second launch over first): 1.0008 1.0026 1.0026 median 1.0026
+Q3a interpreted select us null BA (second launch over first): 1.0050 1.0055 0.9964 median 1.0050
+Q3a interpreted select us change over base BC: 0.9999 1.0025 0.9958 median 0.9999
+Q3a interpreted select us change over base CB: 1.0008 0.9999 0.9902 median 0.9999
+
+K3a rerun (2026-12-09 10:43-10:44, mini, load 0.74 -> 0.90; callk20,
+fastest of 20 rounds per launch, 15 pairs per ordering; per-pair ratio,
+median per ordering):
+  null AB 0.985 (0.849..1.194)   null BA 0.976 (0.873..1.058)
+  change BC 1.014 (0.927..1.099) change CB 0.998 (0.935..1.082)
+  per-launch ns: 156.3 .. 194.2, median 166.5
+Null outside 0.99..1.01 again: per-launch spread is about 15%, so a 1% cost
+on a 165 ns call is below this instrument's resolution. Recorded as such, as
+the gates said; the decision rests on the code reading (one field match
+against undefined on the outermost call of a small module).
+
+On the PR tree (2026-12-09, mini):
+  S3a: since mark = the 116, nothing missing, nothing extra. P3a: pend and
+  generations unchanged between the mark and the end (s3a-pr.log).
+  Q3a (10:48-10:52, load 0.83 -> 1.11), interpreted select us, per-pair
+  ratio, median of three per ordering:
+    null AB 1.0060 1.0057 0.9994 median 1.0057
+    null BA 0.9865 1.0052 1.0086 median 1.0052
+    pr BC   1.0021 0.7506 1.0116 median 1.0021
+    pr CB   1.0057 0.9932 1.0862 median 1.0057
+  One base launch at 1200 us and one pr launch at 979 us against 893 to 914
+  for the rest; the medians are what the gates read. Null within 0.98 to
+  1.02, pr at most 1.02: passes.

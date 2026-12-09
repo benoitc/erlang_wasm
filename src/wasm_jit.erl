@@ -90,6 +90,7 @@ moved, because even with all three a refusal still interprets.
 -export([dump/1, dump/2, tsigs/1]).
 -export([precompile/3, home_slot/1, home_slot/2, preload_unit/2]).
 -export([compiled_functions/1, executed/1, executed_functions/1]).
+-export([mark/1, executed_functions/2]).
 -export([abi/0]).
 
 -include("wasm.hrl").
@@ -1885,6 +1886,43 @@ starts a new one. `{error, not_loaded}` when the handle is not loaded.
           {ok, [non_neg_integer()]} | {error, not_loaded}.
 executed_functions({wasm_module, Hash}) ->
     case wasm_instance:executed_in_module(Hash) of
+        {ok, _} = Ok -> Ok;
+        error -> {error, not_loaded}
+    end.
+
+-doc """
+Start a new window in the record `executed_functions/1` reads, and answer
+its mark for `executed_functions/2`.
+
+Call it once your guest has finished its setup and before the requests you
+want a unit for: what runs only during setup, such as opening a database,
+is then left out of the list `executed_functions/2` gives. A worker that
+keeps one instance has called its request functions already during setup;
+its next outermost call with the tier off takes back each body it holds as
+it runs, so they are recorded again, without being lowered again.
+
+`{error, not_recorded}` for a module of 256 functions or fewer, which keeps
+no record (build its unit with `all`); `{error, not_loaded}` when the handle
+is not loaded.
+""".
+-spec mark(wasm_module_cache:handle()) ->
+          {ok, pos_integer()} | {error, not_loaded | not_recorded}.
+mark({wasm_module, Hash}) ->
+    wasm_instance:mark(Hash).
+
+-doc """
+The function indexes any process has run in the module behind `Handle`
+since `Mark`, a mark `mark/1` answered: pass it to `wasm:precompile/2` as
+`functions` to build a unit for what requests run, without the setup.
+
+Record with the tier off: a function that runs compiled is not lowered, so
+it is not recorded. Empty for a module of 256 functions or fewer;
+`{error, not_loaded}` when the handle is not loaded.
+""".
+-spec executed_functions(wasm_module_cache:handle(), #{since := pos_integer()})
+          -> {ok, [non_neg_integer()]} | {error, not_loaded}.
+executed_functions({wasm_module, Hash}, #{since := Mark}) ->
+    case wasm_instance:executed_since(Hash, Mark) of
         {ok, _} = Ok -> Ok;
         error -> {error, not_loaded}
     end.

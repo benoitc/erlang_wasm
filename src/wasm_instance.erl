@@ -58,6 +58,7 @@ restore twice. The bounds are still checked, because they trap.
 -export([new/2, new/3, exports/1, export_kind/2, func_type/2, global_type/2]).
 -export([params_of/2, value_matches/2]).
 -export([ran_table/1, executed_in_module/1]).
+-export([mark/1, executed_since/2, mark_moved/2]).
 -export([tag/2, default_value/1]).
 -export([mut/1, set_mut/2, memory/2, heap/1]).
 -export([root_view/1, mut_of/1, elems_of/1, release/1]).
@@ -360,7 +361,8 @@ build(#module{} = M, Imports, Opts, Heap, Build, Store) ->
                  end,
         version = atomics:new(?IX_GLOBALS - 1
                               + map_size(Ctx#ctx.slot_globals), []),
-        shared_ir = SharedIR
+        shared_ir = SharedIR,
+        ran = ran_of(SharedIR)
     },
     Holder = {Build, self()},
     Globals = build_globals(M, Imports, Inst0, Ctx, Holder),
@@ -893,45 +895,54 @@ body_of(#fn{body = {lazy, Raw}, idx = Idx}, #inst{id = Id} = Inst) ->
     Key = {wasm_ir, Id, Idx},
     case get(Key) of
         undefined ->
-            %% Before the keys below are first written: that is what makes this
-            %% process's first miss count it.
-            Shared = shared(Inst),
-            {IR, Lowered} = take(Raw, Idx, Inst, Shared),
-            put(Key, IR),
-            %% Remembering which indices were lowered, so releasing an instance
-            %% erases exactly those. Scanning the whole dictionary instead cost
-            %% more than instantiation did. A body `drop_compiled/2' let go of
-            %% is recorded already.
-            case get({wasm_ir_dropped, Id}) of
-                #{Idx := _} -> ok;
-                _ -> put({wasm_ir_keys, Id}, [Idx | ir_keys(Id)])
-            end,
-            %% And noting the instance, so that a process which calls without
-            %% instantiating still gets swept. A module's worth of lowered
-            %% bodies is megabytes to leak otherwise.
-            ok = note(Id, Inst#inst.store),
-            ok = ran(Inst, Idx),
-            ok = case Lowered andalso publishable(Inst) of
-                     true -> pend(Idx, IR, Inst);
-                     false -> ok
-                 end,
-            IR;
+            case erase({wasm_ir_held, Id, Idx}) of
+                undefined -> take_body(Raw, Idx, Key, Inst);
+                IR -> put(Key, IR), ok = ran(Inst, Idx), IR
+            end;
         IR ->
             IR
     end;
 body_of(#fn{body = IR}, _Inst) ->
     IR.
 
+%% A body this process does not hold: published by another, or lowered here.
+take_body(Raw, Idx, Key, #inst{id = Id} = Inst) ->
+    %% Before the keys below are first written: that is what makes this
+    %% process's first miss count it.
+    Shared = shared(Inst),
+    {IR, Lowered} = take(Raw, Idx, Inst, Shared),
+    put(Key, IR),
+    %% Remembering which indices were lowered, so releasing an instance
+    %% erases exactly those. Scanning the whole dictionary instead cost
+    %% more than instantiation did. A body `drop_compiled/2' let go of
+    %% is recorded already.
+    case get({wasm_ir_dropped, Id}) of
+        #{Idx := _} -> ok;
+        _ -> put({wasm_ir_keys, Id}, [Idx | ir_keys(Id)])
+    end,
+    %% And noting the instance, so that a process which calls without
+    %% instantiating still gets swept. A module's worth of lowered
+    %% bodies is megabytes to leak otherwise.
+    ok = note(Id, Inst#inst.store),
+    ok = ran(Inst, Idx),
+    ok = case Lowered andalso publishable(Inst) of
+             true -> pend(Idx, IR, Inst);
+             false -> ok
+         end,
+    IR.
+
 %% Marks `Idx' as run in the module's record, the first time this process
-%% lowers it. Read before written: a function many processes run is set once
-%% and then only read, so its slot's cache line is not written from every
+%% lowers it or since the last mark: the slot holds the newest mark it ran
+%% under. Read before written: a function many processes run is set once per
+%% mark and then only read, so its slot's cache line is not written from every
 %% scheduler.
 ran(#inst{shared_ir = ?SHARED_IR_KEY(Hash, _)}, Idx) ->
     case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
         {_, _, Ran} when Ran =/= undefined ->
-            case atomics:get(Ran, Idx + 1) of
-                0 -> atomics:put(Ran, Idx + 1, 1);
-                _ -> ok
+            Mark = atomics:get(Ran, 1),
+            case atomics:get(Ran, Idx + 2) < Mark of
+                true -> atomics:put(Ran, Idx + 2, Mark);
+                false -> ok
             end;
         _ ->
             ok
@@ -941,16 +952,19 @@ ran(#inst{}, _Idx) ->
 
 -doc false.
 %% The record a module the cache holds keeps of which of its functions any
-%% process has lowered: one slot per function, imports included, so a slot's
-%% index is the function index `wasm:precompile/2' takes. Only for a module
-%% whose functions are lowered on first call; a smaller one lowers them all
-%% at load and there is nothing to record.
+%% process has lowered: the current mark, starting at 1, then one slot per
+%% function, imports included, so slot `I + 2' is function index `I' as
+%% `wasm:precompile/2' takes it, holding the newest mark it ran under or 0.
+%% Only for a module whose functions are lowered on first call; a smaller one
+%% lowers them all at load and there is nothing to record.
 -spec ran_table(#module{}) -> atomics:atomics_ref() | undefined.
 ran_table(#module{imports = Imports, funcs = Funcs}) ->
     case worth_deferring(Funcs) of
         true ->
             NHost = length([1 || #import{desc = {func, _}} <- Imports]),
-            atomics:new(NHost + length(Funcs), [{signed, false}]);
+            Ran = atomics:new(1 + NHost + length(Funcs), [{signed, false}]),
+            ok = atomics:put(Ran, 1, 1),
+            Ran;
         false ->
             undefined
     end.
@@ -966,8 +980,84 @@ executed_in_module(Hash) ->
         {_, _, undefined} ->
             {ok, []};
         {_, _, Ran} ->
-            #{size := N} = atomics:info(Ran),
-            {ok, [I - 1 || I <- lists:seq(1, N), atomics:get(Ran, I) =/= 0]}
+            {ok, ran_since(Ran, 1)}
+    end.
+
+-doc false.
+%% Moves the mark of the module the cache holds under `Hash', for
+%% `wasm_jit:mark/1': what runs from now on is recorded under the new one.
+-spec mark(binary()) ->
+          {ok, pos_integer()} | {error, not_loaded | not_recorded}.
+mark(Hash) ->
+    case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
+        undefined -> {error, not_loaded};
+        {_, _, undefined} -> {error, not_recorded};
+        {_, _, Ran} -> {ok, atomics:add_get(Ran, 1, 1)}
+    end.
+
+-doc false.
+%% The functions any process has lowered, or run again, since `Mark', for
+%% `wasm_jit:executed_functions/2'.
+-spec executed_since(binary(), pos_integer()) ->
+          {ok, [non_neg_integer()]} | error.
+executed_since(Hash, Mark) ->
+    case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
+        undefined -> error;
+        {_, _, undefined} -> {ok, []};
+        {_, _, Ran} -> {ok, ran_since(Ran, Mark)}
+    end.
+
+ran_since(Ran, Mark) ->
+    #{size := N} = atomics:info(Ran),
+    [I - 2 || I <- lists:seq(2, N), atomics:get(Ran, I) >= Mark].
+
+ran_of(?SHARED_IR_KEY(Hash, _)) ->
+    case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
+        {_, _, Ran} -> Ran;
+        _ -> undefined
+    end;
+ran_of(_) ->
+    undefined.
+
+-doc false.
+%% At an outermost interpreted call, `wasm:call/3' and its kin: if the
+%% module's mark moved since this process last looked, the bodies it holds for
+%% the instance are set aside, so that its next call of each takes it back and
+%% records it under the new mark. Nothing is lowered or published again: the
+%% body comes back as it was, and the keys that say what this process holds
+%% stay as they were. A worker that keeps one instance has called its request
+%% functions already during setup; without this, nothing it runs after a mark
+%% would be recorded.
+-spec mark_moved(#inst{}, atomics:atomics_ref()) -> ok.
+mark_moved(#inst{id = Id}, Ran) ->
+    Mark = atomics:get(Ran, 1),
+    case get({wasm_ir_mark, Id}) of
+        Mark ->
+            ok;
+        undefined ->
+            put({wasm_ir_mark, Id}, Mark),
+            ok;
+        _ ->
+            put({wasm_ir_mark, Id}, Mark),
+            _ = [put({wasm_ir_held, Id, I}, IR)
+                 || I <- ir_keys(Id), IR <- [erase({wasm_ir, Id, I})],
+                    IR =/= undefined],
+            ok
+    end.
+
+%% A body this process holds for the instance, set aside by a mark or not.
+held(Id, I) ->
+    case get({wasm_ir, Id, I}) of
+        undefined -> get({wasm_ir_held, Id, I});
+        IR -> IR
+    end.
+
+%% A body this process holds, replaced by the literal somebody published: a
+%% body a mark set aside stays aside, so its next call is still recorded.
+replace(Id, I, Lit) ->
+    case get({wasm_ir_held, Id, I}) of
+        undefined -> put({wasm_ir, Id, I}, Lit);
+        _ -> put({wasm_ir_held, Id, I}, Lit)
     end.
 
 %% Whether what this process lowers for the instance may be published: an
@@ -1057,10 +1147,10 @@ seed(#inst{id = Id} = Inst, Except) ->
       fun(I, #pend{bodies = Bs, bytes = B} = P) ->
               case published(Inst, I) of
                   {ok, Lit} ->
-                      put({wasm_ir, Id, I}, Lit),
+                      _ = replace(Id, I, Lit),
                       P;
                   error ->
-                      case get({wasm_ir, Id, I}) of
+                      case held(Id, I) of
                           undefined ->
                               P;
                           IR ->
@@ -1104,7 +1194,7 @@ publish_bodies(#pend{bodies = Bs0} = P, #inst{id = Id} = Inst) ->
 %% A body somebody published since this process lowered it.
 taken(Inst, Id, I) ->
     case published(Inst, I) of
-        {ok, Lit} -> put({wasm_ir, Id, I}, Lit), true;
+        {ok, Lit} -> _ = replace(Id, I, Lit), true;
         error -> false
     end.
 
@@ -1130,7 +1220,7 @@ adopt(#inst{id = Id, shared_ir = ?SHARED_IR_KEY(Hash, Fuse)}, N, Bs, P) ->
             P#pend{stop = true};
         _ ->
             G = persistent_term:get(Key),
-            _ = [put({wasm_ir, Id, I}, maps:get(I, G)) || {I, _} <- Bs],
+            _ = [replace(Id, I, maps:get(I, G)) || {I, _} <- Bs],
             P
     end.
 
@@ -1150,7 +1240,9 @@ process has not published yet, less the bodies it let go of.
 """.
 -spec drop_compiled(#inst{}, [non_neg_integer()]) -> ok.
 drop_compiled(#inst{id = Id}, Idxs) ->
-    case [I || I <- Idxs, erase({wasm_ir, Id, I}) =/= undefined] of
+    %% A body is held in one place or the other, never both.
+    case [I || I <- Idxs, erase({wasm_ir, Id, I}) =/= undefined orelse
+                              erase({wasm_ir_held, Id, I}) =/= undefined] of
         [] ->
             ok;
         Gone ->
@@ -2671,7 +2763,7 @@ unshared_ir(#inst{shared_ir = Key, id = Id, version = V} = Inst) ->
     %% What this process holds that no set or generation has yet: not a body
     %% it let go of, nor one it took or published itself as it went.
     Missing = [{I, IR} || I <- lists:usort(ir_keys(Id)),
-                          IR <- [get({wasm_ir, Id, I})],
+                          IR <- [held(Id, I)],
                           IR =/= undefined,
                           published(Inst, I) =:= error],
     Shared = atomics:get(V, ?IX_TAKERS) >= 2,
@@ -2722,7 +2814,9 @@ publish_generation(#inst{shared_ir = ?SHARED_IR_KEY(Hash, Fuse)} = Inst, Batch) 
 
 forget_ir(Id) ->
     _ = [erase({wasm_ir, Id, Idx}) || Idx <- ir_keys(Id)],
+    _ = [erase({wasm_ir_held, Id, Idx}) || Idx <- ir_keys(Id)],
     erase({wasm_ir_keys, Id}),
+    erase({wasm_ir_mark, Id}),
     erase({wasm_ir_pend, Id}),
     erase({wasm_ir_dropped, Id}),
     ok.

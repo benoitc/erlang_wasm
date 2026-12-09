@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A unit can be built from what requests run, without the setup.**
+  `wasm_jit:mark/1` starts a new window in the record of what ran, and
+  `wasm_jit:executed_functions/2` lists what ran since. Functions that only
+  run during setup, such as opening a database, are left out of the unit:
+  for SQLite point selects the unit is half the size and builds in half the
+  time, and selects are as fast.
+
 ## 0.22.0
 
 Compiled code reaches a memory that can never change shape directly, which

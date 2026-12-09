@@ -694,6 +694,20 @@ invoke_at(Mode, Inst, Idx, Args, Opts, Depth) ->
     %% they call have cost about 70% on QuickJS while the synthetic loop
     %% measured nothing. `do_call/4' pays one comparison per call for it, and
     %% its comment says why that one is worth it. See `test/audit/PERF.md'.
+    %% A module the cache keeps a record of what ran for is the only one with
+    %% a `ran' table, so for any other this is one comparison. With the tier
+    %% on, what runs compiled is not lowered and so never recorded anyway.
+    ok = case Inst#inst.ran of
+             undefined ->
+                 ok;
+             Ran when Depth =:= 0 ->
+                 case maps:get(compile, Limits, false) of
+                     true -> ok;
+                     _ -> wasm_instance:mark_moved(Inst, Ran)
+                 end;
+             _ ->
+                 ok
+         end,
     Entry = case Depth of
                 0 -> wasm_jit:entry(Inst, Limits, fun wasm_exec:call/5);
                 _ -> fun wasm_exec:call/5

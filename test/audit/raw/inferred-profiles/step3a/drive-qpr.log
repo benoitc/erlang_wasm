@@ -1,0 +1,28 @@
+== start Wed Dec  9 10:48:23 CET 2026 { 0.70 0.89 0.83 }
+-- Q null
+QN1-AB-a q base load 0.89 0.91 :: q3a_us 900.482
+QN1-AB-b q base load 0.91 0.93 :: q3a_us 905.880
+QN1-BA-b q base load 0.93 0.99 :: q3a_us 892.739
+QN1-BA-a q base load 0.99 1.03 :: q3a_us 904.984
+QN2-AB-a q base load 1.03 1.06 :: q3a_us 900.907
+QN2-AB-b q base load 1.06 1.11 :: q3a_us 906.038
+QN2-BA-b q base load 1.11 1.13 :: q3a_us 906.640
+QN2-BA-a q base load 1.13 1.15 :: q3a_us 901.910
+QN3-AB-a q base load 1.15 1.19 :: q3a_us 901.482
+QN3-AB-b q base load 1.19 1.20 :: q3a_us 900.986
+QN3-BA-b q base load 1.20 1.23 :: q3a_us 910.790
+QN3-BA-a q base load 1.23 1.25 :: q3a_us 903.010
+-- Q
+Q1-BC q base load 1.25 1.31 :: q3a_us 906.055
+Q1-BC q pr load 1.31 1.33 :: q3a_us 907.918
+Q1-CB q pr load 1.33 1.34 :: q3a_us 914.169
+Q1-CB q base load 1.34 1.36 :: q3a_us 909.010
+Q2-BC q base load 1.36 1.38 :: q3a_us 1200.360
+Q2-BC q pr load 1.38 1.40 :: q3a_us 901.050
+Q2-CB q pr load 1.40 1.42 :: q3a_us 904.685
+Q2-CB q base load 1.42 1.42 :: q3a_us 910.837
+Q3-BC q base load 1.42 1.44 :: q3a_us 901.543
+Q3-BC q pr load 1.44 1.44 :: q3a_us 912.014
+Q3-CB q pr load 1.44 1.48 :: q3a_us 978.925
+Q3-CB q base load 1.48 1.49 :: q3a_us 901.256
+== end Wed Dec  9 10:52:19 CET 2026 { 1.96 1.49 1.11 }

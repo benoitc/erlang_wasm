@@ -7,7 +7,9 @@
   `wasm_jit:executed_functions/2` lists what ran since. Functions that only
   run during setup, such as opening a database, are left out of the unit:
   for SQLite point selects the unit is half the size and builds in half the
-  time, and selects are as fast.
+  time, and selects are as fast. A CPython reactor's unit is half the size
+  through `handle()` and a fifth with a fixed entry, and builds in under
+  half the time.
 - **OTP 29.2 runs a little slower on two paths.** OTP 29.2 turned off, for
   a security fix, the compiler optimisation that grew a binary in place.
   On it, reading a guest's memory into a binary is a fifth to a quarter

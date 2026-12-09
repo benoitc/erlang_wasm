@@ -13849,3 +13849,65 @@ on both.
 
 Raw files: `raw/otp-29.2-append/` (`README.md`, `results.txt`, the two
 scripts and the patch of each variant).
+
+## A CPython reactor unit built since a mark (2026-12-09)
+
+**The question.** `wasm_jit:mark/1` leaves a guest's setup out of the list
+`wasm:precompile/2` builds from. For `py_reactor.wasm` the setup is
+CPython's start, which a worker runs once, in the capture, and never again.
+How much smaller and quicker to build is a unit of what requests run since
+a mark taken after the capture, and are requests as fast on it as on a unit
+of everything that ran since the module was loaded?
+
+**What runs** (`raw/inferred-profiles/cpython-mark/counts.txt`). With the
+tier off, three requests of each shape: a `main(c)` adding one, and one that
+imports `json` and groups and serialises 200 dictionaries. The module has
+10,586 functions, 10,585 of which the tier can compile, and 4.5 MB of code.
+
+| set | through `handle()` | with a fixed entry |
+| --- | --- | --- |
+| since load: the capture and the requests | 2,301 functions, 32.6% of the code | 2,305, 32.6% |
+| since a mark after the capture | 1,000, 15.5% | 313, 5.6% |
+| run by requests and not by the capture | 41 | 11 |
+
+A worker's own compile already leaves the capture out:
+`wasm_jit:wanted/2` asks `wasm_instance:executed/1`, which reads the
+calling process's record only, and the capture runs in a process of its
+own while each request restores a fresh runner. The mark matters for a
+unit built ahead of time.
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, `main` at 58c9548.
+Gates were written before the run (`raw/inferred-profiles/cpython-mark/gates.md`).
+Every run is a fresh emulator, started at a 5-minute load under 4.5 and
+ended under 8; the load stayed between 1.3 and 1.8 and no pair was redone.
+A timed run preloads the unit, starts a `wasm_python` worker with the tier
+on, makes 20 requests, then times 50: its number is their median.
+
+| gate | measure | result | pass |
+| --- | --- | --- | --- |
+| B-T, `handle()` | build time, since-mark list over since-load list, one build per ordering | 157.0 s / 367.6 s = 0.427, 157.7 s / 350.7 s = 0.450 | **at most 0.60, passes** |
+| B-T, entry | the same | 53.1 s / 361.1 s = 0.147, 52.6 s / 357.9 s = 0.147 | **at most 0.30, passes** |
+| B-S | unit bytes | 19.5 / 35.8 MB = 0.546; 7.3 / 35.8 MB = 0.203 | reported |
+| B-H | peak resident size of the build | `handle()`: since load 12.6 and 15.6 GB, since mark 15.5 and 14.5 GB; entry: 16.0 and 15.8 GB against 5.0 and 5.0 GB | reported |
+| W-N, `handle()` | a 15 ms request, the since-load unit against itself | 0.997 / 1.013 | **0.98 to 1.02, passes** |
+| W-N, entry | a 6.7 ms request, the same | 1.015 / 0.998 | **0.98 to 1.02, passes** |
+| W-H | the `handle()` request, since-mark unit over since-load unit | 0.977 / 0.977 (14.5 against 14.9 ms) | **at most 1.02, passes** |
+| W-E | the entry request, the same | 0.963 / 0.959 (6.4 against 6.7 ms) | **at most 1.02, passes** |
+| W-X | a `handle()` request using `re`, not among those recorded | 1.033 / 1.031 (18.0 against 17.4 ms) | reported |
+| C-1 | `wasm_jit:counts()` over the 50 timed requests of every run | `entered` 50, `compiled`, `refused`, `failed` and `crashed` 0, in all 60 runs | **passes** |
+| C-2 | functions recorded during the timed requests, so run interpreted | W-H and W-E 0 on both units; W-X 134 on the since-mark unit, 3 on the since-load unit | reported |
+
+**What it says.** Built from what requests run, a CPython reactor unit
+takes 43 to 45% of the time to build through `handle()` and 15% with a
+fixed entry, is half and a fifth the size, and its requests are 2 to 4%
+faster. The peak memory of a build falls only with a fixed entry: through
+`handle()` the largest functions, which requests run too, set it, and the
+since-load builds themselves moved between 12.6 and 16.0 GB. A request
+outside what was recorded runs that code interpreted: the `re` request ran
+134 functions interpreted, with 248,400 crossings into compiled code against
+145,350, and took 3% longer.
+
+Raw files: `raw/inferred-profiles/cpython-mark/` (`gates.md`, `counts.txt`,
+the four lists in `sets/`, `pycount.erl` and `report.escript` for the
+counts, `build.escript`, `timed.escript`, `drive.sh` and `report.py` for
+the run, and `a2/` with every build and run).

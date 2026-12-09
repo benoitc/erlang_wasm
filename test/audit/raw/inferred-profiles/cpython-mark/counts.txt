@@ -1,0 +1,17 @@
+py_reactor.wasm: 10586 defined functions, 10585 eligible, 4526950 bytes of code
+handle mode
+  init                                 2260 fns (2259 eligible)    1435793 bytes   31.7% of the module's code
+  simple                                897 fns (897 eligible)     635106 bytes   14.0% of the module's code
+  real                                 1000 fns (1000 eligible)     703345 bytes   15.5% of the module's code
+  since_mark                           1000 fns (1000 eligible)     703345 bytes   15.5% of the module's code
+  since_load                           2301 fns (2300 eligible)    1475034 bytes   32.6% of the module's code
+  not_in_init                            41 fns (41 eligible)      39241 bytes    0.9% of the module's code
+  since_mark_not_in_init                 41 fns (41 eligible)      39241 bytes    0.9% of the module's code
+entry mode
+  init                                 2294 fns (2293 eligible)    1466169 bytes   32.4% of the module's code
+  simple                                237 fns (237 eligible)     214968 bytes    4.7% of the module's code
+  real                                  310 fns (310 eligible)     252543 bytes    5.6% of the module's code
+  since_mark                            313 fns (313 eligible)     253058 bytes    5.6% of the module's code
+  since_load                           2305 fns (2304 eligible)    1475469 bytes   32.6% of the module's code
+  not_in_init                            11 fns (11 eligible)       9300 bytes    0.2% of the module's code
+  since_mark_not_in_init                 11 fns (11 eligible)       9300 bytes    0.2% of the module's code

@@ -235,7 +235,8 @@ such a guest.
    ```
 
    For SQLite point selects this gives a unit half the size, built in half
-   the time, that serves selects as fast. Record with the tier off: a
+   the time, that serves selects as fast. For a CPython reactor, see
+   [Python](python.md#build-compiled-code-for-requests-ahead-of-time). Record with the tier off: a
    function that runs compiled is not recorded. A worker that keeps one
    instance is recorded too, although it called its request functions
    during setup already.

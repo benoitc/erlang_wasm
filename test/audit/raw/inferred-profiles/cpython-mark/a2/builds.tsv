@@ -1,0 +1,8 @@
+handle-load	1	rc=0	rss=12579569664	load=1.00-1.63	build handle-load.hot functions=2301 us=367587203 bytes=35788410 info=#{compiled => 2300,left_out => 1} 
+handle-mark	1	rc=0	rss=15468494848	load=1.63-1.43	build handle-mark.hot functions=1000 us=157040597 bytes=19529462 info=#{compiled => 1000,left_out => 0} 
+handle-mark	2	rc=0	rss=14450868224	load=1.43-1.33	build handle-mark.hot functions=1000 us=157687669 bytes=19529462 info=#{compiled => 1000,left_out => 0} 
+handle-load	2	rc=0	rss=15580954624	load=1.33-1.35	build handle-load.hot functions=2301 us=350660753 bytes=35788410 info=#{compiled => 2300,left_out => 1} 
+entry-load	1	rc=0	rss=15990030336	load=1.35-1.38	build entry-load.hot functions=2305 us=361139671 bytes=35796730 info=#{compiled => 2304,left_out => 1} 
+entry-mark	1	rc=0	rss=5001478144	load=1.38-1.37	build entry-mark.hot functions=313 us=53092723 bytes=7272878 info=#{compiled => 313,left_out => 0} 
+entry-mark	2	rc=0	rss=4968431616	load=1.37-1.35	build entry-mark.hot functions=313 us=52594611 bytes=7272878 info=#{compiled => 313,left_out => 0} 
+entry-load	2	rc=0	rss=15782330368	load=1.35-1.56	build entry-load.hot functions=2305 us=357889561 bytes=35796730 info=#{compiled => 2304,left_out => 1} 

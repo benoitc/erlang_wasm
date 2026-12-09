@@ -1,0 +1,76 @@
+builds (order 1: since-load first; order 2: since-mark first)
+  handle order 1: load  367.6 s 12.58 GB 35788410 B | mark  157.0 s 15.47 GB 19529462 B | time 0.427 rss 1.230 bytes 0.546 | load 1.00-1.63 / 1.63-1.43
+  handle order 2: load  350.7 s 15.58 GB 35788410 B | mark  157.7 s 14.45 GB 19529462 B | time 0.450 rss 0.927 bytes 0.546 | load 1.33-1.35 / 1.43-1.33
+  entry  order 1: load  361.1 s 15.99 GB 35796730 B | mark   53.1 s  5.00 GB  7272878 B | time 0.147 rss 0.313 bytes 0.203 | load 1.35-1.38 / 1.38-1.37
+  entry  order 2: load  357.9 s 15.78 GB 35796730 B | mark   52.6 s  4.97 GB  7272878 B | time 0.147 rss 0.315 bytes 0.203 | load 1.35-1.56 / 1.37-1.35
+timed pairs: ratio of medians, since-mark over since-load (null: second over first)
+  W-E          load-first         0.963 0.966 0.963  median 0.963
+      pair 1 entry-load   median   6.65 ms p90   6.76 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.72-1.71
+      pair 1 entry-mark   median   6.41 ms p90   6.51 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.71-1.71
+      pair 2 entry-load   median   6.66 ms p90   6.77 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.70-1.70
+      pair 2 entry-mark   median   6.43 ms p90   6.53 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.70-1.68
+      pair 3 entry-load   median   6.70 ms p90   7.08 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.68-1.67
+      pair 3 entry-mark   median   6.46 ms p90   6.73 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.67-1.67
+  W-E          mark-first         0.956 0.959 0.973  median 0.959
+      pair 4 entry-mark   median   6.43 ms p90   6.62 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.71-1.71
+      pair 4 entry-load   median   6.73 ms p90   6.87 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.71-1.70
+      pair 5 entry-mark   median   6.45 ms p90   6.60 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.68-1.68
+      pair 5 entry-load   median   6.73 ms p90   6.86 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.68-1.68
+      pair 6 entry-mark   median   6.45 ms p90   6.55 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.67-1.67
+      pair 6 entry-load   median   6.63 ms p90   6.79 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.67-1.66
+  W-H          load-first         0.977 0.979 0.968  median 0.977
+      pair 1 handle-load  median  14.89 ms p90  15.13 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.54-1.53
+      pair 1 handle-mark  median  14.54 ms p90  14.75 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.53-1.53
+      pair 2 handle-load  median  14.88 ms p90  15.12 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.52-1.53
+      pair 2 handle-mark  median  14.56 ms p90  14.82 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.53-1.53
+      pair 3 handle-load  median  14.94 ms p90  15.23 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.53-1.53
+      pair 3 handle-mark  median  14.46 ms p90  14.94 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.53-1.52
+  W-H          mark-first         0.977 0.985 0.973  median 0.977
+      pair 4 handle-mark  median  14.51 ms p90  14.76 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.53-1.52
+      pair 4 handle-load  median  14.85 ms p90  15.10 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.52-1.52
+      pair 5 handle-mark  median  14.57 ms p90  14.92 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.53-1.52
+      pair 5 handle-load  median  14.79 ms p90  15.34 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.52-1.53
+      pair 6 handle-mark  median  14.47 ms p90  14.74 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.52-1.52
+      pair 6 handle-load  median  14.86 ms p90  15.09 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.52-1.74
+  W-N-entry    first-then-second  1.000 1.015 1.015  median 1.015
+      pair 1 entry-load   median   6.70 ms p90   6.79 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.78-1.78
+      pair 1 entry-load   median   6.70 ms p90   6.92 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.78-1.78
+      pair 2 entry-load   median   6.67 ms p90   6.86 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.77-1.77
+      pair 2 entry-load   median   6.77 ms p90   6.90 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.77-1.76
+      pair 3 entry-load   median   6.63 ms p90   6.78 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.74-1.73
+      pair 3 entry-load   median   6.72 ms p90   6.80 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.73-1.73
+  W-N-entry    second-set         0.988 0.999 0.998  median 0.998
+      pair 4 entry-load   median   6.77 ms p90   6.91 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.78-1.78
+      pair 4 entry-load   median   6.69 ms p90   6.84 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.78-1.77
+      pair 5 entry-load   median   6.75 ms p90   6.87 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.76-1.74
+      pair 5 entry-load   median   6.74 ms p90   6.91 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.74-1.74
+      pair 6 entry-load   median   6.69 ms p90   6.79 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.73-1.72
+      pair 6 entry-load   median   6.68 ms p90   6.81 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.72-1.72
+  W-N-handle   first-then-second  1.001 0.995 0.997  median 0.997
+      pair 1 handle-load  median  14.79 ms p90  15.02 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.56-1.55
+      pair 1 handle-load  median  14.79 ms p90  15.03 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.55-1.54
+      pair 2 handle-load  median  14.95 ms p90  15.22 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.53-1.56
+      pair 2 handle-load  median  14.87 ms p90  15.09 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.56-1.56
+      pair 3 handle-load  median  14.79 ms p90  15.06 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.54-1.54
+      pair 3 handle-load  median  14.74 ms p90  15.06 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.54-1.53
+  W-N-handle   second-set         1.013 1.016 0.989  median 1.013
+      pair 4 handle-load  median  14.85 ms p90  15.09 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.54-1.54
+      pair 4 handle-load  median  15.05 ms p90  15.48 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.54-1.53
+      pair 5 handle-load  median  14.79 ms p90  15.15 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.56-1.55
+      pair 5 handle-load  median  15.03 ms p90  15.41 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.55-1.54
+      pair 6 handle-load  median  15.02 ms p90  15.24 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.53-1.54
+      pair 6 handle-load  median  14.86 ms p90  15.09 ms entered  50 reentered       0 compiled 0 refused 0 failed 0 crashed 0 interpreted    0 load 1.54-1.54
+  W-X          load-first         1.028 1.039 1.033  median 1.033
+      pair 1 handle-load  median  17.39 ms p90  17.59 ms entered  50 reentered  145350 compiled 0 refused 0 failed 0 crashed 0 interpreted    3 load 1.74-1.74
+      pair 1 handle-mark  median  17.88 ms p90  18.09 ms entered  50 reentered  248400 compiled 0 refused 0 failed 0 crashed 0 interpreted  134 load 1.74-1.83
+      pair 2 handle-load  median  17.31 ms p90  17.61 ms entered  50 reentered  145350 compiled 0 refused 0 failed 0 crashed 0 interpreted    3 load 1.81-1.80
+      pair 2 handle-mark  median  17.99 ms p90  18.15 ms entered  50 reentered  248400 compiled 0 refused 0 failed 0 crashed 0 interpreted  134 load 1.80-1.80
+      pair 3 handle-load  median  17.46 ms p90  17.85 ms entered  50 reentered  145350 compiled 0 refused 0 failed 0 crashed 0 interpreted    3 load 1.79-1.77
+      pair 3 handle-mark  median  18.05 ms p90  18.29 ms entered  50 reentered  248400 compiled 0 refused 0 failed 0 crashed 0 interpreted  134 load 1.77-1.79
+  W-X          mark-first         1.031 1.038 1.026  median 1.031
+      pair 4 handle-mark  median  17.86 ms p90  18.07 ms entered  50 reentered  248400 compiled 0 refused 0 failed 0 crashed 0 interpreted  134 load 1.83-1.83
+      pair 4 handle-load  median  17.32 ms p90  17.81 ms entered  50 reentered  145350 compiled 0 refused 0 failed 0 crashed 0 interpreted    3 load 1.83-1.81
+      pair 5 handle-mark  median  18.07 ms p90  18.48 ms entered  50 reentered  248400 compiled 0 refused 0 failed 0 crashed 0 interpreted  134 load 1.80-1.79
+      pair 5 handle-load  median  17.40 ms p90  17.57 ms entered  50 reentered  145350 compiled 0 refused 0 failed 0 crashed 0 interpreted    3 load 1.79-1.79
+      pair 6 handle-mark  median  17.98 ms p90  18.19 ms entered  50 reentered  248400 compiled 0 refused 0 failed 0 crashed 0 interpreted  134 load 1.79-1.79
+      pair 6 handle-load  median  17.53 ms p90  17.95 ms entered  50 reentered  145350 compiled 0 refused 0 failed 0 crashed 0 interpreted    3 load 1.79-1.78

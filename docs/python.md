@@ -332,6 +332,92 @@ CPython:
   or `0` to turn it off. [The tuning guide](tuning.md) shows how to find the
   value for a different build.
 
+## Build compiled code for requests ahead of time
+
+Use this when a worker should run compiled code from its first request, for
+example on a node that starts often, without paying for code that only
+CPython's start runs. A **unit file** is compiled code you build once and
+load at boot;
+[The compiled tier](compiled-tier.md#build-compiled-code-ahead-of-time)
+explains units in general. For a reactor, list only what requests run: what
+CPython runs while it starts is in the image already and never runs again.
+
+1. **Record what your requests run**, on a development node, with the tier
+   off (the default of `wasm_python:limits/0`). Mark the record once
+   `start_link/2` has returned, which is when the capture is done, then send
+   requests of every shape your workload sends:
+
+   <!-- check: parse "needs the reactor build and requests of your own" -->
+   ```erlang
+   {ok, Handle} = wasm:load_file("test/fixtures/lang/py_reactor.wasm"),
+   {ok, W} = wasm_script_worker:start_link(
+               wasm_python,
+               #{path => "test/fixtures/lang/py_reactor.wasm",
+                 lib  => "test/fixtures/lang/py_reactor_lib",
+                 capture_timeout => 300_000,
+                 limits => wasm_python:limits()}),
+   {ok, Mark} = wasm_jit:mark(Handle),
+   [{ok, _} = wasm_script_worker:run(W, Request) || Request <- Requests],
+   {ok, Functions} = wasm_jit:executed_functions(Handle, #{since => Mark}).
+   ```
+
+2. **Build the unit**, from the same handle:
+
+   ```erlang
+   {ok, Unit, _} = wasm:precompile(Handle, #{functions => Functions}),
+   ok = file:write_file("priv/py_reactor.wasm.unit", Unit).
+   ```
+
+3. **Load it at boot**, in the process that starts your workers, and turn
+   the tier on:
+
+   ```erlang
+   ok = wasm:preload("priv/py_reactor.wasm.unit"),
+   Limits = (wasm_python:limits())#{compile => true,
+                                     max_heap_words => 32 * 1024 * 1024},
+   {ok, W} = wasm_script_worker:start_link(
+               wasm_python,
+               #{path => "test/fixtures/lang/py_reactor.wasm",
+                 lib  => "test/fixtures/lang/py_reactor_lib",
+                 capture_min_heap_words => 2_000_000,
+                 limits => Limits}).
+   ```
+
+   `wasm_jit:counts()` then shows `entered` rising by at least one for each
+   request and `compiled` staying at 0: the requests run the unit and the
+   tier compiles nothing more.
+
+Measured on the Mac mini with three requests of each shape recorded, against
+a unit of everything that ran since the module was loaded:
+
+| | through `handle()` | with a fixed entry |
+| --- | --- | --- |
+| functions in the unit | 1,000 instead of 2,301 | 313 instead of 2,305 |
+| unit file | 19.5 MB instead of 35.8 MB | 7.3 MB instead of 35.8 MB |
+| time to build it | 157 s instead of 351 to 368 s | 53 s instead of 358 to 361 s |
+| peak memory of the build | about the same, 13 to 16 GB | 5 GB instead of 16 GB |
+| a request, warm | 2% faster | 4% faster |
+
+What to know:
+
+- **Record every kind of request your workload sends.** A request that runs
+  code outside the unit runs that code interpreted. A request using the
+  `re` module that was not among the recorded ones ran 134 functions
+  interpreted and took 3% longer than with the larger unit.
+- **Mark after the capture, not before.** The mark is what leaves CPython's
+  start out of the list.
+- **Record with the tier off.** A function that runs compiled is not
+  recorded.
+- **Build where there is memory.** A build takes minutes and up to 16 GB;
+  through `handle()` the largest functions set that peak, and they run in
+  every request.
+- **A unit belongs to one build of `py_reactor.wasm`.** After you rebuild
+  the file, record and build again: `wasm:preload/1` answers `{miss, _}` for
+  a unit of another module, and the worker interprets.
+
+`test/audit/PERF.md`, section "A CPython reactor unit built since a mark",
+has every measurement.
+
 ## Errors
 
 An exception in the tenant's code comes back as a value. The traceback is on

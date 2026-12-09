@@ -1,0 +1,21 @@
+--- a/src/wasm_memory.erl
++++ b/src/wasm_memory.erl
+@@ -1009,16 +1009,9 @@
+ %% time but not free, and reading is `atomics:get` at about 4.7 nanoseconds a
+ %% word against nearly twice that measured, so the difference was the appending
+ %% rather than the reading.
+-collect_run(C, I, N, Acc) when N >= 4 ->
+-    collect_run(C, I + 4, N - 4,
+-                <<Acc/binary,
+-                  (atomics:get(C, I)):64/little,
+-                  (atomics:get(C, I + 1)):64/little,
+-                  (atomics:get(C, I + 2)):64/little,
+-                  (atomics:get(C, I + 3)):64/little>>);
+-collect_run(_C, _I, 0, Acc) -> Acc;
+ collect_run(C, I, N, Acc) ->
+-    collect_run(C, I + 1, N - 1, <<Acc/binary, (atomics:get(C, I)):64/little>>).
++    <<Acc/binary,
++      (<< <<(atomics:get(C, X)):64/little>> || X <- lists:seq(I, I + N - 1) >>)/binary>>.
+ 
+ %% Address decoding: chunk index, then word index inside the chunk. Both are
+ %% shifts and masks because the chunk size is a power of two. An address in the

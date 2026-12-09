@@ -49,7 +49,7 @@ all() ->
      every_copy_alignment_agrees_with_a_binary,
      every_bulk_alignment_agrees_with_a_binary,
      every_native_alignment_agrees_with_a_binary,
-     a_read_appends_its_words_in_place,
+     a_read_grows_its_binary_without_copying_it,
      a_bulk_operation_touches_each_word_once,
      a_memory_that_cannot_grow_is_one_chunk,
      a_memory_its_type_fixes_takes_no_cache,
@@ -1699,13 +1699,18 @@ shared(Bytes) ->
     ok = wasm_memory:store_bytes(M, 0, Bytes),
     M.
 
-%% A read of whole words of small values builds its binary in place, so it
-%% leaves no garbage for each word or for each append, whatever its length,
-%% from a chunk, a private page or a page of the image. The accumulator used
-%% to be appended to as an ordinary binary, and every append built a new
-%% binary term on the heap: 643 words for a 4 KiB read, ten times that for a
-%% 64 KiB one.
-a_read_appends_its_words_in_place(_Config) ->
+%% A read of whole words builds its binary by appending to it, and the
+%% binary grows where it is: the bytes of the binaries the read leaves on
+%% its process stay under four times its length (a read from the image also
+%% holds the page it read), and its heap terms under a quarter of a word for
+%% each byte, from a chunk, a private page or a page of the image. A read
+%% that copied what it had built at each step created about 260 times its
+%% length in binaries; one that built a term for each word, two heap words
+%% for each eight bytes or more. From OTP 29.2 the compiler no longer
+%% appends in place (it disabled its destructive-update pass), so every
+%% append leaves a few heap words: 653 words for a 4 KiB read, against 18
+%% before (`test/audit/PERF.md', "Appending on OTP 29.2").
+a_read_grows_its_binary_without_copying_it(_Config) ->
     %% Bytes of 7 make words below 2^59, which are not bignums.
     Two = binary:copy(<<7>>, 2 * ?PAGE),
     {ok, M} = wasm_memory:create(#limits{min = 2}, #{}),
@@ -1713,10 +1718,12 @@ a_read_appends_its_words_in_place(_Config) ->
     I = paged(Two),
     ok = wasm_memory:store(I, 8, 8, 16#0707070707070707),
     _ = [begin
-             {Bin, #{words := Words}} =
-                 traced([], fun() -> wasm_memory:load_bytes(Mem, A, L) end),
+             Read = fun() -> wasm_memory:load_bytes(Mem, A, L) end,
+             {Bin, #{words := Words}} = traced([], Read),
              ?assertEqual(binary:part(Two, A, L), Bin),
-             ?assert(Words < 64, {What, A, L, Words})
+             ?assert(Words < L div 4, {What, A, L, {words, Words}}),
+             Made = binaries_made(Read),
+             ?assert(Made < 4 * L, {What, A, L, {binary_bytes, Made}})
          end || {What, Mem, A, L} <- [{chunk, M, 0, 4096},
                                        {chunk, M, 0, ?PAGE},
                                        {chunk, M, 3, 4097},
@@ -1724,6 +1731,34 @@ a_read_appends_its_words_in_place(_Config) ->
                                        {image_page, I, 4096, 4096}]],
     ok = wasm_memory:free(I),
     ok = wasm_memory:free(M).
+
+%% The bytes of the binaries `F' creates and leaves on the process, each
+%% counted once however many references it has, in a process whose heaps
+%% are too large to be collected before it reads them.
+binaries_made(F) ->
+    Self = self(),
+    {Pid, Ref} =
+        spawn_opt(fun() ->
+                          Before = binaries(),
+                          _ = F(),
+                          After = binaries(),
+                          Self ! {self(),
+                                  lists:sum([Size || {Id, Size} <- After,
+                                                     not lists:keymember(
+                                                           Id, 1, Before)])}
+                  end, [monitor, {min_heap_size, 1000000},
+                        {min_bin_vheap_size, 100000000}]),
+    receive
+        {Pid, Bytes} ->
+            erlang:demonitor(Ref, [flush]),
+            Bytes;
+        {'DOWN', Ref, process, Pid, Why} ->
+            error({binaries_made, Why})
+    end.
+
+binaries() ->
+    {binary, Bs} = process_info(self(), binary),
+    lists:ukeysort(1, [{Id, Size} || {Id, Size, _} <- Bs]).
 
 %% A bulk operation reads each word it needs once and writes each word it
 %% changes once. A word the destination covers only in part is read and

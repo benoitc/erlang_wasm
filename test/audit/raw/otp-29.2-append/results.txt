@@ -1,0 +1,55 @@
+Machine: the maintainer's laptop (Apple Silicon), local only. OTP 29.1.3
+(Homebrew, compiler 10.0.8) and OTP 29.2 (kerl, compiler 10.0.9).
+5-minute load average 8.0 to 10.9 during the runs: timings are one launch
+each, best of seven rounds, not paired; the counts do not depend on load.
+
+  erlc -I include -I src -o v/X [+no_ssa_opt_destructive_update] src/M.erl
+  erl -noshell -pa _build/default/lib/*/ebin -pa . -pa v/X \
+      -eval 'measure:main([])'      (or timing:main([]))
+
+== measure.erl (GC-traced allocation; suites count a little differently)
+29.1.3 main
+read   4096: alloc      58 words, peak live      0, binaries     5056 bytes
+read  65536: alloc      58 words, peak live      0, binaries    81856 bytes
+snap  20000: alloc    1400 words, peak live    660
+snap  40000: alloc    2108 words, peak live    736
+29.1.3 main, +no_ssa_opt_destructive_update
+read   4096: alloc     693 words, peak live    213, binaries     5056 bytes
+read  65536: alloc   10293 words, peak live    213, binaries    81856 bytes
+snap  20000: alloc  101395 words, peak live    653
+snap  40000: alloc  202103 words, peak live    974
+29.2 main: the same numbers as the line above, every one
+29.2 quad.patch (also on 29.1.3)
+read   4096: alloc    4142 words, peak live    214, binaries  1058528 bytes
+29.2 list.patch (also on 29.1.3)
+snap  20000: alloc   81405 words, peak live  80053
+snap  40000: alloc  162113 words, peak live 160053
+29.2 bc.patch
+read   4096: alloc    1090 words, peak live   1022, binaries    12288 bytes
+read  65536: alloc   16450 words, peak live  10942, binaries   196608 bytes
+29.2 b16.patch
+read   4096: alloc     213 words, peak live    203, binaries     7936 bytes
+read  65536: alloc    2613 words, peak live    203, binaries   130816 bytes
+
+(The decode's binaries count includes its 1 MB input; left out above.)
+
+== the suites' own counts (rebar3 ct, beams from each OTP's compiler)
+                               29.1.3   29.2   bound
+read 4 KiB, chunk, words           18    653   < 1024
+read 64 KiB, chunk, words          18  10253   < 16384
+read 4097 at 3, words              23    663   < 1024
+read 4 KiB, private page, words    26    661   < 1024
+read 4 KiB, image page, words      23     23   < 1024
+read 4 KiB, binary bytes         5056   5056   < 16384 (image page 8192)
+decode 20,000 slots, peak live    660    653   < 5000
+quad.patch: 4102 words, 1058528 binary bytes (each bound fails alone)
+list.patch: peak live 80061
+
+== timing.erl, microseconds
+                         load 4 KiB  load 64 KiB  decode 20k
+29.1.3 main                2.77-2.89   41.2-42.8   248.9-256
+29.1.3 main, no d.u.       3.49-3.59   51.3-52.4   356-372
+29.1.3 b8, no d.u.         3.46-3.47   50.3-51.8
+29.2 main                  3.52-3.62   49.4-50.3   323-343
+29.2 bc                    4.16-4.19   75.9-76.8
+29.2 b16                   3.69-3.71   57.4-57.7

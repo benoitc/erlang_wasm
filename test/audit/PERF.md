@@ -13800,3 +13800,52 @@ field compared with `undefined`.
 
 Raw files: `raw/inferred-profiles/step3a/` (`gates.md`, the escripts and
 drivers, `results.txt`, and every log).
+
+## Appending on OTP 29.2 (2026-12-09)
+
+**The question.** OTP 29.2's compiler (10.0.9) disables its
+destructive-update pass, for a security fix (OTP-20589, CVE-2026-133560).
+Two loops here relied on it to append to a binary in place:
+`wasm_memory:collect_run/4`, which builds what `load_bytes/3` returns, and
+`wasm_snapshot_file:packed/4`, which packs a funcref table as it is
+decoded. Two suites bounded their heap words and failed on 29.2 in CI.
+What does 29.2 cost, is either loop worth rewriting, and what should the
+suites bound instead?
+
+**Arm.** `raw/otp-29.2-append/`: `measure.erl` counts heap words, the most
+words live after any collection, and the bytes of the binaries a call
+leaves on its process; `timing.erl` times the calls. The maintainer's
+laptop, OTP 29.1.3 and 29.2, at a 5-minute load of 8 to 11. The counts
+do not depend on load; the timings are one launch each, best of seven
+rounds, unpaired, so read them as sizes, not as a gate.
+
+| | 29.1.3 | 29.2 |
+| --- | ---: | ---: |
+| 4 KiB read, heap words (suite count) | 18 | 653 |
+| 64 KiB read, heap words | 18 | 10,253 |
+| 4 KiB read, bytes of binaries made | 5,056 | 5,056 |
+| 20,000-slot decode, heap words | 1,400 | 101,395 |
+| 20,000-slot decode, most words live | 660 | 653 |
+| 4 KiB read | 2.8 to 2.9 us | 3.5 to 3.6 us |
+| 64 KiB read | 41 to 43 us | 49 to 50 us |
+| 20,000-slot decode | 249 to 256 us | 323 to 343 us |
+
+**Rewrites tried on 29.2.** Eight words per append (with the pass turned
+off on 29.1.3) was no faster than four: 3.5 and 50 to 52 us. Sixteen was
+slower: 3.7 and 57 us. A binary comprehension per run was slower still,
+4.2 and 76 us, and builds the list it walks. Both loops stay as they are:
+the append is still amortised, since the binary grows where it is, and
+each step leaves only a few words of garbage that dies at once.
+
+**The suites now bound what the regressions cost, not what the pass
+saved.** A read must make binaries under four times its length and heap
+terms under a quarter of a word a byte; a read built by prepending, which
+copies the run at every step, made 1,058,528 bytes and 4,102 words for 4
+KiB, and each bound fails on it alone. A decode must keep under a quarter
+of a word a slot live at every collection; one that builds the list first
+kept 80,061 words live for 20,000 slots. Both suites pass on 29.1.3 and
+29.2 with beams from each OTP's compiler, and fail on both broken builds
+on both.
+
+Raw files: `raw/otp-29.2-append/` (`README.md`, `results.txt`, the two
+scripts and the patch of each variant).

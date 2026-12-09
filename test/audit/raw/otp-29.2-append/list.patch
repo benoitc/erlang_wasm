@@ -1,0 +1,28 @@
+--- a/src/wasm_snapshot_file.erl
++++ b/src/wasm_snapshot_file.erl
+@@ -529,8 +529,9 @@
+ %% does, and leaves the refusal to it; a table that ends with the budget at
+ %% zero is refused by `untables/5', as the term path's list refuses it.
+ untable(<<4, N:32, R/binary>> = Bin, D, Budget, Atoms) when D >= 3 ->
+-    case packed(R, N, <<>>, Budget - 1) of
+-        {ok, _Packed, _R2, _Budget2} = Ok -> Ok;
++    case packed(R, N, [], Budget - 1) of
++        {ok, L, R2, B2} ->
++            {ok, << <<X:32>> || X <- lists:reverse(L) >>, R2, B2};
+         declined                          -> unterm(Bin, D, Budget, Atoms)
+     end;
+ untable(Bin, D, Budget, Atoms) ->
+@@ -539,11 +540,11 @@
+ %% The bytes first, so the match carries from one entry to the next without a
+ %% sub-binary each.
+ packed(<<3, 4:16, "null", R/binary>>, N, Acc, Budget) when N > 0, Budget > 0 ->
+-    packed(R, N - 1, <<Acc/binary, ?NULL_FUNC_WORD:32>>, Budget - 1);
++    packed(R, N - 1, [?NULL_FUNC_WORD | Acc], Budget - 1);
+ packed(<<5, 3:32, 3, 7:16, "funcref", 3, 4:16, "self", 0, U:64, R/binary>>,
+        N, Acc, Budget)
+   when N > 0, Budget > 0, U band 1 =:= 0, U bsr 1 < ?NULL_FUNC_WORD ->
+-    packed(R, N - 1, <<Acc/binary, (U bsr 1):32>>, Budget - 4);
++    packed(R, N - 1, [U bsr 1 | Acc], Budget - 4);
+ packed(R, 0, Acc, Budget) ->
+     {ok, Acc, R, Budget};
+ packed(_R, _N, _Acc, _Budget) ->

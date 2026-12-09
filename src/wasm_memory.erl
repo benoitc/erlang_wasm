@@ -1008,7 +1008,9 @@ fill_run(C, I, W, N) ->
 %% Four words per append rather than one. The append is amortised constant
 %% time but not free, and reading is `atomics:get` at about 4.7 nanoseconds a
 %% word against nearly twice that measured, so the difference was the appending
-%% rather than the reading.
+%% rather than the reading. Where each append builds a term (OTP 29.2,
+%% `words/4'), eight words per append measured no faster and sixteen
+%% slower.
 collect_run(C, I, N, Acc) when N >= 4 ->
     collect_run(C, I + 4, N - 4,
                 <<Acc/binary,
@@ -1108,15 +1110,19 @@ bytes(M, Addr, Len) ->
 %% a run never leaves its chunk or, in the image region, its page
 %% (`run_words/3'), so its array and index are resolved once for the run.
 %%
-%% The accumulator is appended to in place. The compiler does that only for a
+%% Appending to the accumulator is amortised: the binary grows where it is
+%% and no append copies what is already there. Up to OTP 29.1 the compiler
+%% also appends in place, building no term on the heap, but only for a
 %% binary that starts as `<<>>' in the caller and goes through nothing but
 %% appends on its way back (`private_append', in the Efficiency Guide's
 %% "Constructing and Matching Binaries"); a segment of variable width breaks
-%% it (`collect_src/3'). Otherwise every append builds a new binary term on
-%% the heap: a 4 KiB read allocated 659 words that way, against 24
-%% (`test/audit/raw/bulk-copy/shape-*.txt').
-%% `wasm_paged_memory_SUITE:a_read_appends_its_words_in_place' fails if a
-%% change here loses it.
+%% it (`collect_src/3'). OTP 29.2 disabled the compiler pass that does it, so
+%% there every append builds a new binary term: a 4 KiB read allocates 653
+%% heap words against 18, and takes about a quarter longer. Larger appends
+%% were no faster and a binary comprehension slower (`test/audit/PERF.md',
+%% "Appending on OTP 29.2").
+%% `wasm_paged_memory_SUITE:a_read_grows_its_binary_without_copying_it'
+%% fails if a change here copies the binary at each append.
 words(_M, _Addr, 0, Acc) ->
     Acc;
 words(M, Addr, N, Acc) ->
@@ -1365,8 +1371,8 @@ src_at(#mem{shift = Shift} = M, Addr) ->
 
 %% A run of zeros is cut from a literal page rather than written as one wide
 %% integer: a segment of variable width is something the compiler cannot
-%% append in place (`words/4'), and a run in the image region never leaves
-%% its page.
+%% append in place where it does so at all (`words/4'), and a run in the
+%% image region never leaves its page.
 collect_src({at, C, I}, N, Acc) -> collect_run(C, I, N, Acc);
 collect_src({bin, Bin, Off}, N, Acc) ->
     <<Acc/binary, (binary:part(Bin, Off, N * 8))/binary>>;

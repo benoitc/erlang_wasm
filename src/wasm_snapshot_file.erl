@@ -497,7 +497,11 @@ name(N, Table) when is_map(Table) ->
 %% `wasm_snapshot' would have built, one 32-bit word per entry
 %% (`?NULL_FUNC_WORD' for `null'). `F' is checked against the module's function
 %% count later, by `wasm_snapshot:from_parts/3', which is the first place that
-%% knows it.
+%% knows it. From OTP 29.2, where the compiler no longer appends in place
+%% (`wasm_memory:words/4'), each entry's append leaves a few words of garbage,
+%% about what the list cost, but none of it stays live as the list did:
+%% `wasm_snapshot_SUITE:a_file_table_is_packed_without_a_list' bounds what
+%% the decode keeps live.
 %%
 %% Anything else, and any table the depth or node limit would refuse, is
 %% decoded by `unterm/3' from its first byte, so its value and every refusal

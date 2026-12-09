@@ -8,6 +8,11 @@
   run during setup, such as opening a database, are left out of the unit:
   for SQLite point selects the unit is half the size and builds in half the
   time, and selects are as fast.
+- **OTP 29.2 runs a little slower on two paths.** OTP 29.2 turned off, for
+  a security fix, the compiler optimisation that grew a binary in place.
+  On it, reading a guest's memory into a binary is a fifth to a quarter
+  slower, and decoding a snapshot's function tables about a quarter slower.
+  Nothing needs changing, and the cost still grows only with the size.
 
 ## 0.22.0
 

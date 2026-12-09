@@ -13705,3 +13705,54 @@ pdp11_beam's boot, an emulator with a 16 MiB memory, went from 10.55 to
 SQLite, CPython and the kernel build the same units as before and gain
 nothing. Raw files: `raw/fixed-memory-no-cache/` (`gates.md`,
 `results.txt`, `jobs/`, and `screen/` for the counts that chose it).
+
+## A unit built from what requests run, on SQLite (2026-12-09)
+
+**The question.** A unit built from `wasm_jit:executed_functions/1` holds
+every function that ran since the module was loaded. For wasm_sqlite that
+is opening the database, creating the table and filling it as well as the
+point selects a worker then serves: 382 functions. Built only from the
+functions the selects enter, is the unit cheaper to build and as fast to
+serve?
+
+**The sets.** The 382 come from the 0.21.0 screen ("Types and calls in
+generated code: the 0.21.0 screen" in `ATTEMPTS.md`), which also counted
+the entries of every compiled function over 5,000 point selects. 266 of
+the 382 were never entered there, 43.7% of the unit's instructions: they
+are setup. The other 116 are the request set.
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, on the screen's tree
+(erlang_wasm 0.21.0 with wasm_storage), default memory, quality `full`.
+Gates were written before the first run (`raw/inferred-profiles/step2b/
+gates.md`). Each run is a fresh emulator; the 5-minute load stayed between
+1.4 and 1.9. A warm launch preloads one unit, opens, fills 10,000 rows,
+runs 5,000 selects untimed, then five rounds of 5,000; its figure is its
+fastest round. A ratio is the request set over the full set.
+
+| gate | measure | first / second ordering | full | request set | pass |
+| --- | --- | --- | ---: | ---: | --- |
+| null | the full unit against itself, three pairs an ordering | 0.994 / 1.007 | | | **within 0.98 to 1.02, passes** |
+| C2b | `wasm:precompile/2`, two pairs an ordering | 0.526 / 0.522 | 197 to 200 s | 103 to 104 s | **at most 0.70, passes** |
+| W2b | a point select, three pairs an ordering | 1.007 / 0.998 | 73.5 to 75.2 us | 74.4 to 75.3 us | **at most 1.02, passes** |
+| | unit bytes | 0.563 | 20.6 MB | 11.6 MB | |
+
+**What it says.** For a worker whose requests run a small part of what its
+setup runs, a unit built from the requests builds in half the time into a
+little over half the bytes and serves them as fast. The saving is the share
+of the unit's code that only setup enters, not the share of functions:
+the 116 functions hold 56.3% of the instructions, and the bytes and the
+build time follow that.
+
+Setup then runs partly interpreted. Over a whole launch (open, fill,
+10,000 selects) the request set counted 31,621 entries back into compiled
+code from the interpreter against 20,005 for the full set; the extra ones
+were not split between setup and selects, and the timed rounds put the
+request set within 1% of the full set. What runs once per worker is
+cheap to leave out; what runs on every request is not, as QuickJS's
+parser showed ("Leaving hand-picked functions out of QuickJS's compiled
+set").
+
+Not a change to the runtime: nothing records which functions a request
+enters today. Raw files: `raw/inferred-profiles/step2b/` (`gates.md`,
+`drive.sh`, `build.escript`, `drive.log`, `results.txt`, `counts.txt`,
+`full.hot`, `req.hot`).

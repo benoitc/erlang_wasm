@@ -1,0 +1,16 @@
+runs 200, samples 9499, outside the unit 5392 (56.8%), memory paths 0
+all: 176 of 223 functions never sampled
+  fn 46: samples 0, instructions 155442, rank by samples/size 48, by samples 48
+  fn 47: samples 5, instructions 144891, rank by samples/size 47, by samples 24
+  fn 48: samples 4, instructions 79701, rank by samples/size 46, by samples 28
+  fn 158: samples 0, instructions 211210, rank by samples/size 64, by samples 64
+first: 181 of 223 functions never sampled
+  fn 46: samples 0, instructions 155442, rank by samples/size 43, by samples 43
+  fn 47: samples 3, instructions 144891, rank by samples/size 42, by samples 20
+  fn 48: samples 3, instructions 79701, rank by samples/size 41, by samples 21
+  fn 158: samples 0, instructions 211210, rank by samples/size 60, by samples 60
+second: 184 of 223 functions never sampled
+  fn 46: samples 0, instructions 155442, rank by samples/size 40, by samples 40
+  fn 47: samples 2, instructions 144891, rank by samples/size 38, by samples 26
+  fn 48: samples 1, instructions 79701, rank by samples/size 39, by samples 33
+  fn 158: samples 0, instructions 211210, rank by samples/size 56, by samples 56

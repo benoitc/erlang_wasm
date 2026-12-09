@@ -1,0 +1,6 @@
+== req
+counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0,
+         entered => 30007,reentered => 31621}
+== full
+counts #{failed => 0,compiled => 0,refused => 0,crashed => 0,cached => 0,
+         entered => 30011,reentered => 20005}

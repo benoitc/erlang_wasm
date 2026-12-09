@@ -13756,3 +13756,47 @@ Not a change to the runtime: nothing records which functions a request
 enters today. Raw files: `raw/inferred-profiles/step2b/` (`gates.md`,
 `drive.sh`, `build.escript`, `drive.log`, `results.txt`, `counts.txt`,
 `full.hot`, `req.hot`).
+
+## Recording only what requests run: `wasm_jit:mark/1` (2026-12-09)
+
+**The question.** The previous entry built SQLite's request set by hand,
+from counts. Can the runtime record it, so an embedder marks the end of
+setup and asks what ran after, at no cost to a call?
+
+**The change.** The module's record of what ran gets one more slot, the
+mark, starting at 1. A function's slot holds the newest mark it ran under,
+written the first time a process lowers it, as before.
+`wasm_jit:mark/1` moves the mark, and `executed_functions/2` with
+`#{since => Mark}` lists the slots at that mark or newer. A worker that
+keeps one instance has already called its request functions during setup,
+so at its next outermost interpreted call after a mark, it sets aside the
+bodies it holds. Its next call of each one takes the body back and records
+it, without lowering it again or queuing it for publishing.
+`wasm_exec` is not touched. The check sits in `wasm:invoke_at/6`: one
+comparison of an instance field with `undefined` for a module that keeps
+no record.
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. Gates were written
+before each run (`raw/inferred-profiles/step3a/gates.md`). Each timed run
+is a fresh emulator, base and change interleaved in both orderings.
+
+| gate | measure | result | pass |
+| --- | --- | --- | --- |
+| S3a | wasm_sqlite, tier off: open, fill 10,000 rows, 5,000 selects, mark, 5,000 selects; the set since the mark against the previous entry's 116 | equal, nothing missing, nothing extra, on the scratch tree and on the PR tree | **passes** |
+| S3a control | the same with the set-aside switched off | nothing recorded since the mark | **fails, as it must** |
+| P3a | shared-body generations and bytes queued for publishing, at the mark and after the selects | unchanged: 4 generations, the same 103 bodies (540 KB) pending | **passes** |
+| F3a | QuickJS, a fresh instance per run: functions since load, and since a mark after the first run | 223 and 223 | reported |
+| Q3a | an interpreted point select, change over base, three pairs an ordering, PR tree | null 1.006 / 1.005; 1.002 / 1.006, about 900 us | **at most 1.02, passes** |
+| K3a | `wasm:call/3` of a one-function module, about 165 ns, fifteen pairs an ordering, fastest of 20 rounds a launch | null 0.985 / 0.976; change 1.014 / 0.998 | **null outside 0.99 to 1.01: below resolution** |
+
+**What it says.** The mark gives the request set exactly, for a worker
+that keeps one instance as well as for one that takes a fresh instance per
+request. For QuickJS run fresh each time, it does not shrink the list:
+every run repeats its whole startup. On the smallest call, launches spread
+by about 15% and the null could not be held within 1%, with three pairs and
+then with fifteen. So that cost is below what this instrument resolves.
+The gates said in advance that the decision then rests on the code: one
+field compared with `undefined`.
+
+Raw files: `raw/inferred-profiles/step3a/` (`gates.md`, the escripts and
+drivers, `results.txt`, and every log).

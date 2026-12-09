@@ -1,0 +1,7 @@
+since load 316, mark 2, since mark 116, step 2b set 116
+since mark and not in the set: []
+in the set and not since mark: []
+S3a passes
+publishing at the mark #{pend => [{540326,2198833,103}],generations => 4}
+publishing after #{pend => [{540326,2198833,103}],generations => 4}
+P3a passes

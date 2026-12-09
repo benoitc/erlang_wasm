@@ -29,6 +29,7 @@ all() ->
      a_damaged_file_makes_no_atom_and_raises_nothing,
      a_reactor_hands_its_hot_set_to_precompile,
      what_any_process_ran_is_the_hot_set,
+     what_ran_since_a_mark_leaves_setup_out,
      an_unloaded_module_has_no_record,
      the_build_script_gives_two_modules_two_slots].
 
@@ -370,11 +371,41 @@ what_any_process_ran_is_the_hot_set(_) ->
                  wasm:precompile(H, #{functions => [2, 4]})),
     ok = wasm:destroy(I).
 
+%% The path of a worker that keeps one instance: setup and requests in one
+%% process, a mark between them. Fail-first: without the bodies set aside
+%% at the mark, the request function this process had already called during
+%% setup was never recorded again, and the list was empty.
+what_ran_since_a_mark_leaves_setup_out(_) ->
+    {ok, H} = wasm:load({wat, many_wat(300)}),
+    {ok, I} = wasm:instantiate(H, #{}, #{}),
+    {ok, [3]} = wasm:call(I, ~"f3", []),
+    {ok, [5]} = wasm:call(I, ~"f5", []),
+    {ok, M} = wasm_jit:mark(H),
+    {ok, [5]} = wasm:call(I, ~"f5", []),
+    ?assertEqual({ok, [4]}, wasm_jit:executed_functions(H, #{since => M})),
+    %% What ran since load, and what this process ran, are unchanged.
+    ?assertEqual({ok, [2, 4]}, wasm_jit:executed_functions(H)),
+    ?assertEqual([2, 4], wasm_jit:executed(I)),
+    %% Another process, which first calls after the mark, is recorded too.
+    {Pid, Ref} = spawn_monitor(fun() ->
+                                       {ok, J} = wasm:instantiate(H, #{}, #{}),
+                                       {ok, [7]} = wasm:call(J, ~"f7", [])
+                               end),
+    receive {'DOWN', Ref, process, Pid, Why} -> normal = Why end,
+    ?assertEqual({ok, [4, 6]}, wasm_jit:executed_functions(H, #{since => M})),
+    {ok, M2} = wasm_jit:mark(H),
+    ?assertEqual({ok, []}, wasm_jit:executed_functions(H, #{since => M2})),
+    {ok, [3]} = wasm:call(I, ~"f3", []),
+    ?assertEqual({ok, [2]}, wasm_jit:executed_functions(H, #{since => M2})),
+    ok = wasm:destroy(I).
+
 an_unloaded_module_has_no_record(_) ->
     ?assertEqual({error, not_loaded},
                  wasm_jit:executed_functions({wasm_module, <<0:256>>})),
+    ?assertEqual({error, not_loaded}, wasm_jit:mark({wasm_module, <<0:256>>})),
     {ok, Small} = wasm:load({wat, sum_wat()}),
-    ?assertEqual({ok, []}, wasm_jit:executed_functions(Small)).
+    ?assertEqual({ok, []}, wasm_jit:executed_functions(Small)),
+    ?assertEqual({error, not_recorded}, wasm_jit:mark(Small)).
 
 %% `scripts/wasm-units.escript' over an application that declares two modules
 %% with one home slot: each gets a unit, in different slots, a second run

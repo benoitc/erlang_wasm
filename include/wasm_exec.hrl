@@ -222,7 +222,11 @@
     %% hash at all. It also names the generations processes sharing this
     %% instance publish under. Read on a body's first call and at destroy,
     %% never on the call path. Last, so no field before it moves.
-    shared_ir = undefined :: undefined | {wasm_ir_shared, binary(), term()}
+    shared_ir = undefined :: undefined | {wasm_ir_shared, binary(), term()},
+    %% The record of what ran in the module the cache holds, or `undefined'
+    %% for a module that keeps none. Looked at by an outermost interpreted
+    %% call, for a mark `wasm_jit:mark/1' moved since this process last saw.
+    ran = undefined :: undefined | atomics:atomics_ref()
 }).
 
 %% Interpreter state.

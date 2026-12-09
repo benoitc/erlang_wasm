@@ -223,6 +223,23 @@ such a guest.
    fewer, which prepares all of them at load. A module of up to 4,096
    functions can take `all`, which is the default.
 
+   That record includes your guest's setup, such as opening a database or
+   creating its tables, which never runs again once requests are served.
+   To leave it out, mark the record once setup is done, run your requests,
+   and ask what ran since the mark:
+
+   ```erlang
+   {ok, Mark} = wasm_jit:mark(Handle),
+   %% ... run your representative requests, with the tier off ...
+   {ok, Functions} = wasm_jit:executed_functions(Handle, #{since => Mark}).
+   ```
+
+   For SQLite point selects this gives a unit half the size, built in half
+   the time, that serves selects as fast. Record with the tier off: a
+   function that runs compiled is not recorded. A worker that keeps one
+   instance is recorded too, although it called its request functions
+   during setup already.
+
 2. **Build the unit file**, from a handle `wasm:load/1` gave you:
 
    ```erlang

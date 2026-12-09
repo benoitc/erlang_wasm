@@ -1,0 +1,54 @@
+== start Wed Dec  9 10:01:14 CET 2026 { 1.42 1.19 0.96 }
+-- K null
+KN1-AB-a k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN1-AB-b k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN1-BA-b k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN1-BA-a k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN2-AB-a k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN2-AB-b k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN2-BA-b k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN2-BA-a k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN3-AB-a k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN3-AB-b k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN3-BA-b k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+KN3-BA-a k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+-- K
+K1-BC k base load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+K1-BC k change load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+K1-CB k change load 1.19 1.19 :: Crash dump is being written to: erl_crash.dump...done
+K1-CB k base load 1.19 1.17 :: Crash dump is being written to: erl_crash.dump...done
+K2-BC k base load 1.17 1.17 :: Crash dump is being written to: erl_crash.dump...done
+K2-BC k change load 1.17 1.17 :: Crash dump is being written to: erl_crash.dump...done
+K2-CB k change load 1.17 1.17 :: Crash dump is being written to: erl_crash.dump...done
+K2-CB k base load 1.17 1.17 :: Crash dump is being written to: erl_crash.dump...done
+K3-BC k base load 1.17 1.17 :: Crash dump is being written to: erl_crash.dump...done
+K3-BC k change load 1.17 1.17 :: Crash dump is being written to: erl_crash.dump...done
+K3-CB k change load 1.17 1.17 :: Crash dump is being written to: erl_crash.dump...done
+K3-CB k base load 1.17 1.17 :: Crash dump is being written to: erl_crash.dump...done
+-- Q null
+QN1-AB-a q base load 1.17 1.18 :: q3a_us 902.621
+QN1-AB-b q base load 1.18 1.19 :: q3a_us 903.328
+QN1-BA-b q base load 1.19 1.24 :: q3a_us 907.019
+QN1-BA-a q base load 1.24 1.26 :: q3a_us 911.594
+QN2-AB-a q base load 1.26 1.26 :: q3a_us 900.411
+QN2-AB-b q base load 1.26 1.26 :: q3a_us 902.715
+QN2-BA-b q base load 1.26 1.27 :: q3a_us 901.973
+QN2-BA-a q base load 1.27 1.28 :: q3a_us 906.941
+QN3-AB-a q base load 1.28 1.30 :: q3a_us 901.765
+QN3-AB-b q base load 1.30 1.32 :: q3a_us 904.154
+QN3-BA-b q base load 1.32 1.35 :: q3a_us 912.408
+QN3-BA-a q base load 1.35 1.42 :: q3a_us 909.163
+-- Q
+Q1-BC q base load 1.42 1.44 :: q3a_us 910.551
+Q1-BC q change load 1.44 1.42 :: q3a_us 910.463
+Q1-CB q change load 1.42 1.44 :: q3a_us 904.101
+Q1-CB q base load 1.44 1.46 :: q3a_us 903.399
+Q2-BC q base load 1.46 1.46 :: q3a_us 906.492
+Q2-BC q change load 1.46 1.48 :: q3a_us 908.755
+Q2-CB q change load 1.48 1.47 :: q3a_us 904.519
+Q2-CB q base load 1.47 1.50 :: q3a_us 904.625
+Q3-BC q base load 1.50 1.50 :: q3a_us 907.089
+Q3-BC q change load 1.50 1.52 :: q3a_us 903.283
+Q3-CB q change load 1.52 1.50 :: q3a_us 903.854
+Q3-CB q base load 1.50 1.50 :: q3a_us 912.782
+== end Wed Dec  9 10:05:11 CET 2026 { 1.69 1.50 1.15 }

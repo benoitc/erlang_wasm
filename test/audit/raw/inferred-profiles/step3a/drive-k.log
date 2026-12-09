@@ -1,0 +1,28 @@
+== start Wed Dec  9 10:05:27 CET 2026 { 1.45 1.46 1.14 }
+-- K null
+KN1-AB-a k base load 1.46 1.46 :: callk_ns 164.5
+KN1-AB-b k base load 1.46 1.46 :: callk_ns 182.5
+KN1-BA-b k base load 1.46 1.45 :: callk_ns 165.3
+KN1-BA-a k base load 1.45 1.45 :: callk_ns 181.7
+KN2-AB-a k base load 1.45 1.45 :: callk_ns 187.1
+KN2-AB-b k base load 1.45 1.45 :: callk_ns 174.9
+KN2-BA-b k base load 1.45 1.45 :: callk_ns 167.3
+KN2-BA-a k base load 1.45 1.45 :: callk_ns 173.5
+KN3-AB-a k base load 1.45 1.45 :: callk_ns 178.9
+KN3-AB-b k base load 1.45 1.45 :: callk_ns 165.3
+KN3-BA-b k base load 1.45 1.45 :: callk_ns 159.6
+KN3-BA-a k base load 1.45 1.45 :: callk_ns 174.1
+-- K
+K1-BC k base load 1.45 1.45 :: callk_ns 166.2
+K1-BC k change load 1.45 1.45 :: callk_ns 171.6
+K1-CB k change load 1.45 1.45 :: callk_ns 166.0
+K1-CB k base load 1.45 1.45 :: callk_ns 166.6
+K2-BC k base load 1.45 1.45 :: callk_ns 166.7
+K2-BC k change load 1.45 1.45 :: callk_ns 175.6
+K2-CB k change load 1.45 1.45 :: callk_ns 159.3
+K2-CB k base load 1.45 1.44 :: callk_ns 185.0
+K3-BC k base load 1.44 1.44 :: callk_ns 166.2
+K3-BC k change load 1.44 1.44 :: callk_ns 167.0
+K3-CB k change load 1.44 1.44 :: callk_ns 183.6
+K3-CB k base load 1.44 1.44 :: callk_ns 170.1
+== end Wed Dec  9 10:05:34 CET 2026 { 1.38 1.44 1.14 }

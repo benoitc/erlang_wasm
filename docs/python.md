@@ -412,8 +412,10 @@ What to know:
   through `handle()` the largest functions set that peak, and they run in
   every request.
 - **A unit belongs to one build of `py_reactor.wasm`.** After you rebuild
-  the file, record and build again: `wasm:preload/1` answers `{miss, _}` for
-  a unit of another module, and the worker interprets.
+  the file, record and build again. A unit of the earlier build still
+  loads, and `wasm:preload/1` answers `ok`, but nothing uses it: requests
+  run interpreted until the tier compiles the new module, and `compiled` in
+  `wasm_jit:counts()` rises above 0.
 
 `test/audit/PERF.md`, section "A CPython reactor unit built since a mark",
 has every measurement.

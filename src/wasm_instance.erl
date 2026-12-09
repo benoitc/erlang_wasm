@@ -38,6 +38,7 @@ Instantiation is only the first part. The banners are the map:
 | finding an export by name | `export_kind/2`, in `%%% exports` |
 | a body lowered on first call, kept per process, shared | `body_of/2`, in `%%% lowering` |
 | letting a body go once its function runs compiled | `drop_compiled/2`, in `%%% lowering` |
+| the record of what any process ran in a module, and its marks | `ran_table/1`, `executed_in_module/1`, `mark/1`, `executed_since/2`, `mark_moved/2`, in `%%% lowering` |
 | turning one body into IR | `ir/2`, in `%%% IR`; a body held as bytes, `{code, Bytes}`, is lowered straight from them by `code/4` |
 | the compiler's IR, and the compiled-code slot | `compiler_ir/2`, `code_slot/1`, in `%%% compiled code` |
 | a module seen as a compile sees it, with no instance | `compile_view/1`, in `%%% funcs` |

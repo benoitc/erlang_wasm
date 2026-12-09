@@ -236,8 +236,9 @@ such a guest.
 
    For SQLite point selects this gives a unit half the size, built in half
    the time, that serves selects as fast. For a CPython reactor, see
-   [Python](python.md#build-compiled-code-for-requests-ahead-of-time). Record with the tier off: a
-   function that runs compiled is not recorded. A worker that keeps one
+   [Python](python.md#build-compiled-code-for-requests-ahead-of-time).
+   Record with the tier off: a function that runs compiled is not
+   recorded. A worker that keeps one
    instance is recorded too, although it called its request functions
    during setup already.
 
@@ -261,6 +262,13 @@ such a guest.
    from its first call. Any reason the file cannot be used, listed in
    `wasm:preload/1`, is `{miss, Reason}` and never an error: the module
    interprets and the tier compiles it, as it would have without the file.
+
+   A unit is found by the content of the module it was built from, not by
+   a file name. One built from an earlier version of your module still
+   loads, with `ok`, and is never used: the new module interprets until
+   the tier compiles it. Build the unit again whenever the module changes.
+   If `compiled` in `wasm_jit:counts()` rises once your calls start, the
+   tier is compiling the module itself, because no unit of it is loaded.
 
 To build at compile time instead, declare the modules in your application's
 `.app.src` and add one hook to your `rebar.config`. The script writes

@@ -3193,3 +3193,18 @@ again.
 
 **Suggested order.** P82 to P84 in one documentation pull request before
 the release; P85 on the release branch; C7, C8, T1 and T2 as notes.
+
+**Decision.** The maintainer asked for P82 to P84 in one pull request
+before the release, T2 left as a note, P85 on the release branch, and the
+version 0.23.0 (Q64).
+
+This pull request does the three. `compiled-tier.md` and `python.md` say
+that a unit is found by the content of the module it was built from, so a
+unit of an earlier build loads with `ok` and goes unused, and that
+`compiled` rising in `wasm_jit:counts()` is how you see it; the long line
+after the link to the Python recipe is wrapped. `wasm_jit`'s and
+`wasm_instance`'s maps have a row for the record of what ran and the mark.
+`compiled-tier-internals.md` has "The record of what ran, and a mark",
+saying where the record is, what a mark does, how a process that ran
+before the mark is recorded again and what it costs, and its table of
+suites names `wasm_precompile_SUITE`.

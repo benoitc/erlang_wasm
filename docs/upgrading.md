@@ -6,6 +6,25 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
+## 0.23.0
+
+**Nothing has to be rebuilt when upgrading from 0.22.0.** The
+generated-code ABI is still 33: a unit file built by 0.22.0 loads and runs
+from the first call, and core and component images saved by 0.22.0
+restore. Nothing changes what running code does.
+
+**Two functions are new.** `wasm_jit:mark/1` and
+`wasm_jit:executed_functions/2` let you build a unit from what requests
+run, without what a guest runs while it starts. Nothing changes until you
+call them. [Build compiled code ahead of
+time](compiled-tier.md#build-compiled-code-ahead-of-time).
+
+**On OTP 29.2, two paths are slower.** OTP 29.2 turned off, for a
+security fix, the compiler optimisation that grew a binary in place.
+Reading a guest's memory into a binary is a fifth to a quarter slower
+there, and decoding a snapshot's function tables about a quarter slower.
+Nothing needs changing.
+
 ## 0.22.0
 
 **Build your unit files again.** The generated-code ABI is now 33. A unit

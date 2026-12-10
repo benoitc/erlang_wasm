@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.23.0
+
+Compiled code built ahead of time can now leave out what a guest runs only
+while it starts: a unit for SQLite point selects or for a CPython reactor
+is half the size or smaller and builds in about half the time or less, and its
+requests are as fast or faster. On OTP 29.2 two paths are slower, because
+of a change in OTP, with nothing to change on your side. Nothing has to be
+rebuilt. [Upgrade
+instructions](https://github.com/benoitc/erlang_wasm/blob/0.23.0/docs/upgrading.md#0230).
 
 - **A unit can be built from what requests run, without the setup.**
   `wasm_jit:mark/1` starts a new window in the record of what ran, and

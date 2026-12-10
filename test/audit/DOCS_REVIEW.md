@@ -3208,3 +3208,18 @@ after the link to the Python recipe is wrapped. `wasm_jit`'s and
 saying where the record is, what a mark does, how a process that ran
 before the mark is recorded again and what it costs, and its table of
 suites names `wasm_precompile_SUITE`.
+
+**Release.** Released as 0.23.0 from main at b5a4530, a minor version: two
+public functions are new (`wasm_jit:mark/1`, `wasm_jit:executed_functions/2`),
+nothing is removed or changes meaning, and the generated-code ABI stays 33,
+so no file format changed. The changelog's section has its opening
+paragraph and points its upgrade link at the tag; the upgrade guide has a
+0.23.0 section (P85).
+
+Verified the upgrade in two fresh OTP 29 VMs. The first, on 0.22.0, wrote
+a compiled unit of a counter module, captured a core after its counter was
+incremented once, and saved a component image after one bump. On 0.23.0
+the 0.22.0 unit preloaded with `ok` and ran the first call (`entered` 1,
+`compiled` 0); the restored core's counter returned two on the next call
+and the restored component's bump returned two. The maintainer will handle
+Hex publication.

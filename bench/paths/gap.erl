@@ -17,7 +17,9 @@ Kernels: `loop`, `fib`, `sieve`, `rmw`, `mandel`, `fnv`, `xorshift`,
 names `native` and `native_b` to show what the box does to two identical arms.
 
 Arms: `native` (and `native_array`, `native_bin` where a kernel has them),
-`interp`, `compiled`, `alloc_<arm>` for heap words per unit, and `dump`, which
+`interp`, `compiled`, `engine` (the optional native engine,
+`execution => native`, on a native memory where the kernel has one),
+`alloc_<arm>` for heap words per unit, and `dump`, which
 writes the kernel's Core Erlang to `core.txt` and its BEAM assembly to
 `wasm.S` so the instructions the compiled tier pays can be read against
 `erlc -S` of the Erlang arm.
@@ -383,6 +385,13 @@ body("compiled", Wat, Name, Args, _Natives) ->
         gapref:assert_entered(
           fun() -> {ok, [V]} = wasm:call(I, Name, Args, ?OPTS), V end)
     end;
+body("engine", Wat, Name, Args, _Natives) ->
+    %% Through the cache: the engine runs only a module the cache names.
+    {ok, M} = wasm:load({wat, Wat}),
+    {ok, I} = wasm:instantiate(M, #{}, #{execution => native}),
+    %% Lowers the module before anything is timed.
+    _ = wasm:call(I, Name, Args),
+    fun() -> {ok, [V]} = wasm:call(I, Name, Args), V end;
 body(Arm, _Wat, _Name, _Args, Natives) ->
     maps:get(list_to_atom(Arm), Natives).
 

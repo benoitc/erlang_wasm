@@ -1,0 +1,47 @@
+#!/bin/bash
+# On the mini: every Checkpoint 3 set, in order. Raw output under out/.
+export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+T=$HOME/bench-shared/t2cp3; O=$T/out; U=$T/units
+load5() { sysctl -n vm.loadavg | awk '{print $3}'; }
+waitq() { while :; do awk -v l=$(load5) 'BEGIN{exit !(l<4.5)}' && break; sleep 20; done; }
+# One run: wait for a quiet machine, run, and redo (six times at most) if the
+# run failed or the load was 8 or more when it ended.
+run() { # arm side out
+  local a
+  for a in 1 2 3 4 5 6; do
+    waitq
+    one "$1" "$2" > "$3" 2>&1
+    local ok=$? end=$(load5)
+    awk -v l=$end 'BEGIN{exit !(l<8)}' && [ $ok -eq 0 ] && return 0
+    mv "$3" "$3.redo$a"
+  done
+  return 1
+}
+one() {
+  case $1 in
+    r) (cd $T/$2 && erl -noshell -pa _build/default/lib/*/ebin -pa bench/paths -run realbench main qjs) ;;
+    q) (cd $T/change && ERL_LIBS=_build/default/lib escript $T/jobs/qjs.escript time test/fixtures/lang/qjs.wasm $2 $U/qjs.bin $QN) ;;
+    s) (cd $T/ws && ERL_LIBS=$PWD/_build/default/lib:$PWD/_build/default/checkouts \
+          ERL_FLAGS="-pa $PWD/bench-ebin" escript $T/jobs/sqlite.escript time $2 $U/sqlite.bin 5) ;;
+    p) (cd $T/change && ERL_LIBS=_build/default/lib escript $T/jobs/pylive.escript time $2 $U/py.bin) ;;
+  esac
+}
+# A set: six pairs in each ordering, alternating.
+set_of() { # name arm base_side change_side
+  local D=$O/$1; mkdir -p $D
+  for i in $(seq 1 12); do
+    if [ $((i % 2)) -eq 1 ]; then run $2 $3 $D/$i-base.txt; run $2 $4 $D/$i-change.txt
+    else run $2 $4 $D/$i-change.txt; run $2 $3 $D/$i-base.txt; fi
+  done
+  echo "$1 done $(date)"
+}
+for s in base change; do (cd $T/$s && erlc -o bench/paths -pa _build/default/lib/wasm/ebin bench/paths/realbench.erl bench/paths/benchlib.erl); done
+echo "== start $(date)"
+set_of r-null r base base
+set_of r r base change
+QN=3;  set_of iq-null q interp interp; set_of iq q interp engine
+set_of is-null s interp interp; set_of is s interp engine
+QN=20; set_of cq-null q compiled compiled; set_of cq q compiled engine
+set_of cs-null s compiled compiled; set_of cs s compiled engine
+set_of cp-null p compiled compiled; set_of cp p compiled engine
+echo "== end $(date)"

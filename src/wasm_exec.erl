@@ -131,7 +131,6 @@ compiled paths cannot disagree.
 %% options got the instance's defaults rather than the limits the embedder
 %% asked for on the call it actually made, so `max_depth' bounded nothing at
 %% all once a host function was in the way.
--define(BUDGET, wasm_budget).
 %% A `memory.grow' that `max_memory_pages' refused during the budget's
 %% invocation, kept beside the budget and gone with it: `wasm' adds it to the
 %% context of a trap or error that ends the invocation.

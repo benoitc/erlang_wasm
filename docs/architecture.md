@@ -1,6 +1,6 @@
 # Architecture
 
-This page is the map of the runtime: what the hundred and nine modules are,
+This page is the map of the runtime: what the hundred and eleven modules are,
 which ones depend on which, and where to start reading. Read it before you
 change anything. Each module documents itself, but no module describes how
 they fit together.
@@ -97,8 +97,8 @@ L8  wasi_preview1  wasm_snapshot_store  wasm_instance_worker
     wasm_worker_images
 L7  wasm  wasm_module_cache  wasm_snapshot_owner  wasm_jit_sup
 L6  wasm_exec  wasm_core  wasm_jit  wasm_snapshot
-L5  wasm_instance  wasm_wat
-L4  wasm_validate  wasm_wat_instr  wasm_encode  wasm_encode_code
+L5  wasm_instance  wasm_wat  wasm_vm
+L4  wasm_validate  wasm_wat_instr  wasm_encode  wasm_encode_code  wasm_vm_lower
     wasm_encode_simd  wasm_encode_gc  wasm_encode_atomic
 L3  wasm_memory  wasm_table  wasm_global  wasm_heap  wasm_store
     wasm_validate_code  wasm_wast  wasm_worker_sup

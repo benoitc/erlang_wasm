@@ -8,10 +8,15 @@ other memory is `atomics` arrays. `wasm_native_memory_SUITE` asks the library
 directly. Changing the C means running it under a sanitizer;
 `docs/contributing/nif.md` says how.
 
-No WebAssembly runs in C. A memory reserves its whole address range when it is
-made and maps pages inside it as it grows, so its base never moves, and every
-access is one bounds test against the published size. Read
-`c_src/wasm_mem_nif.c` for what each function does at the boundary.
+A memory reserves its whole address range when it is made and maps pages
+inside it as it grows, so its base never moves, and every access is one bounds
+test against the published size. Read `c_src/wasm_mem_nif.c` for what each
+function does at the boundary.
+
+The library also carries the optional engine (`c_src/wasm_vm.c`), the `vm_*`
+functions here, because it reads memories of this library's resource type. No
+WebAssembly runs in C unless an instance was made with `execution => native`;
+`wasm_vm` is what calls them.
 
 ## Optional by construction
 
@@ -44,6 +49,8 @@ which nothing is reachable, then `finish_release/1` when `retire/1` answered
          st8/3, st16/3, st32/3, st64/3,
          aload/3, astore/4, cmpxchg/5, rmw/5,
          fill/4, copy/5, read/3, write/3]).
+-export([vm_available/0, vm_abi/0, vm_ops/0, vm_load/1, vm_start/8,
+         vm_resume/4, vm_release/1]).
 
 -nifs([new/2, size/1, reserved/1,
        grow_stage/2, grow_publish/2, grow_unstage/2,
@@ -51,7 +58,9 @@ which nothing is reachable, then `finish_release/1` when `retire/1` answered
        ld8/2, ld16/2, ld32/2, ld64/2, ld8s/2, ld16s/2, ld32s/2, ld64s/2, ld64s_2/3,
        st8/3, st16/3, st32/3, st64/3,
        aload/3, astore/4, cmpxchg/5, rmw/5,
-       fill/4, copy/5, read/3, write/3]).
+       fill/4, copy/5, read/3, write/3,
+       vm_abi/0, vm_ops/0, vm_load/1, vm_start/8, vm_resume/4,
+       vm_release/1]).
 
 -on_load(init/0).
 
@@ -202,6 +211,36 @@ read(_M, _A, _Len) -> ?NOT_LOADED.
 -spec write(mem(), addr(), binary()) -> ok | oob.
 write(_M, _A, _Bin) -> ?NOT_LOADED.
 
+%%% --------------------------------------------------------------- engine ---
+%%
+%% The engine's entry points. `wasm_vm' is the only caller; the bytecode and
+%% every term these take and answer are described in `c_src/wasm_vm.c'.
+
+%% The engine's ABI this module expects of the library.
+-define(VM_ABI, 1).
+
+-doc """
+Whether the engine is here: the library loaded and answers the ABI this
+module was written for. A library built before the engine, or for another
+ABI, answers `false`.
+""".
+-spec vm_available() -> boolean().
+vm_available() -> persistent_term:get({?MODULE, vm}, false).
+
+-doc false.
+vm_abi() -> ?NOT_LOADED.
+-doc false.
+vm_ops() -> ?NOT_LOADED.
+-doc false.
+vm_load(_Bin) -> ?NOT_LOADED.
+-doc false.
+vm_start(_Code, _Mem, _Func, _Args, _Globals, _Fuel, _Depth, _MaxDepth) ->
+    ?NOT_LOADED.
+-doc false.
+vm_resume(_Cont, _Reply, _Globals, _Fuel) -> ?NOT_LOADED.
+-doc false.
+vm_release(_Cont) -> ?NOT_LOADED.
+
 %%% ----------------------------------------------------------------- load ---
 
 init() ->
@@ -209,11 +248,14 @@ init() ->
     case erlang:load_nif(Path, 0) of
         ok ->
             persistent_term:put({?MODULE, available}, true),
+            Vm = try vm_abi() =:= ?VM_ABI catch error:_ -> false end,
+            persistent_term:put({?MODULE, vm}, Vm),
             ok;
         {error, _Reason} ->
             %% Not an error: the library is optional, and a node without it
             %% still loads this module.
             persistent_term:put({?MODULE, available}, false),
+            persistent_term:put({?MODULE, vm}, false),
             ok
     end.
 

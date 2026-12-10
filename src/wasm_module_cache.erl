@@ -580,6 +580,9 @@ drop_holders(Hash, N, State) ->
             _ = [persistent_term:erase(?SHARED_IR_GEN_KEY(Hash, F, G))
                  || F <- [true, false],
                     G <- lists:seq(1, ?SHARED_IR_GENERATIONS)],
+            %% The engine's code object for it goes too; a call still running
+            %% it keeps it until the call ends (`wasm_vm').
+            _ = ets:delete(wasm_vm_code, {sha256, Hash}),
             State#state{resident = maps:remove(Hash, State#state.resident),
                         ir = forget_stored_ir(Hash, State#state.ir)};
         {ok, #{holders := H} = Entry} ->

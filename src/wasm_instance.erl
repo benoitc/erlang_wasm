@@ -175,7 +175,13 @@ restore twice. The bounds are still checked, because they trap.
 new(M, Imports) -> new(M, Imports, #{}).
 
 -spec new(#module{}, map(), map()) -> {ok, #inst{}} | {error, wasm_error:error()}.
-new(M, Imports, Opts) ->
+new(M, Imports, Opts0) ->
+    case execution(M, Imports, Opts0) of
+        {ok, Opts} -> new_0(M, Imports, Opts);
+        {error, _} = Refused -> Refused
+    end.
+
+new_0(M, Imports, Opts) ->
     %% The heap is created before anything is evaluated, because a constant
     %% expression may allocate: `struct.new' is admitted in a global's
     %% initialiser. It is created here rather than inside `build/3' so that an
@@ -203,6 +209,58 @@ new(M, Imports, Opts) ->
         {ok, Heap, Owned} ->
             new_1(M, Imports, Opts, Build, Heap, Owned)
     end.
+
+%% `execution => native' asks for the optional engine (`wasm_vm'). It is a
+%% statement of trust, the same trade as a native memory and a larger one:
+%% native code then runs in this guest's path, and a defect in it can stop the
+%% node. It needs the engine on this node and a memory 0 it can read: a memory
+%% the module defines is made native, one it imports must already be. It
+%% replaces the compiled tier, so `compile' is stored off. Anything it cannot
+%% have is refused here, before anything is built, never ignored.
+execution(M, Provided, Opts) ->
+    case maps:get(execution, Opts, erlang) of
+        erlang ->
+            {ok, Opts};
+        native ->
+            wasm_error:capture(fun() -> {ok, native_opts(M, Provided, Opts)} end);
+        Other ->
+            wasm_error:capture(
+              fun() ->
+                      wasm_error:invalid(native_execution,
+                                         ~"execution is erlang or native",
+                                         #{execution => Other})
+              end)
+    end.
+
+native_opts(#module{imports = Imports, mems = Mems}, Provided, Opts) ->
+    wasm_mem_nif:vm_available() orelse
+        wasm_error:invalid(native_unavailable,
+                           ~"the native engine is not built on this node",
+                           #{}),
+    Opts1 = Opts#{compile => false},
+    case {[I || #import{desc = {mem, _}} = I <- Imports], Mems} of
+        {[#import{module = Mod, name = Name} | _], _} ->
+            Mem = maps:get({Mod, Name}, Provided, undefined),
+            case wasm_memory:is_mem(Mem) andalso wasm_memory:kind(Mem) of
+                native -> Opts1;
+                _ -> refuse_memory(imported_memory)
+            end;
+        {[], [#memtype{limits = #limits{shared = true}} | _]} ->
+            refuse_memory(shared_memory);
+        {[], [#memtype{limits = #limits{index_type = i64}} | _]} ->
+            refuse_memory(memory64);
+        {[], [_ | _]} ->
+            MemOpts = maps:get(memory_opts, Opts1, #{}),
+            Mem0 = maps:get(0, MemOpts, #{}),
+            Opts1#{memory_opts => MemOpts#{0 => Mem0#{kind => native}}};
+        {[], []} ->
+            Opts1
+    end.
+
+refuse_memory(Why) ->
+    wasm_error:invalid(native_execution,
+                       ~"memory 0 cannot be read by the native engine",
+                       #{reason => Why}).
 
 new_1(M, Imports, Opts, Build, Heap, Owned) ->
     %% Made here rather than inside the build, so a build that fails before
@@ -333,6 +391,7 @@ build(#module{} = M, Imports, Opts, Heap, Build, Store) ->
     %% that reference has to remain usable after it is written into a table
     %% another module imports.
     Inst0 = #inst{
+        execution = maps:get(execution, Opts, erlang),
         id = make_ref(),
         ckpt = make_ref(),
         entry_key = make_ref(),

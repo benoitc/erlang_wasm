@@ -226,8 +226,20 @@
     %% The record of what ran in the module the cache holds, or `undefined'
     %% for a module that keeps none. Looked at by an outermost interpreted
     %% call, for a mark `wasm_jit:mark/1' moved since this process last saw.
-    ran = undefined :: undefined | atomics:atomics_ref()
+    ran = undefined :: undefined | atomics:atomics_ref(),
+    %% How this instance's code runs: `erlang', the interpreter and the
+    %% compiled tier, or `native', the optional engine (`wasm_vm'), for an
+    %% instance made with `execution => native'. Set once at instantiation and
+    %% read in `wasm_jit:entry/3' as a field, so an instance that did not ask
+    %% pays one record match. Last, so no field before it moves.
+    execution = erlang :: erlang | native
 }).
+
+%% One budget per outermost invocation: `{Fuel, HostCalls, Depth,
+%% MaxHostCalls, MaxDepth}'. `wasm_exec' owns it; the engine reads and
+%% publishes the fuel and the depth through it at every boundary, as
+%% `wasm_exec' does.
+-define(BUDGET, wasm_budget).
 
 %% Interpreter state.
 %%

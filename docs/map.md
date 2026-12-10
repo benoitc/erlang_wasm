@@ -24,7 +24,7 @@ the few internal functions a guide documents.
 | `src/wasi/` | WASI preview 1, WASI 0.2, WASI 0.3, sockets and HTTP |
 | `src/worker/` | the workers, the language adapters and request cleanup |
 | `include/` | shared records and constants |
-| `c_src/` | the optional NIFs: the file NIF, `wasi_file_nif.c`, and the memory NIF, `wasm_mem_nif.c` |
+| `c_src/` | the optional NIFs: the file NIF, `wasi_file_nif.c`, and the memory NIF, `wasm_mem_nif.c`, which carries the optional engine, `wasm_vm.c`; `wasm_mem.h` is what the two share |
 | `priv/script_v1/` | the boot scripts the shipped JavaScript and Python adapters load |
 | `examples/` | `plugin_worker`, `qjs_worker` and `nn_upper`, three demonstrations to read and copy |
 | `test/` | every Common Test suite, one `*_SUITE.erl` each |
@@ -77,7 +77,9 @@ into one application.
 | `wasm_instance` | instantiation: a validated module made executable | internal |
 | `wasm_exec` | the interpreter | internal |
 | `wasm_memory` | linear memory backed by chunked `atomics` arrays | internal; `new/1` supported |
-| `wasm_mem_nif` | optional native linear memory: the bytes of a memory of the `native` kind in one reserved mapping | internal |
+| `wasm_mem_nif` | optional native linear memory: the bytes of a memory of the `native` kind in one reserved mapping, and the optional engine's entry points | internal |
+| `wasm_vm` | runs an instance made with `execution => native` in the optional engine, and hands back to the interpreter what it cannot run | internal; `available/0` supported |
+| `wasm_vm_lower` | turns a module's validated functions into the engine's bytecode, once per module | internal |
 | `wasm_table` | tables, with reference semantics | internal |
 | `wasm_global` | mutable globals kept outside an instance's state: cells two instances share, and slots for integer globals nothing else sees | internal |
 | `wasm_heap` | the garbage-collected object store | internal |

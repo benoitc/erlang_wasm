@@ -322,6 +322,11 @@ answers first -- the tier being off, or fuel being finite -- so a workload that
 does not use this pays one map lookup.
 """.
 -spec entry(#inst{}, map(), fun()) -> fun().
+entry(#inst{execution = native} = Inst, Limits, Entry) ->
+    %% The engine replaces the compiled tier for an instance that asked for
+    %% it: `entry_1/3' never runs, so nothing is counted toward a compile and
+    %% `after_call/2' finds nothing to ask.
+    wasm_vm:entry(Inst, Limits, Entry, fun wasm_exec:call_out/7);
 entry(Inst, Limits, Entry) ->
     case maps:get(compile, Limits, false) andalso
          identified(Inst) andalso

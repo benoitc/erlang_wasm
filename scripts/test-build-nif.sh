@@ -14,7 +14,7 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/tree/scripts" "$WORK/tree/c_src" "$WORK/bin" "$WORK/bin2"
 cp "$ROOT/scripts/build-nif.sh" "$WORK/tree/scripts/"
 LIBS="wasi_file_nif wasm_mem_nif"
-for L in $LIBS; do cp "$ROOT/c_src/$L.c" "$WORK/tree/c_src/"; done
+cp "$ROOT"/c_src/*.c "$ROOT"/c_src/*.h "$WORK/tree/c_src/"
 BUILD="$WORK/tree/scripts/build-nif.sh"
 SRC="$WORK/tree/c_src"
 PRIV="$WORK/tree/priv"
@@ -71,6 +71,9 @@ echo "/* stamp test */" >> "$SRC/wasm_mem_nif.c"
 build; built wasm_mem_nif || fail "a changed source did not rebuild"
 built wasi_file_nif && fail "a changed source rebuilt the other library"
 [ "$(started cc)" = 1 ] || fail "one changed source started the compiler twice"
+echo "/* stamp test */" >> "$SRC/wasm_vm.c"
+build; built wasm_mem_nif || fail "a changed engine source did not rebuild"
+built wasi_file_nif && fail "a changed engine source rebuilt the file library"
 echo "ok: a changed source rebuilds its library alone"
 
 # A library replaced behind the stamp's back rebuilds.
@@ -90,7 +93,7 @@ for i in 1 2 3; do
     WASM_NIF_CFLAGS=-DA build
     consistent || fail "after concurrent builds a stamp names another library"
     for L in $LIBS; do
-        grep -q "^flags cc||-DA|" "$PRIV/$L.stamp" || fail "after concurrent builds a stamp has the other build's flags"
+        grep -q "^flags cc|.*|-DA|" "$PRIV/$L.stamp" || fail "after concurrent builds a stamp has the other build's flags"
     done
 done
 echo "ok: concurrent builds leave libraries and stamps that agree"

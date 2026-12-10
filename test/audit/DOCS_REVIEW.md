@@ -3091,3 +3091,120 @@ refused with `{miss, abi}` and a new instance of its module answered its
 first call right without it; the restored core's counter returned two on
 the next call and the restored component's bump returned two. The
 maintainer will handle Hex publication.
+
+## Release review after 0.22.0 (2026-12-09)
+
+Compared tag `0.22.0` with `main` at `c1574b9`, after six pull requests:
+#244 the records of the inferred-profiles screen, #245
+`wasm_jit:mark/1` and `executed_functions/2`, #246 why a BEAM assembly back
+end was stopped, #247 the `is_integer/3` range screen for narrow native
+loads, #248 the two suites that assumed OTP 29.2's removed in-place append,
+#249 the CPython reactor unit built since a mark. 109 modules (109),
+71,884 lines (71,728), 123 suites (123). No module is new. The
+generated-code ABI is still 33, so unit files built by 0.22.0 load; no file
+format changed. Only #245 changed what the runtime does; #248 changed tests,
+comments and `memory.md`; the other four are records and pages.
+
+| module | at 0.22.0 | now | what grew |
+| --- | --- | --- | --- |
+| `wasm_instance` | 2,912 lines | 3,006 | the record of what ran: `ran_table/1`, `executed_in_module/1`, `mark/1`, `executed_since/2`, `mark_moved/2`, and the held bodies a mark sets aside |
+| `wasm_jit` | 2,289 | 2,327 | `mark/1`, `executed_functions/2` |
+| `wasm` | 1,750 | 1,764 | one comparison in `invoke_at/6` for a module that keeps a record |
+
+**What is already right.** #245's cases were each seen failing first, and
+its control case (the set-aside switched off) records nothing after the
+mark, as it must. `compiled-tier.md` step 1 shows the mark, `start-here.md`
+lists `mark/1` and `executed_functions/1,2` among the supported functions,
+and `python.md` has the recipe for a CPython reactor with both modes'
+measurements. #248's suites were each seen failing on a broken build on
+OTP 29.1.3 and 29.2. Every claim cites a `PERF.md` section that exists
+("Recording only what requests run", "Appending on OTP 29.2", "A CPython
+reactor unit built since a mark"); `ATTEMPTS.md` has both stopped screens.
+The new links resolve (`compiled-tier.md#build-compiled-code-ahead-of-time`,
+`python.md#build-compiled-code-for-requests-ahead-of-time`), `ex_doc`
+gives no warning, and the strict `wasm_docs_SUITE` run in CI passed with the
+three new Python blocks. The changelog's Unreleased section covers every
+change a user sees: the mark (SQLite and CPython) and OTP 29.2. No em-dash.
+
+**Found.**
+
+- **P82. A unit for an earlier build of a module is not a miss.**
+  `python.md` ("A unit belongs to one build of `py_reactor.wasm`") says
+  `wasm:preload/1` answers `{miss, _}` for a unit of another module, and
+  `compiled-tier.md` step 3 implies the same ("Any reason the file cannot
+  be used ... is `{miss, Reason}`"). It is not so: `preload_checked/2` in
+  `wasm_jit` keys the unit by the hash it was built for and never asks
+  whether that module is loaded, so a unit left over from an earlier build
+  answers `ok`, holds a slot, and the rebuilt module runs interpreted. Both
+  pages should say that, and that `wasm_jit:counts()`'s `entered` staying at
+  0 is how you see it. (#249 wrote the `python.md` sentence.)
+- **P83. Two module maps miss the record of what ran.** `wasm_jit`'s
+  where-things-are table names `executed/1` under ahead-of-time code but
+  not `executed_functions/1,2` or `mark/1`; `wasm_instance`'s has no row
+  for the record itself (`ran_table/1`, `executed_in_module/1`, `mark/1`,
+  `executed_since/2`, `mark_moved/2`).
+- **P84. No internals page says how a mark works.** What a contributor
+  needs before changing it: the record is an `atomics` array the module's
+  cache entry holds, whose first slot is the current mark and each
+  function's slot the mark it last ran under; a process that holds lowered
+  bodies sets them aside at its next outermost interpreted call after the
+  mark moves (`wasm:invoke_at/6` calls `wasm_instance:mark_moved/2`), and
+  records each again on its next call without lowering it; a module of 256
+  functions or fewer keeps no record and pays one comparison, and nothing
+  is checked with the tier on. A short section in
+  `compiled-tier-internals.md`, beside the passage on what a lazily lowered
+  module records per process.
+
+**For the release branch.**
+
+- **P85. The upgrade guide and the changelog's release section.** The
+  upgrade guide needs a 0.23.0 section: nothing to rebuild (ABI 33, units
+  from 0.22.0 load), the two new functions, and that on OTP 29.2 reading a
+  guest's memory into a binary and decoding a snapshot's function tables
+  are a fifth to a quarter slower with nothing to change. The changelog's
+  section needs its opening paragraph, the mark first.
+
+**Code, no action asked before the release.**
+
+- **C7 (still open).** The cached module's entry has its shape in two
+  modules.
+- **C8 (still open).** Two walks over every function body in
+  `wasm_validate`.
+
+**Questions for the maintainer.**
+
+- **Q64. The version.** 0.23.0, a minor version: two public functions are
+  new (`wasm_jit:mark/1`, `wasm_jit:executed_functions/2`), nothing is
+  removed or changes meaning, and the ABI stays 33.
+
+**CI.** Every run on `main` since 0.22.0 passed; the run on `c1574b9` was
+still going when this was written. CI now installs OTP 29.2, which #248
+answered. One pull-request run failed: #244's Integration job, in
+`wasm_worker_lang_SUITE`, `qjs_compiled.cleanup_capacity_refuses_admission`.
+Its second `submit/2` was refused with `cleanup_saturated`, one request
+early, as if a reservation was still held when the case began. #244 changed
+no code, and the case has passed on every run since. T1 has not failed
+again.
+
+- **T1 (still open).** A worker deadline case that failed once on macOS.
+- **T2. A cleanup-capacity case that failed once on Linux.** Worth checking
+  whether the case before it can leave a reservation held past
+  `restart_reaper/2`. Not a release blocker.
+
+**Suggested order.** P82 to P84 in one documentation pull request before
+the release; P85 on the release branch; C7, C8, T1 and T2 as notes.
+
+**Decision.** The maintainer asked for P82 to P84 in one pull request
+before the release, T2 left as a note, P85 on the release branch, and the
+version 0.23.0 (Q64).
+
+This pull request does the three. `compiled-tier.md` and `python.md` say
+that a unit is found by the content of the module it was built from, so a
+unit of an earlier build loads with `ok` and goes unused, and that
+`compiled` rising in `wasm_jit:counts()` is how you see it; the long line
+after the link to the Python recipe is wrapped. `wasm_jit`'s and
+`wasm_instance`'s maps have a row for the record of what ran and the mark.
+`compiled-tier-internals.md` has "The record of what ran, and a mark",
+saying where the record is, what a mark does, how a process that ran
+before the mark is recorded again and what it costs, and its table of
+suites names `wasm_precompile_SUITE`.

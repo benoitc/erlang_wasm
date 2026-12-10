@@ -26,6 +26,7 @@ loaded into and when that name may be reused.
 | diagnostics and the generated source | `diagnostics/0`, `dump/1` |
 | an instance letting go of its slot | `release/1` |
 | compiled code built ahead of time, and loading it before the first call | `precompile/3`, `preload_unit/2`, `compiled_functions/1`, `executed/1`, in `%%% ahead of time` |
+| what any process ran in a module, and a mark that leaves setup out | `executed_functions/1`, `executed_functions/2`, `mark/1`, in `%%% ahead of time`; the record is `wasm_instance`'s |
 
 The compile path runs under these banners, in this order: `%%% asking for a
 compile` (the ask, and starting a compiler), `%%% the compiler process`,

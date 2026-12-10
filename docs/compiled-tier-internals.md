@@ -584,6 +584,39 @@ would otherwise start a compiler on almost every one. `compile_after => 0`
 makes the same held ask from `wasm:instantiate/3`, through
 `wasm_jit:instantiated/1`.
 
+## The record of what ran, and a mark
+
+`wasm_jit:executed_functions/1` answers which functions any process has run
+in a module since it was loaded, and `executed_functions/2` which since a
+mark `wasm_jit:mark/1` took. Read this before you change how bodies are
+lowered or released, because the record is kept on that path.
+
+- **Where it is.** `wasm_instance`'s `ran_table/1` makes an `atomics` array when
+  a module is cached, for a module of more than 256 functions only, since a
+  smaller one lowers every body up front and has nothing to record. It sits
+  in the module's cache entry, and every instance has it as `#inst.ran`.
+  Its first slot is the current mark, starting at 1; each function's slot
+  holds the mark it last ran under. A process's first call of a function,
+  which lowers its body or takes one another process published, writes the
+  current mark into the slot when it holds an older one (`ran/2`).
+- **What a mark does.** `wasm_instance`'s `mark/1` adds one to the first slot
+  and answers the new value; `executed_since/2` lists the functions whose
+  slot is at least that value.
+- **A process that ran before the mark.** It holds lowered bodies and would
+  never lower them again, so nothing would record them. At its next
+  outermost interpreted call after the mark moves, `wasm`'s `invoke_at/6` calls
+  `wasm_instance`'s `mark_moved/2`, which sets those bodies aside. The next call
+  of each takes its body back and records it, without lowering it again.
+- **What it costs.** For a module with no record, one comparison of
+  `#inst.ran` with `undefined` per outermost call; with the tier on,
+  nothing is checked, since compiled code is not lowered and so not
+  recorded.
+
+`wasm_precompile_SUITE`'s `what_any_process_ran_is_the_hot_set` and
+`what_ran_since_a_mark_leaves_setup_out` cover it; `test/audit/PERF.md`,
+"Recording only what requests run: `wasm_jit:mark/1`", has the
+measurements.
+
 ## A unit is for one kind of memory
 
 `wasm_memory:kind/1` says how a memory holds its bytes, and `wasm_core`
@@ -700,6 +733,7 @@ moves.
 | `wasm_trap_effects_SUITE`, `both_tiers` group | globals written before a trap, interpreted and compiled: two compiled frames, a call back in through a host function, an interpreted frame between compiled ones, and a function of another instance reached through a table |
 | `wasm_paged_memory_SUITE` | compiled memory accesses over an image, the size of an access site, and which cache entries an access tests |
 | `wasm_file_cache_SUITE` | the eviction that the code cache and the snapshot store share |
+| `wasm_precompile_SUITE` | units built ahead of time and preloaded, every miss, the record of what ran and a mark |
 
 Run them:
 

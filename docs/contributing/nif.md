@@ -139,9 +139,10 @@ same version. Then build the NIFs instrumented and run their suites:
 sudo sysctl -w vm.mmap_rnd_bits=28
 export ERL_FLAGS="+Mea min"
 export TSAN_OPTIONS="detect_deadlocks=0 halt_on_error=0 exitcode=0 log_path=/tmp/tsan/report"
-WASM_NIF_SANITIZE=thread rebar3 ct \
-  --suite=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
-grep -l -e wasi_file_nif -e wasm_mem_nif /tmp/tsan/report*
+S=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
+S=$S,test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
+WASM_NIF_SANITIZE=thread rebar3 ct --suite=$S
+./scripts/tsan-nif-reports.sh /tmp/tsan/report*
 ```
 
 Each setting is there for a reason:
@@ -155,8 +156,24 @@ Each setting is there for a reason:
   a recycled block is reported as racing the old handle's destructor.
 
 Expect noise even then. ERTS's atomics are inline assembly, so its deliberate
-lock-free code is reported by the thousand. Read only the reports with a
-`wasi_file_nif` or `wasm_mem_nif` frame. That is all the CI job fails on.
+lock-free code is reported by the thousand. `scripts/tsan-nif-reports.sh`
+prints the reports that are the NIFs' own, and the CI job fails on those and
+nothing else. A report is a NIF's when one of its racing stacks reaches a
+`wasi_file_nif` or `wasm_mem_nif` frame before any frame of the emulator
+(`beam.smp`, or an `enif_` function). So a race in NIF code is caught, and so
+is one in `memcpy`, `free` or `munmap` called from it, since the
+sanitizer's own and libc's frames count as neither.
+
+What it leaves out is a race inside the emulator that a NIF only led to. When
+a NIF releases the last reference to a resource, as the native engine does
+when a continuation drops its hold on a memory, ERTS schedules the destructor
+with its own lock-free queues, and ThreadSanitizer reports those under
+`enif_release_resource` with the NIF's frame further down. The stacks that
+give only context, such as where a block was allocated, are not read.
+
+Before you change that rule, plant a race and watch it caught: a plain
+global counter written by every engine run is reported at the top of the
+NIF's stack, and the same run without it reports nothing as the NIFs'.
 
 **Neither of them replaces the test.** `wasi_nif_SUITE` reproduces the
 close-against-read race with no sanitizer at all, by asserting that no read

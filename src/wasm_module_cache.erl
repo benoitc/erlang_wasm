@@ -326,7 +326,9 @@ claims(Pid) when is_pid(Pid) ->
 resident() -> gen_server:call(?SERVER, resident).
 
 -doc """
-What the cache holds: how many modules and their bytes, its limits, and
+What the cache holds: how many modules and their bytes (the code objects of
+the native engine included, and also given alone as `vm_code_bytes`), its
+limits, and
 `ir_bytes`, the lowered bodies published for those modules, both the set a
 request's destroy publishes and the generations processes sharing one
 instance publish as they go. Published bodies stay until their module is
@@ -490,6 +492,7 @@ handle_call(resident, _From, State) ->
 handle_call(stats, _From, State) ->
     {reply, #{resident => maps:size(State#state.resident),
               bytes => resident_bytes(State),
+              vm_code_bytes => vm_code_bytes(State),
               max_resident_bytes =>
                   wasm_literal_area:share(State#state.max_resident_bytes),
               max_resident => State#state.max_resident,
@@ -582,7 +585,7 @@ drop_holders(Hash, N, State) ->
                     G <- lists:seq(1, ?SHARED_IR_GENERATIONS)],
             %% The engine's code object for it goes too; a call still running
             %% it keeps it until the call ends (`wasm_vm').
-            _ = ets:delete(wasm_vm_code, {sha256, Hash}),
+            ok = wasm_store:vm_code_drop({sha256, Hash}),
             State#state{resident = maps:remove(Hash, State#state.resident),
                         ir = forget_stored_ir(Hash, State#state.ir)};
         {ok, #{holders := H} = Entry} ->
@@ -703,9 +706,15 @@ admit(State) ->
     end.
 
 %% At most `max_resident' entries, so summing them is cheap and cannot drift
-%% the way a running total can.
+%% the way a running total can. A module the native engine runs counts its
+%% code object too.
 resident_bytes(State) ->
-    lists:sum([maps:get(size, E) || E <- maps:values(State#state.resident)]).
+    lists:sum([maps:get(size, E) || E <- maps:values(State#state.resident)])
+        + vm_code_bytes(State).
+
+vm_code_bytes(State) ->
+    lists:sum([wasm_store:vm_code_bytes({sha256, H})
+               || H <- maps:keys(State#state.resident)]).
 
 rate_limit(State) ->
     Now = erlang:monotonic_time(second),

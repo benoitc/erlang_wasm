@@ -25,6 +25,7 @@
 
 all() ->
     [decode_phase, validate_phase, execute_phase, compiled_phase,
+     native_phase,
      unfused_phase, unfused_compiled_phase, encode_phase,
      encode_execute_phase, wasm_tools_validates_what_is_encoded,
      byte_match_with_wasm_tools_is_reported, core_suites_present].
@@ -140,6 +141,115 @@ compiled_phase(_Config) ->
     ct:log("through the compiled tier: ~p", [Counts]),
     ?assert(Funs >= ?COMPILED_FUNS_FLOOR),
     ?assert(Entries >= ?COMPILED_ENTRIES_FLOOR).
+
+%% The same specification, run by the optional native engine
+%% (`execution => native'). Every assertion must pass as it does in the
+%% interpreter: the engine answers the interpreter's values, traps and NaN
+%% bits, or it hands the function back.
+%%
+%% Handing back is always correct, so a green phase says nothing about how
+%% much the engine ran. Two more things are asserted. Of the functions the
+%% engine is meant to run (any not using a proposal it leaves to Erlang:
+%% SIMD, references and tables, garbage collection, exceptions, threads, a
+%% second memory, or a host), at least ?NATIVE_COVERAGE percent are lowered
+%% to its bytecode, read off what `wasm_vm_lower:lower/1' answers; and the
+%% engine is entered at least ?NATIVE_ENTRIES_FLOOR times. And the loader
+%% refuses nothing the lowering wrote: a refused module runs interpreted, its
+%% functions counted as lowered all the same.
+-define(NATIVE_COVERAGE, 95).
+-define(NATIVE_ENTRIES_FLOOR, 20000).
+
+native_phase(_Config) ->
+    case wasm_vm:available() of
+        false ->
+            {skip, "the native engine is not built on this node"};
+        true ->
+            run_native_phase()
+    end.
+
+run_native_phase() ->
+    Collector = spawn_link(fun() -> collect(#{}) end),
+    Lower = {wasm_vm_lower, lower, 1},
+    Load = {wasm_mem_nif, vm_load, 1},
+    Start = {wasm_mem_nif, vm_start, 8},
+    {module, _} = code:ensure_loaded(wasm_vm_lower),
+    {module, _} = code:ensure_loaded(wasm_mem_nif),
+    1 = erlang:trace_pattern(Lower, [{'_', [], [{return_trace}]}], [local]),
+    1 = erlang:trace_pattern(Load, [{'_', [], [{return_trace}]}], [local]),
+    1 = erlang:trace_pattern(Start, true, [call_count]),
+    _ = erlang:trace_pattern(Start, restart, [call_count]),
+    _ = erlang:trace(all, true, [call, {tracer, Collector}]),
+    Results =
+        try
+            check_phase([decode, validate, execute], baseline(), strict,
+                        #{execution => native})
+        after
+            _ = erlang:trace(all, false, [call]),
+            _ = erlang:trace_pattern(Lower, false, [local]),
+            _ = erlang:trace_pattern(Load, false, [local])
+        end,
+    {call_count, Entries} = erlang:trace_info(Start, call_count),
+    _ = erlang:trace_pattern(Start, false, [call_count]),
+    Collector ! {done, self()},
+    Info = receive {lowered, I} -> I end,
+    no_skips(Results),
+    pass_floor(Results, ?EXECUTE_PASS_FLOOR),
+    Native = maps:get(native, Info, 0),
+    Reasons = maps:get(reasons, Info, #{}),
+    {Out, In} = lists:partition(fun({R, _}) -> out_of_scope(R) end,
+                                lists:sort(maps:to_list(Reasons))),
+    InScope = Native + lists:sum([N || {_, N} <- In]),
+    Interpreted = lists:sum([maps:get(interpreted, R, 0) || R <- Results]),
+    ct:log("native engine: ~p modules lowered, ~p functions in its bytecode;~n"
+           "left to Erlang, in scope: ~p~nleft to Erlang, out of scope: ~p~n"
+           "instances run the default way (memory 0 imported, shared or "
+           "64-bit): ~p~nengine entries: ~p",
+           [maps:get(modules, Info, 0), Native, In, Out, Interpreted,
+            Entries]),
+    ct:log("in-scope functions in the engine: ~.2f%",
+           [100 * Native / max(1, InScope)]),
+    Refused = maps:get(refused, Info, []),
+    ?assertEqual([], Refused),
+    ?assert(Native * 100 >= ?NATIVE_COVERAGE * InScope),
+    ?assert(Entries >= ?NATIVE_ENTRIES_FLOOR).
+
+%% Sums what every lowering answered.
+collect(Acc) ->
+    receive
+        {trace, _, return_from, {wasm_vm_lower, lower, 1},
+         {ok, _, #{native := N, external := E, reasons := R}}} ->
+            Rs = maps:fold(fun(K, V, M) ->
+                                   maps:update_with(K, fun(X) -> X + V end,
+                                                    V, M)
+                           end, maps:get(reasons, Acc, #{}), R),
+            collect(Acc#{native => maps:get(native, Acc, 0) + N,
+                         external => maps:get(external, Acc, 0) + E,
+                         modules => maps:get(modules, Acc, 0) + 1,
+                         reasons => Rs});
+        {trace, _, return_from, {wasm_mem_nif, vm_load, 1}, {error, Why}} ->
+            collect(Acc#{refused => [Why | maps:get(refused, Acc, [])]});
+        {trace, _, _, _} ->
+            collect(Acc);
+        {trace, _, _, _, _} ->
+            collect(Acc);
+        {done, From} ->
+            From ! {lowered, Acc}
+    end.
+
+%% A reason a function is left to Erlang that names a proposal the engine
+%% leaves to Erlang by design, rather than a gap in what it is meant to run.
+out_of_scope(Reason) ->
+    Name = atom_to_list(Reason),
+    lists:member(Reason, [host, value_type, table, table64, memory,
+                          memory_size, memory_grow, memory_fill, memory_copy,
+                          memory_init, data_drop, elem_drop, call_ref,
+                          return_call_ref, throw, throw_ref, try_table,
+                          'try', rethrow, delegate])
+        orelse lists:any(fun(P) -> lists:prefix(P, Name) end,
+                         ["v128", "i8x16", "i16x8", "i32x4", "i64x2", "f32x4",
+                          "f64x2", "ref_", "table_", "struct_", "array_",
+                          "br_on_", "any_", "extern_", "i31_"])
+        orelse string:find(Name, "atomic") =/= nomatch.
 
 %% Both again with `fuse => false'. Fusion is a choice made per instance and
 %% lowered bodies are cached per process and per module, so every cache that

@@ -161,7 +161,7 @@ build() {
     for F in $(sources "$1"); do SRCS="$SRCS $ROOT/c_src/$F"; done
     # shellcheck disable=SC2086
     if "$CC" -O2 -fPIC $STD $SAN $EXTRA $LDFLAGS -I"$INC" -o "$TMP" \
-            $SRCS 2>"$LOG" \
+            $SRCS -lm 2>"$LOG" \
             && mv -f "$TMP" "$OUT"; then
         echo "wasm: built $OUT"
         { inputs "$1"; echo "so $(sum "$OUT")"; } > "$STAMP.$$.tmp" \

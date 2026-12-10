@@ -222,7 +222,8 @@ execution(M, Provided, Opts) ->
         erlang ->
             {ok, Opts};
         native ->
-            wasm_error:capture(fun() -> {ok, native_opts(M, Provided, Opts)} end);
+            wasm_error:capture(
+              fun() -> {ok, native_opts(M, Provided, Opts)} end);
         Other ->
             wasm_error:capture(
               fun() ->
@@ -232,11 +233,19 @@ execution(M, Provided, Opts) ->
               end)
     end.
 
-native_opts(#module{imports = Imports, mems = Mems}, Provided, Opts) ->
+native_opts(#module{imports = Imports, mems = Mems, identity = Id}, Provided,
+            Opts) ->
     wasm_mem_nif:vm_available() orelse
         wasm_error:invalid(native_unavailable,
                            ~"the native engine is not built on this node",
                            #{}),
+    %% The engine's code for a module lives as long as the module's cache
+    %% entry, and is counted in its budget: a module the cache does not name
+    %% would hold it for ever.
+    is_tuple(Id) andalso element(1, Id) =:= sha256 orelse
+        wasm_error:invalid(native_execution,
+                           ~"a native module must come from wasm:load/1",
+                           #{reason => uncached_module}),
     Opts1 = Opts#{compile => false},
     case {[I || #import{desc = {mem, _}} = I <- Imports], Mems} of
         {[#import{module = Mod, name = Name} | _], _} ->

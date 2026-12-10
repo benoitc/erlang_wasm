@@ -5,6 +5,10 @@
  * loader checks before anything runs (`wasm_vm.c', `verify_func'):
  *
  *   R  a register: an index into the function's frame, below its frame size
+ *   B  a call's base: the register its arguments start at, at most the frame
+ *      size, since a call that passes and answers nothing may name the
+ *      frame's end; its arguments and results are checked against the frame
+ *      with the callee's arity
  *   I  a 32-bit immediate, any value
  *   T  a branch target: the word offset, within the function, of the first
  *      word of an instruction in the same function; ahead of the branch, but
@@ -16,15 +20,23 @@
  *
  * Registers are WebAssembly's locals followed by its operand stack: local i is
  * register i, and the operand at stack height h is register `nlocals + h'.
- * An i32 is held zero-extended in its 64-bit register.
+ * A value is held as its bits: an i32 or an f32 zero-extended in its 64-bit
+ * register, an i64 or an f64 as is.
  *
  * A call names the register where its arguments start. The callee's frame
  * starts there, so its parameters are already in place, and its results end
  * there too, where the caller's operand stack expects them.
  *
+ * Three more kinds name something besides the function:
+ *
+ *   L  a branch table: a count n, then n + 1 targets, each a T ahead of the
+ *      instruction; the last is the default
+ *   Y  a type index, below the module's type count
+ *   V  a table view index, below the module's view count, or VM_NO_VIEW
+ *
  * The list is an X-macro so the opcode numbers, their operand kinds and the
  * dispatch table cannot disagree. `wasm_vm_lower' writes the same numbers;
- * `wasm_vm_SUITE' round-trips every opcode through the loader. */
+ * `wasm_vm_SUITE' checks its table is this one. */
 #ifndef WASM_VM_H
 #define WASM_VM_H
 
@@ -37,8 +49,26 @@
 #define VM_MAX_FRAME 65535u
 #define VM_MAX_FUNCS (1u << 20)
 #define VM_MAX_GLOBALS (1u << 20)
+#define VM_MAX_TYPES (1u << 20)
+#define VM_MAX_VIEWS (1u << 16)
+#define VM_MAX_SLOTS (1u << 24)
 #define VM_MAX_CODE (1u << 28)        /* words */
 #define VM_MAX_VALUES (8u << 20)      /* registers of all frames, 64 MiB */
+
+/* A table view's empty slot, and a call through no view. */
+#define VM_NULL_SLOT 0xFFFFFFFFu
+#define VM_NO_VIEW 0xFFFFFFFFu
+
+#define VM_FBIN(X, w)                                                        \
+    X(F##w##_ADD, "RRR") X(F##w##_SUB, "RRR") X(F##w##_MUL, "RRR")           \
+    X(F##w##_DIV, "RRR") X(F##w##_MIN, "RRR") X(F##w##_MAX, "RRR")           \
+    X(F##w##_COPYSIGN, "RRR")                                                \
+    X(F##w##_EQ, "RRR") X(F##w##_NE, "RRR") X(F##w##_LT, "RRR")              \
+    X(F##w##_GT, "RRR") X(F##w##_LE, "RRR") X(F##w##_GE, "RRR")
+#define VM_FUN(X, w)                                                         \
+    X(F##w##_ABS, "RR") X(F##w##_NEG, "RR") X(F##w##_CEIL, "RR")             \
+    X(F##w##_FLOOR, "RR") X(F##w##_TRUNC, "RR") X(F##w##_NEAREST, "RR")      \
+    X(F##w##_SQRT, "RR")
 
 #define VM_OPS(X)                                                            \
     X(UNREACHABLE, "")                                                       \
@@ -83,9 +113,26 @@
     X(I32_STORE8, "RRI") X(I32_STORE16, "RRI")                               \
     X(I64_STORE8, "RRI") X(I64_STORE16, "RRI") X(I64_STORE32, "RRI")         \
     X(MEMORY_SIZE, "R")                                                      \
+    VM_FBIN(X, 32) VM_FBIN(X, 64) VM_FUN(X, 32) VM_FUN(X, 64)                \
+    X(I32_TRUNC_F32_S, "RR") X(I32_TRUNC_F32_U, "RR")                        \
+    X(I32_TRUNC_F64_S, "RR") X(I32_TRUNC_F64_U, "RR")                        \
+    X(I64_TRUNC_F32_S, "RR") X(I64_TRUNC_F32_U, "RR")                        \
+    X(I64_TRUNC_F64_S, "RR") X(I64_TRUNC_F64_U, "RR")                        \
+    X(I32_TRUNC_SAT_F32_S, "RR") X(I32_TRUNC_SAT_F32_U, "RR")                \
+    X(I32_TRUNC_SAT_F64_S, "RR") X(I32_TRUNC_SAT_F64_U, "RR")                \
+    X(I64_TRUNC_SAT_F32_S, "RR") X(I64_TRUNC_SAT_F32_U, "RR")                \
+    X(I64_TRUNC_SAT_F64_S, "RR") X(I64_TRUNC_SAT_F64_U, "RR")                \
+    X(F32_CONVERT_I32_S, "RR") X(F32_CONVERT_I32_U, "RR")                    \
+    X(F32_CONVERT_I64_S, "RR") X(F32_CONVERT_I64_U, "RR")                    \
+    X(F64_CONVERT_I32_S, "RR") X(F64_CONVERT_I32_U, "RR")                    \
+    X(F64_CONVERT_I64_S, "RR") X(F64_CONVERT_I64_U, "RR")                    \
+    X(F32_DEMOTE_F64, "RR") X(F64_PROMOTE_F32, "RR")                         \
+    X(MEMORY_GROW, "RR") X(MEMORY_FILL, "RRR") X(MEMORY_COPY, "RRR")         \
     X(BR, "T") X(BR_BACK, "TW")                                              \
     X(BR_IF, "RT") X(BR_IF_BACK, "RTW") X(BR_UNLESS, "RT")                   \
-    X(CALL, "FR")                                                            \
+    X(BR_TABLE, "RL")                                                        \
+    X(CALL, "FB") X(CALL_INDIRECT, "RYIVB")                                  \
+    X(RETURN_CALL, "FB") X(RETURN_CALL_INDIRECT, "RYIVB")                    \
     X(RETURN, "")
 
 #define VM_ENUM(name, kinds) OP_##name,

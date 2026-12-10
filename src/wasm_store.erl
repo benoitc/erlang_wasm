@@ -47,6 +47,7 @@ reset instead of a permanent leak. See `wasm_keeper:init/1`.
 -behaviour(gen_server).
 
 -export([start_link/0, tables/0]).
+-export([vm_code/1, vm_code_put/3, vm_code_drop/1, vm_code_bytes/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -include("wasm_snapshot_budget.hrl").
@@ -64,6 +65,51 @@ start_link() ->
 -doc "The tables this owns. For diagnostics and for the architecture suite.".
 -spec tables() -> [atom()].
 tables() -> ?TABLES.
+
+%%% ------------------------------------------------- engine code objects ---
+%%
+%% The native engine's code object for a module, one per module identity, with
+%% what it occupies. Kept here, below both, so `wasm_vm' can write a row and
+%% `wasm_module_cache' can count and drop it without either calling the other:
+%% a row lives as long as the cache entry for the same module, and is counted
+%% in its byte budget.
+
+-doc "The code object kept for a module identity, or `none`.".
+-spec vm_code(term()) -> term().
+vm_code(Id) ->
+    case ets:lookup(wasm_vm_code, Id) of
+        [{_, Entry, _}] -> Entry;
+        [] -> none
+    end.
+
+-doc """
+Keep `Entry`, of `Bytes` bytes, for a module identity, unless one is kept
+already; answers the one kept. Two first callers race, and the second takes the
+first's.
+""".
+-spec vm_code_put(term(), term(), non_neg_integer()) -> term().
+vm_code_put(Id, Entry, Bytes) ->
+    _ = ets:insert_new(wasm_vm_code, {Id, Entry, Bytes}),
+    case ets:lookup(wasm_vm_code, Id) of
+        [{_, Kept, _}] -> Kept;
+        %% Dropped between the two, by the module leaving the cache: this
+        %% caller still has a use for what it built.
+        [] -> Entry
+    end.
+
+-doc "Forget the code object of a module identity. A call running it keeps it.".
+-spec vm_code_drop(term()) -> ok.
+vm_code_drop(Id) ->
+    true = ets:delete(wasm_vm_code, Id),
+    ok.
+
+-doc "The bytes the code object of a module identity occupies, 0 if none.".
+-spec vm_code_bytes(term()) -> non_neg_integer().
+vm_code_bytes(Id) ->
+    case ets:lookup(wasm_vm_code, Id) of
+        [{_, _, Bytes}] -> Bytes;
+        [] -> 0
+    end.
 
 init([]) ->
     %% Each of these is idempotent and each belongs to the module that reads it,

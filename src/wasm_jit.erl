@@ -326,7 +326,13 @@ entry(#inst{execution = native} = Inst, Limits, Entry) ->
     %% The engine replaces the compiled tier for an instance that asked for
     %% it: `entry_1/3' never runs, so nothing is counted toward a compile and
     %% `after_call/2' finds nothing to ask.
-    wasm_vm:entry(Inst, Limits, Entry, fun wasm_exec:call_out/7);
+    wasm_vm:entry(Inst, Limits, Entry,
+                  #{call_out => fun wasm_exec:call_out/7,
+                    indirect => fun wasm_exec:indirect_index_checked/5,
+                    foreign => fun wasm_exec:foreign_out/5,
+                    grow => fun wasm_exec:memory_grow_at/5,
+                    fill => fun wasm_exec:memory_fill_at/6,
+                    copy => fun wasm_exec:memory_copy_at/8});
 entry(Inst, Limits, Entry) ->
     case maps:get(compile, Limits, false) andalso
          identified(Inst) andalso

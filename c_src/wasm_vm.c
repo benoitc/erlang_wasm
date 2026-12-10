@@ -23,6 +23,7 @@
 #include <erl_nif.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 #include "wasm_mem.h"
 #include "wasm_vm.h"
@@ -44,12 +45,27 @@
 
 typedef struct {
     uint32_t kind, nparams, nresults, nlocals, frame, off, len;
+    uint32_t canon;             /* the function's type, as a type's `canon' */
 } vfunc_t;
 
+/* A type an indirect call names: its arity, and a number equal to a
+ * function's `canon' exactly when the two types are the same canonical type. */
 typedef struct {
-    uint32_t nfuncs, nglobals;
-    uint32_t ncode;
+    uint32_t nparams, nresults, canon;
+} vtype_t;
+
+/* A table whose contents the module alone decides: `len' slots from `off' in
+ * the slot array, each a function index or VM_NULL_SLOT. */
+typedef struct {
+    uint32_t off, len;
+} vview_t;
+
+typedef struct {
+    uint32_t nfuncs, nglobals, ntypes, nviews, nslots, ncode;
     vfunc_t *funcs;
+    vtype_t *types;
+    vview_t *views;
+    uint32_t *slots;
     uint32_t *code;
 } code_t;
 
@@ -58,8 +74,13 @@ typedef struct {
     size_t fp;
 } frame_t;
 
-/* Waiting for Erlang: what the next `vm_resume' delivers, and where to. */
-enum { W_NONE = 0, W_CALL, W_GLOBAL_GET, W_GLOBAL_SET };
+/* Waiting for Erlang: what the next `vm_resume' delivers. W_RESULTS is a
+ * list of `wait_nres' values for the registers from `wait_reg'; W_INDIRECT
+ * is that, or `{enter, F}' for a function of this module the engine runs. */
+enum { W_NONE = 0, W_RESULTS, W_INDIRECT };
+
+/* What the next run does before its first instruction, after a resume. */
+enum { P_NONE = 0, P_RETURN, P_CALL, P_TAIL };
 
 typedef struct {
     code_t *code;               /* pinned with enif_keep_resource */
@@ -77,7 +98,10 @@ typedef struct {
     int64_t fuel;
     int fuel_on;
     int wait;                   /* W_* */
-    uint32_t wait_reg;          /* CALL: argument base; GLOBAL_GET: dst */
+    uint32_t wait_reg, wait_nres, wait_type;
+    int wait_tail;              /* a tail call: return what comes back */
+    int pending;                /* P_* */
+    uint32_t pend_func, pend_base;
     int busy;                   /* atomic: a NIF is running this continuation */
     int yielded;                /* the last run rescheduled itself */
     int released;
@@ -88,16 +112,25 @@ static ErlNifResourceType *VM_CODE, *VM_CONT;
 static ERL_NIF_TERM A_OK, A_ERROR, A_DONE, A_TRAP, A_CALL, A_GLOBAL_GET,
     A_GLOBAL_SET, A_INFINITY, A_CELL, A_BADARG, A_BUSY, A_RELEASED,
     A_ENOMEM, A_BAD_BYTECODE, A_NOT_NATIVE, A_OOB, A_DIV0, A_OVERFLOW,
-    A_UNREACHABLE, A_STACK, A_FUEL;
+    A_UNREACHABLE, A_STACK, A_FUEL, A_CALL_INDIRECT, A_TAIL_CALL,
+    A_TAIL_CALL_INDIRECT, A_MEMORY_GROW, A_MEMORY_FILL, A_MEMORY_COPY,
+    A_ENTER, A_INVALID_CONV;
 
 /* --------------------------------------------------------------- resources */
 
+static void code_free(code_t *c)
+{
+    free(c->funcs);
+    free(c->types);
+    free(c->views);
+    free(c->slots);
+    free(c->code);
+}
+
 static void code_dtor(ErlNifEnv *env, void *obj)
 {
-    code_t *c = obj;
     (void)env;
-    free(c->funcs);
-    free(c->code);
+    code_free(obj);
 }
 
 /* What `vm_release' gives back early, and the destructor gives back if
@@ -148,6 +181,14 @@ int wasm_vm_on_load(ErlNifEnv *env)
     A_UNREACHABLE = enif_make_atom(env, "unreachable");
     A_STACK = enif_make_atom(env, "call_stack_exhausted");
     A_FUEL = enif_make_atom(env, "out_of_fuel");
+    A_CALL_INDIRECT = enif_make_atom(env, "call_indirect");
+    A_TAIL_CALL = enif_make_atom(env, "tail_call");
+    A_TAIL_CALL_INDIRECT = enif_make_atom(env, "tail_call_indirect");
+    A_MEMORY_GROW = enif_make_atom(env, "memory_grow");
+    A_MEMORY_FILL = enif_make_atom(env, "memory_fill");
+    A_MEMORY_COPY = enif_make_atom(env, "memory_copy");
+    A_ENTER = enif_make_atom(env, "enter");
+    A_INVALID_CONV = enif_make_atom(env, "invalid_conversion_to_integer");
     VM_CODE = enif_open_resource_type(env, NULL, "wasm_vm_code", code_dtor,
                                       ERL_NIF_RT_CREATE, NULL);
     VM_CONT = enif_open_resource_type(env, NULL, "wasm_vm_cont", cont_dtor,
@@ -202,21 +243,49 @@ static ERL_NIF_TERM bad(ErlNifEnv *env, uint32_t f, uint32_t at,
 static int is_terminator(uint32_t op)
 {
     return op == OP_RETURN || op == OP_BR || op == OP_BR_BACK
-        || op == OP_UNREACHABLE;
+        || op == OP_UNREACHABLE || op == OP_BR_TABLE
+        || op == OP_RETURN_CALL || op == OP_RETURN_CALL_INDIRECT;
+}
+
+/* A branch target: inside the function, and ahead of the branch unless the
+ * branch is a back-edge. Only a back-edge may go backward, and a back-edge is
+ * what charges fuel and counts toward the timeslice: so no loop the loader
+ * accepts can run without yielding. */
+static const char *target(uint32_t op, uint32_t ipc, uint32_t v, uint32_t len)
+{
+    if (v >= len) return "target";
+    if (op == OP_BR_BACK || op == OP_BR_IF_BACK) {
+        if (v > ipc) return "back-edge forward";
+    } else if (v <= ipc) {
+        return "forward branch backward";
+    }
+    return NULL;
+}
+
+/* A call's arguments and results inside the caller's frame, and a tail call's
+ * results the caller's own, since the caller's caller takes them. */
+static const char *call_frame(const vfunc_t *f, uint32_t base, uint32_t np,
+                              uint32_t nr, int tail)
+{
+    if (base + (uint64_t)np > f->frame || base + (uint64_t)nr > f->frame)
+        return "call frame";
+    if (tail && nr != f->nresults) return "tail results";
+    return NULL;
 }
 
 /* Everything about one function that, unchecked, could send the interpreter
  * outside its code, its frame or the module: each instruction whole inside the
  * function, every register below the frame size, every branch onto the first
- * word of an instruction of the same function, every call and global inside
- * the module, a call's arguments and results inside the caller's frame, and a
- * last instruction that never falls off the end. `starts' is scratch the size
- * of the function. */
+ * word of an instruction of the same function, every call, type, view and
+ * global inside the module, a call's arguments and results inside the
+ * caller's frame, and a last instruction that never falls off the end.
+ * `starts' is scratch the size of the function. */
 static const char *verify_func(const code_t *m, const vfunc_t *f,
                                uint8_t *starts, uint32_t *at)
 {
     const uint32_t *w = m->code + f->off;
     uint32_t pc = 0, last = UINT32_MAX;
+    const char *why;
     memset(starts, 0, f->len);
     while (pc < f->len) {
         uint32_t op = w[pc], ipc = pc;
@@ -233,30 +302,39 @@ static const char *verify_func(const code_t *m, const vfunc_t *f,
             v = w[pc];
             switch (*k) {
             case 'R': if (v >= f->frame) return "register"; break;
+            case 'B': if (v > f->frame) return "call base"; break;
             case 'I': break;
             case 'T':
-                if (v >= f->len) return "target";
-                /* Only a back-edge may go backward, and a back-edge is what
-                 * charges fuel and counts toward the timeslice: so no loop
-                 * the loader accepts can run without yielding. */
-                if (op == OP_BR_BACK || op == OP_BR_IF_BACK) {
-                    if (v > ipc) return "back-edge forward";
-                } else if (v <= ipc) {
-                    return "forward branch backward";
-                }
+                if ((why = target(op, ipc, v, f->len))) return why;
+                break;
+            case 'L':
+                /* The count, then that many targets and the default. */
+                if ((uint64_t)pc + 1 + v >= f->len) return "truncated";
+                for (uint32_t i = 0; i <= v; i++)
+                    if ((why = target(op, ipc, w[pc + 1 + i], f->len)))
+                        return why;
+                pc += v + 1;
                 break;
             case 'W': if (v == 0) return "weight"; break;
             case 'F': if (v >= m->nfuncs) return "function"; break;
             case 'G': if (v >= m->nglobals) return "global"; break;
+            case 'Y': if (v >= m->ntypes) return "type"; break;
+            case 'V':
+                if (v != VM_NO_VIEW && v >= m->nviews) return "view";
+                break;
             default: return "kind";
             }
         }
-        if (op == OP_CALL) {
+        if (op == OP_CALL || op == OP_RETURN_CALL) {
             const vfunc_t *g = &m->funcs[w[pc - 2]];
-            uint32_t base = w[pc - 1];
-            if (base + (uint64_t)g->nparams > f->frame
-                || base + (uint64_t)g->nresults > f->frame)
-                return "call frame";
+            if ((why = call_frame(f, w[pc - 1], g->nparams, g->nresults,
+                                  op == OP_RETURN_CALL)))
+                return why;
+        } else if (op == OP_CALL_INDIRECT || op == OP_RETURN_CALL_INDIRECT) {
+            const vtype_t *t = &m->types[w[pc - 4]];
+            if ((why = call_frame(f, w[pc - 1], t->nparams, t->nresults,
+                                  op == OP_RETURN_CALL_INDIRECT)))
+                return why;
         }
     }
     *at = 0;
@@ -265,84 +343,130 @@ static const char *verify_func(const code_t *m, const vfunc_t *f,
      * instructions really start. */
     pc = 0;
     while (pc < f->len) {
-        uint32_t op = w[pc];
-        const char *k = OP_KINDS[op];
+        const char *k = OP_KINDS[w[pc]];
         *at = pc;
         pc++;
-        for (; *k; k++, pc++)
+        for (; *k; k++, pc++) {
             if (*k == 'T' && !starts[w[pc]]) return "target not an instruction";
+            if (*k == 'L') {
+                for (uint32_t i = 0; i <= w[pc]; i++)
+                    if (!starts[w[pc + 1 + i]])
+                        return "target not an instruction";
+                pc += w[pc] + 1;
+            }
+        }
     }
     return NULL;
+}
+
+#define HEAD_WORDS 8
+#define FUNC_WORDS 8
+#define TYPE_WORDS 3
+#define VIEW_WORDS 2
+
+/* The module is built and checked in plain memory, and becomes a resource
+ * only once it loads: a refusal frees what it allocated and releases nothing,
+ * so no resource is made only to be destroyed in the same call. */
+static ERL_NIF_TERM refuse(ErlNifEnv *env, code_t *m, uint32_t f,
+                           uint32_t at, const char *why)
+{
+    code_free(m);
+    return bad(env, f, at, why);
+}
+
+static ERL_NIF_TERM no_memory(ErlNifEnv *env, code_t *m)
+{
+    code_free(m);
+    return enif_make_tuple2(env, A_ERROR, A_ENOMEM);
 }
 
 /* vm_load(Binary) -> {ok, Code} | {error, {bad_bytecode, Func, Word, Why}}
  *                   | {error, enomem}
  *
- * The binary: magic, ABI, function count, global count, code word count;
- * then seven words per function (kind, parameters, results, locals with the
- * parameters, frame size, first word, length); then the code. All words are
- * little-endian, as the host is (the memory library checks that at load). */
+ * The binary, all words little-endian as the host is (the memory library
+ * checks that at load):
+ *
+ *   magic, ABI, functions, globals, types, views, slots, code words
+ *   per function: kind, parameters, results, locals with the parameters,
+ *                 frame size, first word, length, canonical type
+ *   per type:     parameters, results, canonical type
+ *   per view:     first slot, length
+ *   the slots, then the code */
 ERL_NIF_TERM wasm_vm_load(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
     ErlNifBinary b;
-    const uint32_t *w;
+    const uint32_t *w, *p;
     size_t nw;
-    code_t *m;
+    code_t mod, *m = &mod, *res;
     uint8_t *starts = NULL;
     uint32_t maxlen = 0;
     ERL_NIF_TERM r;
     (void)argc;
     if (!enif_inspect_binary(env, argv[0], &b) || b.size % 4 != 0
-        || b.size < 20)
+        || b.size < HEAD_WORDS * 4)
         return bad(env, 0, 0, "header");
     w = (const uint32_t *)b.data;
     nw = b.size / 4;
     if (w[0] != WASM_VM_MAGIC || w[1] != WASM_VM_ABI)
         return bad(env, 0, 0, "magic");
-    if (w[2] > VM_MAX_FUNCS || w[3] > VM_MAX_GLOBALS || w[4] > VM_MAX_CODE)
+    if (w[2] > VM_MAX_FUNCS || w[3] > VM_MAX_GLOBALS || w[4] > VM_MAX_TYPES
+        || w[5] > VM_MAX_VIEWS || w[6] > VM_MAX_SLOTS || w[7] > VM_MAX_CODE)
         return bad(env, 0, 0, "size");
-    if (nw != 5 + (size_t)w[2] * 7 + w[4]) return bad(env, 0, 0, "length");
-    m = enif_alloc_resource(VM_CODE, sizeof *m);
-    if (!m) return enif_make_tuple2(env, A_ERROR, A_ENOMEM);
+    if (nw != HEAD_WORDS + (size_t)w[2] * FUNC_WORDS
+              + (size_t)w[4] * TYPE_WORDS + (size_t)w[5] * VIEW_WORDS
+              + w[6] + w[7])
+        return bad(env, 0, 0, "length");
     memset(m, 0, sizeof *m);
     m->nfuncs = w[2];
     m->nglobals = w[3];
-    m->ncode = w[4];
+    m->ntypes = w[4];
+    m->nviews = w[5];
+    m->nslots = w[6];
+    m->ncode = w[7];
     m->funcs = calloc(m->nfuncs ? m->nfuncs : 1, sizeof *m->funcs);
+    m->types = calloc(m->ntypes ? m->ntypes : 1, sizeof *m->types);
+    m->views = calloc(m->nviews ? m->nviews : 1, sizeof *m->views);
+    m->slots = malloc((m->nslots ? m->nslots : 1) * sizeof *m->slots);
     m->code = malloc((m->ncode ? m->ncode : 1) * sizeof *m->code);
-    if (!m->funcs || !m->code) {
-        enif_release_resource(m);
-        return enif_make_tuple2(env, A_ERROR, A_ENOMEM);
-    }
-    memcpy(m->code, w + 5 + (size_t)m->nfuncs * 7,
-           (size_t)m->ncode * sizeof *m->code);
-    for (uint32_t i = 0; i < m->nfuncs; i++) {
-        const uint32_t *h = w + 5 + (size_t)i * 7;
+    if (!m->funcs || !m->types || !m->views || !m->slots || !m->code)
+        return no_memory(env, m);
+    p = w + HEAD_WORDS;
+    for (uint32_t i = 0; i < m->nfuncs; i++, p += FUNC_WORDS) {
         vfunc_t *f = &m->funcs[i];
-        f->kind = h[0]; f->nparams = h[1]; f->nresults = h[2];
-        f->nlocals = h[3]; f->frame = h[4]; f->off = h[5]; f->len = h[6];
-        if (f->kind != VM_FN_NATIVE && f->kind != VM_FN_EXTERNAL) {
-            enif_release_resource(m);
-            return bad(env, i, 0, "kind");
-        }
-        if (f->nparams > VM_MAX_FRAME || f->nresults > VM_MAX_FRAME) {
-            enif_release_resource(m);
-            return bad(env, i, 0, "arity");
-        }
+        f->kind = p[0]; f->nparams = p[1]; f->nresults = p[2];
+        f->nlocals = p[3]; f->frame = p[4]; f->off = p[5]; f->len = p[6];
+        f->canon = p[7];
+        if (f->kind != VM_FN_NATIVE && f->kind != VM_FN_EXTERNAL)
+            return refuse(env, m, i, 0, "kind");
+        if (f->nparams > VM_MAX_FRAME || f->nresults > VM_MAX_FRAME)
+            return refuse(env, m, i, 0, "arity");
         if (f->kind == VM_FN_NATIVE
             && (f->frame > VM_MAX_FRAME || f->nparams > f->nlocals
                 || f->nlocals > f->frame || f->nresults > f->frame
-                || f->len == 0 || (uint64_t)f->off + f->len > m->ncode)) {
-            enif_release_resource(m);
-            return bad(env, i, 0, "header");
-        }
+                || f->len == 0 || (uint64_t)f->off + f->len > m->ncode))
+            return refuse(env, m, i, 0, "header");
         if (f->kind == VM_FN_NATIVE && f->len > maxlen) maxlen = f->len;
     }
-    starts = malloc(maxlen ? maxlen : 1);
-    if (!starts) {
-        enif_release_resource(m);
-        return enif_make_tuple2(env, A_ERROR, A_ENOMEM);
+    for (uint32_t i = 0; i < m->ntypes; i++, p += TYPE_WORDS) {
+        vtype_t *t = &m->types[i];
+        t->nparams = p[0]; t->nresults = p[1]; t->canon = p[2];
+        if (t->nparams > VM_MAX_FRAME || t->nresults > VM_MAX_FRAME)
+            return refuse(env, m, 0, i, "type");
     }
+    for (uint32_t i = 0; i < m->nviews; i++, p += VIEW_WORDS) {
+        vview_t *v = &m->views[i];
+        v->off = p[0]; v->len = p[1];
+        if ((uint64_t)v->off + v->len > m->nslots)
+            return refuse(env, m, 0, i, "view");
+    }
+    memcpy(m->slots, p, (size_t)m->nslots * sizeof *m->slots);
+    for (uint32_t i = 0; i < m->nslots; i++)
+        if (m->slots[i] != VM_NULL_SLOT && m->slots[i] >= m->nfuncs)
+            return refuse(env, m, 0, i, "slot");
+    p += m->nslots;
+    memcpy(m->code, p, (size_t)m->ncode * sizeof *m->code);
+    starts = malloc(maxlen ? maxlen : 1);
+    if (!starts) return no_memory(env, m);
     for (uint32_t i = 0; i < m->nfuncs; i++) {
         uint32_t at = 0;
         const char *why;
@@ -350,13 +474,15 @@ ERL_NIF_TERM wasm_vm_load(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
         why = verify_func(m, &m->funcs[i], starts, &at);
         if (why) {
             free(starts);
-            enif_release_resource(m);
-            return bad(env, i, at, why);
+            return refuse(env, m, i, at, why);
         }
     }
     free(starts);
-    r = enif_make_tuple2(env, A_OK, enif_make_resource(env, m));
-    enif_release_resource(m);
+    res = enif_alloc_resource(VM_CODE, sizeof *res);
+    if (!res) return no_memory(env, m);
+    *res = *m;
+    r = enif_make_tuple2(env, A_OK, enif_make_resource(env, res));
+    enif_release_resource(res);
     return r;
 }
 
@@ -427,14 +553,17 @@ static int load_globals(ErlNifEnv *env, ERL_NIF_TERM l, cont_t *c)
 }
 
 /* Registers for `need' more values above `fp', growing the stack if it must.
- * New registers are zeroed. 0 when the stack would pass VM_MAX_VALUES. */
+ * New registers are zeroed. 0 when the stack would pass VM_MAX_VALUES. The
+ * stack exists after the first call even for a frame of no registers, so a
+ * frame's pointer is never null, and a copy of no values never reads one. */
 static int reserve(cont_t *c, size_t need)
 {
     size_t want = c->fp + need, cap = c->vcap;
     uint64_t *v;
-    if (want <= cap) return 1;
+    if (c->vs && want <= cap) return 1;
     if (want > VM_MAX_VALUES) return 0;
-    while (cap < want) cap = cap ? cap * 2 : 1024;
+    if (cap == 0) cap = 1024;
+    while (cap < want) cap *= 2;
     if (cap > VM_MAX_VALUES) cap = VM_MAX_VALUES;
     v = realloc(c->vs, cap * sizeof *v);
     if (!v) return 0;
@@ -470,12 +599,30 @@ static ERL_NIF_TERM trap(ErlNifEnv *env, cont_t *c, ERL_NIF_TERM kind,
 /* ---------------------------------------------------------- bit counting */
 
 #if defined(__GNUC__) || defined(__clang__)
-static inline uint32_t clz32(uint32_t x) { return x ? (uint32_t)__builtin_clz(x) : 32u; }
-static inline uint32_t ctz32(uint32_t x) { return x ? (uint32_t)__builtin_ctz(x) : 32u; }
-static inline uint32_t pop32(uint32_t x) { return (uint32_t)__builtin_popcount(x); }
-static inline uint64_t clz64(uint64_t x) { return x ? (uint64_t)__builtin_clzll(x) : 64u; }
-static inline uint64_t ctz64(uint64_t x) { return x ? (uint64_t)__builtin_ctzll(x) : 64u; }
-static inline uint64_t pop64(uint64_t x) { return (uint64_t)__builtin_popcountll(x); }
+static inline uint32_t clz32(uint32_t x)
+{
+    return x ? (uint32_t)__builtin_clz(x) : 32u;
+}
+static inline uint32_t ctz32(uint32_t x)
+{
+    return x ? (uint32_t)__builtin_ctz(x) : 32u;
+}
+static inline uint32_t pop32(uint32_t x)
+{
+    return (uint32_t)__builtin_popcount(x);
+}
+static inline uint64_t clz64(uint64_t x)
+{
+    return x ? (uint64_t)__builtin_clzll(x) : 64u;
+}
+static inline uint64_t ctz64(uint64_t x)
+{
+    return x ? (uint64_t)__builtin_ctzll(x) : 64u;
+}
+static inline uint64_t pop64(uint64_t x)
+{
+    return (uint64_t)__builtin_popcountll(x);
+}
 #else
 static inline uint32_t clz32(uint32_t x)
 {
@@ -519,6 +666,186 @@ static inline uint64_t pop64(uint64_t x)
 }
 #endif
 
+/* `n' registers as a list of their bits. */
+static ERL_NIF_TERM bits_list(ErlNifEnv *env, const uint64_t *r, uint32_t n)
+{
+    ERL_NIF_TERM l = enif_make_list(env, 0);
+    for (uint32_t i = n; i-- > 0;)
+        l = enif_make_list_cell(env, enif_make_uint64(env, r[i]), l);
+    return l;
+}
+
+/* ---------------------------------------------------------------- floats */
+
+/* Every float result is the interpreter's, bit for bit, and its rules are
+ * stricter than what any one processor does with a NaN, so a NaN is never
+ * left to the hardware (`wasm_num_float' has the rules):
+ *
+ *  - an operation that makes a NaN from operands that are not NaN answers
+ *    the canonical one, positive;
+ *  - one given a NaN answers the first NaN operand, made quiet; an f64 one
+ *    whose payload fits in 23 bits has it moved up 29 bits first, as
+ *    `propagate_nan/2' does;
+ *  - abs, neg and copysign are bit operations, and the rounding operations
+ *    give a NaN back unchanged.
+ *
+ * f32 arithmetic in C is IEEE single precision, which is what computing in
+ * double and rounding once gives for add, sub, mul, div and sqrt. Nothing
+ * here may contract a multiply and an add. */
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#endif
+
+#define F32_SIGN 0x80000000u
+#define F32_QUIET 0x00400000u
+#define F32_CANON 0x7FC00000u
+#define F64_SIGN 0x8000000000000000ull
+#define F64_QUIET 0x0008000000000000ull
+#define F64_CANON 0x7FF8000000000000ull
+#define F64_MANT 0x000FFFFFFFFFFFFFull
+
+static inline float f32_of(uint64_t r)
+{
+    uint32_t u = (uint32_t)r;
+    float f;
+    memcpy(&f, &u, sizeof f);
+    return f;
+}
+
+static inline uint64_t of_f32(float f)
+{
+    uint32_t u;
+    memcpy(&u, &f, sizeof u);
+    return u;
+}
+
+static inline double f64_of(uint64_t r)
+{
+    double d;
+    memcpy(&d, &r, sizeof d);
+    return d;
+}
+
+static inline uint64_t of_f64(double d)
+{
+    uint64_t u;
+    memcpy(&u, &d, sizeof u);
+    return u;
+}
+
+static inline int nan32(uint64_t r)
+{
+    return ((uint32_t)r & 0x7FFFFFFFu) > 0x7F800000u;
+}
+
+static inline int nan64(uint64_t r)
+{
+    return (r & ~F64_SIGN) > 0x7FF0000000000000ull;
+}
+
+static inline uint64_t quiet32(uint64_t r) { return (uint32_t)r | F32_QUIET; }
+
+static inline uint64_t quiet64(uint64_t r)
+{
+    uint64_t p = r & F64_MANT;
+    if (p < 0x800000u) p <<= 29;
+    return (r & ~F64_MANT) | p | F64_QUIET;
+}
+
+/* A result computed by the hardware from operands that were not NaN. */
+static inline uint64_t made32(float f)
+{
+    return f != f ? F32_CANON : of_f32(f);
+}
+
+static inline uint64_t made64(double d)
+{
+    return d != d ? F64_CANON : of_f64(d);
+}
+
+static inline uint64_t fmin32(uint64_t a, uint64_t b)
+{
+    float x = f32_of(a), y = f32_of(b);
+    if (x < y) return (uint32_t)a;
+    if (y < x) return (uint32_t)b;
+    return ((uint32_t)a & F32_SIGN) ? (uint32_t)a : (uint32_t)b;
+}
+
+static inline uint64_t fmax32(uint64_t a, uint64_t b)
+{
+    float x = f32_of(a), y = f32_of(b);
+    if (x > y) return (uint32_t)a;
+    if (y > x) return (uint32_t)b;
+    return ((uint32_t)a & F32_SIGN) ? (uint32_t)b : (uint32_t)a;
+}
+
+static inline uint64_t fmin64(uint64_t a, uint64_t b)
+{
+    double x = f64_of(a), y = f64_of(b);
+    if (x < y) return a;
+    if (y < x) return b;
+    return (a & F64_SIGN) ? a : b;
+}
+
+static inline uint64_t fmax64(uint64_t a, uint64_t b)
+{
+    double x = f64_of(a), y = f64_of(b);
+    if (x > y) return a;
+    if (y > x) return b;
+    return (a & F64_SIGN) ? b : a;
+}
+
+/* A float to an integer that traps: 0 when `*t' is the truncated value in
+ * [lo, hi), 1 for NaN, 2 for an infinity, 3 for a finite value outside. */
+static inline int trunc_in(double d, double lo, double hi, double *t)
+{
+    if (d != d) return 1;
+    if (d == (double)INFINITY || d == -(double)INFINITY) return 2;
+    *t = trunc(d);
+    return *t >= lo && *t < hi ? 0 : 3;
+}
+
+#define P31 2147483648.0
+#define P32 4294967296.0
+#define P63 9223372036854775808.0
+#define P64 18446744073709551616.0
+
+static inline uint64_t sat_i32(double d)
+{
+    if (d != d) return 0;
+    d = trunc(d);
+    if (d < -P31) return 0x80000000u;
+    if (d >= P31) return 0x7FFFFFFFu;
+    return (uint32_t)(int32_t)d;
+}
+
+static inline uint64_t sat_u32(double d)
+{
+    if (d != d) return 0;
+    d = trunc(d);
+    if (d < 0) return 0;
+    if (d >= P32) return 0xFFFFFFFFu;
+    return (uint32_t)d;
+}
+
+static inline uint64_t sat_i64(double d)
+{
+    if (d != d) return 0;
+    d = trunc(d);
+    if (d < -P63) return F64_SIGN;
+    if (d >= P63) return 0x7FFFFFFFFFFFFFFFull;
+    return (uint64_t)(int64_t)d;
+}
+
+static inline uint64_t sat_u64(double d)
+{
+    if (d != d) return 0;
+    d = trunc(d);
+    if (d < 0) return 0;
+    if (d >= P64) return UINT64_MAX;
+    return (uint64_t)d;
+}
+
 /* ------------------------------------------------------------- the loop */
 
 static ERL_NIF_TERM vm_run(ErlNifEnv *env, int argc,
@@ -540,6 +867,8 @@ static ERL_NIF_TERM run(ErlNifEnv *env, cont_t *c, ERL_NIF_TERM self)
     mem_t *mem = c->mem;
     uint64_t ea = 0;
     unsigned nb = 0;
+    uint32_t callee = 0, base = 0;
+    int tail = 0;
 
 #define SAVE() do { c->pc = pc; } while (0)
 #define CHARGE(n)                                                            \
@@ -566,6 +895,15 @@ static ERL_NIF_TERM run(ErlNifEnv *env, cont_t *c, ERL_NIF_TERM self)
 #define A2 w[pc + 2]
 #define A3 w[pc + 3]
 #define A4 w[pc + 4]
+#define A5 w[pc + 5]
+
+#define WAIT(kind, reg, nres, t)                                             \
+    do {                                                                     \
+        c->wait = (kind);                                                    \
+        c->wait_reg = (reg);                                                 \
+        c->wait_nres = (nres);                                               \
+        c->wait_tail = (t);                                                  \
+    } while (0)
 
 #if VM_GOTO
 #define VM_LABEL(name, kinds) &&L_##name,
@@ -574,10 +912,31 @@ static ERL_NIF_TERM run(ErlNifEnv *env, cont_t *c, ERL_NIF_TERM self)
 #define DISPATCH() goto *table[w[pc]]
 #define CASE(name) L_##name:
 #define NEXT(n) do { pc += (n); DISPATCH(); } while (0)
-    DISPATCH();
 #else
 #define CASE(name) case OP_##name:
 #define NEXT(n) do { pc += (n); goto top; } while (0)
+#endif
+
+    /* What the resume that started this run left to do first. */
+    switch (c->pending) {
+    case P_RETURN:
+        c->pending = P_NONE;
+        goto do_return;
+    case P_CALL:
+    case P_TAIL:
+        callee = c->pend_func;
+        base = c->pend_base;
+        tail = c->pending == P_TAIL;
+        c->pending = P_NONE;
+        if (tail) goto do_tail;
+        goto do_call;
+    default:
+        break;
+    }
+
+#if VM_GOTO
+    DISPATCH();
+#else
 top:
     switch (w[pc]) {
 #endif
@@ -724,8 +1083,7 @@ top:
 
     CASE(GLOBAL_GET) {
         if (c->gcell[A2]) {
-            c->wait = W_GLOBAL_GET;
-            c->wait_reg = A1;
+            WAIT(W_RESULTS, A1, 1, 0);
             pc += 3;
             SAVE();
             return enif_make_tuple5(env, A_GLOBAL_GET, self,
@@ -739,7 +1097,7 @@ top:
         if (c->gcell[A1]) {
             ERL_NIF_TERM g = enif_make_uint(env, A1),
                          v = enif_make_uint64(env, r[A2]);
-            c->wait = W_GLOBAL_SET;
+            WAIT(W_RESULTS, 0, 0, 0);
             pc += 3;
             SAVE();
             return enif_make_tuple6(env, A_GLOBAL_SET, self, g, v,
@@ -800,6 +1158,218 @@ top:
         NEXT(2);
     }
 
+/* Floats, by the rules above `f32_of'. Operands are read before the result
+ * is written, which may be to the same register. */
+#define FBIN32(name, expr)                                                   \
+    CASE(name) {                                                             \
+        uint64_t ua = r[A2], ub = r[A3];                                     \
+        if (nan32(ua)) r[A1] = quiet32(ua);                                  \
+        else if (nan32(ub)) r[A1] = quiet32(ub);                             \
+        else { float a = f32_of(ua), b = f32_of(ub); r[A1] = made32(expr); } \
+        NEXT(4);                                                             \
+    }
+#define FBIN64(name, expr)                                                   \
+    CASE(name) {                                                             \
+        uint64_t ua = r[A2], ub = r[A3];                                     \
+        if (nan64(ua)) r[A1] = quiet64(ua);                                  \
+        else if (nan64(ub)) r[A1] = quiet64(ub);                             \
+        else { double a = f64_of(ua), b = f64_of(ub); r[A1] = made64(expr); }\
+        NEXT(4);                                                             \
+    }
+/* min and max choose an operand, so nothing is made. */
+#define FPICK(name, nan, quiet, pick)                                        \
+    CASE(name) {                                                             \
+        uint64_t ua = r[A2], ub = r[A3];                                     \
+        if (nan(ua)) r[A1] = quiet(ua);                                      \
+        else if (nan(ub)) r[A1] = quiet(ub);                                 \
+        else r[A1] = pick(ua, ub);                                           \
+        NEXT(4);                                                             \
+    }
+#define FCMP(name, conv, expr)                                               \
+    CASE(name) {                                                             \
+        uint64_t ua = r[A2], ub = r[A3];                                     \
+        r[A1] = (expr) ? 1u : 0u;                                            \
+        (void)ua; (void)ub;                                                  \
+        NEXT(4);                                                             \
+    }
+    FBIN32(F32_ADD, a + b)
+    /* `sub' is `add' of the negation, so a NaN second operand comes back
+     * with its sign flipped (`wasm_num_float:sub/3'). */
+    CASE(F32_SUB) {
+        uint64_t ua = r[A2], ub = r[A3];
+        if (nan32(ua)) r[A1] = quiet32(ua);
+        else if (nan32(ub)) r[A1] = quiet32(ub ^ F32_SIGN);
+        else r[A1] = made32(f32_of(ua) - f32_of(ub));
+        NEXT(4);
+    }
+    FBIN32(F32_MUL, a * b)
+    FBIN32(F32_DIV, a / b)
+    FPICK(F32_MIN, nan32, quiet32, fmin32)
+    FPICK(F32_MAX, nan32, quiet32, fmax32)
+    CASE(F32_COPYSIGN) {
+        r[A1] = ((uint32_t)r[A2] & ~F32_SIGN) | ((uint32_t)r[A3] & F32_SIGN);
+        NEXT(4);
+    }
+    FCMP(F32_EQ, f32_of, f32_of(ua) == f32_of(ub))
+    FCMP(F32_NE, f32_of, f32_of(ua) != f32_of(ub))
+    FCMP(F32_LT, f32_of, f32_of(ua) < f32_of(ub))
+    FCMP(F32_GT, f32_of, f32_of(ua) > f32_of(ub))
+    FCMP(F32_LE, f32_of, f32_of(ua) <= f32_of(ub))
+    FCMP(F32_GE, f32_of, f32_of(ua) >= f32_of(ub))
+    FBIN64(F64_ADD, a + b)
+    CASE(F64_SUB) {
+        uint64_t ua = r[A2], ub = r[A3];
+        if (nan64(ua)) r[A1] = quiet64(ua);
+        else if (nan64(ub)) r[A1] = quiet64(ub ^ F64_SIGN);
+        else r[A1] = made64(f64_of(ua) - f64_of(ub));
+        NEXT(4);
+    }
+    FBIN64(F64_MUL, a * b)
+    FBIN64(F64_DIV, a / b)
+    FPICK(F64_MIN, nan64, quiet64, fmin64)
+    FPICK(F64_MAX, nan64, quiet64, fmax64)
+    CASE(F64_COPYSIGN) {
+        r[A1] = (r[A2] & ~F64_SIGN) | (r[A3] & F64_SIGN);
+        NEXT(4);
+    }
+    FCMP(F64_EQ, f64_of, f64_of(ua) == f64_of(ub))
+    FCMP(F64_NE, f64_of, f64_of(ua) != f64_of(ub))
+    FCMP(F64_LT, f64_of, f64_of(ua) < f64_of(ub))
+    FCMP(F64_GT, f64_of, f64_of(ua) > f64_of(ub))
+    FCMP(F64_LE, f64_of, f64_of(ua) <= f64_of(ub))
+    FCMP(F64_GE, f64_of, f64_of(ua) >= f64_of(ub))
+
+    CASE(F32_ABS) { r[A1] = (uint32_t)r[A2] & ~F32_SIGN; NEXT(3); }
+    CASE(F32_NEG) { r[A1] = (uint32_t)r[A2] ^ F32_SIGN; NEXT(3); }
+#define FROUND(name, nan, of, made, fn)                                      \
+    CASE(name) {                                                             \
+        uint64_t ua = r[A2];                                                 \
+        r[A1] = nan(ua) ? ua : made(fn(of(ua)));                             \
+        NEXT(3);                                                             \
+    }
+    FROUND(F32_CEIL, nan32, f32_of, made32, ceilf)
+    FROUND(F32_FLOOR, nan32, f32_of, made32, floorf)
+    FROUND(F32_TRUNC, nan32, f32_of, made32, truncf)
+    FROUND(F32_NEAREST, nan32, f32_of, made32, nearbyintf)
+    CASE(F32_SQRT) {
+        uint64_t ua = r[A2];
+        r[A1] = nan32(ua) ? quiet32(ua) : made32(sqrtf(f32_of(ua)));
+        NEXT(3);
+    }
+    CASE(F64_ABS) { r[A1] = r[A2] & ~F64_SIGN; NEXT(3); }
+    CASE(F64_NEG) { r[A1] = r[A2] ^ F64_SIGN; NEXT(3); }
+    FROUND(F64_CEIL, nan64, f64_of, made64, ceil)
+    FROUND(F64_FLOOR, nan64, f64_of, made64, floor)
+    FROUND(F64_TRUNC, nan64, f64_of, made64, trunc)
+    FROUND(F64_NEAREST, nan64, f64_of, made64, nearbyint)
+    CASE(F64_SQRT) {
+        uint64_t ua = r[A2];
+        r[A1] = nan64(ua) ? quiet64(ua) : made64(sqrt(f64_of(ua)));
+        NEXT(3);
+    }
+
+/* A float to an integer that traps as `wasm_num_trunc' does: NaN and the
+ * infinities with no context, a finite value out of range with the value,
+ * which crosses as its width and bits. */
+#define TRUNC(name, width, get, lo, hi, store)                               \
+    CASE(name) {                                                             \
+        uint64_t ua = r[A2];                                                 \
+        double t = 0;                                                        \
+        switch (trunc_in(get(ua), lo, hi, &t)) {                             \
+        case 0: break;                                                       \
+        case 1: SAVE(); return trap(env, c, A_INVALID_CONV, A_OK);           \
+        case 2: SAVE(); return trap(env, c, A_OVERFLOW, A_OK);               \
+        default:                                                             \
+            SAVE();                                                          \
+            return trap(env, c, A_OVERFLOW,                                  \
+                        enif_make_tuple2(env, enif_make_uint(env, width),    \
+                                         enif_make_uint64(env, ua)));        \
+        }                                                                    \
+        r[A1] = (store);                                                     \
+        NEXT(3);                                                             \
+    }
+    TRUNC(I32_TRUNC_F32_S, 32, f32_of, -P31, P31, (uint32_t)(int32_t)t)
+    TRUNC(I32_TRUNC_F32_U, 32, f32_of, 0.0, P32, (uint32_t)t)
+    TRUNC(I32_TRUNC_F64_S, 64, f64_of, -P31, P31, (uint32_t)(int32_t)t)
+    TRUNC(I32_TRUNC_F64_U, 64, f64_of, 0.0, P32, (uint32_t)t)
+    TRUNC(I64_TRUNC_F32_S, 32, f32_of, -P63, P63, (uint64_t)(int64_t)t)
+    TRUNC(I64_TRUNC_F32_U, 32, f32_of, 0.0, P64, (uint64_t)t)
+    TRUNC(I64_TRUNC_F64_S, 64, f64_of, -P63, P63, (uint64_t)(int64_t)t)
+    TRUNC(I64_TRUNC_F64_U, 64, f64_of, 0.0, P64, (uint64_t)t)
+    UN(I32_TRUNC_SAT_F32_S, sat_i32(f32_of(a)))
+    UN(I32_TRUNC_SAT_F32_U, sat_u32(f32_of(a)))
+    UN(I32_TRUNC_SAT_F64_S, sat_i32(f64_of(a)))
+    UN(I32_TRUNC_SAT_F64_U, sat_u32(f64_of(a)))
+    UN(I64_TRUNC_SAT_F32_S, sat_i64(f32_of(a)))
+    UN(I64_TRUNC_SAT_F32_U, sat_u64(f32_of(a)))
+    UN(I64_TRUNC_SAT_F64_S, sat_i64(f64_of(a)))
+    UN(I64_TRUNC_SAT_F64_U, sat_u64(f64_of(a)))
+    UN(F32_CONVERT_I32_S, of_f32((float)S32(a)))
+    UN(F32_CONVERT_I32_U, of_f32((float)U32(a)))
+    UN(F32_CONVERT_I64_S, of_f32((float)S64(a)))
+    UN(F32_CONVERT_I64_U, of_f32((float)a))
+    UN(F64_CONVERT_I32_S, of_f64((double)S32(a)))
+    UN(F64_CONVERT_I32_U, of_f64((double)U32(a)))
+    UN(F64_CONVERT_I64_S, of_f64((double)S64(a)))
+    UN(F64_CONVERT_I64_U, of_f64((double)a))
+    /* A NaN keeps its sign: demoted it is canonical, promoted its payload
+     * moves to the top of the wider mantissa and it is made quiet. */
+    UN(F32_DEMOTE_F64, nan64(a) ? (uint32_t)((a >> 32) & F32_SIGN) | F32_CANON
+                                : of_f32((float)f64_of(a)))
+    UN(F64_PROMOTE_F32,
+       nan32(a) ? ((uint64_t)((uint32_t)a & F32_SIGN) << 32)
+                      | 0x7FF0000000000000ull
+                      | ((uint64_t)((uint32_t)a & 0x7FFFFFu) << 29) | F64_QUIET
+                : of_f64((double)f32_of(a)))
+
+    /* Growing is Erlang's: the memory library maps the pages and keeps the
+     * limits, and the size the engine reads on every access follows. */
+    CASE(MEMORY_GROW) {
+        ERL_NIF_TERM d = enif_make_uint(env, U32(r[A2]));
+        WAIT(W_RESULTS, A1, 1, 0);
+        pc += 3;
+        SAVE();
+        return enif_make_tuple5(env, A_MEMORY_GROW, self, d,
+                                fuel_term(env, c), dirty_term(env, c));
+    }
+/* A fill or copy in bounds and no longer than BULK_MAX is done here; any
+ * other goes to Erlang, which does the long ones and traps on the rest. */
+#define BULK_MAX 65536u
+    CASE(MEMORY_FILL) {
+        uint64_t d = U32(r[A1]), n = U32(r[A3]);
+        if (mem && n <= BULK_MAX && inb(mem, d, n)) {
+            GUEST_BYTES(memset(mem->base + d, (int)(r[A2] & 0xFF), n));
+            NEXT(4);
+        }
+        WAIT(W_RESULTS, 0, 0, 0);
+        {
+            ERL_NIF_TERM e[7] = {
+                A_MEMORY_FILL, self, enif_make_uint64(env, d),
+                enif_make_uint(env, U32(r[A2])), enif_make_uint64(env, n),
+                fuel_term(env, c), dirty_term(env, c)};
+            pc += 4;
+            SAVE();
+            return enif_make_tuple_from_array(env, e, 7);
+        }
+    }
+    CASE(MEMORY_COPY) {
+        uint64_t d = U32(r[A1]), sa = U32(r[A2]), n = U32(r[A3]);
+        if (mem && n <= BULK_MAX && inb(mem, d, n) && inb(mem, sa, n)) {
+            GUEST_BYTES(memmove(mem->base + d, mem->base + sa, n));
+            NEXT(4);
+        }
+        WAIT(W_RESULTS, 0, 0, 0);
+        {
+            ERL_NIF_TERM e[7] = {
+                A_MEMORY_COPY, self, enif_make_uint64(env, d),
+                enif_make_uint64(env, sa), enif_make_uint64(env, n),
+                fuel_term(env, c), dirty_term(env, c)};
+            pc += 4;
+            SAVE();
+            return enif_make_tuple_from_array(env, e, 7);
+        }
+    }
+
     CASE(BR) { pc = A1; NEXT(0); }
     CASE(BR_BACK) {
         uint32_t t = A1, wt = A2;
@@ -826,36 +1396,125 @@ top:
         if (!U32(r[A1])) { pc = A2; NEXT(0); }
         NEXT(3);
     }
+    /* Unsigned, and anything past the count takes the default, the last. */
+    CASE(BR_TABLE) {
+        uint32_t i = U32(r[A1]), n = A2;
+        pc = w[pc + 3 + (i < n ? i : n)];
+        NEXT(0);
+    }
 
+    /* The clock is read before fuel is charged at every call: a yield there
+     * runs the instruction again when it resumes, and must not charge it
+     * twice. */
     CASE(CALL) {
-        uint32_t callee = A1, base = A2;
-        const vfunc_t *g = &m->funcs[callee];
-        CHARGE(10);
+        callee = A1;
+        base = A2;
         TICK(CALL_WEIGHT);
-        if (g->kind != VM_FN_NATIVE) {
-            /* Erlang makes the call: a host function, another instance, or a
-             * function the engine cannot run. It returns its results with the
-             * next `vm_resume', into the arguments' registers. */
-            ERL_NIF_TERM args = enif_make_list(env, 0);
-            for (uint32_t i = g->nparams; i-- > 0;)
-                args = enif_make_list_cell(
-                    env, enif_make_uint64(env, r[base + i]), args);
-            c->wait = W_CALL;
-            c->wait_reg = base;
-            pc += 3;
-            SAVE();
-            {
-                ERL_NIF_TERM e[7] = {
-                    A_CALL, self, enif_make_uint(env, callee), args,
-                    enif_make_uint(env, c->depth), fuel_term(env, c),
-                    dirty_term(env, c)};
-                return enif_make_tuple_from_array(env, e, 7);
+        CHARGE(10);
+        pc += 3;
+        if (m->funcs[callee].kind == VM_FN_NATIVE) goto do_call;
+        tail = 0;
+        goto call_out;
+    }
+    CASE(RETURN_CALL) {
+        callee = A1;
+        base = A2;
+        TICK(CALL_WEIGHT);
+        CHARGE(10);
+        pc += 3;
+        if (m->funcs[callee].kind == VM_FN_NATIVE) goto do_tail;
+        tail = 1;
+        goto call_out;
+    }
+    CASE(CALL_INDIRECT) {
+        tail = 0;
+        goto indirect;
+    }
+    CASE(RETURN_CALL_INDIRECT) {
+        tail = 1;
+        goto indirect;
+    }
+
+    CASE(RETURN) {
+        goto do_return;
+    }
+
+#if !VM_GOTO
+    default:
+        SAVE();
+        return trap(env, c, A_UNREACHABLE, A_OK);
+    }
+#endif
+
+/* A call through a table. Run here when the table is one the module alone
+ * decides, the slot holds a function the engine runs, and its type is the
+ * very type named; everything else, a trap included, is Erlang's, which
+ * resolves it as the interpreter does and either makes the call or answers
+ * {enter, F}. */
+indirect:
+    {
+        uint32_t i = U32(r[A1]), ty = A2, view = A4;
+        const vtype_t *t = &m->types[ty];
+        base = A5;
+        TICK(CALL_WEIGHT);
+        CHARGE(10);
+        if (view != VM_NO_VIEW && i < m->views[view].len) {
+            uint32_t f = m->slots[m->views[view].off + i];
+            if (f != VM_NULL_SLOT && m->funcs[f].kind == VM_FN_NATIVE
+                && m->funcs[f].canon == t->canon
+                && m->funcs[f].nparams == t->nparams
+                && m->funcs[f].nresults == t->nresults) {
+                callee = f;
+                pc += 6;
+                if (tail) goto do_tail;
+                goto do_call;
             }
         }
-        /* As `wasm_exec:enter/5' checks it: before the frame, at the
-         * caller's depth. */
+        {
+            ERL_NIF_TERM e[9] = {
+                tail ? A_TAIL_CALL_INDIRECT : A_CALL_INDIRECT, self,
+                enif_make_uint(env, ty), enif_make_uint(env, A3),
+                enif_make_uint(env, i), bits_list(env, r + base, t->nparams),
+                enif_make_uint(env, c->depth), 0, 0};
+            c->wait = W_INDIRECT;
+            c->wait_reg = tail ? 0 : base;
+            c->wait_nres = t->nresults;
+            c->wait_type = ty;
+            c->wait_tail = tail;
+            pc += 6;
+            SAVE();
+            e[7] = fuel_term(env, c);
+            e[8] = dirty_term(env, c);
+            return enif_make_tuple_from_array(env, e, 9);
+        }
+    }
+
+/* Erlang makes the call: a host function, another instance's, or one the
+ * engine cannot run. Its results come back with the next `vm_resume', into
+ * the arguments' registers, or for a tail call into the frame's first ones,
+ * to be returned. */
+call_out:
+    {
+        const vfunc_t *g = &m->funcs[callee];
+        ERL_NIF_TERM e[7] = {
+            tail ? A_TAIL_CALL : A_CALL, self, enif_make_uint(env, callee),
+            bits_list(env, r + base, g->nparams),
+            enif_make_uint(env, c->depth), 0, 0};
+        WAIT(W_RESULTS, tail ? 0 : base, g->nresults, tail);
+        SAVE();
+        e[5] = fuel_term(env, c);
+        e[6] = dirty_term(env, c);
+        return enif_make_tuple_from_array(env, e, 7);
+    }
+
+/* Enter `callee' with its arguments from `base'; `pc' is where to come back
+ * to. As `wasm_exec:enter/5' checks it: before the frame, at the caller's
+ * depth. */
+do_call:
+    {
+        const vfunc_t *g = &m->funcs[callee];
         if (c->depth >= c->max_depth) { SAVE(); goto stack; }
-        if (!push_frame(c, pc + 3)) { SAVE(); goto stack; }
+        if (!push_frame(c, pc)) { SAVE(); goto stack; }
         c->fp += base;
         if (!reserve(c, g->frame)) {
             c->fp -= base;
@@ -874,36 +1533,43 @@ top:
         NEXT(0);
     }
 
-    CASE(RETURN) {
-        /* The results are in the callee's first registers, which are where
-         * the caller put the arguments: nothing moves. */
-        if (c->nframes == 0) {
-            ERL_NIF_TERM res = enif_make_list(env, 0);
-            SAVE();
-            for (uint32_t i = fn->nresults; i-- > 0;)
-                res = enif_make_list_cell(env, enif_make_uint64(env, r[i]),
-                                          res);
-            c->wait = W_NONE;
-            return enif_make_tuple4(env, A_DONE, res, fuel_term(env, c),
-                                    dirty_term(env, c));
-        }
-        c->nframes--;
-        c->func = c->fs[c->nframes].func;
-        c->fp = c->fs[c->nframes].fp;
-        pc = c->fs[c->nframes].ret_pc;
-        c->depth--;
-        fn = &m->funcs[c->func];
+/* Replace the running function with `callee': its arguments move to the
+ * frame's start and the depth stays, as `wasm_exec' runs a tail call. */
+do_tail:
+    {
+        const vfunc_t *g = &m->funcs[callee];
+        memmove(r, r + base, (size_t)g->nparams * sizeof *r);
+        if (!reserve(c, g->frame)) { SAVE(); goto stack; }
+        c->func = callee;
+        fn = g;
         w = code + fn->off;
         r = c->vs + c->fp;
+        memset(r + fn->nparams, 0,
+               (size_t)(fn->nlocals - fn->nparams) * sizeof *r);
+        pc = 0;
         NEXT(0);
     }
 
-#if !VM_GOTO
-    default:
+/* The results are in the callee's first registers, which are where the
+ * caller put the arguments: nothing moves. */
+do_return:
+    if (c->nframes == 0) {
+        ERL_NIF_TERM res = bits_list(env, r, fn->nresults);
         SAVE();
-        return trap(env, c, A_UNREACHABLE, A_OK);
+        c->wait = W_NONE;
+        return enif_make_tuple4(env, A_DONE, res, fuel_term(env, c),
+                                dirty_term(env, c));
     }
-#endif
+    c->nframes--;
+    c->func = c->fs[c->nframes].func;
+    c->fp = c->fs[c->nframes].fp;
+    pc = c->fs[c->nframes].ret_pc;
+    c->depth--;
+    fn = &m->funcs[c->func];
+    w = code + fn->off;
+    r = c->vs + c->fp;
+    NEXT(0);
+
 
 oob:
     return trap(env, c, A_OOB,
@@ -1050,54 +1716,62 @@ ERL_NIF_TERM wasm_vm_start(ErlNifEnv *env, int argc,
 }
 
 /* vm_resume(Cont, Reply, Globals, Fuel): carry on after Erlang answered what
- * the last exit asked. `Reply' is the call's results, the cell global's
- * value, or [] after a cell global was written. */
+ * the last exit asked. `Reply' is a list of the values the exit waits for
+ * (a call's results, a cell global's value, memory.grow's old size, or none),
+ * or after an indirect call `{enter, F}': run F, a function of this module
+ * the engine holds, as the call. */
 ERL_NIF_TERM wasm_vm_resume(ErlNifEnv *env, int argc,
                             const ERL_NIF_TERM argv[])
 {
     cont_t *c;
     ERL_NIF_TERM l = argv[1], h;
+    const ERL_NIF_TERM *tup;
+    int arity;
     (void)argc;
     if (!enif_get_resource(env, argv[0], VM_CONT, (void **)&c))
         return enif_make_tuple2(env, A_ERROR, A_BADARG);
     if (!take(c)) return enif_make_tuple2(env, A_ERROR, c->released
                                                          ? A_RELEASED : A_BUSY);
-    if (!load_globals(env, argv[2], c) || !get_fuel(env, argv[3], c)) {
+    if (c->wait == W_NONE || !load_globals(env, argv[2], c)
+        || !get_fuel(env, argv[3], c)) {
         give(c);
         return enif_make_tuple2(env, A_ERROR, A_BADARG);
     }
-    switch (c->wait) {
-    case W_CALL: {
-        /* The call was the instruction before `pc', so the callee is known
-         * from it: exactly its result count is taken. */
-        const vfunc_t *fn = &c->code->funcs[c->func];
-        const uint32_t *w = c->code->code + fn->off;
-        const vfunc_t *g = &c->code->funcs[w[c->pc - 2]];
+    if (c->wait == W_INDIRECT && enif_get_tuple(env, l, &arity, &tup)) {
+        /* Erlang resolved the slot to a function the engine runs. Its type
+         * is the one the call named, or the call would have trapped there;
+         * the arity is checked again, since the frame was checked for it. */
+        const vtype_t *t = &c->code->types[c->wait_type];
+        unsigned f;
+        if (arity != 2 || !enif_is_identical(tup[0], A_ENTER)
+            || !enif_get_uint(env, tup[1], &f) || f >= c->code->nfuncs
+            || c->code->funcs[f].kind != VM_FN_NATIVE
+            || c->code->funcs[f].nparams != t->nparams
+            || c->code->funcs[f].nresults != t->nresults) {
+            give(c);
+            return enif_make_tuple2(env, A_ERROR, A_BADARG);
+        }
+        c->pending = c->wait_tail ? P_TAIL : P_CALL;
+        c->pend_func = f;
+        /* A tail call's arguments are still where the instruction named
+         * them: read the base back from it, the instruction before `pc'. */
+        {
+            const vfunc_t *fn = &c->code->funcs[c->func];
+            c->pend_base = c->code->code[fn->off + c->pc - 1];
+        }
+    } else {
         uint64_t *r = c->vs + c->fp;
-        for (uint32_t i = 0; i < g->nresults; i++)
+        for (uint32_t i = 0; i < c->wait_nres; i++)
             if (!enif_get_list_cell(env, l, &h, &l)
                 || !get_bits(env, h, &r[c->wait_reg + i])) {
                 give(c);
                 return enif_make_tuple2(env, A_ERROR, A_BADARG);
             }
-        break;
-    }
-    case W_GLOBAL_GET:
-        if (!enif_get_list_cell(env, l, &h, &l)
-            || !get_bits(env, h, &c->vs[c->fp + c->wait_reg])) {
+        if (!enif_is_empty_list(env, l)) {
             give(c);
             return enif_make_tuple2(env, A_ERROR, A_BADARG);
         }
-        break;
-    case W_GLOBAL_SET:
-        break;
-    default:
-        give(c);
-        return enif_make_tuple2(env, A_ERROR, A_BADARG);
-    }
-    if (!enif_is_empty_list(env, l)) {
-        give(c);
-        return enif_make_tuple2(env, A_ERROR, A_BADARG);
+        if (c->wait_tail) c->pending = P_RETURN;
     }
     c->wait = W_NONE;
     return finish(c, run(env, c, argv[0]));

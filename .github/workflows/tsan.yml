@@ -1,7 +1,9 @@
 name: ThreadSanitizer
 
 # The NIFs' locking (`handle_lock' and `dir_dup' in the file NIF, the size and
-# the lock around growth and release in the memory NIF) under ThreadSanitizer.
+# the lock around growth and release in the memory NIF, and the native engine's
+# continuations, rescheduled across schedulers while a memory grows or is
+# released under them) under ThreadSanitizer.
 # Unlike AddressSanitizer it cannot be preloaded into a stock emulator: the
 # emulator itself has to be built with it. Only the emulator, though, not the
 # compiled Erlang: this installs the stock OTP at one exact version, builds
@@ -15,6 +17,8 @@ on:
     branches: [main]
     paths:
       - 'c_src/**'
+      - 'src/wasm_vm.erl'
+      - 'src/wasm_vm_lower.erl'
       - 'scripts/build-nif.sh'
       - '.github/workflows/tsan.yml'
   schedule:
@@ -101,24 +105,28 @@ jobs:
           # Reports go to files and do not change the exit status: the next
           # step reads them.
           TSAN_OPTIONS="detect_deadlocks=0 halt_on_error=0 exitcode=0 report_signal_unsafe=0 log_path=$RUNNER_TEMP/tsan/report" \
-            rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
+            rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE,test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
       # ERTS is full of deliberate lock-free code that ThreadSanitizer
-      # reports, so only a report with a NIF frame fails the job. Every report
+      # reports, and some of it runs under a NIF's call into the emulator:
+      # releasing the last reference to a resource runs ERTS's destructor
+      # scheduling inside `enif_release_resource'. So a report fails the job
+      # only when one of its racing stacks reaches a NIF frame before any
+      # emulator frame (`scripts/tsan-nif-reports.sh' says how). Every report
       # is counted in the summary.
       - name: Fail on a report from the NIF
         if: always()
         run: |
           shopt -s nullglob
           files=("$RUNNER_TEMP"/tsan/report*)
-          total=0; nif=0
-          for f in "${files[@]}"; do
-            n=$(grep -c "WARNING: ThreadSanitizer" "$f" || true)
-            total=$((total + n))
-            if grep -q -e "wasi_file_nif" -e "wasm_mem_nif" "$f"; then nif=$((nif + 1)); cat "$f"; fi
-          done
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "### ThreadSanitizer: no reports" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          status=0
+          ./scripts/tsan-nif-reports.sh "${files[@]}" > "$RUNNER_TEMP/nif.txt" || status=$?
+          cat "$RUNNER_TEMP/nif.txt"
           {
             echo "### ThreadSanitizer"
-            echo "- reports: $total, in ${#files[@]} log files"
-            echo "- log files with a NIF frame: $nif"
+            echo "- $(tail -1 "$RUNNER_TEMP/nif.txt"), in ${#files[@]} log files"
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$nif" -eq 0
+          exit "$status"

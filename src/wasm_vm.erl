@@ -17,7 +17,9 @@ engine at all.
 
 ## What crosses the boundary
 
-Values cross as their bits: an i32 unsigned in 32, an i64 unsigned in 64.
+Values cross as their bits: an i32 or an f32 unsigned in 32, an i64 or an f64
+unsigned in 64, a float through `wasm_num`'s bit conversions so a NaN keeps
+its payload.
 Globals the engine can hold (a slot, or a value in `#mut.globals`) are read
 into it when a call starts and after every return from Erlang, and each one it
 writes is written back at every exit, before anything else can read it, with
@@ -31,7 +33,7 @@ the invocation's budget, as in `wasm_exec`.
 | --- | --- |
 | the entry for an outermost call | `entry/4` |
 | a call from interpreted code | `invoke/6` |
-| the code object of a module, lowered once | `code/1`, in the `wasm_vm_code` table |
+| the code object of a module, lowered once | `code/1`, kept by `wasm_store` |
 | what the engine answers, one exit at a time | `loop/3` |
 | a trap, raised as `wasm_exec` raises it | `trap/4` |
 """.
@@ -42,7 +44,6 @@ the invocation's budget, as in `wasm_exec`.
 -include("wasm_exec.hrl").
 -include("wasm_memory.hrl").
 
--define(TABLE, wasm_vm_code).
 -define(W32, 16#FFFFFFFF).
 -define(W64, 16#FFFFFFFFFFFFFFFF).
 
@@ -52,8 +53,16 @@ the invocation's budget, as in `wasm_exec`.
 -record(vm, {
     code :: reference(),
     kinds :: tuple(),       % native | external, by function index
-    call_out :: fun()
+    exec :: exec()
 }).
+
+%% The interpreter's ways out of a native frame, from `wasm_exec', passed in
+%% by `wasm_jit' so this module sits below them: a call, the resolution of a
+%% table slot, a call into another instance, and the memory instructions
+%% whose work stays in Erlang.
+-type exec() :: #{call_out := fun(), indirect := fun(), foreign := fun(),
+                  grow := fun(), fill := fun(), copy := fun()}.
+-export_type([exec/0]).
 
 %%% ------------------------------------------------------------- the api ---
 
@@ -63,14 +72,14 @@ available() -> wasm_mem_nif:vm_available().
 
 -doc """
 The entry for an outermost call of an instance that runs natively. `Interp`
-is the interpreter's `wasm_exec:call/5`, `CallOut` its `call_out/7`: passed
-in, so this module sits below them.
+is the interpreter's `wasm_exec:call/5`, `Exec` the rest of what a native
+frame needs from it: passed in, so this module sits below them.
 """.
--spec entry(#inst{}, map(), fun(), fun()) -> fun().
-entry(Inst, _Limits, Interp, CallOut) ->
+-spec entry(#inst{}, map(), fun(), exec()) -> fun().
+entry(Inst, _Limits, Interp, Exec) ->
     case code(Inst) of
         {ok, Code, Kinds} ->
-            Vm = #vm{code = Code, kinds = Kinds, call_out = CallOut},
+            Vm = #vm{code = Code, kinds = Kinds, exec = Exec},
             fun(I, Mut, Idx, Args, Opts) ->
                     case element(Idx + 1, Kinds) of
                         native ->
@@ -86,7 +95,7 @@ entry(Inst, _Limits, Interp, CallOut) ->
 
 -doc """
 A call from interpreted code into a function of this instance, as
-`wasm_exec:do_call/4` makes it of a compiled tier. `{error, external}` for a
+`wasm_exec`'s `do_call/4` makes it of a compiled tier. `{error, external}` for a
 function the engine does not hold: the interpreter enters it itself.
 """.
 -spec invoke(#inst{}, #mut{}, non_neg_integer(), [term()], non_neg_integer(),
@@ -100,33 +109,36 @@ invoke(Inst, Mut, Idx, Args, Depth, #vm{kinds = Kinds} = Vm) ->
 %%% ----------------------------------------------------------- code objects ---
 
 %% One per module identity, lowered by the first caller and shared by every
-%% instance and process after. Two first callers racing both lower; the second
-%% insert loses and takes the first. A module that cannot be loaded is
-%% remembered as refused and runs as if it had not asked.
-code(#inst{identity = undefined}) ->
-    refused;
-code(#inst{identity = Id} = Inst) ->
-    case ets:lookup(?TABLE, Id) of
-        [{_, Entry}] -> Entry;
-        [] ->
-            Entry = build(Inst),
-            _ = ets:insert_new(?TABLE, {Id, Entry}),
-            [{_, Kept}] = ets:lookup(?TABLE, Id),
-            Kept
-    end.
+%% instance and process after, kept with the module's cache entry
+%% (`wasm_store'), whose byte budget counts it. An instance runs natively only
+%% from a module the cache names (`wasm_instance' refuses any other), so the
+%% row goes when the module does. A module that cannot be loaded is remembered
+%% as refused and runs as if it had not asked.
+code(#inst{identity = {sha256, _} = Id} = Inst) ->
+    case wasm_store:vm_code(Id) of
+        none ->
+            {Entry, Bytes} = build(Inst),
+            wasm_store:vm_code_put(Id, Entry, Bytes);
+        Entry ->
+            Entry
+    end;
+code(#inst{}) ->
+    refused.
 
 %% A lowering that fails, or bytecode the loader refuses, is a defect of the
 %% lowering, never of the guest: logged once per module, and the module runs
 %% as if it had not asked.
+%% The code object's bytes are the bytecode's: the engine holds a copy of it
+%% and little else.
 build(Inst) ->
     try wasm_vm_lower:lower(Inst) of
         {ok, Bin, _Info} ->
             case wasm_mem_nif:vm_load(Bin) of
-                {ok, Code} -> {ok, Code, kinds(Bin)};
-                {error, Why} -> refused(Why)
+                {ok, Code} -> {{ok, Code, kinds(Bin)}, byte_size(Bin)};
+                {error, Why} -> {refused(Why), 0}
             end
     catch
-        Class:Reason:Stack -> refused({Class, Reason, Stack})
+        Class:Reason:Stack -> {refused({Class, Reason, Stack}), 0}
     end.
 
 refused(Why) ->
@@ -135,11 +147,11 @@ refused(Why) ->
     refused.
 
 %% Each function's kind, read off the headers `wasm_vm_lower' wrote.
-kinds(<<_:4/binary, _Abi:32/little, N:32/little, _G:32/little,
-        _Len:32/little, Rest/binary>>) ->
-    Heads = binary:part(Rest, 0, N * 28),
+kinds(<<_:4/binary, _Abi:32/little, N:32/little, _:5/binary-unit:32,
+        Rest/binary>>) ->
+    Heads = binary:part(Rest, 0, N * 32),
     list_to_tuple([case K of 0 -> native; 1 -> external end
-                   || <<K:32/little, _:24/binary>> <= Heads]).
+                   || <<K:32/little, _:28/binary>> <= Heads]).
 
 %%% ----------------------------------------------------------------- a run ---
 
@@ -183,18 +195,49 @@ loop({trap, Kind, Info, Fuel, Dirty}, {Inst, _Idx, Mem, _Vm}, Mut) ->
     _ = write_back(Dirty, Inst, Mut),
     ok = publish_fuel(Fuel),
     trap(Kind, Info, Mem, Inst);
-loop({call, Cont, Callee, ArgBits, Depth, Fuel, Dirty}, {Inst, _, _, Vm} = S,
-     Mut) ->
+loop({call, Cont, Callee, ArgBits, Depth, Fuel, Dirty}, S, Mut) ->
+    call_out(Cont, Callee, ArgBits, Depth, Fuel, Dirty, S, Mut);
+loop({tail_call, Cont, Callee, ArgBits, Depth, Fuel, Dirty},
+     {Inst, _, _, _} = S, Mut) ->
+    call_out(Cont, Callee, ArgBits, tail_depth(Inst, Callee, Depth), Fuel,
+             Dirty, S, Mut);
+loop({Tag, Cont, Ty, Tab, I, ArgBits, Depth, Fuel, Dirty},
+     {Inst, _, _, Vm} = S, Mut) when Tag =:= call_indirect;
+                                    Tag =:= tail_call_indirect ->
     Mut1 = write_back(Dirty, Inst, Mut),
     ok = publish_fuel(Fuel),
-    {Ps, Rs} = signature(element(Callee + 1, Inst#inst.funcs)),
-    #vm{call_out = CallOut} = Vm,
-    {Results, Mut2} =
-        released_on_raise(Cont, fun() ->
-            CallOut(Inst, Mut1, Callee, from_bits(ArgBits, Ps), Depth,
-                    ?MODULE, Vm)
-        end),
-    resume(Cont, to_bits(Results, Rs), S, Mut2);
+    #vm{exec = #{indirect := Resolve, foreign := Foreign},
+        kinds = Kinds} = Vm,
+    #functype{params = Ps, results = Rs} =
+        functype(element(Ty + 1, Inst#inst.types)),
+    Tail = Tag =:= tail_call_indirect,
+    %% The index as the interpreter holds an i32, signed, so a slot out of
+    %% range is reported as it reports one.
+    Target = released_on_raise(Cont, fun() ->
+                 Resolve(Ty, Tab, value(I, i32), Inst, Mut1)
+             end),
+    case Target of
+        F when is_integer(F), element(F + 1, Kinds) =:= native ->
+            resume(Cont, {enter, F}, S, Mut1);
+        F when is_integer(F) ->
+            D = case Tail of
+                    true -> tail_depth(Inst, F, Depth);
+                    false -> Depth
+                end,
+            call_out(Cont, F, ArgBits, D, infinity, [], S, Mut1);
+        {foreign, _, _} ->
+            %% As `wasm_exec:foreign_tail/3' settles one: from the depth of
+            %% the frame the call replaces.
+            D = case Tail of
+                    true -> Depth - 1;
+                    false -> Depth
+                end,
+            {Results, Mut2} =
+                released_on_raise(Cont, fun() ->
+                    Foreign(Inst, Mut1, Target, from_bits(ArgBits, Ps), D)
+                end),
+            resume(Cont, to_bits(Results, Rs), S, Mut2)
+    end;
 loop({global_get, Cont, G, Fuel, Dirty}, {Inst, _, _, _} = S, Mut) ->
     Mut1 = write_back(Dirty, Inst, Mut),
     ok = publish_fuel(Fuel),
@@ -210,8 +253,56 @@ loop({global_set, Cont, G, Bits, Fuel, Dirty}, {Inst, _, _, _} = S, Mut) ->
              wasm_global:set(element(G + 1, Mut1#mut.globals), V)
          end),
     resume(Cont, [], S, Mut1);
+loop({memory_grow, Cont, Delta, Fuel, Dirty}, {Inst, _, _, Vm} = S, Mut) ->
+    Mut1 = write_back(Dirty, Inst, Mut),
+    ok = publish_fuel(Fuel),
+    #vm{exec = #{grow := Grow}} = Vm,
+    {Old, Mut2} = released_on_raise(Cont, fun() ->
+                      Grow(Inst, Mut1, 0, Delta, 32)
+                  end),
+    resume(Cont, [Old band ?W32], S, Mut2);
+loop({memory_fill, Cont, D, V, N, Fuel, Dirty}, {Inst, _, _, Vm} = S, Mut) ->
+    Mut1 = write_back(Dirty, Inst, Mut),
+    ok = publish_fuel(Fuel),
+    #vm{exec = #{fill := Fill}} = Vm,
+    Mut2 = released_on_raise(Cont, fun() -> Fill(Mut1, 0, D, V, N, 32) end),
+    resume(Cont, [], S, Mut2);
+loop({memory_copy, Cont, D, Src, N, Fuel, Dirty}, {Inst, _, _, Vm} = S,
+     Mut) ->
+    Mut1 = write_back(Dirty, Inst, Mut),
+    ok = publish_fuel(Fuel),
+    #vm{exec = #{copy := Copy}} = Vm,
+    Mut2 = released_on_raise(Cont, fun() ->
+               Copy(Mut1, 0, 0, D, Src, N, 32, 32)
+           end),
+    resume(Cont, [], S, Mut2);
 loop({error, Why}, _S, _Mut) ->
     erlang:error({wasm_vm, Why}).
+
+%% A call Erlang makes for the engine: into the interpreter, which comes back
+%% in through `invoke/6' for anything native. `Fuel' is `infinity' when it was
+%% already published.
+call_out(Cont, Callee, ArgBits, Depth, Fuel, Dirty, {Inst, _, _, Vm} = S,
+         Mut) ->
+    Mut1 = write_back(Dirty, Inst, Mut),
+    ok = publish_fuel(Fuel),
+    {Ps, Rs} = signature(element(Callee + 1, Inst#inst.funcs)),
+    #vm{exec = #{call_out := CallOut}} = Vm,
+    {Results, Mut2} =
+        released_on_raise(Cont, fun() ->
+            CallOut(Inst, Mut1, Callee, from_bits(ArgBits, Ps), Depth,
+                    ?MODULE, Vm)
+        end),
+    resume(Cont, to_bits(Results, Rs), S, Mut2).
+
+%% A tail call replaces its caller's frame, so an interpreted callee enters at
+%% the depth that frame had. A host function takes no frame in `wasm_exec',
+%% tail call or not, and is called from the caller's depth.
+tail_depth(Inst, Callee, Depth) ->
+    case element(Callee + 1, Inst#inst.funcs) of
+        #fn{} -> Depth - 1;
+        #hostfn{} -> Depth
+    end.
 
 %% Back into the engine with the globals and the fuel as Erlang left them.
 resume(Cont, Reply, {Inst, _, _, _} = S, Mut) ->
@@ -244,8 +335,12 @@ trap(call_stack_exhausted, Depth, _Mem, _Inst) ->
     wasm_error:exhaustion(call_stack_exhausted, #{depth => Depth});
 trap(out_of_fuel, _, _Mem, _Inst) ->
     wasm_error:exhaustion(out_of_fuel);
+trap(integer_overflow, {W, Bits}, _Mem, _Inst) ->
+    T = case W of 32 -> f32; 64 -> f64 end,
+    wasm_error:trap(integer_overflow, #{value => value(Bits, T)});
 trap(Kind, _, _Mem, _Inst) when Kind =:= integer_divide_by_zero;
                                 Kind =:= integer_overflow;
+                                Kind =:= invalid_conversion_to_integer;
                                 Kind =:= unreachable ->
     wasm_error:trap(Kind).
 
@@ -261,7 +356,9 @@ globals(#inst{globaltypes = GTs}, #mut{globals = Gs}) ->
 global_bits({wasm_global, _}, _T) -> cell;
 global_bits({wasm_slot, Ref, Ix}, #globaltype{valtype = T}) ->
     bits(atomics:get(Ref, Ix), T);
-global_bits(V, #globaltype{valtype = T}) when is_integer(V) -> bits(V, T);
+global_bits(V, #globaltype{valtype = T})
+  when T =:= i32; T =:= i64; T =:= f32; T =:= f64 ->
+    bits(V, T);
 global_bits(_V, _T) -> 0.
 
 %% Every global the engine wrote, back where Erlang reads it: a slot in place,
@@ -297,14 +394,18 @@ global_type(#inst{globaltypes = GTs}, I) ->
 to_bits(Vs, Ts) -> lists:zipwith(fun bits/2, Vs, Ts).
 
 bits(V, i32) -> V band ?W32;
-bits(V, i64) -> V band ?W64.
+bits(V, i64) -> V band ?W64;
+bits(V, f32) -> wasm_num:f32_to_bits(V);
+bits(V, f64) -> wasm_num:f64_to_bits(V).
 
 from_bits(Bs, Ts) -> lists:zipwith(fun value/2, Bs, Ts).
 
 value(B, i32) when B >= 16#80000000 -> B - 16#100000000;
 value(B, i32) -> B;
 value(B, i64) when B >= 16#8000000000000000 -> B - 16#10000000000000000;
-value(B, i64) -> B.
+value(B, i64) -> B;
+value(B, f32) -> wasm_num:f32_from_bits(B);
+value(B, f64) -> wasm_num:f64_from_bits(B).
 
 signature(#fn{type = T}) ->
     #functype{params = P, results = R} = functype(T),
@@ -314,7 +415,7 @@ signature(#hostfn{type = T}) ->
     {P, R}.
 
 functype({_Canon, #functype{} = T}) -> T;
-functype({_Canon, _Group, #functype{} = T}) -> T;
+functype({_Canon, _Supers, #functype{} = T}) -> T;
 functype(#functype{} = T) -> T;
 functype(#subtype{body = #functype{} = T}) -> T.
 

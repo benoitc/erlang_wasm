@@ -35,7 +35,10 @@ jobs:
   tsan:
     name: NIF under ThreadSanitizer
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # The engine's suites take about forty minutes under the instrumented
+    # emulator on a quiet six-core machine, and more on a runner; building
+    # that emulator, when the cache misses, about twenty more.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
@@ -84,9 +87,12 @@ jobs:
           cp "$HOME/beam-tsan/beam.smp" "$root"/erts-*/bin/beam.smp
           erl -noshell -eval 'io:format("~s~n", [erlang:system_info(system_version)]), halt().'
       - name: Run the NIF suites under it
-        timeout-minutes: 40
+        timeout-minutes: 100
         env:
           WASM_NIF_SANITIZE: thread
+          # Mutants find memory errors, which the AddressSanitizer job runs
+          # 10,000 of; here they only need to reach the engine's code.
+          WASM_VM_MUTANTS: 2000
         run: |
           # ERTS's deliberate races would make every run exit 66; only the
           # suites' run below reports.

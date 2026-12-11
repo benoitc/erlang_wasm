@@ -420,7 +420,7 @@ static int walk_parent(int dirfd, const char *path, char *buf, size_t buflen,
      * depth counter cannot see. It is only ever the directory itself that is
      * meant, and `step' has already enforced containment for everything before
      * it, so this is refused rather than reinterpreted. */
-    if (strcmp(last, "..") == 0) {
+    if (last[0] == '.' && last[1] == '.' && last[2] == '\0') {
         if (owned) close(cur);
         return E_REFUSED;
     }

@@ -30,6 +30,8 @@
 #include <erl_nif.h>
 #include <stdint.h>
 #include <string.h>
+#include "wasm_mem.h"
+#include "wasm_vm.h"
 #include <unistd.h>
 #include <sys/mman.h>
 #include <sys/types.h>
@@ -47,34 +49,6 @@
 #define MAP_NORESERVE 0
 #endif
 
-/* Guest bytes copied in bulk, or by a scalar access that is not aligned, may
- * race another process's access to the same bytes, and WebAssembly lets such
- * an access tear. ThreadSanitizer would report each of those, so a build under
- * it is told that these copies are the guest's races: GUEST_BYTES wraps exactly
- * the copy, and nothing of the NIF's own state is touched inside it. */
-#if defined(__SANITIZE_THREAD__)
-#define WASM_TSAN 1
-#elif defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define WASM_TSAN 1
-#endif
-#endif
-#ifdef WASM_TSAN
-void AnnotateIgnoreReadsBegin(const char *file, int line);
-void AnnotateIgnoreReadsEnd(const char *file, int line);
-void AnnotateIgnoreWritesBegin(const char *file, int line);
-void AnnotateIgnoreWritesEnd(const char *file, int line);
-#define GUEST_BYTES(copy)                                                    \
-    do {                                                                     \
-        AnnotateIgnoreReadsBegin(__FILE__, __LINE__);                        \
-        AnnotateIgnoreWritesBegin(__FILE__, __LINE__);                       \
-        copy;                                                                \
-        AnnotateIgnoreWritesEnd(__FILE__, __LINE__);                         \
-        AnnotateIgnoreReadsEnd(__FILE__, __LINE__);                          \
-    } while (0)
-#else
-#define GUEST_BYTES(copy) do { copy; } while (0)
-#endif
 
 /* Above this, fill, copy, read, write and the remap of a release move to a
  * dirty CPU scheduler: 64 KiB is one WebAssembly page, and copying it is the
@@ -84,22 +58,12 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
 
 #define WASM_PAGE 65536
 
-typedef struct {
-    uint8_t *base;              /* NULL when nothing is reserved */
-    size_t reserved;            /* bytes reserved, fixed */
-    size_t size;                /* bytes reachable; atomic, published */
-    size_t mapped;              /* bytes mapped read-write; under lock */
-    ErlNifMutex *lock;
-    int released;               /* LIVE to RELEASED; under lock */
-    size_t remap;               /* bytes to give back; under lock */
-    uint64_t tickets;           /* stages handed out; under lock */
-    uint64_t last_stage;        /* the most recent stage's ticket; lock */
-} mem_t;
 
 /* RETIRED has pages to give back, REMAPPING has a call giving them back. */
 enum { LIVE = 0, RETIRED = 1, REMAPPING = 2, RELEASED = 3 };
 
-static ErlNifResourceType *MEM;
+ErlNifResourceType *wasm_mem_rt;
+#define MEM wasm_mem_rt
 static size_t PG;
 static ERL_NIF_TERM A_OK, A_ERROR, A_OOB, A_UNALIGNED, A_GONE, A_ENOMEM,
     A_BADARG, A_ADD, A_SUB, A_AND, A_OR, A_XOR, A_XCHG, A_UNMAPPED, A_REMAP,
@@ -123,10 +87,6 @@ static void mem_dtor(ErlNifEnv *env, void *obj)
     if (m->base) munmap(m->base, m->reserved);
 }
 
-static inline size_t msize(const mem_t *m)
-{
-    return __atomic_load_n(&m->size, __ATOMIC_ACQUIRE);
-}
 
 static int on_load(ErlNifEnv *env, void **priv, ERL_NIF_TERM info)
 {
@@ -157,7 +117,10 @@ static int on_load(ErlNifEnv *env, void **priv, ERL_NIF_TERM info)
     A_DONE = enif_make_atom(env, "done");
     MEM = enif_open_resource_type(env, NULL, "wasm_mem", mem_dtor,
                                   ERL_NIF_RT_CREATE, NULL);
-    return MEM ? 0 : -1;
+    if (!MEM) return -1;
+    /* The engine reads memories of this type, so it lives in this library;
+     * nothing of it runs unless an instance asks for it. */
+    return wasm_vm_on_load(env);
 }
 
 /* What the runtime itself hands over: a term of the wrong type there is the
@@ -181,12 +144,6 @@ static ERL_NIF_TERM mk_error(ErlNifEnv *env, ERL_NIF_TERM why)
     return enif_make_tuple2(env, A_ERROR, why);
 }
 
-/* Written so that `o + n' is never computed: it can wrap. */
-static inline int inb(const mem_t *m, uint64_t o, uint64_t n)
-{
-    size_t s = msize(m);
-    return o <= s && n <= s - o;
-}
 
 /* A value in either sign, as its 64 bits. */
 static int get_word(ErlNifEnv *env, ERL_NIF_TERM t, uint64_t *v)
@@ -438,57 +395,6 @@ static ERL_NIF_TERM finish_release(ErlNifEnv *env, int argc,
 
 /* ------------------------------------------------------- loads and stores */
 
-/* `p' is base plus offset and the base is page-aligned, so `p' is aligned
- * exactly when the offset is. */
-static inline uint64_t load_n(const uint8_t *p, unsigned n)
-{
-    uint64_t v = 0;
-    uintptr_t a = (uintptr_t)p;
-    switch (n) {
-    case 1: return __atomic_load_n(p, __ATOMIC_RELAXED);
-    case 2:
-        if (!(a & 1))
-            return __atomic_load_n((const uint16_t *)p, __ATOMIC_RELAXED);
-        break;
-    case 4:
-        if (!(a & 3))
-            return __atomic_load_n((const uint32_t *)p, __ATOMIC_RELAXED);
-        break;
-    case 8:
-        if (!(a & 7))
-            return __atomic_load_n((const uint64_t *)p, __ATOMIC_RELAXED);
-        break;
-    }
-    GUEST_BYTES(memcpy(&v, p, n));
-    return v;
-}
-
-static inline void store_n(uint8_t *p, unsigned n, uint64_t v)
-{
-    uintptr_t a = (uintptr_t)p;
-    switch (n) {
-    case 1: __atomic_store_n(p, (uint8_t)v, __ATOMIC_RELAXED); return;
-    case 2:
-        if (!(a & 1)) {
-            __atomic_store_n((uint16_t *)p, (uint16_t)v, __ATOMIC_RELAXED);
-            return;
-        }
-        break;
-    case 4:
-        if (!(a & 3)) {
-            __atomic_store_n((uint32_t *)p, (uint32_t)v, __ATOMIC_RELAXED);
-            return;
-        }
-        break;
-    case 8:
-        if (!(a & 7)) {
-            __atomic_store_n((uint64_t *)p, v, __ATOMIC_RELAXED);
-            return;
-        }
-        break;
-    }
-    GUEST_BYTES(memcpy(p, &v, n));
-}
 
 /* ldN(Mem, Addr) -> V | oob, unsigned, and ldNs the same sign-extended. */
 #define LOADU(name, N, T)                                                    \
@@ -809,6 +715,10 @@ static ErlNifFunc funcs[] = {
     {"cmpxchg", 5, cmpxchg, 0}, {"rmw", 5, rmw, 0},
     {"fill", 4, fill, 0}, {"copy", 5, copy, 0},
     {"read", 3, read_, 0}, {"write", 3, write_, 0},
+    {"vm_abi", 0, wasm_vm_abi, 0}, {"vm_ops", 0, wasm_vm_ops, 0},
+    {"vm_load", 1, wasm_vm_load, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"vm_start", 8, wasm_vm_start, 0},
+    {"vm_resume", 4, wasm_vm_resume, 0}, {"vm_release", 1, wasm_vm_release, 0},
 };
 
 ERL_NIF_INIT(wasm_mem_nif, funcs, on_load, NULL, NULL, NULL)

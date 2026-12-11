@@ -69,6 +69,10 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [The preload loads on the last scheduler](#the-preload-loads-on-the-last-scheduler)
 - [What pdp11_beam measured (2026-11-30)](#what-pdp11_beam-measured-2026-11-30)
 
+**The native engine**
+
+- [The native engine, ahead of the compiled tier](#the-native-engine-ahead-of-the-compiled-tier)
+
 **Compiler bounds and memory**
 
 - [Peak memory per IR word, and why the estimator matters more than the guest](#peak-memory-per-ir-word-and-why-the-estimator-matters-more-than-the-guest)
@@ -13911,3 +13915,97 @@ Raw files: `raw/inferred-profiles/cpython-mark/` (`gates.md`, `counts.txt`,
 the four lists in `sets/`, `pycount.erl` and `report.escript` for the
 counts, `build.escript`, `timed.escript`, `drive.sh` and `report.py` for
 the run, and `a2/` with every build and run).
+
+
+## The native engine, ahead of the compiled tier
+
+**The question.** An instance made with `execution => native` runs its code
+in a C engine in the memory library, from bytecode `wasm_vm_lower` writes once
+per module. Is it worth keeping: does it leave the default path alone, lower
+a large module quickly, run well ahead of the interpreter, keep up with the
+compiled tier, and leave a scheduler to other processes?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. The gates were written
+before any timed run (`raw/track2-cp3/gates.md`) and are the same for both
+rounds. The base is `main` at 517cae2, for G3-R only. Every run is a fresh
+emulator, started at a 5-minute load under 4.5 and ended under 8; no run of
+either round was redone. Six pairs in each ordering, alternating; a ratio is
+the median of the paired ratios in one ordering; every gate's null, the
+baseline against itself, was run first. Engine runs assert the engine was
+entered and the module loaded into it whole; compiled runs preload a unit
+built from the recorded hot list.
+
+**Round 1, at 36f7c48: the stop rule.** G3-R, G3-L and G3-P passed, and
+SQLite's G3-I (0.18). QuickJS's G3-I did not (0.98), and G3-C failed on all
+three: QuickJS 42.8, SQLite 1.52, CPython 1.08. Two causes. QuickJS's
+interpreter loop and 116 other functions held a v128 and ran interpreted.
+And the lowering wrote a move for every `local.get` and a word for every
+constant: one iteration of the `loop` kernel was 21 engine instructions at
+about 0.56 ns each, and a SQLite select made no exit to Erlang at all, so
+the time was the engine's own.
+
+**Round 2, at defce712.** The lowering keeps an operand in the local it was
+read from, or as a constant, until it must be written; a comparison and the
+branch on it are one instruction; integer operations take a constant as an
+immediate; a `local.set` makes the instruction before it write the local.
+The `loop` kernel is 7 instructions an iteration. The 33 integer SIMD
+operations QuickJS uses run in the engine, so its only functions left to
+Erlang are its 45 host functions (SQLite: 11 of 1,416, CPython: 43 of
+10,629).
+
+| gate | measure | result, base first / change first | pass |
+| --- | --- | --- | --- |
+| G3-R | realbench `qjs` with no opt-in, change over base | 0.992 / 1.004 (pairs 0.987 to 1.025) | **at most 1.02, passes** |
+| G3-L | lowering and loading all of `py_reactor.wasm`, three emulators | 0.56, 0.55, 0.55 s; 222, 221, 216 MB | **at most 15 s and 2 GB, passes** |
+| G3-I | engine over interpreter: SQLite, QuickJS | 0.101 / 0.100; 0.015 / 0.015 | **at most 0.25, passes** |
+| G3-C | engine over compiled: QuickJS, SQLite, CPython | 0.676 / 0.680; 0.827 / 0.825; 0.690 / 0.692 | **at most 1.00 on two, 1.20 on the third: all three at most 1.00, passes** |
+| G3-P | a ticker's p99 gap with an engine loop on one scheduler, three runs | 271, 271, 271 µs; longest 3.0 to 3.5 ms | **at most 2 ms, passes** |
+
+Nulls: G3-R 0.995 / 0.991; interpreter against itself 1.001 / 0.997
+(QuickJS), 0.991 / 1.008 (SQLite); compiled against itself 0.995 / 0.999,
+0.999 / 1.002, 1.001 / 0.999.
+
+| workload, median of 12 runs | engine | interpreter | compiled |
+| --- | --- | --- | --- |
+| QuickJS, realbench's script, best of N fresh `_start`s | 20.4 ms | 1,334 ms | 30.3 ms |
+| SQLite, 5,000 point selects, best round | 42.7 µs a select | 424.5 µs | 51.7 µs |
+| CPython, fixed-entry request, median of 50 | 1,811 µs | | 2,628 µs |
+
+CPython's first answer, from loading the module: 1.45 to 1.47 s on the
+engine, lowering included; 7.4 s on the compiled side with its unit already
+built, and the unit took 16.2 s to build.
+
+The gap kernels, ns a unit, best of three launches:
+
+| kernel | engine | compiled | interpreter | Erlang | round 1 engine |
+| --- | --- | --- | --- | --- | --- |
+| loop | 3.54 | 1.34 | 58.19 | 1.44 | 11.78 |
+| fib | 6.40 | 0.99 | 70.01 | 0.98 | 10.44 |
+| brtable | 3.33 | 1.00 | 101.75 | 0.67 | 10.79 |
+| indirect | 9.29 | 3.06 | 123.10 | 1.75 | 17.32 |
+| sieve | 11.82 | 39.31 | 349.01 | 15.71 | 31.67 |
+| mandel | 21.55 | 56.66 | 241.18 | 18.26 | 32.89 |
+| rmw | 5.03 | 47.17 | 157.89 | 8.43 | 13.78 |
+| fnv | 3.79 | 45.15 | 144.49 | 22.86 | 8.92 |
+| xorshift | 5.63 | 109.58 | 283.44 | 59.34 | 13.64 |
+
+Where a SQLite select's time goes now, from an opcode-counting build of the
+engine made for this and not kept
+(`raw/track2-cp3/results-cp3b/sqlite-opcode-profile.txt`): 12,373 engine
+instructions a select, most in SQLite's bytecode interpreter,
+function 192. The pairs that could still fuse are an immediate add before a
+load or store (565 a select), a constant stored (364) and a move before a
+return (149), together 9% of the instructions.
+
+**What it says.** The engine is ahead of the compiled tier on all three
+guests, with no compile to wait for, and the default path is unchanged.
+Calls are where it is weakest: `fib`, mostly calls, is 6.5 times the
+compiled tier's time, where loads, stores and bit operations are faster than
+compiled code. A long engine call gives its scheduler back every 250 µs,
+so a ticker on the same scheduler sees a p99 gap of 271 µs.
+
+Raw files: `raw/track2-cp3/` (`gates.md`, the scripts in `jobs/`,
+`results-cp3/` for round 1 with `diag/`, the select that showed no exits, and
+`results-cp3b/` for round 2: every run of every set, the lowering, ticker,
+first-request and gap runs, the unit builds' logs and `report.txt`, the
+paired ratios).

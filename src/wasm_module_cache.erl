@@ -58,6 +58,7 @@ compiled artefact, with no coordination. It also means either of you can call
 -export([load/1, load/2, unload/1, get/1, resident/0, stats/0]).
 -export([claim_for/2, unclaim_for/2, claims/1]).
 -export([publish_ir/2]).
+-export([vm_code_publish/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -include("wasm.hrl").
@@ -322,11 +323,33 @@ then let the short-lived process exit.
 claims(Pid) when is_pid(Pid) ->
     call({claims, Pid}).
 
+-doc """
+Publish the native engine's code object for a cached module, as one step
+with the cache's own checks: `{put, Entry, Bytes}` keeps it when the module
+is still resident and the byte budget has room for `Bytes` more, and answers
+the one kept (another caller's, when it was first); `{fits, Bytes}` asks
+whether it would. `{error, no_room}` and `{error, not_resident}` keep
+nothing: without room the caller runs that call interpreted and may try
+again once there is room, and for a module the cache no longer holds it runs
+on what it built and drops it.
+
+`wasm` passes this to the engine (`wasm_jit:entry/4`), so the engine never
+calls up into the cache.
+""".
+-spec vm_code_publish({sha256, binary()},
+                      {put, term(), non_neg_integer()}
+                    | {fits, non_neg_integer()}) ->
+          {ok, term()} | ok | {error, no_room | not_resident}.
+vm_code_publish({sha256, Hash}, Offer) ->
+    gen_server:call(?SERVER, {vm_code, Hash, Offer}, ?CALL_TIMEOUT).
+
 -spec resident() -> non_neg_integer().
 resident() -> gen_server:call(?SERVER, resident).
 
 -doc """
-What the cache holds: how many modules and their bytes, its limits, and
+What the cache holds: how many modules and their bytes (the code objects of
+the native engine included, and also given alone as `vm_code_bytes`), its
+limits, and
 `ir_bytes`, the lowered bodies published for those modules, both the set a
 request's destroy publishes and the generations processes sharing one
 instance publish as they go. Published bodies stay until their module is
@@ -383,7 +406,9 @@ init([]) ->
 purge() ->
     _ = [persistent_term:erase(K)
          || {K, _} <- persistent_term:get(), ours(K)],
-    ok.
+    %% The engine's code objects too: each belongs to a module this cache no
+    %% longer has, and only this cache publishes or drops them.
+    wasm_store:vm_code_clear().
 
 ours({wasm_module, _}) -> true;
 ours({wasm_ir_shared, _, _}) -> true;
@@ -487,9 +512,12 @@ handle_call({ir_stored, Hash, Fuse}, {Pid, _}, State) ->
 
 handle_call(resident, _From, State) ->
     {reply, maps:size(State#state.resident), State};
+handle_call({vm_code, Hash, Offer}, _From, State) ->
+    {reply, vm_code(Hash, Offer, State), State};
 handle_call(stats, _From, State) ->
     {reply, #{resident => maps:size(State#state.resident),
               bytes => resident_bytes(State),
+              vm_code_bytes => vm_code_bytes(State),
               max_resident_bytes =>
                   wasm_literal_area:share(State#state.max_resident_bytes),
               max_resident => State#state.max_resident,
@@ -580,6 +608,9 @@ drop_holders(Hash, N, State) ->
             _ = [persistent_term:erase(?SHARED_IR_GEN_KEY(Hash, F, G))
                  || F <- [true, false],
                     G <- lists:seq(1, ?SHARED_IR_GENERATIONS)],
+            %% The engine's code object for it goes too; a call still running
+            %% it keeps it until the call ends (`wasm_vm').
+            ok = wasm_store:vm_code_drop({sha256, Hash}),
             State#state{resident = maps:remove(Hash, State#state.resident),
                         ir = forget_stored_ir(Hash, State#state.ir)};
         {ok, #{holders := H} = Entry} ->
@@ -700,9 +731,39 @@ admit(State) ->
     end.
 
 %% At most `max_resident' entries, so summing them is cheap and cannot drift
-%% the way a running total can.
+%% the way a running total can. A module the native engine runs counts its
+%% code object too.
 resident_bytes(State) ->
-    lists:sum([maps:get(size, E) || E <- maps:values(State#state.resident)]).
+    lists:sum([maps:get(size, E) || E <- maps:values(State#state.resident)])
+        + vm_code_bytes(State).
+
+%% Run in the server, so the module cannot leave, and no other code object
+%% or module be counted in, between the check and the insert.
+vm_code(Hash, Offer, State) ->
+    Id = {sha256, Hash},
+    Max = wasm_literal_area:share(State#state.max_resident_bytes),
+    case {maps:is_key(Hash, State#state.resident), wasm_store:vm_code(Id),
+          Offer} of
+        {false, _, _} ->
+            {error, not_resident};
+        {true, none, {fits, Bytes}} ->
+            room(resident_bytes(State) + Bytes =< Max, ok);
+        {true, none, {put, Entry, Bytes}} ->
+            room(resident_bytes(State) + Bytes =< Max
+                     andalso wasm_store:vm_code_insert(Id, Entry, Bytes),
+                 {ok, Entry});
+        {true, _Kept, {fits, _}} ->
+            ok;
+        {true, Kept, {put, _, _}} ->
+            {ok, Kept}
+    end.
+
+room(true, Answer) -> Answer;
+room(false, _Answer) -> {error, no_room}.
+
+vm_code_bytes(State) ->
+    lists:sum([wasm_store:vm_code_bytes({sha256, H})
+               || H <- maps:keys(State#state.resident)]).
 
 rate_limit(State) ->
     Now = erlang:monotonic_time(second),

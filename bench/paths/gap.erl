@@ -17,7 +17,9 @@ Kernels: `loop`, `fib`, `sieve`, `rmw`, `mandel`, `fnv`, `xorshift`,
 names `native` and `native_b` to show what the box does to two identical arms.
 
 Arms: `native` (and `native_array`, `native_bin` where a kernel has them),
-`interp`, `compiled`, `alloc_<arm>` for heap words per unit, and `dump`, which
+`interp`, `compiled`, `engine` (the optional native engine,
+`execution => native`, on a native memory where the kernel has one),
+`alloc_<arm>` for heap words per unit, and `dump`, which
 writes the kernel's Core Erlang to `core.txt` and its BEAM assembly to
 `wasm.S` so the instructions the compiled tier pays can be read against
 `erlc -S` of the Erlang arm.
@@ -369,30 +371,51 @@ brt(I, N, A) ->
 
 %%% ---------------------------------------------------------------- harness ---
 
+%% Each arm answers the run to time and how to put its memory back as it
+%% was, so every timed run starts from the same state whatever the warm-up
+%% did: `rmw' reads what the run before it wrote.
 body("interp", Wat, Name, Args, _Natives) ->
     {ok, M} = wasm:compile({wat, Wat}),
     {ok, I} = wasm:instantiate(M, #{}),
     %% Lowers the bodies in this process before anything is timed.
     _ = wasm:call(I, Name, Args),
-    fun() -> {ok, [V]} = wasm:call(I, Name, Args), V end;
+    {fun() -> {ok, [V]} = wasm:call(I, Name, Args), V end, reset(I)};
 body("compiled", Wat, Name, Args, _Natives) ->
     {ok, M} = wasm:compile({wat, Wat}),
     {ok, I} = wasm:instantiate(M, #{}, ?OPTS),
     ok = gapref:warm(I, Name, Args, 200, ?OPTS),
-    fun() ->
-        gapref:assert_entered(
-          fun() -> {ok, [V]} = wasm:call(I, Name, Args, ?OPTS), V end)
-    end;
+    {fun() ->
+             gapref:assert_entered(
+               fun() -> {ok, [V]} = wasm:call(I, Name, Args, ?OPTS), V end)
+     end, reset(I)};
+body("engine", Wat, Name, Args, _Natives) ->
+    %% Through the cache: the engine runs only a module the cache names.
+    {ok, M} = wasm:load({wat, Wat}),
+    {ok, I} = wasm:instantiate(M, #{}, #{execution => native}),
+    %% Lowers the module before anything is timed.
+    _ = wasm:call(I, Name, Args),
+    {fun() -> {ok, [V]} = wasm:call(I, Name, Args), V end, reset(I)};
 body(Arm, _Wat, _Name, _Args, Natives) ->
-    maps:get(list_to_atom(Arm), Natives).
+    {maps:get(list_to_atom(Arm), Natives), fun() -> ok end}.
+
+%% Memory back to zeros, as instantiation left it.
+reset(I) ->
+    case wasm:memory_size(I) of
+        {ok, 0} -> fun() -> ok end;
+        {ok, Pages} ->
+            Zeros = binary:copy(<<0>>, Pages * 65536),
+            fun() -> ok = wasm:write_memory(I, 0, Zeros) end;
+        {error, _} -> fun() -> ok end
+    end.
 
 %% Set up, one untimed run, then five timed runs, all in one fresh process.
 time(Arm, Wat, Name, Args, Units, Natives) ->
     {Us, V} = benchlib:in_process(
                 fun() ->
-                        F = body(Arm, Wat, Name, Args, Natives),
+                        {F, Reset} = body(Arm, Wat, Name, Args, Natives),
                         _ = F(),
-                        Rs = [timer:tc(F) || _ <- lists:seq(1, 5)],
+                        Rs = [begin Reset(), timer:tc(F) end
+                              || _ <- lists:seq(1, 5)],
                         {lists:min([T || {T, _} <- Rs]), element(2, hd(Rs))}
                 end),
     U = Units(V),
@@ -405,7 +428,8 @@ alloc(Arm, Wat, Name, Args, Units, Natives) ->
                                             60000),
     #{allocated := A, result := V, collections := C} =
         allocwords:measure(fun() ->
-                                   F = body(Arm, Wat, Name, Args, Natives),
+                                   {F, _Reset} = body(Arm, Wat, Name, Args,
+                                                      Natives),
                                    _ = F(),
                                    F
                            end,

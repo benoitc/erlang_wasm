@@ -1,0 +1,8 @@
+side interp
+load start { 1.68 1.48 1.23 }
+load end { 1.62 1.47 1.23 }
+runs [1368542,1367253,1365113]
+min 1365113
+engine n/a
+counts #{failed => 0,refused => 0,crashed => 0,cached => 0,compiled => 0,
+         entered => 0,reentered => 0}

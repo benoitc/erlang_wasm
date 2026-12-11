@@ -24,7 +24,7 @@ the few internal functions a guide documents.
 | `src/wasi/` | WASI preview 1, WASI 0.2, WASI 0.3, sockets and HTTP |
 | `src/worker/` | the workers, the language adapters and request cleanup |
 | `include/` | shared records and constants |
-| `c_src/` | the optional NIFs: the file NIF, `wasi_file_nif.c`, and the memory NIF, `wasm_mem_nif.c` |
+| `c_src/` | the optional NIFs: the file NIF, `wasi_file_nif.c`, and the memory NIF, `wasm_mem_nif.c`, which carries the optional engine, `wasm_vm.c`; `wasm_mem.h` is what the two share |
 | `priv/script_v1/` | the boot scripts the shipped JavaScript and Python adapters load |
 | `examples/` | `plugin_worker`, `qjs_worker` and `nn_upper`, three demonstrations to read and copy |
 | `test/` | every Common Test suite, one `*_SUITE.erl` each |
@@ -77,7 +77,9 @@ into one application.
 | `wasm_instance` | instantiation: a validated module made executable | internal |
 | `wasm_exec` | the interpreter | internal |
 | `wasm_memory` | linear memory backed by chunked `atomics` arrays | internal; `new/1` supported |
-| `wasm_mem_nif` | optional native linear memory: the bytes of a memory of the `native` kind in one reserved mapping | internal |
+| `wasm_mem_nif` | optional native linear memory: the bytes of a memory of the `native` kind in one reserved mapping, and the optional engine's entry points | internal |
+| `wasm_vm` | runs an instance made with `execution => native` in the optional engine, and hands back to the interpreter what it cannot run | internal; `available/0` supported |
+| `wasm_vm_lower` | turns a module's validated functions into the engine's bytecode, once per module | internal |
 | `wasm_table` | tables, with reference semantics | internal |
 | `wasm_global` | mutable globals kept outside an instance's state: cells two instances share, and slots for integer globals nothing else sees | internal |
 | `wasm_heap` | the garbage-collected object store | internal |
@@ -209,6 +211,7 @@ Every suite named is a file in `test/`.
 | GC proposal | the struct, array and `i31` instructions | `wasm_heap`, `wasm_decode_gc` | `gc_alloc_threshold` and the other settings in the GC page | none | `wasm_gc_SUITE`, `wasm_gc_collect_SUITE`, `wasm_gc_lease_SUITE`, `wasm_gc_roots_SUITE` | [Garbage collection](gc.md) |
 | Memory and the page budget | `wasm_memory:new/1`, `wasm_memory:grow/2` | `wasm_memory`, `wasm_keeper`, `wasm_engine` | `wasm_engine:set_page_limit/1` | none | `wasm_resource_SUITE`, `wasm_shared_pages_SUITE`, `wasm_paged_memory_SUITE`, `wasm_prop_SUITE`, `wasm_memory64_SUITE`, `wasm_native_kind_SUITE`, `wasm_native_memory_SUITE` | [Memory](memory.md) |
 | Compiled tier | `wasm_jit:entry/3`, `wasm_jit:after_call/2`, `wasm:precompile/2`, `wasm:preload/1` | `wasm_jit`, `wasm_core`, `wasm_code_slots`, `wasm_code_cache`, `wasm_unit_file`, `wasm_jit_sup` | `compile`, `profile`, `code_cache_dir`, your application's `wasm_modules` | none | `wasm_core_SUITE`, `wasm_core_prop_SUITE`, `wasm_jit_lifetime_SUITE`, `wasm_jit_bounds_SUITE`, `wasm_code_slots_SUITE`, `wasm_paged_memory_SUITE`, `wasm_precompile_SUITE`, `wasm_spec_SUITE`, `wasm_exception_SUITE` (`compiled_frames`), `wasm_trap_effects_SUITE` (`both_tiers`) | [The compiled tier](compiled-tier.md), [Compiled tier internals](compiled-tier-internals.md) |
+| Native engine | `wasm:instantiate/3` with `execution => native`, then `wasm_jit:entry/4` | `wasm_vm`, `wasm_vm_lower`, `wasm_mem_nif`; `c_src/wasm_vm.c`, `c_src/wasm_vm.h` | `execution` | none | `wasm_vm_SUITE`, `wasm_vm_prop_SUITE`, `wasm_spec_SUITE` (`native_phase`) | [The native engine](native-engine.md), [The NIFs](contributing/nif.md) |
 | Snapshots | `wasm:snapshot/2`, `wasm:restore/3` | `wasm_snapshot`, `wasm_snapshot_owner`, `wasm_snapshot_file`, `wasm_snapshot_store`, `wasm_snapshot_storage`, `wasm_snapshot_storage_file`, `wasm_component_image_file` | `max_snapshot_bytes`, `snapshot_storage`, `snapshot_dir`, `max_snapshot_dir_bytes` | `snapshot_hooks` | `wasm_snapshot_SUITE`, `wasm_component_snapshot_SUITE`, `wasm_component_image_file_SUITE` | [Snapshots](snapshots.md) |
 | Module and file cache | `wasm:load/1` | `wasm_module_cache`, `wasm_literal_area`, `wasm_file_cache` | `max_resident_modules`, `max_resident_module_bytes`, `max_module_loads_per_second` | none | `wasm_module_cache_SUITE`, `wasm_file_cache_SUITE` | [Hold modules and instances](embedding.md#load-modules-once-at-startup) |
 | Application and supervision | `application:ensure_all_started(wasm)` | `wasm_app`, `wasm_sup`, `wasm_subsup`, `wasm_store`, `wasm_lifetime` | none | none | `wasm_lifetime_SUITE`, `wasm_worker_sup_SUITE`, `wasm_architecture_SUITE` | [The supervision tree](architecture.md#the-supervision-tree) |

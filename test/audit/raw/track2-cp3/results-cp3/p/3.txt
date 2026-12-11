@@ -1,0 +1,9 @@
+===> Verifying dependencies...
+===> Analyzing applications...
+===> Compiling wasm
+===> Running Common Test suites...
+%%% wasm_vm_SUITE: .
+All 1 tests passed.
+erlang_loop: ticker gap max 447 us, p99 19 us; exit to DOWN p50 1 us, p99 21 us; woke late p50 984 us, p99 1005 us; load { 1.41 1.01 0.80 }
+
+</pre></div>

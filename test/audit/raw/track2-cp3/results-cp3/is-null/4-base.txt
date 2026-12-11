@@ -1,0 +1,8 @@
+side interp
+load start { 1.82 1.52 1.31 }
+load end { 1.85 1.54 1.32 }
+rounds [425.002,426.3652,424.9264,426.4854,426.0258]
+min 424.926
+engine entered 0 code none
+counts #{failed => 0,refused => 0,crashed => 0,cached => 0,compiled => 0,
+         entered => 0,reentered => 0}

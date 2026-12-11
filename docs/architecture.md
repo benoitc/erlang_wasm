@@ -1,6 +1,6 @@
 # Architecture
 
-This page is the map of the runtime: what the hundred and nine modules are,
+This page is the map of the runtime: what the hundred and eleven modules are,
 which ones depend on which, and where to start reading. Read it before you
 change anything. Each module documents itself, but no module describes how
 they fit together.
@@ -28,6 +28,10 @@ before it.
 6. `wasm_jit` and `wasm_core` are the compiled tier. Read
    [the compiled tier](compiled-tier.md) first, then
    [its internals](compiled-tier-internals.md) and `wasm_jit:entry/3`.
+7. `wasm_vm` and `wasm_vm_lower` are the optional native engine, an instance
+   made with `execution => native`. Read
+   [the native engine](native-engine.md), then `wasm_vm`'s module doc and
+   [the NIFs](contributing/nif.md) for the C.
 
 `wasi_preview1` is a separate part that sits on top of all of this. You can
 ignore it unless you are working on WASI.
@@ -97,8 +101,8 @@ L8  wasi_preview1  wasm_snapshot_store  wasm_instance_worker
     wasm_worker_images
 L7  wasm  wasm_module_cache  wasm_snapshot_owner  wasm_jit_sup
 L6  wasm_exec  wasm_core  wasm_jit  wasm_snapshot
-L5  wasm_instance  wasm_wat
-L4  wasm_validate  wasm_wat_instr  wasm_encode  wasm_encode_code
+L5  wasm_instance  wasm_wat  wasm_vm
+L4  wasm_validate  wasm_wat_instr  wasm_encode  wasm_encode_code  wasm_vm_lower
     wasm_encode_simd  wasm_encode_gc  wasm_encode_atomic
 L3  wasm_memory  wasm_table  wasm_global  wasm_heap  wasm_store
     wasm_validate_code  wasm_wast  wasm_worker_sup
@@ -225,7 +229,10 @@ wasm:call/3                      check per-call limits, if any were given
                                  reads #mut{} once
      wasm_jit:entry/3            depth 0 only. Answers a compiled entry point
                                  if a slot is resident, otherwise the one it
-                                 was given
+                                 was given. An instance that runs natively
+                                 goes through wasm_jit:entry/4 instead, at
+                                 any depth, which answers the engine's entry
+                                 (wasm_vm)
   wasm_exec:call/5               the interpreter: dispatch in run/3, control
                                  flow in branch/3, calls in do_call/4, which
                                  runs a callee the unit holds compiled
@@ -255,6 +262,17 @@ called it, so the count cannot live on the instance.
 **Only the outermost call takes the lease.** Nested calls already run inside
 it. Taking a second lease would add two atomic operations to each nested call,
 with no benefit.
+
+**The native engine is one more tier behind the same entry.** For an
+instance made with `execution => native`, `wasm_jit:entry/4` answers
+`wasm_vm`'s entry, which runs the call in C until it needs Erlang. `wasm`
+passes it `wasm_module_cache:vm_code_publish/2`, so the engine's code object
+joins the cache's budget without the engine calling up into the cache. A host
+function, a call to another instance or a function the engine cannot run
+goes through the interpreter, and interpreted code that calls a function
+the engine runs comes back through `wasm_vm:invoke/6`, the protocol the
+compiled tier uses. A host function that calls back into such an instance
+goes into the engine again at any depth.
 
 A request through the worker kernel takes a longer route to this path.
 `wasm_script_worker` starts a runner process for each request, the adapter's

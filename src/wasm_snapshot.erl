@@ -553,6 +553,13 @@ construction, because there is no argument left to forge.
 -spec restore(snapshot(), #module{}, map(), map()) ->
           {ok, #inst{}} | {error, wasm_error:error()}
         | {error, wasm_error:error(), #inst{}}.
+restore(_S, _M, _Bindings, #{execution := native}) ->
+    %% The engine reads only a native memory 0, and an image cannot be laid
+    %% into one (`asked_kind/1'), so in this stage an image is restored into an
+    %% instance that runs as `erlang' or not at all: refused, never ignored.
+    refuse(native_execution,
+           ~"an image cannot be restored into an instance that runs natively",
+           #{reason => snapshot_restore});
 restore(#snapshot{handle = Handle, key = Key} = S, M, Bindings, Opts) ->
     case {maps:get(compatibility_key, Opts, undefined), asked_kind(Opts)} of
         {Key, {I, Kind}} ->

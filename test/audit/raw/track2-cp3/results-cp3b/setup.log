@@ -1,0 +1,14 @@
+built base
+built change
+change NIF has the engine
+built ws
+ws/_build/default/checkouts/wasm/priv/wasm_mem_nif.so
+==> units/py.log <==
+313 functions, 2530290 bytes, 16230 ms, #{compiled => 313,left_out => 0}
+
+==> units/qjs.log <==
+223 functions, 3679206 bytes, 24964 ms, #{compiled => 223,left_out => 0}
+
+==> units/sqlite.log <==
+382 functions, 6642958 bytes, 54369 ms, #{compiled => 382,left_out => 0}
+setup done Fri Dec 11 11:34:56 CET 2026

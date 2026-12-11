@@ -28,10 +28,29 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PRIV="$ROOT/priv"
 LIBS="wasi_file_nif wasm_mem_nif"
 
+# The C files each library is built from. The memory library carries the
+# engine (`wasm_vm.c'): a resource type belongs to the library that opened it,
+# so the engine can read a memory only from inside this one.
+sources() {
+    case "$1" in
+        wasm_mem_nif) echo "wasm_mem_nif.c wasm_vm.c" ;;
+        *) echo "$1.c" ;;
+    esac
+}
+
 CC="${CC:-cc}"
 # Extra compiler flags, such as -DWASM_NIF_STACK_CHECK for the check build.
 EXTRA="${WASM_NIF_CFLAGS:-}"
 OS="$(uname -s)"
+# Strict C11, every warning an error. A strict standard hides the POSIX calls
+# both libraries make (mmap's MAP_ANONYMOUS, madvise, the *at file calls), so
+# each system's feature macro asks for them back.
+case "$OS" in
+    Linux) FEATURES="-D_DEFAULT_SOURCE" ;;
+    Darwin) FEATURES="-D_DARWIN_C_SOURCE" ;;
+    *) FEATURES="" ;;
+esac
+STD="-std=c11 -Wall -Wextra -Werror $FEATURES"
 SAN=""
 if [ -n "${WASM_NIF_SANITIZE:-}" ]; then
     SAN="-fsanitize=${WASM_NIF_SANITIZE} -fno-omit-frame-pointer -g -O1"
@@ -70,15 +89,19 @@ shared() {
     [ "$1" = "$SHARED_FOR" ] && return 0
     SHARED_FOR="$1"
     SHARED="script $(sum "$0")
-flags $CC|$SAN|$EXTRA|$OS
+flags $CC|$STD|$SAN|$EXTRA|$OS
 erl $(ident "$(command -v erl)")
 cc $(ident "$(command -v "$CC")")
 inc $1 $(cat "$1"/*.h | cksum)"
 }
 
-# Everything library $1 depends on, after `shared' has run.
+# Everything library $1 depends on, after `shared' has run: each of its
+# sources, and every header in `c_src', which any of them may include.
 inputs() {
-    echo "src $(sum "$ROOT/c_src/$1.c")"
+    for F in $(sources "$1"); do echo "src $F $(sum "$ROOT/c_src/$F")"; done
+    for F in "$ROOT"/c_src/*.h; do
+        [ -f "$F" ] && echo "hdr ${F##*/} $(sum "$F")"
+    done
     echo "$SHARED"
 }
 
@@ -134,8 +157,11 @@ build() {
     STAMP="$PRIV/$1.stamp"
     TMP="$OUT.$$.tmp"
     LOG="$(mktemp "${TMPDIR:-/tmp}/wasm_nif_build.XXXXXX")"
-    if "$CC" -O2 -fPIC $SAN $EXTRA $LDFLAGS -I"$INC" -o "$TMP" \
-            "$ROOT/c_src/$1.c" 2>"$LOG" \
+    SRCS=""
+    for F in $(sources "$1"); do SRCS="$SRCS $ROOT/c_src/$F"; done
+    # shellcheck disable=SC2086
+    if "$CC" -O2 -fPIC $STD $SAN $EXTRA $LDFLAGS -I"$INC" -o "$TMP" \
+            $SRCS -lm 2>"$LOG" \
             && mv -f "$TMP" "$OUT"; then
         echo "wasm: built $OUT"
         { inputs "$1"; echo "so $(sum "$OUT")"; } > "$STAMP.$$.tmp" \

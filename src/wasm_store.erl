@@ -47,6 +47,8 @@ reset instead of a permanent leak. See `wasm_keeper:init/1`.
 -behaviour(gen_server).
 
 -export([start_link/0, tables/0]).
+-export([vm_code/1, vm_code_insert/3, vm_code_clear/0, vm_code_drop/1,
+         vm_code_bytes/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -include("wasm_snapshot_budget.hrl").
@@ -55,7 +57,7 @@ reset instead of a permanent leak. See `wasm_keeper:init/1`.
 %% nothing gives a lifetime to. Adding a long-lived table means adding it here.
 -define(TABLES, [wasm_holders, wasm_tables, wasm_waiters,
                  wasm_code_slots, wasm_code_calls, wasm_code_diag,
-                 wasm_code_cache_paths, wasm_actors]).
+                 wasm_code_cache_paths, wasm_actors, wasm_vm_code]).
 
 -spec start_link() -> {ok, pid()}.
 start_link() ->
@@ -64,6 +66,53 @@ start_link() ->
 -doc "The tables this owns. For diagnostics and for the architecture suite.".
 -spec tables() -> [atom()].
 tables() -> ?TABLES.
+
+%%% ------------------------------------------------- engine code objects ---
+%%
+%% The native engine's code object for a module, one per module identity, with
+%% what it occupies. Kept here, below both, so `wasm_vm' can read a row
+%% without calling up into `wasm_module_cache', which alone inserts, counts
+%% and drops them: a row lives as long as the cache entry for the same
+%% module, and is counted in its byte budget.
+
+-doc "The code object kept for a module identity, or `none`.".
+-spec vm_code(term()) -> term().
+vm_code(Id) ->
+    case ets:lookup(wasm_vm_code, Id) of
+        [{_, Entry, _}] -> Entry;
+        [] -> none
+    end.
+
+-doc """
+Keep `Entry`, of `Bytes` bytes, for a module identity, unless one is kept
+already. Only the module cache calls it, from its own process, once it has
+checked the module is resident and its budget has room
+(`wasm_module_cache:vm_code_publish/2`).
+""".
+-spec vm_code_insert({sha256, binary()}, term(), non_neg_integer()) ->
+          boolean().
+vm_code_insert(Id, Entry, Bytes) ->
+    ets:insert_new(wasm_vm_code, {Id, Entry, Bytes}).
+
+-doc "Forget every code object: after a restart of the cache, none is kept.".
+-spec vm_code_clear() -> ok.
+vm_code_clear() ->
+    true = ets:delete_all_objects(wasm_vm_code),
+    ok.
+
+-doc "Forget the code object of a module identity. A call running it keeps it.".
+-spec vm_code_drop(term()) -> ok.
+vm_code_drop(Id) ->
+    true = ets:delete(wasm_vm_code, Id),
+    ok.
+
+-doc "The bytes the code object of a module identity occupies, 0 if none.".
+-spec vm_code_bytes(term()) -> non_neg_integer().
+vm_code_bytes(Id) ->
+    case ets:lookup(wasm_vm_code, Id) of
+        [{_, _, Bytes}] -> Bytes;
+        [] -> 0
+    end.
 
 init([]) ->
     %% Each of these is idempotent and each belongs to the module that reads it,
@@ -74,6 +123,15 @@ init([]) ->
     ok = wasm_engine:ensure_waiter_table(),
     ok = wasm_code_slots:ensure_table(),
     ok = wasm_actor_registry:ensure_table(),
+    %% The engine's code objects, one per module identity (`wasm_vm').
+    %% Created here because the engine's modules sit above this one.
+    _ = case ets:whereis(wasm_vm_code) of
+            undefined ->
+                ets:new(wasm_vm_code, [named_table, public, set,
+                                       {read_concurrency, true}]);
+            _ ->
+                wasm_vm_code
+        end,
     ok = ensure_snapshot_counter(),
     Heir = whereis(wasm_store_sup),
     _ = [bequeath(T, Heir) || T <- ?TABLES, is_pid(Heir)],

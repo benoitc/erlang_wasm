@@ -6,7 +6,9 @@ ends with the list of modules you may call and rely on; everything else is
 internal.
 
 erlang_wasm runs WebAssembly inside your Erlang application. It is written in
-Erlang itself, so you have no native engine to build or ship.
+Erlang itself, so you have no native engine to build or ship. An optional
+engine in C runs an instance faster when you ask for it; see
+[The native engine](native-engine.md).
 
 ## Is it for you
 
@@ -80,8 +82,9 @@ Pick the path for what you do. Stop when your question is answered.
 3. [Configuration](configuration.md): every setting, with its default, and
    [Worker configuration](worker-reference.md) for the worker settings.
 4. [Security](security.md): what the sandbox covers, and what is yours.
-5. [Snapshots](snapshots.md), [The compiled tier](compiled-tier.md) and
-   [Tuning](tuning.md), once you have measured.
+5. [Snapshots](snapshots.md), [The compiled tier](compiled-tier.md),
+   [The native engine](native-engine.md) and [Tuning](tuning.md), once you
+   have measured.
 6. [Upgrading](upgrading.md) and the [Changelog](../CHANGELOG.md)
    before each upgrade.
 
@@ -136,6 +139,7 @@ Those functions are supported; the rest of the module is not:
 | `wasm_jit:compiled_functions/1`, `executed_functions/1,2`, `mark/1` | the functions to build compiled code for ahead of time | [The compiled tier](compiled-tier.md#build-compiled-code-ahead-of-time) |
 | `wasm_async:host_read/3`, `host_sink/2` | reading a stream that a component returns | [Components](components.md) |
 | `wasm_memory:new/1` | a shared memory for threads | [Features and conformance](features.md) |
+| `wasm_vm:available/0` | whether this node has the native engine | [The native engine](native-engine.md#check-that-you-have-it) |
 | `wasi_fs:backend/0` | which file backend you got | [WASI preview 1](wasi.md) |
 | `wasm_snapshot_store:purge/0` | emptying the snapshot storage | [Snapshots](snapshots.md) |
 | `wasm_code_cache:purge/0` | emptying the compiled code directory | [The compiled tier](compiled-tier.md) |

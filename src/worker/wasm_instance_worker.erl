@@ -65,7 +65,8 @@ your pool, if you need to find it by name.
 -record(state, {
     module,                        % cached module handle
     imports = #{} :: map(),
-    limits = #{} :: map(),
+    limits = #{} :: map(),         % for each call
+    inst_opts = #{} :: map(),      % for each instantiation: limits, execution
     isolation = fresh :: fresh | reuse,
     instance,
     served = 0 :: non_neg_integer(),
@@ -79,12 +80,18 @@ your pool, if you need to find it by name.
 -doc """
 Start a worker over an already-loaded module.
 
-`Opts` accepts `imports`, `limits`, `isolation` (`fresh` | `reuse`) and `name`,
-a label `info/1` returns; the process is not registered under it. `limits`
-is a nested map of the keys `wasm_limits` lists. The module's start function
-runs when the worker instantiates it, under a deadline of its own: `timeout`
-in `limits` (milliseconds, or `infinity`), or `worker_timeout` as for
-`call/3`. A start that runs past it kills the worker.
+`Opts` accepts `imports`, `limits`, `isolation` (`fresh` | `reuse`),
+`execution` (`erlang` | `native`) and `name`, a label `info/1` returns; the
+process is not registered under it. `limits` is a nested map of the keys
+`wasm_limits` lists. The module's start function runs when the worker
+instantiates it, under a deadline of its own: `timeout` in `limits`
+(milliseconds, or `infinity`), or `worker_timeout` as for `call/3`. A start
+that runs past it kills the worker.
+
+`execution => native` runs each instance in the optional native engine, as
+`wasm:instantiate/3` does; see `docs/native-engine.md`. An `execution` that
+cannot be had, a value other than those two, a node without the engine, or a
+module not from `wasm:load/1`, is `start_link/2`'s answer, `{error, Error}`.
 """.
 -spec start_link(wasm:module_()) -> {ok, pid()} | {error, term()}.
 start_link(Module) -> start_link(Module, #{}).
@@ -184,6 +191,19 @@ info(Pid) -> gen_server:call(Pid, info).
 
 init({Module, Opts}) ->
     Limits = maps:get(limits, Opts, #{}),
+    %% Given at the top it wins over one in `limits', which instantiation
+    %% has always read; either is checked here, so a refusal is the answer
+    %% to `start_link/2' rather than a worker stopping after it.
+    InstOpts = case maps:find(execution, Opts) of
+                   {ok, Execution} -> Limits#{execution => Execution};
+                   error -> Limits
+               end,
+    case wasm_instance:check_execution(Module, InstOpts) of
+        ok -> init(Module, Opts, Limits, InstOpts);
+        {error, _} = Refused -> Refused
+    end.
+
+init(Module, Opts, Limits, InstOpts) ->
     %% Bounds runaway *term* allocation: an enormous operand stack kills this
     %% worker rather than whoever called it. It does not see linear memory,
     %% which is off-heap and accounted by `wasm_engine`.
@@ -205,6 +225,7 @@ init({Module, Opts}) ->
     State = #state{module = Module,
                    imports = maps:get(imports, Opts, #{}),
                    limits = Limits,
+                   inst_opts = InstOpts,
                    isolation = maps:get(isolation, Opts, fresh),
                    name = Name,
                    guard = spawn(fun() -> guard(Worker, Running) end),
@@ -264,8 +285,8 @@ start_deadline(#state{limits = Limits}) ->
         Ms -> erlang:monotonic_time(millisecond) + Ms
     end.
 
-new_instance(#state{module = Module, imports = Imports, limits = Limits}) ->
-    wasm:instantiate(Module, Imports, Limits).
+new_instance(#state{module = Module, imports = Imports, inst_opts = Opts}) ->
+    wasm:instantiate(Module, Imports, Opts).
 
 %% Under `fresh`, the instance is replaced after every request, so nothing at
 %% all carries over: not linear memory, not globals, not table contents.

@@ -452,7 +452,8 @@ jobs:
           restore-keys: ${{ runner.os }}-plt-${{ env.OTP }}-
       - run: rebar3 dialyzer
 
-  # The NIFs are C. Two runs of their suites on Linux:
+  # The NIFs are C. Four runs of their suites on Linux, the engine's
+  # (`wasm_vm_SUITE', `wasm_vm_prop_SUITE') among them:
   #
   # - A check build (-DWASM_NIF_STACK_CHECK) overwrites the stack a path
   #   resolution returned from before its result is used, so a name left
@@ -465,10 +466,19 @@ jobs:
   #   set for the test run: `rebar3 ct' recompiles, and without it the NIFs
   #   would be rebuilt uninstrumented. Leak detection is off because the
   #   emulator keeps its allocations for its whole life.
+  # - UndefinedBehaviorSanitizer, preloaded the same way, which stops at the
+  #   first report: an unaligned load, a shift past the width, a null passed
+  #   to memset.
+  # - The engine built with its portable switch instead of computed goto,
+  #   the dispatch a compiler without that extension gets.
   nif:
     name: NIF checks
     needs: compile
     runs-on: ubuntu-latest
+    env:
+      NIF_SUITES: test/wasi_nif_SUITE,test/wasi_SUITE
+      MEMORY_SUITES: test/wasm_native_memory_SUITE
+      ENGINE_SUITES: test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
@@ -486,7 +496,7 @@ jobs:
         run: |
           rebar3 compile
           test -f priv/wasi_file_nif.so && test -f priv/wasm_mem_nif.so
-          rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
+          rebar3 ct --suite="$NIF_SUITES,$MEMORY_SUITES,$ENGINE_SUITES"
       - name: The NIF suites under AddressSanitizer
         env:
           WASM_NIF_SANITIZE: address
@@ -496,4 +506,22 @@ jobs:
           test -f priv/wasi_file_nif.so && test -f priv/wasm_mem_nif.so
           export LD_PRELOAD="$(gcc -print-file-name=libasan.so)"
           export ASAN_OPTIONS=detect_stack_use_after_return=1:detect_leaks=0:abort_on_error=1
-          rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
+          rebar3 ct --suite="$NIF_SUITES,$MEMORY_SUITES,$ENGINE_SUITES"
+      - name: The NIF suites under UndefinedBehaviorSanitizer
+        env:
+          WASM_NIF_SANITIZE: undefined
+        run: |
+          rm -rf _build/test priv/wasi_file_nif.so priv/wasm_mem_nif.so
+          rebar3 compile
+          test -f priv/wasi_file_nif.so && test -f priv/wasm_mem_nif.so
+          export LD_PRELOAD="$(gcc -print-file-name=libubsan.so)"
+          export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+          rebar3 ct --suite="$NIF_SUITES,$MEMORY_SUITES,$ENGINE_SUITES"
+      - name: The engine suites on the switch build
+        env:
+          WASM_NIF_CFLAGS: -DWASM_VM_SWITCH
+        run: |
+          rm -rf _build/test priv/wasi_file_nif.so priv/wasm_mem_nif.so
+          rebar3 compile
+          test -f priv/wasm_mem_nif.so
+          rebar3 ct --suite="$ENGINE_SUITES"

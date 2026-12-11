@@ -217,7 +217,7 @@ write(_M, _A, _Bin) -> ?NOT_LOADED.
 %% every term these take and answer are described in `c_src/wasm_vm.c'.
 
 %% The engine's ABI this module expects of the library.
--define(VM_ABI, 1).
+-define(VM_ABI, 2).
 
 -doc """
 Whether the engine is here: the library loaded and answers the ABI this

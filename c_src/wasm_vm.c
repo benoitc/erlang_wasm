@@ -255,10 +255,15 @@ static int is_terminator(uint32_t op)
  * branch is a back-edge. Only a back-edge may go backward, and a back-edge is
  * what charges fuel and counts toward the timeslice: so no loop the loader
  * accepts can run without yielding. */
+static int is_back_edge(uint32_t op)
+{
+    return strchr(OP_KINDS[op], 'W') != NULL;
+}
+
 static const char *target(uint32_t op, uint32_t ipc, uint32_t v, uint32_t len)
 {
     if (v >= len) return "target";
-    if (op == OP_BR_BACK || op == OP_BR_IF_BACK) {
+    if (is_back_edge(op)) {
         if (v > ipc) return "back-edge forward";
     } else if (v <= ipc) {
         return "forward branch backward";
@@ -306,6 +311,9 @@ static const char *verify_func(const code_t *m, const vfunc_t *f,
             v = w[pc];
             switch (*k) {
             case 'R': if (v >= f->frame) return "register"; break;
+            case 'Q':
+                if ((uint64_t)v + 1 >= f->frame) return "register pair";
+                break;
             case 'B': if (v > f->frame) return "call base"; break;
             case 'I': break;
             case 'T':
@@ -623,6 +631,55 @@ static ERL_NIF_TERM trap(ErlNifEnv *env, cont_t *c, ERL_NIF_TERM kind,
 {
     return enif_make_tuple5(env, A_TRAP, kind, info, fuel_term(env, c),
                             dirty_term(env, c));
+}
+
+/* ----------------------------------------------------------------- v128 */
+
+/* A v128 is two registers, bytes 0-7 then bytes 8-15, each little-endian as
+ * memory holds them. Lanes are taken by shifts, so nothing here depends on
+ * the host's byte order beyond what `load_n' already does. */
+typedef struct { uint64_t lo, hi; } v128_t;
+
+static inline v128_t vget(const uint64_t *r, uint32_t i)
+{
+    v128_t v;
+    v.lo = r[i];
+    v.hi = r[i + 1];
+    return v;
+}
+
+static inline void vput(uint64_t *r, uint32_t i, v128_t v)
+{
+    r[i] = v.lo;
+    r[i + 1] = v.hi;
+}
+
+static inline uint64_t vhalf(v128_t v, unsigned byte)
+{
+    return byte < 8 ? v.lo : v.hi;
+}
+
+static inline uint32_t lane8(v128_t v, unsigned i)
+{
+    return (uint8_t)(vhalf(v, i) >> (8 * (i & 7)));
+}
+
+static inline uint32_t lane16(v128_t v, unsigned i)
+{
+    return (uint16_t)(vhalf(v, 2 * i) >> (16 * (i & 3)));
+}
+
+static inline uint32_t lane32(v128_t v, unsigned i)
+{
+    return (uint32_t)(vhalf(v, 4 * i) >> (32 * (i & 1)));
+}
+
+static inline v128_t of32(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    v128_t v;
+    v.lo = (uint64_t)a | ((uint64_t)b << 32);
+    v.hi = (uint64_t)c | ((uint64_t)d << 32);
+    return v;
 }
 
 /* ---------------------------------------------------------- bit counting */
@@ -975,20 +1032,71 @@ top:
     CASE(CONST64) { r[A1] = (uint64_t)A2 | ((uint64_t)A3 << 32); NEXT(4); }
     CASE(MOV) { r[A1] = r[A2]; NEXT(3); }
 
+/* Each of these also has its `_I' form, the second operand the immediate
+ * word: as is for i32, sign-extended for i64. */
 #define BIN32(name, expr)                                                    \
     CASE(name) {                                                             \
         uint32_t a = U32(r[A2]), b = U32(r[A3]);                             \
-        (void)a; (void)b;                                                    \
+        r[A1] = (uint32_t)(expr);                                            \
+        NEXT(4);                                                             \
+    }                                                                        \
+    CASE(name##_I) {                                                         \
+        uint32_t a = U32(r[A2]), b = A3;                                     \
         r[A1] = (uint32_t)(expr);                                            \
         NEXT(4);                                                             \
     }
 #define BIN64(name, expr)                                                    \
     CASE(name) {                                                             \
         uint64_t a = r[A2], b = r[A3];                                       \
-        (void)a; (void)b;                                                    \
+        r[A1] = (uint64_t)(expr);                                            \
+        NEXT(4);                                                             \
+    }                                                                        \
+    CASE(name##_I) {                                                         \
+        uint64_t a = r[A2], b = (uint64_t)(int64_t)S32(A3);                  \
         r[A1] = (uint64_t)(expr);                                            \
         NEXT(4);                                                             \
     }
+/* A comparison, then the branch on it: forward or back, on two registers or
+ * on a register and an immediate. A back-edge is charged and counted as
+ * BR_IF_BACK is. */
+#define BRC(t, cmp, ty, imm, expr)                                           \
+    CASE(BR_##t##_##cmp) {                                                   \
+        ty a = (ty)r[A1], b = (ty)r[A2];                                     \
+        if (expr) { pc = A3; NEXT(0); }                                      \
+        NEXT(4);                                                             \
+    }                                                                        \
+    CASE(BR_##t##_##cmp##_I) {                                               \
+        ty a = (ty)r[A1], b = (ty)(imm);                                     \
+        if (expr) { pc = A3; NEXT(0); }                                      \
+        NEXT(4);                                                             \
+    }                                                                        \
+    CASE(BR_##t##_##cmp##_BACK) {                                            \
+        ty a = (ty)r[A1], b = (ty)r[A2];                                     \
+        if (expr) {                                                          \
+            uint32_t t_ = A3, wt_ = A4;                                      \
+            CHARGE(1);                                                       \
+            pc = t_;                                                         \
+            TICK(wt_);                                                       \
+            NEXT(0);                                                         \
+        }                                                                    \
+        NEXT(5);                                                             \
+    }                                                                        \
+    CASE(BR_##t##_##cmp##_I_BACK) {                                          \
+        ty a = (ty)r[A1], b = (ty)(imm);                                     \
+        if (expr) {                                                          \
+            uint32_t t_ = A3, wt_ = A4;                                      \
+            CHARGE(1);                                                       \
+            pc = t_;                                                         \
+            TICK(wt_);                                                       \
+            NEXT(0);                                                         \
+        }                                                                    \
+        NEXT(5);                                                             \
+    }
+#define CMP32(cmp, expr)                                                     \
+    BIN32(I32_##cmp, expr) BRC(I32, cmp, uint32_t, A2, expr)
+#define CMP64(cmp, expr)                                                     \
+    BIN64(I64_##cmp, expr)                                                   \
+    BRC(I64, cmp, uint64_t, (uint64_t)(int64_t)S32(A2), expr)
     BIN32(I32_ADD, a + b)
     BIN32(I32_SUB, a - b)
     BIN32(I32_MUL, a * b)
@@ -1028,16 +1136,16 @@ top:
     BIN32(I32_SHR_U, a >> (b & 31))
     BIN32(I32_ROTL, (a << (b & 31)) | (a >> ((32 - (b & 31)) & 31)))
     BIN32(I32_ROTR, (a >> (b & 31)) | (a << ((32 - (b & 31)) & 31)))
-    BIN32(I32_EQ, a == b)
-    BIN32(I32_NE, a != b)
-    BIN32(I32_LT_S, S32(a) < S32(b))
-    BIN32(I32_LT_U, a < b)
-    BIN32(I32_GT_S, S32(a) > S32(b))
-    BIN32(I32_GT_U, a > b)
-    BIN32(I32_LE_S, S32(a) <= S32(b))
-    BIN32(I32_LE_U, a <= b)
-    BIN32(I32_GE_S, S32(a) >= S32(b))
-    BIN32(I32_GE_U, a >= b)
+    CMP32(EQ, a == b)
+    CMP32(NE, a != b)
+    CMP32(LT_S, S32(a) < S32(b))
+    CMP32(LT_U, a < b)
+    CMP32(GT_S, S32(a) > S32(b))
+    CMP32(GT_U, a > b)
+    CMP32(LE_S, S32(a) <= S32(b))
+    CMP32(LE_U, a <= b)
+    CMP32(GE_S, S32(a) >= S32(b))
+    CMP32(GE_U, a >= b)
 
     BIN64(I64_ADD, a + b)
     BIN64(I64_SUB, a - b)
@@ -1078,16 +1186,16 @@ top:
     BIN64(I64_SHR_U, a >> (b & 63))
     BIN64(I64_ROTL, (a << (b & 63)) | (a >> ((64 - (b & 63)) & 63)))
     BIN64(I64_ROTR, (a >> (b & 63)) | (a << ((64 - (b & 63)) & 63)))
-    BIN64(I64_EQ, a == b)
-    BIN64(I64_NE, a != b)
-    BIN64(I64_LT_S, S64(a) < S64(b))
-    BIN64(I64_LT_U, a < b)
-    BIN64(I64_GT_S, S64(a) > S64(b))
-    BIN64(I64_GT_U, a > b)
-    BIN64(I64_LE_S, S64(a) <= S64(b))
-    BIN64(I64_LE_U, a <= b)
-    BIN64(I64_GE_S, S64(a) >= S64(b))
-    BIN64(I64_GE_U, a >= b)
+    CMP64(EQ, a == b)
+    CMP64(NE, a != b)
+    CMP64(LT_S, S64(a) < S64(b))
+    CMP64(LT_U, a < b)
+    CMP64(GT_S, S64(a) > S64(b))
+    CMP64(GT_U, a > b)
+    CMP64(LE_S, S64(a) <= S64(b))
+    CMP64(LE_U, a <= b)
+    CMP64(GE_S, S64(a) >= S64(b))
+    CMP64(GE_U, a >= b)
 
 #define UN(name, expr)                                                       \
     CASE(name) { uint64_t a = r[A2]; r[A1] = (uint64_t)(expr); NEXT(3); }
@@ -1185,6 +1293,176 @@ top:
     CASE(MEMORY_SIZE) {
         r[A1] = mem ? (uint32_t)(msize(mem) / 65536) : 0;
         NEXT(2);
+    }
+
+/* SIMD: the integer subset in `VM_SIMD'. Every operand is read before the
+ * result is written, so a result may land on an operand. A lane index comes
+ * from the code, so it is masked to the lanes there are. */
+#define VADDR(n)                                                             \
+    do {                                                                     \
+        ea = (uint64_t)U32(r[A2]) + (uint64_t)A3;                            \
+        nb = (n);                                                            \
+        if (!mem || !inb(mem, ea, nb)) { SAVE(); goto oob; }                 \
+    } while (0)
+    CASE(V128_CONST) {
+        r[A1] = (uint64_t)A2 | ((uint64_t)A3 << 32);
+        r[A1 + 1] = (uint64_t)A4 | ((uint64_t)A5 << 32);
+        NEXT(6);
+    }
+    CASE(V128_LOAD) {
+        v128_t v;
+        VADDR(16);
+        v.lo = load_n(mem->base + ea, 8);
+        v.hi = load_n(mem->base + ea + 8, 8);
+        vput(r, A1, v);
+        NEXT(4);
+    }
+    CASE(V128_STORE) {
+        v128_t v = vget(r, A2);
+        ea = (uint64_t)U32(r[A1]) + (uint64_t)A3;
+        nb = 16;
+        if (!mem || !inb(mem, ea, nb)) { SAVE(); goto oob; }
+        store_n(mem->base + ea, 8, v.lo);
+        store_n(mem->base + ea + 8, 8, v.hi);
+        NEXT(4);
+    }
+    CASE(V128_LOAD8X8_U) {
+        uint64_t b;
+        uint32_t o[4];
+        VADDR(8);
+        b = load_n(mem->base + ea, 8);
+        for (unsigned i = 0; i < 4; i++)
+            o[i] = (uint32_t)((b >> (16 * i)) & 0xFF)
+                 | (uint32_t)(((b >> (16 * i + 8)) & 0xFF) << 16);
+        vput(r, A1, of32(o[0], o[1], o[2], o[3]));
+        NEXT(4);
+    }
+    CASE(V128_LOAD16X4_U) {
+        uint64_t b;
+        VADDR(8);
+        b = load_n(mem->base + ea, 8);
+        vput(r, A1, of32((uint16_t)b, (uint16_t)(b >> 16),
+                         (uint16_t)(b >> 32), (uint16_t)(b >> 48)));
+        NEXT(4);
+    }
+    CASE(V128_LOAD32_SPLAT) {
+        uint32_t x;
+        VADDR(4);
+        x = (uint32_t)load_n(mem->base + ea, 4);
+        vput(r, A1, of32(x, x, x, x));
+        NEXT(4);
+    }
+    CASE(I32X4_SPLAT) {
+        uint32_t x = U32(r[A2]);
+        vput(r, A1, of32(x, x, x, x));
+        NEXT(3);
+    }
+    CASE(I64X2_SPLAT) {
+        v128_t v;
+        v.lo = v.hi = r[A2];
+        vput(r, A1, v);
+        NEXT(3);
+    }
+    CASE(I16X8_EXTRACT_LANE_U) {
+        r[A1] = lane16(vget(r, A2), A3 & 7);
+        NEXT(4);
+    }
+    CASE(I32X4_EXTRACT_LANE) {
+        r[A1] = lane32(vget(r, A2), A3 & 3);
+        NEXT(4);
+    }
+    CASE(I64X2_EXTRACT_LANE) {
+        v128_t v = vget(r, A2);
+        r[A1] = (A3 & 1) ? v.hi : v.lo;
+        NEXT(4);
+    }
+    CASE(I32X4_REPLACE_LANE) {
+        v128_t v = vget(r, A2);
+        uint32_t o[4], i = A4 & 3;
+        for (unsigned k = 0; k < 4; k++) o[k] = lane32(v, k);
+        o[i] = U32(r[A3]);
+        vput(r, A1, of32(o[0], o[1], o[2], o[3]));
+        NEXT(5);
+    }
+#define V32(name, expr)                                                      \
+    CASE(name) {                                                             \
+        v128_t x = vget(r, A2), y = vget(r, A3);                             \
+        uint32_t o[4];                                                       \
+        for (unsigned i = 0; i < 4; i++) {                                   \
+            uint32_t a = lane32(x, i), b = lane32(y, i);                     \
+            o[i] = (uint32_t)(expr);                                         \
+        }                                                                    \
+        vput(r, A1, of32(o[0], o[1], o[2], o[3]));                           \
+        NEXT(4);                                                             \
+    }
+#define VTRUE(c) ((c) ? 0xFFFFFFFFu : 0u)
+    V32(I32X4_ADD, a + b)
+    V32(I32X4_SUB, a - b)
+    V32(I32X4_MUL, a * b)
+    V32(I32X4_EQ, VTRUE(a == b))
+    V32(I32X4_NE, VTRUE(a != b))
+    V32(I32X4_LT_S, VTRUE(S32(a) < S32(b)))
+    V32(I32X4_LT_U, VTRUE(a < b))
+    V32(I32X4_GT_S, VTRUE(S32(a) > S32(b)))
+    V32(I32X4_GE_S, VTRUE(S32(a) >= S32(b)))
+    V32(I32X4_GE_U, VTRUE(a >= b))
+#define VSHIFT32(name, expr)                                                 \
+    CASE(name) {                                                             \
+        v128_t x = vget(r, A2);                                              \
+        uint32_t s = U32(r[A3]) & 31, o[4];                                  \
+        for (unsigned i = 0; i < 4; i++) {                                   \
+            uint32_t a = lane32(x, i);                                       \
+            o[i] = (uint32_t)(expr);                                         \
+        }                                                                    \
+        vput(r, A1, of32(o[0], o[1], o[2], o[3]));                           \
+        NEXT(4);                                                             \
+    }
+    VSHIFT32(I32X4_SHL, a << s)
+    VSHIFT32(I32X4_SHR_S, (uint32_t)(S32(a) >> s))
+    VSHIFT32(I32X4_SHR_U, a >> s)
+#define V64(name, lo_, hi_)                                                  \
+    CASE(name) {                                                             \
+        v128_t x = vget(r, A2), y = vget(r, A3), v;                          \
+        (void)y;                                                             \
+        v.lo = (lo_);                                                        \
+        v.hi = (hi_);                                                        \
+        vput(r, A1, v);                                                      \
+        NEXT(4);                                                             \
+    }
+    V64(I64X2_ADD, x.lo + y.lo, x.hi + y.hi)
+    V64(I64X2_SUB, x.lo - y.lo, x.hi - y.hi)
+    V64(I64X2_MUL, x.lo * y.lo, x.hi * y.hi)
+    V64(V128_AND, x.lo & y.lo, x.hi & y.hi)
+    V64(V128_OR, x.lo | y.lo, x.hi | y.hi)
+    CASE(I64X2_SHL) {
+        v128_t x = vget(r, A2);
+        unsigned s = U32(r[A3]) & 63;
+        x.lo <<= s;
+        x.hi <<= s;
+        vput(r, A1, x);
+        NEXT(4);
+    }
+    CASE(I64X2_SHR_U) {
+        v128_t x = vget(r, A2);
+        unsigned s = U32(r[A3]) & 63;
+        x.lo >>= s;
+        x.hi >>= s;
+        vput(r, A1, x);
+        NEXT(4);
+    }
+    /* Sixteen lane indices in four words, a byte each; an index of 16 or
+     * more picks from the second operand. */
+    CASE(I8X16_SHUFFLE) {
+        v128_t x = vget(r, A2), y = vget(r, A3), v;
+        v.lo = v.hi = 0;
+        for (unsigned i = 0; i < 16; i++) {
+            unsigned k = (w[pc + 4 + i / 4] >> (8 * (i % 4))) & 31;
+            uint64_t b = k < 16 ? lane8(x, k) : lane8(y, k - 16);
+            if (i < 8) v.lo |= b << (8 * i);
+            else v.hi |= b << (8 * (i - 8));
+        }
+        vput(r, A1, v);
+        NEXT(8);
     }
 
 /* Floats, by the rules above `f32_of'. Operands are read before the result
@@ -1426,6 +1704,16 @@ top:
     CASE(BR_UNLESS) {
         if (!U32(r[A1])) { pc = A2; NEXT(0); }
         NEXT(3);
+    }
+    CASE(BR_UNLESS_BACK) {
+        if (!U32(r[A1])) {
+            uint32_t t = A2, wt = A3;
+            CHARGE(1);
+            pc = t;
+            TICK(wt);
+            NEXT(0);
+        }
+        NEXT(4);
     }
     /* Unsigned, and anything past the count takes the default, the last. */
     CASE(BR_TABLE) {

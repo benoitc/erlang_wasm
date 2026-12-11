@@ -53,6 +53,11 @@
          blocks_carry_many_values/1,
          memory_operations_match_the_interpreter/1,
          fuel_across_yields_matches_the_interpreter/1,
+         fused_branches_match_the_interpreter/1,
+         immediates_match_the_interpreter/1,
+         locals_are_read_before_they_change/1,
+         simd_matches_the_interpreter/1,
+         other_memories_are_left_to_erlang/1,
          release_and_resume_race/1,
          an_unaligned_binary_loads/1,
          large_budgets_are_clamped/1,
@@ -92,6 +97,11 @@ groups() ->
        real_guests_load_into_the_engine,
        memory_operations_match_the_interpreter,
        fuel_across_yields_matches_the_interpreter,
+       fused_branches_match_the_interpreter,
+       immediates_match_the_interpreter,
+       locals_are_read_before_they_change,
+       simd_matches_the_interpreter,
+       other_memories_are_left_to_erlang,
        release_and_resume_race,
        an_unaligned_binary_loads,
        large_budgets_are_clamped,
@@ -845,8 +855,12 @@ load_guests(Guests, Imports) ->
     _ = [begin
              {ok, H} = wasm:load_file(fixture(G)),
              {ok, I} = wasm:instantiate(H, Imports, #{execution => native}),
-             {ok, Bin, Info} = wasm_vm_lower:lower(I),
+             {ok, Bin, #{reasons := Why} = Info} = wasm_vm_lower:lower(I),
              ct:pal("~s: ~p", [G, Info]),
+             %% QuickJS's SIMD is the subset the engine runs: only its host
+             %% functions are left to Erlang.
+             G =:= "lang/qjs.wasm" andalso
+                 ?assertEqual([host], maps:keys(Why), G),
              ?assertMatch({ok, _}, wasm_mem_nif:vm_load(Bin), G),
              ok = wasm:destroy(I)
          end || G <- Guests],
@@ -1036,6 +1050,357 @@ kill_once(Spin) ->
 
 now_us() -> erlang:monotonic_time(microsecond).
 
+%%% -------------------------------------------------- the lowering's forms ---
+
+%% An instruction on a memory other than the first is left to Erlang, even
+%% when it looks like one the engine has: `{memory_fill, 1}' once lowered as
+%% a lane instruction and filled the wrong memory.
+other_memories_are_left_to_erlang(_Config) ->
+    Wat = ~"(module (memory 1) (memory $b 1 2)
+      (func $fill (param i32 i32 i32)
+        (memory.fill $b (local.get 0) (local.get 1) (local.get 2)))
+      (func $load (param i32) (result i32) (i32.load8_u $b (local.get 0)))
+      (func $size (result i32) (memory.size $b))
+      (func $grow (param i32) (result i32) (memory.grow $b (local.get 0)))
+      (func (export \"fill\") (param i32 i32 i32) (result i32 i32)
+        (call $fill (local.get 0) (local.get 1) (local.get 2))
+        (call $load (i32.add (local.get 0) (i32.const 1)))
+        (i32.load8_u (i32.add (local.get 0) (i32.const 1))))
+      (func (export \"grow\") (param i32) (result i32 i32)
+        (call $grow (local.get 0)) (call $size)))",
+    {ok, N} = wasm:instantiate(load(Wat), #{}, #{execution => native}),
+    {ok, _, #{reasons := Why}} = wasm_vm_lower:lower(N),
+    ok = wasm:destroy(N),
+    Reasons = [memory, memory_fill, memory_grow, memory_size],
+    ?assertEqual(Reasons, lists:sort(maps:keys(Why)), Why),
+    differ(Wat, fun no_imports/0,
+           [{~"fill", [A, 255, 3], #{}} || A <- [0, 1, 65533, 65534]]
+           ++ [{~"grow", [D], #{}} || D <- [0, 1, 2]],
+           Reasons).
+
+
+
+%% Every comparison, i32 and i64, through every way the lowering writes a
+%% branch on it: on two registers, on a constant either side (one that fits
+%% the immediate and one that does not), back to a loop, negated, as an
+%% `if', with the value the label takes moved first, and as a conditional
+%% return. Each answers which way it went.
+fused_branches_match_the_interpreter(_Config) ->
+    Calls = [{Name, [A, B], #{}}
+             || {Ty, Vs} <- [{i32, i32_edges()}, {i64, i64_edges()}],
+                C <- cmps(),
+                Name <- [cmp_name(~"br", Ty, C), cmp_name(~"ret", Ty, C)],
+                A <- Vs, B <- Vs]
+        ++ [{~"eqz", [A, B], #{}} || A <- i32_edges(), B <- i64_edges()],
+    differ(branches_wat(), fun no_imports/0, Calls).
+
+%% Every operation that takes an immediate, with the constant on the right
+%% and on the left, for constants that fit the immediate and some that do
+%% not.
+immediates_match_the_interpreter(_Config) ->
+    differ(immediates_wat(), fun no_imports/0,
+           [{<<"imm_", (atom_to_binary(Ty))/binary, "_",
+               (atom_to_binary(Op))/binary>>, [A], #{}}
+            || {Ty, Vs} <- [{i32, i32_edges()}, {i64, i64_edges()}],
+               Op <- imm_ops(), A <- Vs]).
+
+%% What reading a local in place and writing straight into one must get
+%% right: a value read before the local changes, a swap through the stack,
+%% several results that are locals in another order, a block and a branch
+%% that take locals, a value kept across a call, a block and a loop, a
+%% `local.tee' read back, and a constant written to a local.
+locals_are_read_before_they_change(_Config) ->
+    Wat = ~"(module
+      (func $id (param i32) (result i32) (local.get 0))
+      (func (export \"old\") (param i32) (result i32)
+        (local.get 0) (local.set 0 (i32.const 9)) (local.get 0) (i32.sub))
+      (func (export \"tee\") (param i32) (result i32)
+        (i32.sub (local.get 0) (local.tee 0 (i32.const 5))))
+      (func (export \"swap\") (param i32 i32) (result i32 i32)
+        (local.get 0) (local.get 1) (local.set 0) (local.set 1)
+        (local.get 0) (local.get 1))
+      (func (export \"crossed\") (param i32 i32) (result i32 i32)
+        (local.get 1) (local.get 0))
+      (func (export \"block\") (param i32 i32) (result i32 i32)
+        (block (result i32 i32) (br 0 (local.get 1) (local.get 0))))
+      (func (export \"brif\") (param i32 i32) (result i32 i32)
+        (block (result i32 i32)
+          (br_if 0 (local.get 1) (local.get 0) (local.get 0))
+          (local.set 0) (local.set 1) (local.get 0) (local.get 1)))
+      (func (export \"call\") (param i32) (result i32)
+        (local.get 0) (local.set 0 (call $id (i32.const 3))) (local.get 0)
+        (i32.sub))
+      (func (export \"inblock\") (param i32) (result i32)
+        (local.get 0) (block (local.set 0 (i32.const 3))) (local.get 0)
+        (i32.sub))
+      (func (export \"inloop\") (param i32) (result i32)
+        (local.get 0)
+        (loop (local.set 0 (i32.sub (local.get 0) (i32.const 1)))
+              (br_if 0 (i32.gt_s (local.get 0) (i32.const 0))))
+        (local.get 0) (i32.add))
+      (func (export \"chain\") (param i32) (result i32 i32 i32)
+        (local i32 i32)
+        (local.set 1 (local.tee 2 (i32.add (local.get 0) (i32.const 1))))
+        (local.set 0 (i32.mul (local.get 1) (local.get 2)))
+        (local.get 0) (local.get 1) (local.get 2))
+      (func (export \"imm\") (param i32) (result i64 i32 f64)
+        (local i64 f64)
+        (local.set 1 (i64.const -5)) (local.set 0 (i32.const 0x7FFFFFFF))
+        (local.set 2 (f64.const 2.5))
+        (local.get 1) (local.get 0) (local.get 2))
+      (func (export \"sel\") (param i32 i32) (result i32 i64)
+        (select (local.get 0) (i32.const 44) (local.get 1))
+        (select (i64.const 1) (i64.const 0x100000000) (local.get 0))))",
+    Vs = [0, 1, -1, 7, 1000, -2147483648],
+    differ(Wat, fun no_imports/0,
+           [{F, [A], #{}} || F <- [~"old", ~"tee", ~"call", ~"inblock",
+                                   ~"inloop", ~"chain", ~"imm"],
+                             A <- Vs]
+           ++ [{F, [A, B], #{}} || F <- [~"swap", ~"crossed", ~"block",
+                                         ~"brif", ~"sel"],
+                                   A <- Vs, B <- Vs]).
+
+%% Every SIMD operation the engine runs, on lanes at their edges, through
+%% memory and through locals, blocks and `select'; and the loads and stores
+%% at the end of memory.
+simd_matches_the_interpreter(_Config) ->
+    rand:seed(exsss, {5, 7, 11}),
+    W = [0, -1, 1, 16#7FFFFFFF80000000, 16#0000000180000001,
+         -9223372036854775808, 16#0102030405060708
+         | [rand_i64() || _ <- lists:seq(1, 4)]],
+    Pairs = [{A, B} || A <- W, B <- lists:sublist(W, 5)],
+    differ(simd_wat(), fun no_imports/0,
+           [{atom_to_binary(Op), [A, B, C, D], #{}}
+            || Op <- simd_bin_ops(), {A, B} <- Pairs,
+               {C, D} <- [{B, A}, {A, A}]]
+           ++ [{atom_to_binary(Op), [A, B, S], #{}}
+               || Op <- simd_shift_ops(), {A, B} <- lists:sublist(Pairs, 10),
+                  S <- [0, 1, 31, 32, 33, 63, 64, -1]]
+           ++ [{F, [A, B], #{}} || F <- [~"lanes", ~"shuffle", ~"locals"],
+                                   {A, B} <- Pairs]
+           ++ [{~"splat", [X], #{}} || X <- W]
+           ++ [{~"replace", [A, B, X], #{}}
+               || {A, B} <- lists:sublist(Pairs, 8), X <- [0, -1, 7]]
+           ++ [{~"loads", [Addr], #{}}
+               || Addr <- [0, 3, 65520, 65527, 65528, 65529, 65532, 65533,
+                           65536, -1]]
+           ++ lists:append([[{~"store", [Addr], #{}}, {~"tail", [], #{}}]
+                            || Addr <- [0, 65520, 65521, 65528, -16]])).
+
+rand_i64() -> rand:uniform(1 bsl 64) - 1 - (1 bsl 63).
+
+i32_edges() -> [0, 1, -1, 6, 7, 8, 2147483647, -2147483648].
+
+i64_edges() ->
+    [0, 1, -1, 6, 7, 8, 2147483647, -2147483648, 2147483648,
+     9223372036854775807, -9223372036854775808].
+
+cmps() -> [eq, ne, lt_s, lt_u, gt_s, gt_u, le_s, le_u, ge_s, ge_u].
+
+imm_ops() ->
+    [add, sub, mul, 'and', 'or', 'xor', shl, shr_s, shr_u, rotl, rotr
+     | cmps()].
+
+%% The constants a branch or an operation is written with: for i64, two
+%% that do not fit a sign-extended i32.
+consts(i32) -> [0, -1, 7, 2147483647, -2147483648];
+consts(i64) -> [0, -1, 7, 2147483647, -2147483648, 2147483648,
+                -9223372036854775808].
+
+cmp_name(Kind, Ty, C) ->
+    <<Kind/binary, "_", (atom_to_binary(Ty))/binary, "_",
+      (atom_to_binary(C))/binary>>.
+
+wat_op(Ty, Op) ->
+    <<(atom_to_binary(Ty))/binary, ".", (atom_to_binary(Op))/binary>>.
+
+wat_const(Ty, K) ->
+    io_lib:format("(~s.const ~b)", [Ty, K]).
+
+branches_wat() ->
+    Fns = [branch_fns(Ty, C) || Ty <- [i32, i64], C <- cmps()],
+    iolist_to_binary(
+      ["(module ", Fns,
+       "(func (export \"eqz\") (param i32 i64) (result i32 i32 i32 i32 i32)
+          (local $c i32)
+          (block (result i32)
+            (drop (br_if 0 (i32.const 1) (i32.eqz (local.get 0))))
+            (i32.const 0))
+          (block (result i32)
+            (drop (br_if 0 (i32.const 1) (i64.eqz (local.get 1))))
+            (i32.const 0))
+          (block $out
+            (loop $l
+              (local.set $c (i32.add (local.get $c) (i32.const 1)))
+              (br_if $out (i32.ge_u (local.get $c) (i32.const 3)))
+              (br_if $l (i32.eqz (local.get 0)))))
+          (local.get $c)
+          (local.set $c (i32.const 0))
+          (block $out
+            (loop $l
+              (local.set $c (i32.add (local.get $c) (i32.const 1)))
+              (br_if $out (i32.ge_u (local.get $c) (i32.const 3)))
+              (br_if $l (i64.eqz (local.get 1)))))
+          (local.get $c)
+          (if (result i32) (i64.eqz (local.get 1))
+            (then (i32.const 1)) (else (i32.const 0)))))"]).
+
+%% One comparison: a function answering each way of branching on it, and
+%% one returning on it.
+branch_fns(Ty, C) ->
+    Op = wat_op(Ty, C),
+    Ks = consts(Ty),
+    Fwd = fun(Cond) ->
+                  ["(block (result i32) (drop (br_if 0 (i32.const 1) ", Cond,
+                   ")) (i32.const 0))"]
+          end,
+    Back = fun(Cond) ->
+                   ["(local.set $c (i32.const 0))
+                     (block $out (loop $l
+                       (local.set $c (i32.add (local.get $c) (i32.const 1)))
+                       (br_if $out (i32.ge_u (local.get $c) (i32.const 3)))
+                       (br_if $l ", Cond, ")))
+                     (local.get $c)"]
+           end,
+    RegReg = ["(", Op, " (local.get 0) (local.get 1))"],
+    Right = [["(", Op, " (local.get 0) ", wat_const(Ty, K), ")"] || K <- Ks],
+    Left = [["(", Op, " ", wat_const(Ty, K), " (local.get 1))"] || K <- Ks],
+    Conds = [RegReg | Right ++ Left],
+    N = 2 * length(Conds) + 3,
+    T = atom_to_binary(Ty),
+    ["(func (export \"", cmp_name(~"br", Ty, C), "\") (param ", T, " ", T,
+     ") (result", lists:duplicate(N, " i32"), ") (local $c i32)",
+     [Fwd(Cond) || Cond <- Conds],
+     [Back(Cond) || Cond <- Conds],
+     Fwd(["(i32.eqz ", RegReg, ")"]),
+     "(if (result i32) ", RegReg, " (then (i32.const 1)) (else (i32.const 0)))",
+     "(block (result i32) (i32.const 5) (br_if 0 (i32.const 9) ", RegReg,
+     ") (drop) (drop) (i32.const 0)))",
+     "(func (export \"", cmp_name(~"ret", Ty, C), "\") (param ", T, " ", T,
+     ") (result i32) (drop (br_if 0 (i32.const 42) ", RegReg,
+     ")) (i32.const 7))"].
+
+immediates_wat() ->
+    Fns = [begin
+               Name = <<"imm_", (atom_to_binary(Ty))/binary, "_",
+                        (atom_to_binary(Op))/binary>>,
+               Res = case lists:member(Op, cmps()) of
+                         true -> ~"i32";
+                         false -> atom_to_binary(Ty)
+                     end,
+               W = wat_op(Ty, Op),
+               Ks = consts(Ty),
+               ["(func (export \"", Name, "\") (param ", atom_to_binary(Ty),
+                ") (result", lists:duplicate(2 * length(Ks), [" ", Res]), ")",
+                [["(", W, " (local.get 0) ", wat_const(Ty, K), ")"]
+                 || K <- Ks],
+                [["(", W, " ", wat_const(Ty, K), " (local.get 0))"]
+                 || K <- Ks],
+                ")"]
+           end || Ty <- [i32, i64], Op <- imm_ops()],
+    iolist_to_binary(["(module ", Fns, ")"]).
+
+simd_bin_ops() ->
+    [i32x4_add, i32x4_sub, i32x4_mul, i32x4_eq, i32x4_ne, i32x4_lt_s,
+     i32x4_lt_u, i32x4_gt_s, i32x4_ge_s, i32x4_ge_u, i64x2_add, i64x2_sub,
+     i64x2_mul, v128_and, v128_or].
+
+simd_shift_ops() ->
+    [i32x4_shl, i32x4_shr_s, i32x4_shr_u, i64x2_shl, i64x2_shr_u].
+
+simd_dotted(Op) ->
+    [T, Rest] = string:split(atom_to_binary(Op), ~"_"),
+    <<T/binary, ".", Rest/binary>>.
+
+%% Two i64 locals into memory at `At' and `At + 8'.
+v128_in(At, A, B) ->
+    io_lib:format("(i64.store (i32.const ~b) (local.get ~b))"
+                  "(i64.store (i32.const ~b) (local.get ~b))",
+                  [At, A, At + 8, B]).
+
+v128_out() -> "(i64.load (i32.const 32)) (i64.load (i32.const 40))".
+
+simd_wat() ->
+    Bins = [["(func (export \"", atom_to_binary(Op), "\")
+               (param i64 i64 i64 i64) (result i64 i64)",
+             v128_in(0, 0, 1), v128_in(16, 2, 3),
+             "(v128.store (i32.const 32) (", simd_dotted(Op),
+             " (v128.load (i32.const 0)) (v128.load (i32.const 16))))",
+             v128_out(), ")"] || Op <- simd_bin_ops()],
+    Shifts = [["(func (export \"", atom_to_binary(Op), "\")
+                 (param i64 i64 i32) (result i64 i64)",
+               v128_in(0, 0, 1),
+               "(v128.store (i32.const 32) (", simd_dotted(Op),
+               " (v128.load (i32.const 0)) (local.get 2)))",
+               v128_out(), ")"] || Op <- simd_shift_ops()],
+    iolist_to_binary(
+      ["(module (memory 1) ", Bins, Shifts,
+       "(func (export \"lanes\") (param i64 i64)
+          (result i32 i32 i32 i32 i64 i64 i32 i32 i32 i32 i32 i32 i32 i32)
+          (local $v v128)",
+       v128_in(0, 0, 1),
+       "(local.set $v (v128.load (i32.const 0)))
+          (i32x4.extract_lane 0 (local.get $v))
+          (i32x4.extract_lane 1 (local.get $v))
+          (i32x4.extract_lane 2 (local.get $v))
+          (i32x4.extract_lane 3 (local.get $v))
+          (i64x2.extract_lane 0 (local.get $v))
+          (i64x2.extract_lane 1 (local.get $v))",
+       [io_lib:format("(i16x8.extract_lane_u ~b (local.get $v))", [L])
+        || L <- lists:seq(0, 7)],
+       ")
+        (func (export \"shuffle\") (param i64 i64) (result i64 i64 i64 i64)",
+       v128_in(0, 0, 1), v128_in(16, 1, 0),
+       "(v128.store (i32.const 32)
+            (i8x16.shuffle 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0
+              (v128.load (i32.const 0)) (v128.load (i32.const 16))))",
+       v128_out(),
+       "(v128.store (i32.const 32)
+            (i8x16.shuffle 0 16 1 17 2 18 3 19 31 30 29 28 8 9 24 25
+              (v128.load (i32.const 0)) (v128.load (i32.const 16))))",
+       v128_out(), ")
+        (func (export \"splat\") (param i64) (result i64 i64 i64 i64)
+          (v128.store (i32.const 32) (i64x2.splat (local.get 0)))",
+       v128_out(),
+       "(v128.store (i32.const 32) (i32x4.splat (i32.wrap_i64 (local.get 0))))",
+       v128_out(), ")
+        (func (export \"replace\") (param i64 i64 i32)
+          (result i64 i64 i64 i64 i64 i64 i64 i64)",
+       v128_in(0, 0, 1),
+       [io_lib:format("(v128.store (i32.const 32) (i32x4.replace_lane ~b
+                         (v128.load (i32.const 0)) (local.get 2)))~s",
+                      [L, v128_out()]) || L <- lists:seq(0, 3)],
+       ")
+        (func (export \"locals\") (param i64 i64) (result i64 i64 i64 i64)
+          (local $a v128) (local $b v128)",
+       v128_in(0, 0, 1),
+       "(local.set $b (local.tee $a (v128.load (i32.const 0))))
+          (local.set $a (i64x2.add (local.get $a) (local.get $b)))
+          (v128.store (i32.const 32)
+            (select (result v128) (local.get $a) (local.get $b)
+              (i64.lt_s (local.get 0) (local.get 1))))",
+       v128_out(),
+       "(v128.store (i32.const 32)
+            (block (result v128)
+              (br_if 0 (local.get $b) (i64.eqz (local.get 0)))
+              (drop) (local.get $a)))",
+       v128_out(), ")
+        (func (export \"loads\") (param i32) (result i64 i64 i64 i64 i64 i64)
+          (i64.store (i32.const 0) (i64.const 0x8877665544332211))
+          (i64.store (i32.const 65528) (i64.const 0x0102030405060708))
+          (v128.store (i32.const 32) (v128.load8x8_u (local.get 0)))",
+       v128_out(),
+       "(v128.store (i32.const 32) (v128.load16x4_u (local.get 0)))",
+       v128_out(),
+       "(v128.store (i32.const 32) (v128.load32_splat (local.get 0)))",
+       v128_out(), ")
+        (func (export \"tail\") (result i64 i64)
+          (i64.load (i32.const 65520)) (i64.load (i32.const 65528)))
+        (func (export \"store\") (param i32) (result i64 i64)
+          (v128.store (local.get 0) (v128.const i64x2 7 -8))
+          (v128.store (i32.const 32) (v128.load (local.get 0)))",
+       v128_out(), "))"]).
+
 %%% ------------------------------------------------------------- hardening ---
 
 %% A release and a resume of the same continuation, at once, from two
@@ -1177,7 +1542,7 @@ module(Funcs, Types, Views, Slots) ->
                     end, {[], [], 0}, Funcs),
     Code = lists:flatten(Codes),
     words(lists:flatten(
-            [?MAGIC, 1, length(Funcs), 0, length(Types), length(Views),
+            [?MAGIC, wasm_mem_nif:vm_abi(), length(Funcs), 0, length(Types), length(Views),
              length(Slots), length(Code), Heads,
              [[P, R, C] || {P, R, C} <- Types],
              [[O, L] || {O, L} <- Views], Slots, Code])).
@@ -1192,10 +1557,12 @@ malformed_bytecode_is_refused(_Config) ->
     Ret = op(return), Br = op(br), Mov = op(mov), Call = op(call),
     BrBack = op(br_back), Table = op(br_table), CallI = op(call_indirect),
     Tail = op(return_call), TailI = op(return_call_indirect),
+    VConst = op(v128_const), BrLt = op(br_i32_lt_s),
+    BrLtBack = op(br_i32_lt_s_i_back), Unless = op(br_unless_back),
     NoView = 16#FFFFFFFF,
     Cases =
         [{magic, <<0:256>>},
-         {truncated_header, words([?MAGIC, 1, 1])},
+         {truncated_header, words([?MAGIC, wasm_mem_nif:vm_abi(), 1])},
          {length, <<(one(0, 0, 0, 1, [Ret]))/binary, 0:32>>},
          {opcode, one(0, 0, 0, 1, [10000])},
          {register, one(0, 0, 0, 1, [Mov, 0, 1, Ret])},
@@ -1205,6 +1572,12 @@ malformed_bytecode_is_refused(_Config) ->
          {backward_forward_branch, one(0, 0, 0, 1, [Ret, Br, 0])},
          {forward_back_edge, one(0, 0, 0, 1, [BrBack, 3, 1, Ret])},
          {zero_weight, one(0, 0, 0, 1, [BrBack, 0, 0])},
+         {register_pair, one(0, 0, 0, 2, [VConst, 1, 0, 0, 0, 0, Ret])},
+         {fused_forward_backward, one(0, 0, 0, 1, [Ret, BrLt, 0, 0, 0])},
+         {fused_back_edge_forward,
+          one(0, 0, 0, 1, [BrLtBack, 0, 7, 5, 1, Ret])},
+         {fused_zero_weight, one(0, 0, 0, 1, [BrLtBack, 0, 7, 0, 0, Ret])},
+         {unless_zero_weight, one(0, 0, 0, 1, [Unless, 0, 0, 0, Ret])},
          {overlapping_spans,
           words_with_offset(module([{0, 0, 0, 1, [Ret]}, {0, 0, 0, 1, [Ret]}],
                                    [], [], []), 2, 0)},
@@ -1252,7 +1625,8 @@ mutated_bytecode_never_crashes(_Config) ->
     T = other_table(),
     Bins = [bytecode(W, T) || W <- [arith_wat(), fuel_wat(), rec_wat(),
                                     host_rec_wat(), floats_wat(), conv_wat(),
-                                    tables_wat()]],
+                                    tables_wat(), branches_wat(),
+                                    simd_wat()]],
     {ok, Mem} = wasm_mem_nif:new(65536, 131072),
     Tally = lists:foldl(
               fun(_, Acc) ->

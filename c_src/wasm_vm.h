@@ -10,10 +10,12 @@
  *      frame's end; its arguments and results are checked against the frame
  *      with the callee's arity
  *   I  a 32-bit immediate, any value
+ *   Q  a register pair holding a v128, its low half first: both below the
+ *      frame size
  *   T  a branch target: the word offset, within the function, of the first
  *      word of an instruction in the same function; ahead of the branch, but
- *      at or behind it for BR_BACK and BR_IF_BACK, the only branches that
- *      charge fuel and count toward the timeslice
+ *      at or behind it for a back-edge, a branch that carries a W: the only
+ *      branches that charge fuel and count toward the timeslice
  *   W  the weight of a back-edge, counted toward the timeslice; at least 1
  *   F  a function index, below the module's function count
  *   G  a global index, below the module's global count
@@ -21,7 +23,9 @@
  * Registers are WebAssembly's locals followed by its operand stack: local i is
  * register i, and the operand at stack height h is register `nlocals + h'.
  * A value is held as its bits: an i32 or an f32 zero-extended in its 64-bit
- * register, an i64 or an f64 as is.
+ * register, an i64 or an f64 as is, a v128 in two registers, the low eight
+ * bytes first. A v128 never crosses a call: a function with one in its
+ * signature is left to Erlang.
  *
  * A call names the register where its arguments start. The callee's frame
  * starts there, so its parameters are already in place, and its results end
@@ -42,7 +46,7 @@
 
 #include <erl_nif.h>
 
-#define WASM_VM_ABI 1
+#define WASM_VM_ABI 2
 #define WASM_VM_MAGIC 0x314D5657u /* "WVM1", little-endian */
 
 /* Bounds the loader enforces on a module, whatever the bytes say. */
@@ -70,6 +74,46 @@
     X(F##w##_ABS, "RR") X(F##w##_NEG, "RR") X(F##w##_CEIL, "RR")             \
     X(F##w##_FLOOR, "RR") X(F##w##_TRUNC, "RR") X(F##w##_NEAREST, "RR")      \
     X(F##w##_SQRT, "RR")
+
+/* The integer operations that also take their second operand as an
+ * immediate (`_I': the I word, sign-extended for i64), and the comparisons
+ * that also branch: forward or back, on two registers or a register and an
+ * immediate. */
+#define VM_IMM(X, t)                                                         \
+    X(t##_ADD_I, "RRI") X(t##_SUB_I, "RRI") X(t##_MUL_I, "RRI")              \
+    X(t##_AND_I, "RRI") X(t##_OR_I, "RRI") X(t##_XOR_I, "RRI")               \
+    X(t##_SHL_I, "RRI") X(t##_SHR_S_I, "RRI") X(t##_SHR_U_I, "RRI")          \
+    X(t##_ROTL_I, "RRI") X(t##_ROTR_I, "RRI")                                \
+    X(t##_EQ_I, "RRI") X(t##_NE_I, "RRI")                                    \
+    X(t##_LT_S_I, "RRI") X(t##_LT_U_I, "RRI") X(t##_GT_S_I, "RRI")           \
+    X(t##_GT_U_I, "RRI") X(t##_LE_S_I, "RRI") X(t##_LE_U_I, "RRI")           \
+    X(t##_GE_S_I, "RRI") X(t##_GE_U_I, "RRI")
+#define VM_BRC(X, t, sfx, k)                                                 \
+    X(BR_##t##_EQ##sfx, k) X(BR_##t##_NE##sfx, k)                            \
+    X(BR_##t##_LT_S##sfx, k) X(BR_##t##_LT_U##sfx, k)                        \
+    X(BR_##t##_GT_S##sfx, k) X(BR_##t##_GT_U##sfx, k)                        \
+    X(BR_##t##_LE_S##sfx, k) X(BR_##t##_LE_U##sfx, k)                        \
+    X(BR_##t##_GE_S##sfx, k) X(BR_##t##_GE_U##sfx, k)
+#define VM_BRCS(X, t)                                                        \
+    VM_BRC(X, t, , "RRT") VM_BRC(X, t, _I, "RIT")                            \
+    VM_BRC(X, t, _BACK, "RRTW") VM_BRC(X, t, _I_BACK, "RITW")
+/* The integer SIMD operations the engine runs; any other leaves its function
+ * to Erlang. */
+#define VM_SIMD(X)                                                           \
+    X(V128_CONST, "QIIII") X(V128_LOAD, "QRI") X(V128_STORE, "RQI")          \
+    X(V128_LOAD8X8_U, "QRI") X(V128_LOAD16X4_U, "QRI")                       \
+    X(V128_LOAD32_SPLAT, "QRI")                                              \
+    X(I32X4_SPLAT, "QR") X(I64X2_SPLAT, "QR")                                \
+    X(I16X8_EXTRACT_LANE_U, "RQI") X(I32X4_EXTRACT_LANE, "RQI")              \
+    X(I64X2_EXTRACT_LANE, "RQI") X(I32X4_REPLACE_LANE, "QQRI")               \
+    X(I32X4_ADD, "QQQ") X(I32X4_SUB, "QQQ") X(I32X4_MUL, "QQQ")              \
+    X(I32X4_EQ, "QQQ") X(I32X4_NE, "QQQ") X(I32X4_LT_S, "QQQ")               \
+    X(I32X4_LT_U, "QQQ") X(I32X4_GT_S, "QQQ") X(I32X4_GE_S, "QQQ")           \
+    X(I32X4_GE_U, "QQQ")                                                     \
+    X(I32X4_SHL, "QQR") X(I32X4_SHR_S, "QQR") X(I32X4_SHR_U, "QQR")          \
+    X(I64X2_ADD, "QQQ") X(I64X2_SUB, "QQQ") X(I64X2_MUL, "QQQ")              \
+    X(I64X2_SHL, "QQR") X(I64X2_SHR_U, "QQR")                                \
+    X(V128_AND, "QQQ") X(V128_OR, "QQQ") X(I8X16_SHUFFLE, "QQQIIII")
 
 #define VM_OPS(X)                                                            \
     X(UNREACHABLE, "")                                                       \
@@ -134,7 +178,10 @@
     X(BR_TABLE, "RL")                                                        \
     X(CALL, "FB") X(CALL_INDIRECT, "RYIVB")                                  \
     X(RETURN_CALL, "FB") X(RETURN_CALL_INDIRECT, "RYIVB")                    \
-    X(RETURN, "")
+    X(RETURN, "")                                                            \
+    VM_IMM(X, I32) VM_IMM(X, I64) VM_BRCS(X, I32) VM_BRCS(X, I64)            \
+    X(BR_UNLESS_BACK, "RTW")                                                 \
+    VM_SIMD(X)
 
 #define VM_ENUM(name, kinds) OP_##name,
 enum { VM_OPS(VM_ENUM) OP_COUNT };

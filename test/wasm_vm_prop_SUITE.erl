@@ -21,7 +21,12 @@
 -include_lib("proper/include/proper.hrl").
 -include_lib("wasm/include/wasm_exec.hrl").
 
--define(NUMTESTS, 500).
+%% Fewer under ThreadSanitizer, which looks for races these runs one after
+%% another cannot have, and runs each several times slower.
+-define(NUMTESTS, case os:getenv("WASM_NIF_SANITIZE") of
+                      "thread" -> 50;
+                      _ -> 500
+                  end).
 -define(GEN, wasm_core_prop_SUITE).
 
 all() ->

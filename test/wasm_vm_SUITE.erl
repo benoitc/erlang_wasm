@@ -187,9 +187,19 @@ differ(Wat, Imports, Calls, External) ->
                                        end),
              ?assertEqual(comparable(Want), comparable(Got), {F, Args, Opts}),
              ?assert(Runs >= 1, {not_in_engine, F, Args})
-         end || {F, Args, Opts} <- Calls],
+         end || {F, Args, Opts} <- sample(Calls)],
     ok = wasm:destroy(D),
     ok = wasm:destroy(N).
+
+%% Under ThreadSanitizer, one call in ten. It looks for races, which these
+%% calls one after another cannot have, and it runs every call several
+%% times slower; both instances still get the same calls in the same order,
+%% so the comparison holds. Every other build makes every call.
+sample(Calls) ->
+    case os:getenv("WASM_NIF_SANITIZE") of
+        "thread" -> [C || {I, C} <- lists:enumerate(0, Calls), I rem 10 =:= 0];
+        _ -> Calls
+    end.
 
 no_imports() -> #{}.
 

@@ -1,0 +1,8 @@
+side compiled
+load start { 1.41 1.55 1.53 }
+load end { 1.41 1.55 1.53 }
+rounds [51.4372,51.055,50.909,63.4716,54.1936]
+min 50.909
+engine entered 0 code none
+counts #{failed => 0,refused => 0,crashed => 0,cached => 0,compiled => 0,
+         entered => 50011,reentered => 20005}

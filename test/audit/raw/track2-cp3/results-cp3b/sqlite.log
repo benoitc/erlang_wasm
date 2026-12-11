@@ -1,0 +1,19 @@
+382 functions, 6642958 bytes, 54369 ms, #{compiled => 382,left_out => 0}
+       54.59 real        50.62 user         4.51 sys
+          6750896128  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             6329520  page reclaims
+                  13  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                5059  voluntary context switches
+               35354  involuntary context switches
+       1091268340524  instructions retired
+        248027454027  cycles elapsed
+          6744511984  peak memory footprint

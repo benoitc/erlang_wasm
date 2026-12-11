@@ -78,3 +78,14 @@ Reported, no pass mark:
 If G3-R, G3-L or G3-I fails, or G3-C misses on two of the three workloads,
 Stage 1 is not merged: the result goes in `ATTEMPTS.md` instead, per "a NIF
 is used only where it wins on measurement".
+
+## The runs
+
+The gates above were not changed between the two rounds.
+
+- **Round 1**, at 36f7c48, the commit that closed Checkpoint 2:
+  `results-cp3/`. G3-I failed on QuickJS and G3-C on all three workloads,
+  so the stop rule applied.
+- **Round 2**, at defce712, after the lowering was rewritten and QuickJS's
+  SIMD moved into the engine, on the maintainer's decision to try once more
+  against the same gates: `results-cp3b/`. Every gate passed.

@@ -1,0 +1,8 @@
+side engine
+load start { 2.68 1.89 1.51 }
+load end { 2.68 1.89 1.51 }
+rounds [77.3312,77.3714,77.1998,77.373,77.425]
+min 77.200
+engine entered 50011 code loaded
+counts #{failed => 0,refused => 0,crashed => 0,cached => 0,compiled => 0,
+         entered => 0,reentered => 0}

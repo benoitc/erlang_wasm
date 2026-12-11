@@ -1,0 +1,3 @@
+qjs-30k-js-iterations run 1	1248.4 ms
+qjs-30k-js-iterations run 2	1363.7 ms
+qjs-30k-js-iterations run 3	1248.7 ms

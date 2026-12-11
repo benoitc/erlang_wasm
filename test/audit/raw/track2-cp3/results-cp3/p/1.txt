@@ -1,0 +1,60 @@
+===> Verifying dependencies...
+===> Fetching proper v1.4.0
+===> Fetching covertool v2.0.7
+===> Analyzing applications...
+===> Compiling covertool
+===> Analyzing applications...
+===> Compiling proper
+/Users/benoitc/bench-shared/t2cp3/change/_build/test/lib/proper/src/proper_statem.erl:770:46: Warning: 'catch ...' is deprecated; please use 'try ... catch ... end' instead.
+Compile directive 'nowarn_deprecated_catch' can be used to suppress
+warnings in selected modules.
+%  770|     [spawn_link_cp(fun() -> Parent ! {self(),catch {ok,F(X)}} end) || X <- L].
+%     |                                              ^
+
+     ┌─ _build/test/lib/proper/src/proper_statem.erl:
+     │
+ 770 │      [spawn_link_cp(fun() -> Parent ! {self(),catch {ok,F(X)}} end) || X <- L].
+     │                                               ╰── Warning: 'catch ...' is deprecated; please use 'try ... catch ... end' instead.
+Compile directive 'nowarn_deprecated_catch' can be used to suppress
+warnings in selected modules.
+
+
+/Users/benoitc/bench-shared/t2cp3/change/_build/test/lib/proper/src/proper.erl:2406:10: Warning: slave:start_link/2 is deprecated and will be removed in OTP 31; use the 'peer' module instead
+% 2406|     case slave:start_link(HostName, SlaveName) of
+%     |          ^
+
+/Users/benoitc/bench-shared/t2cp3/change/_build/test/lib/proper/src/proper.erl:2478:64: Warning: slave:stop/1 is deprecated and will be removed in OTP 31; use the 'peer' module instead
+% 2478|             StopFun = fun({Node, {already_running, false}}) -> slave:stop(Node);
+%     |                                                                ^
+
+      ┌─ _build/test/lib/proper/src/proper.erl:
+      │
+ 2406 │      case slave:start_link(HostName, SlaveName) of
+      │           ╰── Warning: slave:start_link/2 is deprecated and will be removed in OTP 31; use the 'peer' module instead
+
+      ┌─ _build/test/lib/proper/src/proper.erl:
+      │
+ 2478 │              StopFun = fun({Node, {already_running, false}}) -> slave:stop(Node);
+      │                                                                 ╰── Warning: slave:stop/1 is deprecated and will be removed in OTP 31; use the 'peer' module instead
+
+
+/Users/benoitc/bench-shared/t2cp3/change/_build/test/lib/proper/src/proper_erlang_abstract_code.erl:2138:29: Warning: ambiguous call of overridden auto-imported BIF is_record/1 --
+use erlang:is_record/1 or "-compile({no_auto_import,[is_record/1]})." to resolve name clash
+% 2138|         lists:all(fun(R) -> is_record(R) end, Term)
+%     |                             ^
+
+      ┌─ _build/test/lib/proper/src/proper_erlang_abstract_code.erl:
+      │
+ 2138 │          lists:all(fun(R) -> is_record(R) end, Term)
+      │                              ╰── Warning: ambiguous call of overridden auto-imported BIF is_record/1 --
+use erlang:is_record/1 or "-compile({no_auto_import,[is_record/1]})." to resolve name clash
+
+
+===> Analyzing applications...
+===> Compiling wasm
+===> Running Common Test suites...
+%%% wasm_vm_SUITE: .
+All 1 tests passed.
+erlang_loop: ticker gap max 428 us, p99 19 us; exit to DOWN p50 1 us, p99 15 us; woke late p50 986 us, p99 1001 us; load { 1.47 0.97 0.78 }
+
+</pre></div>

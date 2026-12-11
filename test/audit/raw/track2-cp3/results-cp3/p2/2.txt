@@ -1,0 +1,9 @@
+===> Verifying dependencies...
+===> Analyzing applications...
+===> Compiling wasm
+===> Running Common Test suites...
+%%% wasm_vm_SUITE: .
+All 1 tests passed.
+idle: ticker gap max 9582 us, p99 12 us; exit to DOWN p50 5 us, p99 30 us; woke late p50 992 us, p99 1338 us; load { 1.02 1.40 1.48 }
+engine: ticker gap max 2736 us, p99 271 us; exit to DOWN p50 4 us, p99 30 us; woke late p50 823 us, p99 850 us; load { 1.02 1.40 1.48 }
+erlang_loop: ticker gap max 358 us, p99 19 us; exit to DOWN p50 1 us, p99 14 us; woke late p50 984 us, p99 1000 us; load { 1.02 1.40 1.48 }

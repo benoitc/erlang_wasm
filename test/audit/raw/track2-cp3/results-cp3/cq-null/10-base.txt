@@ -1,0 +1,8 @@
+side compiled
+load start { 1.72 1.87 1.58 }
+load end { 1.72 1.87 1.58 }
+runs [31057,30868,30538,30431,30467,30753,30374,30559,30377,30542,30527,30529,30371,30533,30335,30400,30431,30527,30203,30100]
+min 30100
+engine n/a
+counts #{failed => 0,refused => 0,crashed => 0,cached => 0,compiled => 0,
+         entered => 21,reentered => 0}

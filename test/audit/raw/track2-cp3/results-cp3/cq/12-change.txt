@@ -1,0 +1,8 @@
+side engine
+load start { 1.57 1.64 1.56 }
+load end { 1.38 1.59 1.54 }
+runs [1288410,1287605,1287884,1282951,1283280,1286787,1288969,1294363,1279692,1284402,1286738,1287420,1286832,1287052,1283241,1284677,1283206,1286796,1286773,1289718]
+min 1279692
+engine entered 43386 code loaded
+counts #{failed => 0,refused => 0,crashed => 0,cached => 0,compiled => 0,
+         entered => 0,reentered => 43365}

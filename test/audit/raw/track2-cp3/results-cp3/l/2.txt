@@ -1,0 +1,23 @@
+lower_us 412777
+load_us 13618
+total_us 426395
+bytecode_bytes 23660616
+info #{external => 43,native => 10586,reasons => #{host => 43}}
+        0.74 real         0.77 user         0.42 sys
+           235470848  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               48673  page reclaims
+                  13  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                4270  voluntary context switches
+               23643  involuntary context switches
+         14249832004  instructions retired
+          5228887786  cycles elapsed
+           225772384  peak memory footprint

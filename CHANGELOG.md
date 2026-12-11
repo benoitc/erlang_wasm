@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **An optional native engine runs an instance's code in C.** Ask for it
+  with `execution => native` when you instantiate a module loaded with
+  `wasm:load/1`. It ran QuickJS, SQLite and CPython faster than the compiled
+  tier with no compile to wait for, and CPython answered its first request
+  in 1.5 s instead of about 24 s. Fuel and depth limits hold exactly as in
+  the interpreter. It is off unless you ask, needs the memory library
+  (`wasm_vm:available/0` says whether this node has it), and the runtime
+  still builds and works without a C compiler. Read the native engine page
+  before you use it for a guest you do not trust.
+
 ## 0.23.0
 
 Compiled code built ahead of time can now leave out what a guest runs only

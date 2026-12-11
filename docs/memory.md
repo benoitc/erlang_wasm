@@ -156,6 +156,11 @@ the other still answers right, through the slower helper path. On a node
 without the library, `wasm:preload/1` answers `{miss, no_memory_library}` for
 a `native` unit.
 
+**An instance that runs natively.** An instance made with
+`execution => native` gets this kind for memory 0 without asking, because
+the native engine reads the guest's memory directly; see
+[The native engine](native-engine.md).
+
 - The whole range up to the maximum is reserved when the memory is made, so
   the region never moves. Pages are mapped as the memory grows.
 - It is refused, with `{error, {memory_kind, native, Why}}`, for a shared

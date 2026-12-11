@@ -518,6 +518,9 @@ A restore is refused with `snapshot_incompatible` when its
 memory is laid over the image and is always of the default kind: a capture
 of an instance on a `native` memory restores into a default one, and a
 restore that asks for another kind is refused with `snapshot_memory_kind`.
+A restore that asks for `execution => native` is refused too, with kind
+`native_execution` and reason `snapshot_restore`: the native engine reads
+only a native memory 0.
 
 ### What a component capture refuses
 

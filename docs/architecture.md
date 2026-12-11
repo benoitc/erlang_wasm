@@ -28,6 +28,10 @@ before it.
 6. `wasm_jit` and `wasm_core` are the compiled tier. Read
    [the compiled tier](compiled-tier.md) first, then
    [its internals](compiled-tier-internals.md) and `wasm_jit:entry/3`.
+7. `wasm_vm` and `wasm_vm_lower` are the optional native engine, an instance
+   made with `execution => native`. Read
+   [the native engine](native-engine.md), then `wasm_vm`'s module doc and
+   [the NIFs](contributing/nif.md) for the C.
 
 `wasi_preview1` is a separate part that sits on top of all of this. You can
 ignore it unless you are working on WASI.
@@ -224,8 +228,9 @@ wasm:call/3                      check per-call limits, if any were given
   wasm:invoke_at/6               takes the heap lease, opens the fuel budget,
                                  reads #mut{} once
      wasm_jit:entry/3            depth 0 only. Answers a compiled entry point
-                                 if a slot is resident, otherwise the one it
-                                 was given
+                                 if a slot is resident, the engine's entry
+                                 (wasm_vm) for an instance that runs
+                                 natively, otherwise the one it was given
   wasm_exec:call/5               the interpreter: dispatch in run/3, control
                                  flow in branch/3, calls in do_call/4, which
                                  runs a callee the unit holds compiled
@@ -255,6 +260,15 @@ called it, so the count cannot live on the instance.
 **Only the outermost call takes the lease.** Nested calls already run inside
 it. Taking a second lease would add two atomic operations to each nested call,
 with no benefit.
+
+**The native engine is one more tier behind the same entry.** For an
+instance made with `execution => native`, `wasm_jit:entry/3` answers
+`wasm_vm`'s entry, which runs the call in C until it needs Erlang. A host
+function, a call to another instance or a function the engine cannot run
+goes through the interpreter, and interpreted code that calls a function
+the engine runs comes back through `wasm_vm:invoke/6`, the protocol the
+compiled tier uses. A host function that calls back into such an instance
+goes into the engine again at any depth.
 
 A request through the worker kernel takes a longer route to this path.
 `wasm_script_worker` starts a runner process for each request, the adapter's

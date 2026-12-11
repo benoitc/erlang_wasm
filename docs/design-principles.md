@@ -26,8 +26,8 @@ WASI and the Component Model are Erlang code too.
   input.
 - You build and ship nothing native.
 
-**The two exceptions.** Both are optional, and without a C compiler the
-runtime uses the pure Erlang path, and works.
+**The three exceptions.** All are optional, and without a C compiler, or
+built with `WASM_NIF=off`, the runtime uses the pure Erlang path, and works.
 
 - A file NIF closes one race in WASI path resolution: between checking a
   path and opening it, someone could replace a directory with a symlink.
@@ -40,6 +40,14 @@ runtime uses the pure Erlang path, and works.
   C code, which is the trade this page is about: read
   [A native memory](memory.md#a-native-memory) before you turn it on for a
   guest you do not trust.
+- A native engine, in the same library, runs the code of an instance you
+  create with `execution => native`. No instance runs in it unless you ask.
+  It ran QuickJS, SQLite and CPython faster than the compiled tier, with no
+  compile to wait for. It is the same trade, larger: the C code is no longer
+  only a bounds check but the interpreter of your guest's instructions,
+  checked by a verifier before it runs and by the sanitizers in CI. Read
+  [The native engine](native-engine.md) before you turn it on for a guest
+  you do not trust.
 
 **Where you see it.**
 
@@ -47,10 +55,14 @@ runtime uses the pure Erlang path, and works.
   [Check which backend you have](wasi.md#check-which-backend-you-have).
 - `wasm_mem_nif:available/0` says whether a `native` memory can be made. One
   asked for without the library is refused by name.
+- `wasm_vm:available/0` says whether the engine is there. An instance that
+  asks for `execution => native` without it is refused with
+  `native_unavailable`.
 - The `require_native_fs` setting refuses every directory grant when the NIF
   is missing. See [Configuration](configuration.md).
-- Speed: a native engine runs guests faster. [Start here](start-here.md)
-  says when that matters more to you.
+- Speed: an engine such as Wasmtime, embedded as a NIF, is built for the
+  fastest guest execution. [Start here](start-here.md) says when that
+  matters more to you.
 - A NIF is used only where it wins on measurement. Floats are an example
   where it lost: see
   [Design notes](design-notes.md#float-representation-and-why-there-is-no-nif).

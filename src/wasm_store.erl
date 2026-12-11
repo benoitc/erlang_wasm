@@ -50,6 +50,7 @@ reset instead of a permanent leak. See `wasm_keeper:init/1`.
 -export([vm_code/1, vm_code_put/3, vm_code_drop/1, vm_code_bytes/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
+-include("wasm.hrl").
 -include("wasm_snapshot_budget.hrl").
 
 %% Named rather than derived, because a table this does not know about is one
@@ -87,14 +88,24 @@ Keep `Entry`, of `Bytes` bytes, for a module identity, unless one is kept
 already; answers the one kept. Two first callers race, and the second takes the
 first's.
 """.
--spec vm_code_put(term(), term(), non_neg_integer()) -> term().
-vm_code_put(Id, Entry, Bytes) ->
+-spec vm_code_put({sha256, binary()}, term(), non_neg_integer()) -> term().
+vm_code_put({sha256, Hash} = Id, Entry, Bytes) ->
     _ = ets:insert_new(wasm_vm_code, {Id, Entry, Bytes}),
-    case ets:lookup(wasm_vm_code, Id) of
-        [{_, Kept, _}] -> Kept;
-        %% Dropped between the two, by the module leaving the cache: this
-        %% caller still has a use for what it built.
-        [] -> Entry
+    %% The module may have left the cache while this was built. The cache
+    %% erases its key before it drops the row, so either that drop found the
+    %% row, or this finds the key gone and takes the row back: an evicted
+    %% module never keeps one.
+    case persistent_term:get(?CACHED_MODULE_KEY(Hash), undefined) of
+        undefined ->
+            true = ets:delete_object(wasm_vm_code, {Id, Entry, Bytes}),
+            Entry;
+        _ ->
+            case ets:lookup(wasm_vm_code, Id) of
+                [{_, Kept, _}] -> Kept;
+                %% Dropped between the two: this caller still has a use for
+                %% what it built.
+                [] -> Entry
+            end
     end.
 
 -doc "Forget the code object of a module identity. A call running it keeps it.".

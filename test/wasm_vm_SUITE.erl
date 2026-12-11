@@ -53,6 +53,12 @@
          blocks_carry_many_values/1,
          memory_operations_match_the_interpreter/1,
          fuel_across_yields_matches_the_interpreter/1,
+         release_and_resume_race/1,
+         an_unaligned_binary_loads/1,
+         large_budgets_are_clamped/1,
+         empty_bulk_operations_on_an_empty_memory/1,
+         an_evicted_module_keeps_no_code_object/1,
+         tail_calls_change_arity/1,
          refused_without_the_engine/1,
          a_call_passing_nothing_at_the_top_of_the_stack/1,
          real_guests_load_into_the_engine/1,
@@ -86,6 +92,12 @@ groups() ->
        real_guests_load_into_the_engine,
        memory_operations_match_the_interpreter,
        fuel_across_yields_matches_the_interpreter,
+       release_and_resume_race,
+       an_unaligned_binary_loads,
+       large_budgets_are_clamped,
+       empty_bulk_operations_on_an_empty_memory,
+       an_evicted_module_keeps_no_code_object,
+       tail_calls_change_arity,
        a_runaway_loop_yields_and_dies_promptly,
        malformed_bytecode_is_refused,
        mutated_bytecode_never_crashes]}].
@@ -1024,6 +1036,123 @@ kill_once(Spin) ->
 
 now_us() -> erlang:monotonic_time(microsecond).
 
+%%% ------------------------------------------------------------- hardening ---
+
+%% A release and a resume of the same continuation, at once, from two
+%% processes: one wins, the other is refused, and nothing is used after it
+%% is freed. Under ThreadSanitizer a race on the continuation's state is a
+%% report the NIF owns.
+release_and_resume_race(_Config) ->
+    Call = op(call), Ret = op(return),
+    Bin = module([{0, 0, 0, 1, [Call, 1, 0, Ret]}, {0, 0, 0, 0, []}],
+                 [], [], []),
+    %% Function 1 external, so function 0 stops at its call and waits.
+    Ws = [W || <<W:32/little>> <= Bin],
+    {ok, Code} = wasm_mem_nif:vm_load(
+                   words(lists:sublist(Ws, 16) ++ [1]
+                         ++ lists:nthtail(17, Ws))),
+    Outcomes = [race_once(Code) || _ <- lists:seq(1, 2000)],
+    ct:pal("release, resume: ~p", [count(Outcomes)]),
+    %% The release always lands; the resume ran first or found it gone.
+    ?assertEqual([], [O || O <- Outcomes,
+                           not lists:member(O, [[released, ran],
+                                                [released, refused]])]).
+
+%% Both meet at a barrier, so they run at once on two schedulers, then each
+%% retries while the other holds the continuation.
+race_once(Code) ->
+    {call, Cont, 1, [], _, _, _} =
+        wasm_mem_nif:vm_start(Code, none, 0, [], [], infinity, 0, 64),
+    Bar = atomics:new(1, []),
+    Self = self(),
+    Ps = [spawn_link(fun() ->
+                             atomics:add(Bar, 1, 1),
+                             barrier(Bar),
+                             Self ! {self(), F(Cont)}
+                     end) || F <- [fun release/1, fun resume/1]],
+    [receive {P, R} -> R end || P <- Ps].
+
+barrier(Bar) ->
+    case atomics:get(Bar, 1) >= 2 of
+        true -> ok;
+        false -> barrier(Bar)
+    end.
+
+release(Cont) ->
+    case wasm_mem_nif:vm_release(Cont) of
+        ok -> released;
+        {error, busy} -> release(Cont)
+    end.
+
+resume(Cont) ->
+    case wasm_mem_nif:vm_resume(Cont, [], [], infinity) of
+        {done, [], _, _} -> ran;
+        {error, released} -> refused;
+        {error, busy} -> resume(Cont)
+    end.
+
+count(Xs) ->
+    lists:foldl(fun(X, M) -> maps:update_with(X, fun(V) -> V + 1 end, 1, M)
+                end, #{}, Xs).
+
+%% Bytecode handed in a sub-binary whose bytes start at an odd address: the
+%% loader reads it a word at a time without assuming alignment.
+an_unaligned_binary_loads(_Config) ->
+    Bin = bytecode(arith_wat(), other_table()),
+    <<_:8, Odd/binary>> = <<0, Bin/binary>>,
+    ?assertMatch({ok, _}, wasm_mem_nif:vm_load(Odd)).
+
+%% A fuel budget past 64 bits and a depth limit past 32 run as the
+%% interpreter runs them; a call that only recurses stops at the engine's
+%% own bound on its frames, as a stack overflow.
+large_budgets_are_clamped(_Config) ->
+    differ(fuel_wat(), fun host_echo/0,
+           [{~"run", [20], #{fuel => F}}
+            || F <- [1 bsl 70, (1 bsl 63) - 1, 1 bsl 63]], [host]),
+    {ok, I} = wasm:instantiate(load(~"(module (func $f (export \"f\")
+                                         (call $f)))"),
+                               #{}, #{execution => native}),
+    ?assertMatch({error, #{kind := call_stack_exhausted}},
+                 wasm:call(I, ~"f", [], #{max_depth => 1 bsl 40})),
+    ok = wasm:destroy(I).
+
+%% memory.fill and memory.copy of nothing, on a memory of no pages, in
+%% bounds and one past them.
+empty_bulk_operations_on_an_empty_memory(_Config) ->
+    Wat = ~"(module (memory 0 0)
+      (func (export \"f\") (param i32 i32)
+        (memory.fill (local.get 0) (i32.const 7) (i32.const 0))
+        (memory.copy (local.get 0) (local.get 1) (i32.const 0))))",
+    differ(Wat, fun no_imports/0,
+           [{~"f", [D, S], #{}} || D <- [0, 1], S <- [0, 1]]).
+
+%% A code object built for a module that left the cache meanwhile is not
+%% kept: nothing else would ever drop it.
+an_evicted_module_keeps_no_code_object(_Config) ->
+    Id = {sha256, crypto:strong_rand_bytes(32)},
+    ?assertEqual(entry, wasm_store:vm_code_put(Id, entry, 100)),
+    ?assertEqual(none, wasm_store:vm_code(Id)),
+    ?assertEqual(0, wasm_store:vm_code_bytes(Id)).
+
+%% Tail calls to a function with more parameters and a larger frame, and to
+%% one with none, as the interpreter runs them.
+tail_calls_change_arity(_Config) ->
+    Wat = ~"(module
+      (func $three (param i32 i32 i32) (result i32)
+        (local i64 i64 i64 i64 i64 i64)
+        (return_call $none_then (i32.add (local.get 0)
+                       (i32.mul (local.get 1) (local.get 2)))))
+      (func $none_then (param i32) (result i32)
+        (if (result i32) (i32.gt_s (local.get 0) (i32.const 1000))
+          (then (return_call $none))
+          (else (local.get 0))))
+      (func $none (result i32) (i32.const -1))
+      (func (export \"f\") (param i32) (result i32)
+        (return_call $three (local.get 0) (i32.add (local.get 0) (i32.const 1))
+                     (i32.const 9))))",
+    differ(Wat, fun no_imports/0,
+           [{~"f", [X], #{}} || X <- [0, 1, 7, 99, 100, 5000, -3]]).
+
 %%% ------------------------------------------------------------- bytecode ---
 
 -define(MAGIC, 16#314D5657).
@@ -1053,6 +1182,12 @@ module(Funcs, Types, Views, Slots) ->
              [[P, R, C] || {P, R, C} <- Types],
              [[O, L] || {O, L} <- Views], Slots, Code])).
 
+%% The bytecode with the code offset of function F set to Off.
+words_with_offset(Bin, F, Off) ->
+    Ws = [W || <<W:32/little>> <= Bin],
+    I = 8 + 8 * (F - 1) + 5,
+    words(lists:sublist(Ws, I) ++ [Off] ++ lists:nthtail(I + 1, Ws)).
+
 malformed_bytecode_is_refused(_Config) ->
     Ret = op(return), Br = op(br), Mov = op(mov), Call = op(call),
     BrBack = op(br_back), Table = op(br_table), CallI = op(call_indirect),
@@ -1070,6 +1205,9 @@ malformed_bytecode_is_refused(_Config) ->
          {backward_forward_branch, one(0, 0, 0, 1, [Ret, Br, 0])},
          {forward_back_edge, one(0, 0, 0, 1, [BrBack, 3, 1, Ret])},
          {zero_weight, one(0, 0, 0, 1, [BrBack, 0, 0])},
+         {overlapping_spans,
+          words_with_offset(module([{0, 0, 0, 1, [Ret]}, {0, 0, 0, 1, [Ret]}],
+                                   [], [], []), 2, 0)},
          {function, one(0, 0, 0, 1, [Call, 7, 0, Ret])},
          {call_frame, module([{0, 0, 0, 1, [Call, 1, 1, Ret]},
                               {1, 0, 1, 1, [Ret]}], [], [], [])},

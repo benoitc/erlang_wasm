@@ -34,7 +34,11 @@ init_per_suite(Config) ->
         false -> {skip, "the native engine is not built on this node"}
     end.
 
-end_per_suite(_) -> ok.
+%% The properties load as fast as the cache admits, so the last second they
+%% ran is spent: the suite after this one would find the node's load rate
+%% used up and be refused. Wait for the next second.
+end_per_suite(_) ->
+    timer:sleep(1000 - erlang:monotonic_time(millisecond) rem 1000 + 50).
 
 %%% ----------------------------------------------------------------- cases ---
 

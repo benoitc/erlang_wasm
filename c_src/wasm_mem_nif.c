@@ -716,7 +716,8 @@ static ErlNifFunc funcs[] = {
     {"fill", 4, fill, 0}, {"copy", 5, copy, 0},
     {"read", 3, read_, 0}, {"write", 3, write_, 0},
     {"vm_abi", 0, wasm_vm_abi, 0}, {"vm_ops", 0, wasm_vm_ops, 0},
-    {"vm_load", 1, wasm_vm_load, 0}, {"vm_start", 8, wasm_vm_start, 0},
+    {"vm_load", 1, wasm_vm_load, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"vm_start", 8, wasm_vm_start, 0},
     {"vm_resume", 4, wasm_vm_resume, 0}, {"vm_release", 1, wasm_vm_release, 0},
 };
 

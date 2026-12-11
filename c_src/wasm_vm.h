@@ -54,6 +54,7 @@
 #define VM_MAX_SLOTS (1u << 24)
 #define VM_MAX_CODE (1u << 28)        /* words */
 #define VM_MAX_VALUES (8u << 20)      /* registers of all frames, 64 MiB */
+#define VM_MAX_FRAMES (1u << 22)      /* callers of a run, 64 MiB of frames */
 
 /* A table view's empty slot, and a call through no view. */
 #define VM_NULL_SLOT 0xFFFFFFFFu

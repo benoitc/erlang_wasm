@@ -102,10 +102,14 @@ typedef struct {
     int wait_tail;              /* a tail call: return what comes back */
     int pending;                /* P_* */
     uint32_t pend_func, pend_base;
-    int busy;                   /* atomic: a NIF is running this continuation */
+    int state;                  /* atomic: S_IDLE, S_BUSY or S_RELEASED */
     int yielded;                /* the last run rescheduled itself */
-    int released;
 } cont_t;
+
+/* A continuation is idle, run by one NIF call, or released for good. Every
+ * change is one compare-and-swap from what the caller saw, so a release and
+ * a resume racing on the same term cannot both win. */
+enum { S_IDLE = 0, S_BUSY, S_RELEASED };
 
 static ErlNifResourceType *VM_CODE, *VM_CONT;
 
@@ -134,11 +138,11 @@ static void code_dtor(ErlNifEnv *env, void *obj)
 }
 
 /* What `vm_release' gives back early, and the destructor gives back if
- * nothing did: the stacks, and the pins on the memory and the code. */
+ * nothing did: the stacks, and the pins on the memory and the code. Run by
+ * whoever holds the continuation, or by the destructor when nothing can, and
+ * safe to run twice. */
 static void cont_free(cont_t *c)
 {
-    if (c->released) return;
-    c->released = 1;
     free(c->vs);
     free(c->fs);
     free(c->globals);
@@ -392,21 +396,35 @@ static ERL_NIF_TERM no_memory(ErlNifEnv *env, code_t *m)
  *   per type:     parameters, results, canonical type
  *   per view:     first slot, length
  *   the slots, then the code */
+/* The bytecode's k-th word, little-endian as `wasm_vm_lower' writes it. */
+static uint32_t word_at(const unsigned char *d, size_t k)
+{
+    uint32_t v;
+    memcpy(&v, d + 4 * k, sizeof v);
+    return v;
+}
+
+/* Runs on a dirty scheduler: verifying a large module takes milliseconds. */
 ERL_NIF_TERM wasm_vm_load(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
     ErlNifBinary b;
-    const uint32_t *w, *p;
-    size_t nw;
+    const unsigned char *d;
+    uint32_t w[HEAD_WORDS];
+    size_t nw, p;
     code_t mod, *m = &mod, *res;
     uint8_t *starts = NULL;
     uint32_t maxlen = 0;
+    uint64_t next = 0;
     ERL_NIF_TERM r;
     (void)argc;
     if (!enif_inspect_binary(env, argv[0], &b) || b.size % 4 != 0
         || b.size < HEAD_WORDS * 4)
         return bad(env, 0, 0, "header");
-    w = (const uint32_t *)b.data;
+    /* Read a word at a time with memcpy: a sub-binary's bytes need not be
+     * aligned for a uint32_t. */
+    d = b.data;
     nw = b.size / 4;
+    for (size_t k = 0; k < HEAD_WORDS; k++) w[k] = word_at(d, k);
     if (w[0] != WASM_VM_MAGIC || w[1] != WASM_VM_ABI)
         return bad(env, 0, 0, "magic");
     if (w[2] > VM_MAX_FUNCS || w[3] > VM_MAX_GLOBALS || w[4] > VM_MAX_TYPES
@@ -430,12 +448,13 @@ ERL_NIF_TERM wasm_vm_load(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
     m->code = malloc((m->ncode ? m->ncode : 1) * sizeof *m->code);
     if (!m->funcs || !m->types || !m->views || !m->slots || !m->code)
         return no_memory(env, m);
-    p = w + HEAD_WORDS;
+    p = HEAD_WORDS;
     for (uint32_t i = 0; i < m->nfuncs; i++, p += FUNC_WORDS) {
         vfunc_t *f = &m->funcs[i];
-        f->kind = p[0]; f->nparams = p[1]; f->nresults = p[2];
-        f->nlocals = p[3]; f->frame = p[4]; f->off = p[5]; f->len = p[6];
-        f->canon = p[7];
+        f->kind = word_at(d, p); f->nparams = word_at(d, p + 1);
+        f->nresults = word_at(d, p + 2); f->nlocals = word_at(d, p + 3);
+        f->frame = word_at(d, p + 4); f->off = word_at(d, p + 5);
+        f->len = word_at(d, p + 6); f->canon = word_at(d, p + 7);
         if (f->kind != VM_FN_NATIVE && f->kind != VM_FN_EXTERNAL)
             return refuse(env, m, i, 0, "kind");
         if (f->nparams > VM_MAX_FRAME || f->nresults > VM_MAX_FRAME)
@@ -445,26 +464,33 @@ ERL_NIF_TERM wasm_vm_load(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
                 || f->nlocals > f->frame || f->nresults > f->frame
                 || f->len == 0 || (uint64_t)f->off + f->len > m->ncode))
             return refuse(env, m, i, 0, "header");
-        if (f->kind == VM_FN_NATIVE && f->len > maxlen) maxlen = f->len;
+        /* Each function's code after the last one's, none shared: the
+         * verifier then reads each word once, whatever the headers say. */
+        if (f->kind == VM_FN_NATIVE) {
+            if (f->off < next) return refuse(env, m, i, 0, "span");
+            next = (uint64_t)f->off + f->len;
+            if (f->len > maxlen) maxlen = f->len;
+        }
     }
     for (uint32_t i = 0; i < m->ntypes; i++, p += TYPE_WORDS) {
         vtype_t *t = &m->types[i];
-        t->nparams = p[0]; t->nresults = p[1]; t->canon = p[2];
+        t->nparams = word_at(d, p); t->nresults = word_at(d, p + 1);
+        t->canon = word_at(d, p + 2);
         if (t->nparams > VM_MAX_FRAME || t->nresults > VM_MAX_FRAME)
             return refuse(env, m, 0, i, "type");
     }
     for (uint32_t i = 0; i < m->nviews; i++, p += VIEW_WORDS) {
         vview_t *v = &m->views[i];
-        v->off = p[0]; v->len = p[1];
+        v->off = word_at(d, p); v->len = word_at(d, p + 1);
         if ((uint64_t)v->off + v->len > m->nslots)
             return refuse(env, m, 0, i, "view");
     }
-    memcpy(m->slots, p, (size_t)m->nslots * sizeof *m->slots);
+    memcpy(m->slots, d + 4 * p, (size_t)m->nslots * sizeof *m->slots);
     for (uint32_t i = 0; i < m->nslots; i++)
         if (m->slots[i] != VM_NULL_SLOT && m->slots[i] >= m->nfuncs)
             return refuse(env, m, 0, i, "slot");
     p += m->nslots;
-    memcpy(m->code, p, (size_t)m->ncode * sizeof *m->code);
+    memcpy(m->code, d + 4 * p, (size_t)m->ncode * sizeof *m->code);
     starts = malloc(maxlen ? maxlen : 1);
     if (!starts) return no_memory(env, m);
     for (uint32_t i = 0; i < m->nfuncs; i++) {
@@ -576,11 +602,14 @@ static int reserve(cont_t *c, size_t need)
 static int push_frame(cont_t *c, uint32_t ret_pc)
 {
     if (c->nframes == c->fcap) {
-        uint32_t cap = c->fcap ? c->fcap * 2 : 64;
-        frame_t *f = realloc(c->fs, cap * sizeof *f);
+        size_t cap = c->fcap ? (size_t)c->fcap * 2 : 64;
+        frame_t *f;
+        if (c->nframes >= VM_MAX_FRAMES) return 0;
+        if (cap > VM_MAX_FRAMES) cap = VM_MAX_FRAMES;
+        f = realloc(c->fs, cap * sizeof *f);
         if (!f) return 0;
         c->fs = f;
-        c->fcap = cap;
+        c->fcap = (uint32_t)cap;
     }
     c->fs[c->nframes].func = c->func;
     c->fs[c->nframes].ret_pc = ret_pc;
@@ -1337,8 +1366,10 @@ top:
 #define BULK_MAX 65536u
     CASE(MEMORY_FILL) {
         uint64_t d = U32(r[A1]), n = U32(r[A3]);
+        /* In bounds before any arithmetic on the base, which is null for
+         * a memory of no pages; nothing to write when the length is 0. */
         if (mem && n <= BULK_MAX && inb(mem, d, n)) {
-            GUEST_BYTES(memset(mem->base + d, (int)(r[A2] & 0xFF), n));
+            if (n) GUEST_BYTES(memset(mem->base + d, (int)(r[A2] & 0xFF), n));
             NEXT(4);
         }
         WAIT(W_RESULTS, 0, 0, 0);
@@ -1355,7 +1386,7 @@ top:
     CASE(MEMORY_COPY) {
         uint64_t d = U32(r[A1]), sa = U32(r[A2]), n = U32(r[A3]);
         if (mem && n <= BULK_MAX && inb(mem, d, n) && inb(mem, sa, n)) {
-            GUEST_BYTES(memmove(mem->base + d, mem->base + sa, n));
+            if (n) GUEST_BYTES(memmove(mem->base + d, mem->base + sa, n));
             NEXT(4);
         }
         WAIT(W_RESULTS, 0, 0, 0);
@@ -1597,20 +1628,31 @@ yield:
 #undef TICK
 }
 
-/* Each entry point marks the continuation busy for as long as it runs it, a
- * yield included, and refuses one already busy or released: the term can be
+/* Each entry point takes the continuation for as long as it runs it, a
+ * yield included, and refuses one already taken or released: the term can be
  * copied to another process, and two runs at once would corrupt it. */
 static int take(cont_t *c)
 {
-    int expect = 0;
-    if (c->released) return 0;
-    return __atomic_compare_exchange_n(&c->busy, &expect, 1, 0,
+    int expect = S_IDLE;
+    return __atomic_compare_exchange_n(&c->state, &expect, S_BUSY, 0,
                                        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+static int state(cont_t *c)
+{
+    return __atomic_load_n(&c->state, __ATOMIC_ACQUIRE);
 }
 
 static void give(cont_t *c)
 {
-    __atomic_store_n(&c->busy, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&c->state, S_IDLE, __ATOMIC_RELEASE);
+}
+
+/* Held by the caller: freed, and never taken again. */
+static void release_held(cont_t *c)
+{
+    cont_free(c);
+    __atomic_store_n(&c->state, S_RELEASED, __ATOMIC_RELEASE);
 }
 
 /* After a run returns anything but a yield, the continuation is free again;
@@ -1630,7 +1672,9 @@ static ERL_NIF_TERM vm_run(ErlNifEnv *env, int argc,
 {
     cont_t *c;
     (void)argc;
-    if (!enif_get_resource(env, argv[0], VM_CONT, (void **)&c) || c->released)
+    /* Rescheduled by a run that still holds it. */
+    if (!enif_get_resource(env, argv[0], VM_CONT, (void **)&c)
+        || state(c) != S_BUSY)
         return enif_make_tuple2(env, A_ERROR, A_RELEASED);
     return finish(c, run(env, c, argv[0]));
 }
@@ -1662,6 +1706,7 @@ ERL_NIF_TERM wasm_vm_start(ErlNifEnv *env, int argc,
     c = enif_alloc_resource(VM_CONT, sizeof *c);
     if (!c) return enif_make_tuple2(env, A_ERROR, A_ENOMEM);
     memset(c, 0, sizeof *c);
+    c->state = S_BUSY;
     c->globals = calloc(m->nglobals ? m->nglobals : 1, sizeof *c->globals);
     c->gcell = calloc(m->nglobals ? m->nglobals : 1, 1);
     c->gdirty = calloc(m->nglobals ? m->nglobals : 1, 1);
@@ -1674,14 +1719,13 @@ ERL_NIF_TERM wasm_vm_start(ErlNifEnv *env, int argc,
     self = enif_make_resource(env, c);
     enif_release_resource(c);
     if (!c->globals || !c->gcell || !c->gdirty) {
-        cont_free(c);
+        release_held(c);
         return enif_make_tuple2(env, A_ERROR, A_ENOMEM);
     }
     if (!load_globals(env, argv[4], c) || !get_fuel(env, argv[5], c)) {
-        cont_free(c);
+        release_held(c);
         return enif_make_tuple2(env, A_ERROR, A_BADARG);
     }
-    c->busy = 1;
     c->func = func;
     c->max_depth = max_depth;
     c->depth = depth;
@@ -1707,8 +1751,7 @@ ERL_NIF_TERM wasm_vm_start(ErlNifEnv *env, int argc,
         if (i != f->nparams) l = argv[0];   /* not a list: refused below */
     }
     if (!enif_is_empty_list(env, l)) {
-        cont_free(c);
-        give(c);
+        release_held(c);
         return enif_make_tuple2(env, A_ERROR, A_BADARG);
     }
     c->pc = 0;
@@ -1730,8 +1773,9 @@ ERL_NIF_TERM wasm_vm_resume(ErlNifEnv *env, int argc,
     (void)argc;
     if (!enif_get_resource(env, argv[0], VM_CONT, (void **)&c))
         return enif_make_tuple2(env, A_ERROR, A_BADARG);
-    if (!take(c)) return enif_make_tuple2(env, A_ERROR, c->released
-                                                         ? A_RELEASED : A_BUSY);
+    if (!take(c))
+        return enif_make_tuple2(env, A_ERROR, state(c) == S_RELEASED
+                                                  ? A_RELEASED : A_BUSY);
     if (c->wait == W_NONE || !load_globals(env, argv[2], c)
         || !get_fuel(env, argv[3], c)) {
         give(c);
@@ -1786,9 +1830,9 @@ ERL_NIF_TERM wasm_vm_release(ErlNifEnv *env, int argc,
     (void)argc;
     if (!enif_get_resource(env, argv[0], VM_CONT, (void **)&c))
         return enif_make_tuple2(env, A_ERROR, A_BADARG);
-    if (c->released) return A_OK;
-    if (!take(c)) return enif_make_tuple2(env, A_ERROR, A_BUSY);
-    cont_free(c);
-    give(c);
+    if (!take(c))
+        return state(c) == S_RELEASED ? A_OK
+                                      : enif_make_tuple2(env, A_ERROR, A_BUSY);
+    release_held(c);
     return A_OK;
 }

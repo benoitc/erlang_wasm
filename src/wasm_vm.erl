@@ -46,6 +46,10 @@ the invocation's budget, as in `wasm_exec`.
 
 -define(W32, 16#FFFFFFFF).
 -define(W64, 16#FFFFFFFFFFFFFFFF).
+%% The engine counts fuel in a signed 64-bit word and the depth in 32 bits.
+-define(FUEL_MAX, 16#7FFFFFFFFFFFFFFF).
+-define(FUEL_MIN, -16#8000000000000000).
+-define(EXCESS, {?MODULE, fuel_held_back}).
 
 %% What a run needs besides the instance: the code object, which functions it
 %% holds, and the interpreter's way out of a native frame. It rides along as
@@ -170,11 +174,28 @@ budget() ->
     end.
 
 publish_fuel(infinity) -> ok;
-publish_fuel(Fuel) ->
+publish_fuel(Fuel0) ->
+    Fuel = Fuel0 + get_excess(),
     case get(?BUDGET) of
         undefined -> ok;
         B -> put(?BUDGET, setelement(1, B, Fuel)), ok
     end.
+
+%% A budget past what the engine counts goes in clamped, and what was held
+%% back is added again to the fuel that comes out, before anything else
+%% runs: no guest could spend 2^63 units, so the answer is the same.
+nif_fuel(infinity) -> put(?EXCESS, 0), infinity;
+nif_fuel(F) when F > ?FUEL_MAX -> put(?EXCESS, F - ?FUEL_MAX), ?FUEL_MAX;
+nif_fuel(F) when F < ?FUEL_MIN -> put(?EXCESS, F - ?FUEL_MIN), ?FUEL_MIN;
+nif_fuel(F) -> put(?EXCESS, 0), F.
+
+get_excess() ->
+    case get(?EXCESS) of
+        undefined -> 0;
+        E -> E
+    end.
+
+nif_depth(D) -> min(D, ?W32).
 
 run(Inst, Mut, Idx, Args, Depth, #vm{code = Code} = Vm) ->
     #fn{type = T} = element(Idx + 1, Inst#inst.funcs),
@@ -182,7 +203,8 @@ run(Inst, Mut, Idx, Args, Depth, #vm{code = Code} = Vm) ->
     {Fuel, MaxDepth} = budget(),
     Mem = mem0(Mut),
     R = wasm_mem_nif:vm_start(Code, Mem, Idx, to_bits(Args, Ps),
-                              globals(Inst, Mut), Fuel, Depth, MaxDepth),
+                              globals(Inst, Mut), nif_fuel(Fuel),
+                              nif_depth(Depth), nif_depth(MaxDepth)),
     loop(R, {Inst, Idx, Mem, Vm}, Mut).
 
 loop({done, Bits, Fuel, Dirty}, {Inst, Idx, _Mem, _Vm}, Mut) ->
@@ -307,8 +329,8 @@ tail_depth(Inst, Callee, Depth) ->
 %% Back into the engine with the globals and the fuel as Erlang left them.
 resume(Cont, Reply, {Inst, _, _, _} = S, Mut) ->
     {Fuel, _} = budget(),
-    loop(wasm_mem_nif:vm_resume(Cont, Reply, globals(Inst, Mut), Fuel), S,
-         Mut).
+    loop(wasm_mem_nif:vm_resume(Cont, Reply, globals(Inst, Mut),
+                                nif_fuel(Fuel)), S, Mut).
 
 %% A call out that raises abandons the native frames: their stacks go now,
 %% not when the term is collected.

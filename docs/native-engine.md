@@ -68,7 +68,9 @@ and goes when the module leaves the cache.
   the interpreter, and a trap is the same error value.
 - **A long call shares its scheduler.** The engine gives the scheduler back
   every quarter of a millisecond, so other processes keep running and a
-  call can be killed promptly.
+  call can be killed promptly. That holds for code with no loop and no call
+  too: the engine checks its clock at least every few thousand instructions
+  and after every large fill or copy.
 - **Some work still runs in Erlang.** Host functions, calls into other
   instances and functions that use an instruction the engine does not have
   run as before, through an exit. The engine has the WebAssembly 2.0

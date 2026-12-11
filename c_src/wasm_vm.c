@@ -37,8 +37,11 @@
 #define VM_GOTO 0
 #endif
 
-/* A timeslice: the engine counts work at back-edges and calls, and every
- * STEPS units looks at the clock; past SLICE_US it gives the scheduler back. */
+/* A timeslice: the engine counts work, in words run, at its checkpoints
+ * (back-edges, calls, returns, a POLL, a bulk fill or copy), and every STEPS
+ * units looks at the clock; past SLICE_US it gives the scheduler back. A
+ * POLL always looks, and the loader holds every path between checkpoints to
+ * VM_POLL_WORDS words, so no code runs long without a look. */
 #define STEPS 4096
 #define SLICE_US 250
 #define CALL_WEIGHT 8
@@ -271,6 +274,22 @@ static const char *target(uint32_t op, uint32_t ipc, uint32_t v, uint32_t len)
     return NULL;
 }
 
+/* An instruction after which the engine has counted its work: the run
+ * after it starts afresh. A return and a back-edge do too, but nothing falls
+ * through them. */
+static int is_checkpoint(uint32_t op)
+{
+    return op == OP_POLL || op == OP_CALL || op == OP_CALL_INDIRECT;
+}
+
+/* An instruction's length in words, its operands included. */
+static uint32_t instr_len(const uint32_t *w, uint32_t pc)
+{
+    uint32_t op = w[pc], len = 1 + (uint32_t)strlen(OP_KINDS[op]);
+    if (op == OP_BR_TABLE) len += w[pc + 2] + 1;
+    return len;
+}
+
 /* A call's arguments and results inside the caller's frame, and a tail call's
  * results the caller's own, since the caller's caller takes them. */
 static const char *call_frame(const vfunc_t *f, uint32_t base, uint32_t np,
@@ -290,7 +309,7 @@ static const char *call_frame(const vfunc_t *f, uint32_t base, uint32_t np,
  * caller's frame, and a last instruction that never falls off the end.
  * `starts' is scratch the size of the function. */
 static const char *verify_func(const code_t *m, const vfunc_t *f,
-                               uint8_t *starts, uint32_t *at)
+                               uint8_t *starts, uint32_t *dist, uint32_t *at)
 {
     const uint32_t *w = m->code + f->off;
     uint32_t pc = 0, last = UINT32_MAX;
@@ -368,6 +387,34 @@ static const char *verify_func(const code_t *m, const vfunc_t *f,
             }
         }
     }
+    /* No path may run more than VM_POLL_WORDS words between checkpoints, so
+     * a call reads its clock however its code is shaped. Every branch but a
+     * back-edge goes forward, so these paths cannot loop, and one pass in
+     * order finds the longest: dist[pc] is the most words any path runs
+     * before reaching pc since its last checkpoint. A forward branch can
+     * skip a POLL, which is why it is paths and not code order. */
+    memset(dist, 0, (size_t)f->len * sizeof *dist);
+    pc = 0;
+    while (pc < f->len) {
+        uint32_t op = w[pc], ipc = pc, len = instr_len(w, pc), out;
+        const char *k = OP_KINDS[op];
+        *at = ipc;
+        out = dist[ipc] + len;
+        if (out > VM_POLL_WORDS) return "too far between checkpoints";
+        pc++;
+        for (; *k; k++, pc++) {
+            if (*k == 'T' && !is_back_edge(op) && dist[w[pc]] < out)
+                dist[w[pc]] = out;
+            if (*k == 'L') {
+                for (uint32_t i = 0; i <= w[pc]; i++)
+                    if (dist[w[pc + 1 + i]] < out) dist[w[pc + 1 + i]] = out;
+                pc += w[pc] + 1;
+            }
+        }
+        if (pc < f->len && !is_terminator(op) && !is_checkpoint(op)
+            && dist[pc] < out)
+            dist[pc] = out;
+    }
     return NULL;
 }
 
@@ -421,6 +468,7 @@ ERL_NIF_TERM wasm_vm_load(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
     size_t nw, p;
     code_t mod, *m = &mod, *res;
     uint8_t *starts = NULL;
+    uint32_t *dist = NULL;
     uint32_t maxlen = 0;
     uint64_t next = 0;
     ERL_NIF_TERM r;
@@ -500,18 +548,25 @@ ERL_NIF_TERM wasm_vm_load(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
     p += m->nslots;
     memcpy(m->code, d + 4 * p, (size_t)m->ncode * sizeof *m->code);
     starts = malloc(maxlen ? maxlen : 1);
-    if (!starts) return no_memory(env, m);
+    dist = malloc((maxlen ? maxlen : 1) * sizeof *dist);
+    if (!starts || !dist) {
+        free(starts);
+        free(dist);
+        return no_memory(env, m);
+    }
     for (uint32_t i = 0; i < m->nfuncs; i++) {
         uint32_t at = 0;
         const char *why;
         if (m->funcs[i].kind != VM_FN_NATIVE) continue;
-        why = verify_func(m, &m->funcs[i], starts, &at);
+        why = verify_func(m, &m->funcs[i], starts, dist, &at);
         if (why) {
             free(starts);
+            free(dist);
             return refuse(env, m, i, at, why);
         }
     }
     free(starts);
+    free(dist);
     res = enif_alloc_resource(VM_CODE, sizeof *res);
     if (!res) return no_memory(env, m);
     *res = *m;
@@ -1647,6 +1702,10 @@ top:
         /* In bounds before any arithmetic on the base, which is null for
          * a memory of no pages; nothing to write when the length is 0. */
         if (mem && n <= BULK_MAX && inb(mem, d, n)) {
+            /* Counted by its length: a run of fills is straight-line code
+             * that takes far longer than its words. A yield here runs the
+             * fill when it resumes. */
+            TICK(1 + (n >> 2));
             if (n) GUEST_BYTES(memset(mem->base + d, (int)(r[A2] & 0xFF), n));
             NEXT(4);
         }
@@ -1664,6 +1723,7 @@ top:
     CASE(MEMORY_COPY) {
         uint64_t d = U32(r[A1]), sa = U32(r[A2]), n = U32(r[A3]);
         if (mem && n <= BULK_MAX && inb(mem, d, n) && inb(mem, sa, n)) {
+            TICK(1 + (n >> 2));
             if (n) GUEST_BYTES(memmove(mem->base + d, mem->base + sa, n));
             NEXT(4);
         }
@@ -1754,7 +1814,17 @@ top:
         goto indirect;
     }
 
+    /* A checkpoint the lowering writes into straight-line code: the clock is
+     * read here, as at a back-edge, and nothing is charged. */
+    CASE(POLL) {
+        pc += 1;
+        TICK(STEPS);
+        NEXT(0);
+    }
+    /* Counted as a call is, so a deep stack unwinding still reads the clock;
+     * a yield here runs the return again when it resumes. */
     CASE(RETURN) {
+        TICK(CALL_WEIGHT);
         goto do_return;
     }
 

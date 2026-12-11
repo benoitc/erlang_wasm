@@ -45,6 +45,7 @@
          a_host_calling_back_in_nests_engines/1,
          a_memory_retired_during_a_call_traps/1,
          a_runaway_loop_yields_and_dies_promptly/1,
+         straight_line_code_yields_and_dies_promptly/1,
          malformed_bytecode_is_refused/1,
          mutated_bytecode_never_crashes/1,
          floats_match_the_interpreter/1,
@@ -68,7 +69,7 @@
          a_call_passing_nothing_at_the_top_of_the_stack/1,
          real_guests_load_into_the_engine/1,
          code_objects_count_in_the_cache_budget/1]).
--export([preempt/0]).
+-export([preempt/0, preempt_straight/1]).
 
 all() ->
     [refused_without_the_engine, {group, engine}].
@@ -109,6 +110,7 @@ groups() ->
        an_evicted_module_keeps_no_code_object,
        tail_calls_change_arity,
        a_runaway_loop_yields_and_dies_promptly,
+       straight_line_code_yields_and_dies_promptly,
        malformed_bytecode_is_refused,
        mutated_bytecode_never_crashes]}].
 
@@ -1046,10 +1048,21 @@ a_runaway_loop_yields_and_dies_promptly(_Config) ->
                 V =/= runs],
         #{engine := #{gaps := Gaps, kill := Kills}, runs := Runs} = R,
         ?assert(Runs >= length(Kills)),
-        ?assert(p(99, Gaps) =< 2000, {p99_gap_us, p(99, Gaps)}),
-        ?assert(p(99, Kills) < 1000, {kill_p99_us, p(99, Kills)})
+        timed(fun() ->
+                      ?assert(p(99, Gaps) =< 2000, {p99_gap_us, p(99, Gaps)}),
+                      ?assert(p(99, Kills) < 1000, {kill_p99_us, p(99, Kills)})
+              end)
     after
         peer:stop(Peer)
+    end.
+
+%% A sanitizer slows the whole emulator: under one, even an idle process
+%% wakes milliseconds late, so these timings measure the instrumentation.
+%% They are reported, and asserted only on a plain build.
+timed(Assert) ->
+    case os:getenv("WASM_NIF_SANITIZE") of
+        false -> _ = Assert(), ok;
+        San -> ct:pal("built with ~s: timings reported, not asserted", [San])
     end.
 
 p(Pct, Xs) ->
@@ -1058,6 +1071,96 @@ p(Pct, Xs) ->
 
 -define(SPIN, ~"(module (memory 1)
                   (func (export \"spin\") (loop $l (br $l))))").
+
+%% Code with no branch back and no call still gives its scheduler back: a
+%% long run of SIMD shuffles, and a long run of 64 KiB fills, each one call
+%% of several milliseconds. On one scheduler, a ticker beside it and a kill
+%% of it are served as promptly as beside a loop.
+straight_line_code_yields_and_dies_promptly(_Config) ->
+    Paths = lists:append([["-pa", P] || P <- code:get_path()]),
+    {ok, Peer, _} = peer:start_link(#{connection => standard_io,
+                                      args => ["+S", "1:1" | Paths]}),
+    try
+        R = peer:call(Peer, ?MODULE, preempt_straight,
+                      [#{shuffles => shuffle_module(300000),
+                         fills => fill_module(2000)}], 600000),
+        _ = [ct:pal("~p: one call ~b us; ticker gap max ~b us, p99 ~b us; "
+                    "exit to DOWN p50 ~b us, p99 ~b us; "
+                    "killer woke late p50 ~b us, p99 ~b us",
+                    [V, Call, G, p(99, Gs), p(50, K), p(99, K), p(50, L),
+                     p(99, L)])
+             || {V, #{call := Call, gap := G, gaps := Gs, kill := K,
+                      late := L}} <- maps:to_list(R)],
+        %% On one scheduler the killer cannot run while the victim holds
+        %% it, so how late it wakes is what shows a kill held up: held, it
+        %% was 44 to 175 ms late, against a timer good to a millisecond.
+        timed(fun() ->
+                      [begin
+                           ?assert(p(99, Gs) =< 2000,
+                                   {V, p99_gap_us, p(99, Gs)}),
+                           ?assert(p(99, K) < 1000, {V, kill_p99_us, p(99, K)}),
+                           ?assert(p(99, L) < 5000,
+                                   {V, killer_late_p99_us, p(99, L)})
+                       end || {V, #{gaps := Gs, kill := K, late := L}}
+                                  <- maps:to_list(R)]
+              end)
+    after
+        peer:stop(Peer)
+    end.
+
+%% Runs in the peer: each module loaded and lowered once, timed for one
+%% call, then a victim calling it again and again.
+preempt_straight(Modules) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    maps:map(fun(_, Bin) ->
+                     {ok, M} = wasm:load(Bin),
+                     {ok, I} = wasm:instantiate(M, #{},
+                                                #{execution => native}),
+                     {Call, {ok, []}} = timer:tc(wasm, call, [I, ~"run", []]),
+                     ok = wasm:destroy(I),
+                     Spin = fun(Parent) ->
+                                    {ok, J} = wasm:instantiate(
+                                                M, #{},
+                                                #{execution => native}),
+                                    Parent ! {spinning, self()},
+                                    call_forever(J)
+                            end,
+                     (victim(Spin))#{call => Call}
+             end, Modules).
+
+call_forever(I) ->
+    {ok, []} = wasm:call(I, ~"run", []),
+    call_forever(I).
+
+%% One exported function, `run', of no parameters and no results, with the
+%% locals and body given, and a memory of one page if asked.
+run_module(Locals, Body, Memory) ->
+    Sec = fun(Id, C) -> <<Id, (leb(byte_size(C)))/binary, C/binary>> end,
+    Func = <<Locals/binary, Body/binary, 16#0B>>,
+    iolist_to_binary(
+      [<<0, "asm", 1, 0, 0, 0>>,
+       Sec(1, <<1, 16#60, 0, 0>>),
+       Sec(3, <<1, 0>>),
+       case Memory of
+           true -> Sec(5, <<1, 0, 1>>);
+           false -> <<>>
+       end,
+       Sec(7, <<1, 3, "run", 0, 0>>),
+       Sec(10, <<1, (leb(byte_size(Func)))/binary, Func/binary>>)]).
+
+leb(N) when N < 128 -> <<N>>;
+leb(N) -> <<(N band 127 bor 128), (leb(N bsr 7))/binary>>.
+
+%% N times: a v128 local shuffled with itself into itself.
+shuffle_module(N) ->
+    Lanes = << <<((I * 7) rem 32)>> || I <- lists:seq(0, 15) >>,
+    Op = <<16#20, 0, 16#20, 0, 16#FD, 13, Lanes/binary, 16#21, 0>>,
+    run_module(<<1, 1, 16#7B>>, binary:copy(Op, N), false).
+
+%% N times: memory.fill of the first 64 KiB.
+fill_module(N) ->
+    Op = <<16#41, 0, 16#41, 7, 16#41, 16#80, 16#80, 16#04, 16#FC, 11, 0>>,
+    run_module(<<0>>, binary:copy(Op, N), true).
 
 %% Runs in the peer, once per kind of victim.
 preempt() ->
@@ -1631,8 +1734,10 @@ malformed_bytecode_is_refused(_Config) ->
     Ret = op(return), Br = op(br), Mov = op(mov), Call = op(call),
     BrBack = op(br_back), Table = op(br_table), CallI = op(call_indirect),
     Tail = op(return_call), TailI = op(return_call_indirect),
-    VConst = op(v128_const), BrLt = op(br_i32_lt_s),
-    BrLtBack = op(br_i32_lt_s_i_back), Unless = op(br_unless_back),
+    VConst = op(v128_const), BrLt = op(br_i32_lt_s), Poll = op(poll),
+    Unless = op(br_unless),
+    Movs = fun(N) -> lists:append(lists:duplicate(N, [Mov, 0, 0])) end,
+    BrLtBack = op(br_i32_lt_s_i_back), UnlessBack = op(br_unless_back),
     NoView = 16#FFFFFFFF,
     Cases =
         [{magic, <<0:256>>},
@@ -1651,7 +1756,14 @@ malformed_bytecode_is_refused(_Config) ->
          {fused_back_edge_forward,
           one(0, 0, 0, 1, [BrLtBack, 0, 7, 5, 1, Ret])},
          {fused_zero_weight, one(0, 0, 0, 1, [BrLtBack, 0, 7, 0, 0, Ret])},
-         {unless_zero_weight, one(0, 0, 0, 1, [Unless, 0, 0, 0, Ret])},
+         {unless_zero_weight, one(0, 0, 0, 1, [UnlessBack, 0, 0, 0, Ret])},
+         %% 4,098 words with nowhere the clock is read, one past the limit.
+         {too_far_between_checkpoints, one(0, 0, 0, 1, Movs(1366) ++ [Ret])},
+         %% A POLL halfway, and a branch around it: the path that takes
+         %% the branch never reads the clock.
+         {a_branch_around_the_poll,
+          one(0, 0, 0, 1, Movs(1000) ++ [Unless, 0, 3004, Poll]
+                          ++ Movs(400) ++ [Ret])},
          {overlapping_spans,
           words_with_offset(module([{0, 0, 0, 1, [Ret]}, {0, 0, 0, 1, [Ret]}],
                                    [], [], []), 2, 0)},
@@ -1683,8 +1795,16 @@ malformed_bytecode_is_refused(_Config) ->
     _ = [?assertMatch({error, {bad_bytecode, _, _, _}},
                       wasm_mem_nif:vm_load(B), Name)
          || {Name, B} <- Cases],
+    _ = [?assertMatch({error, {bad_bytecode, 0, _,
+                               "too far between checkpoints"}},
+                      wasm_mem_nif:vm_load(proplists:get_value(Name, Cases)),
+                      Name)
+         || Name <- [too_far_between_checkpoints, a_branch_around_the_poll]],
     %% And good ones load.
     ?assertMatch({ok, _}, wasm_mem_nif:vm_load(one(0, 0, 0, 0, [Ret]))),
+    ?assertMatch({ok, _}, wasm_mem_nif:vm_load(
+                            one(0, 0, 0, 1, Movs(1000) ++ [Poll]
+                                            ++ Movs(1000) ++ [Ret]))),
     ?assertMatch({ok, _}, wasm_mem_nif:vm_load(
                             module([{0, 0, 0, 2, [Table, 0, 1, 5, 6, Ret, Ret]},
                                     {0, 0, 0, 1, [CallI, 0, 0, 0, 0, 0, Ret]}],

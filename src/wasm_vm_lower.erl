@@ -65,7 +65,10 @@ any slot the view cannot settle, is resolved in Erlang.
 -include("wasm_validate.hrl").
 
 -define(MAGIC, 16#314D5657).
--define(ABI, 2).
+-define(ABI, 3).
+%% The most words between checkpoints on any path, as `c_src/wasm_vm.h'
+%% (VM_POLL_WORDS) has it.
+-define(POLL_WORDS, 4096).
 -define(MAX_FRAME, 65535).
 -define(NATIVE, 0).
 -define(EXTERNAL, 1).
@@ -112,6 +115,10 @@ any slot the view cannot settle, is resolved in Erlang.
     %% The last instruction written, when it wrote one value and its
     %% destination is its first operand: `{Words, Destination}'.
     last = none :: none | {pos_integer(), non_neg_integer()},
+    %% The most words a path may have run here since its last checkpoint,
+    %% and the same for each label a forward branch has named.
+    since = 0 :: non_neg_integer(),
+    reach = #{} :: #{non_neg_integer() => non_neg_integer()},
     env :: #env{}
 }).
 
@@ -259,7 +266,8 @@ ops() ->
                   N <- [list_to_atom("br_" ++ atom_to_list(op(T, C))
                                      ++ Sfx)]]
     ++ [{br_unless_back, "RTW"}]
-    ++ simd().
+    ++ simd()
+    ++ [{poll, ""}].
 
 %% The integer operations that also take an immediate, and the comparisons
 %% that also branch.
@@ -423,9 +431,37 @@ finish(#g{ctrl = [{func, _, _, _, _, _}]} = G) ->
 
 %%% ----------------------------------------------------------- the stream ---
 
-emit(Name, Operands, #g{out = Out, pos = Pos, env = #env{ops = Ops}} = G) ->
-    Ws = [map_get(Name, Ops) | Operands],
-    G#g{out = lists:reverse(Ws, Out), pos = Pos + length(Ws), last = none}.
+%% Before an instruction that would take a path past ?POLL_WORDS words since
+%% its last checkpoint, a POLL, which is one: the engine then reads its clock
+%% however long the straight-line code, and the loader checks it does.
+emit(Name, Operands, #g{since = S} = G0) ->
+    N = 1 + length(Operands),
+    G = case Name =/= poll andalso S + N + 1 > ?POLL_WORDS of
+            true -> emit(poll, [], G0);
+            false -> G0
+        end,
+    #g{out = Out, pos = Pos, env = #env{ops = Ops}, since = Since,
+       reach = Reach} = G,
+    After = Since + N,
+    Reach1 = lists:foldl(fun({ref, L}, R) ->
+                                 maps:update_with(L, fun(V) -> max(V, After)
+                                                     end, After, R);
+                            (_, R) ->
+                                 R
+                         end, Reach, Operands),
+    G#g{out = lists:reverse([map_get(Name, Ops) | Operands], Out),
+        pos = Pos + N, last = none, reach = Reach1,
+        since = case resets(Name) of
+                    true -> 0;
+                    false -> After
+                end}.
+
+%% A checkpoint, after which a path starts afresh, or an instruction nothing
+%% falls through, after which only a branch reaches the next one.
+resets(Name) ->
+    lists:member(Name, [poll, call, call_indirect, return, return_call,
+                        return_call_indirect, br, br_back, br_table,
+                        unreachable]).
 
 %% An instruction whose first operand is where its one value goes: a
 %% `local.set' right after it may write the local there instead.
@@ -442,8 +478,9 @@ label(#g{labels = L} = G) -> {L, G#g{labels = L + 1}}.
 
 %% A label is where paths meet, so what the last instruction wrote can no
 %% longer be moved.
-define(L, #g{out = Out, pos = Pos} = G) ->
-    G#g{out = [{def, L, Pos} | Out], last = none}.
+define(L, #g{out = Out, pos = Pos, since = S, reach = R} = G) ->
+    G#g{out = [{def, L, Pos} | Out], last = none,
+        since = max(S, maps:get(L, R, 0))}.
 
 %% Labels take no words: a second pass puts each definition's position where
 %% it was referred to.
@@ -1042,6 +1079,9 @@ br_if(Cond, N, G0) ->
 %% stub after it that does what `br' would. Every target of the table is then
 %% ahead of it, and only a stub's own back-edge goes back.
 br_table(Labels, Default, G0) ->
+    %% A table longer than the run allowed between checkpoints cannot be one
+    %% instruction; it is left to Erlang.
+    length(Labels) + 4 < ?POLL_WORDS orelse throw({unsupported, br_table}),
     {Ix, G1} = pop(G0),
     {RI, G2} = src(Ix, G1),
     G3 = case target(Default, G2) of

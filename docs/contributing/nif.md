@@ -27,7 +27,12 @@ Each library is built on its own, and the runtime works without either.
 
 To add an instruction to the engine, add it to `VM_OPS` in `wasm_vm.h`, its
 handler in `wasm_vm.c`, and the same name and operands to `ops/0` in
-`wasm_vm_lower`; `wasm_vm_SUITE` fails until the two tables agree. A
+`wasm_vm_lower`; `wasm_vm_SUITE` fails until the two tables agree. An
+instruction that can take long, as a bulk fill does, counts its work with
+`TICK` before it starts. The loader refuses a function in which some path
+runs more than `VM_POLL_WORDS` words between checkpoints (a call, a return,
+a taken back-edge, a `POLL`), and the lowering writes a `POLL` before one
+could, so straight-line code still reads the clock. A
 difference against the interpreter is what the engine's suites look for, so
 add a case to `wasm_vm_SUITE` that runs the instruction both ways. The
 mutation case (`WASM_VM_MUTANTS`, 10,000 by default) changes words of real

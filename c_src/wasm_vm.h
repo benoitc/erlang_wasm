@@ -46,7 +46,7 @@
 
 #include <erl_nif.h>
 
-#define WASM_VM_ABI 2
+#define WASM_VM_ABI 3
 #define WASM_VM_MAGIC 0x314D5657u /* "WVM1", little-endian */
 
 /* Bounds the loader enforces on a module, whatever the bytes say. */
@@ -59,6 +59,12 @@
 #define VM_MAX_CODE (1u << 28)        /* words */
 #define VM_MAX_VALUES (8u << 20)      /* registers of all frames, 64 MiB */
 #define VM_MAX_FRAMES (1u << 22)      /* callers of a run, 64 MiB of frames */
+
+/* The most words a call may run without reaching a checkpoint, where the
+ * engine counts its work toward the timeslice: a call, a return, a POLL, a
+ * back-edge taken. The loader refuses a function with a longer path, and
+ * the lowering writes a POLL before one could form. */
+#define VM_POLL_WORDS 4096u
 
 /* A table view's empty slot, and a call through no view. */
 #define VM_NULL_SLOT 0xFFFFFFFFu
@@ -181,7 +187,8 @@
     X(RETURN, "")                                                            \
     VM_IMM(X, I32) VM_IMM(X, I64) VM_BRCS(X, I32) VM_BRCS(X, I64)            \
     X(BR_UNLESS_BACK, "RTW")                                                 \
-    VM_SIMD(X)
+    VM_SIMD(X)                                                               \
+    X(POLL, "")
 
 #define VM_ENUM(name, kinds) OP_##name,
 enum { VM_OPS(VM_ENUM) OP_COUNT };

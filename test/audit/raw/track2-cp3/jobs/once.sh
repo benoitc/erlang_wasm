@@ -11,7 +11,7 @@ for i in 1 2 3; do
 done
 for i in 1 2 3; do
   waitq; rebar3 ct --suite wasm_vm_SUITE --group engine --case a_runaway_loop_yields_and_dies_promptly > $O/p/$i.txt 2>&1
-  grep -h -A2 "ticker gap" _build/test/logs/ct_run*/*/run*/*runaway*.html | tail -3 >> $O/p/$i.txt
+  grep -h "ticker gap" _build/test/logs/ct_run*/*/run*/*runaway*.html >> $O/p/$i.txt
   rm -rf _build/test/logs/ct_run*
 done
 for i in 1 2 3; do

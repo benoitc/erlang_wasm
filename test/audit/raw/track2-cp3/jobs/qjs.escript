@@ -4,7 +4,8 @@
 %%   qjs.escript time QJS.wasm SIDE UNIT N
 %%       SIDE engine | interp | compiled (UNIT is read for compiled only);
 %%       one warm _start, then N _starts, each on a fresh instance in a fresh
-%%       process; prints each in microseconds and the minimum
+%%       process; prints each in microseconds and the minimum. Every run's
+%%       output is checked against the value the script must print.
 %% Run with ERL_LIBS pointing at the tree under test.
 -mode(compile).
 
@@ -51,10 +52,30 @@ count(On) ->
 
 start(H, Opts) ->
     in_proc(fun() ->
-                    {ok, I} = wasm:instantiate(H, imports(), Opts),
+                    Self = self(),
+                    {ok, I} = wasm:instantiate(H, imports(Self), Opts),
                     {ok, _} = wasm:call(I, ~"_start", []),
-                    ok = wasm:destroy(I)
+                    ok = wasm:destroy(I),
+                    Out = output(<<>>),
+                    Out =:= expected() orelse error({wrong_output, Out})
             end).
+
+output(Acc) ->
+    receive {qjs_out, B} -> output(<<Acc/binary, B/binary>>)
+    after 0 -> Acc
+    end.
+
+%% What the script prints: `a' is an int32 after each step, `^' takes
+%% both sides to int32 and `>>>' takes `a' to uint32.
+expected() ->
+    <<(integer_to_binary(js(0, 0)))/binary, "\n">>.
+
+js(30000, A) -> A;
+js(I, A) -> js(I + 1, int32(int32(A + I * 3) bxor ((A band 16#FFFFFFFF) bsr 7))).
+
+int32(X) ->
+    U = X band 16#FFFFFFFF,
+    if U >= 16#80000000 -> U - 16#100000000; true -> U end.
 
 in_proc(F) ->
     {Pid, Ref} = spawn_monitor(fun() -> exit({done, F()}) end),
@@ -64,7 +85,7 @@ in_proc(F) ->
 
 load() -> string:trim(os:cmd("sysctl -n vm.loadavg")).
 
-imports() ->
+imports(Out) ->
     Dir = "/tmp/wasm-realbench",
     ok = filelib:ensure_path(Dir),
     ok = file:write_file(filename:join(Dir, "bench.js"),
@@ -74,4 +95,5 @@ imports() ->
       #{args => [~"qjs", ~"/s/bench.js"], env => #{},
         dirs => [{~"/s", Dir, read}],
         clocks => [monotonic, realtime], random => strong,
-        stdout => fun(_) -> ok end, stderr => fun(_) -> ok end}).
+        stdout => fun(B) -> Out ! {qjs_out, iolist_to_binary(B)}, ok end,
+        stderr => fun(_) -> ok end}).

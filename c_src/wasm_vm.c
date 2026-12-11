@@ -159,10 +159,17 @@ static void cont_free(cont_t *c)
     c->code = NULL;
 }
 
+/* ERTS runs this once the last reference is gone, ordered after every NIF
+ * call that used the continuation by its own reference count, in atomics
+ * ThreadSanitizer cannot see. Each of those calls left through a release
+ * store to `state' (`give', `release_held'), so loading it with acquire
+ * here makes the same order visible to the sanitizer. */
 static void cont_dtor(ErlNifEnv *env, void *obj)
 {
+    cont_t *c = obj;
     (void)env;
-    cont_free(obj);
+    (void)__atomic_load_n(&c->state, __ATOMIC_ACQUIRE);
+    cont_free(c);
 }
 
 int wasm_vm_on_load(ErlNifEnv *env)

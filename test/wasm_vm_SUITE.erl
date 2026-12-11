@@ -178,7 +178,9 @@ differ(Wat, Imports, Calls, External) ->
              put(inst, D),
              Want = wasm:call(D, F, Args, Opts),
              put(inst, N),
-             {Got, Runs} = engine_runs(fun() -> wasm:call(N, F, Args, Opts) end),
+             {Got, Runs} = engine_runs(fun() ->
+                                               wasm:call(N, F, Args, Opts)
+                                       end),
              ?assertEqual(comparable(Want), comparable(Got), {F, Args, Opts}),
              ?assert(Runs >= 1, {not_in_engine, F, Args})
          end || {F, Args, Opts} <- Calls],
@@ -193,7 +195,8 @@ no_imports() -> #{}.
 comparable({error, E}) -> {error, strip(E)};
 comparable(R) -> R.
 
-strip(#{} = M) -> maps:map(fun(_, V) -> strip(V) end, maps:remove(stacktrace, M));
+strip(#{} = M) ->
+    maps:map(fun(_, V) -> strip(V) end, maps:remove(stacktrace, M));
 strip(V) -> V.
 
 %%% ----------------------------------------------------------------- cases ---
@@ -225,7 +228,8 @@ execution_is_refused_where_it_cannot_run(_Config) ->
     ?assertMatch({error, #{class := invalid, kind := native_execution,
                            ctx := #{reason := memory64}}},
                  wasm:instantiate(M64, #{}, #{execution => native})),
-    Imp = load(~"(module (import \"env\" \"m\" (memory 1)) (func (export \"f\")))"),
+    Imp = load(~"(module (import \"env\" \"m\" (memory 1))
+                   (func (export \"f\")))"),
     {ok, Mem} = wasm_memory:new(1, 2, #{}),
     ?assertMatch({error, #{class := invalid, kind := native_execution,
                            ctx := #{reason := imported_memory}}},
@@ -278,32 +282,48 @@ an_image_is_not_restored_into_a_native_instance(_Config) ->
 
 arith_wat() ->
     ~"(module (memory 1)
-      (func (export \"add\") (param i32 i32) (result i32) (i32.add (local.get 0) (local.get 1)))
-      (func (export \"i32\") (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)
-        (i32.shl (local.get 0) (local.get 1)) (i32.shr_s (local.get 0) (local.get 1))
-        (i32.shr_u (local.get 0) (local.get 1)) (i32.rotl (local.get 0) (local.get 1))
+      (func (export \"add\") (param i32 i32) (result i32) (i32.add (local.get
+        0) (local.get 1)))
+      (func (export \"i32\") (param i32 i32) (result i32 i32 i32 i32 i32 i32
+        i32 i32 i32 i32)
+        (i32.shl (local.get 0) (local.get 1)) (i32.shr_s (local.get 0)
+          (local.get 1))
+        (i32.shr_u (local.get 0) (local.get 1)) (i32.rotl (local.get 0)
+          (local.get 1))
         (i32.rotr (local.get 0) (local.get 1)) (i32.clz (local.get 0))
         (i32.ctz (local.get 0)) (i32.popcnt (local.get 0))
-        (i32.lt_s (local.get 0) (local.get 1)) (i32.lt_u (local.get 0) (local.get 1)))
-      (func (export \"i64\") (param i64 i64) (result i64 i64 i64 i64 i64 i64 i32 i32 i64 i64)
-        (i64.mul (local.get 0) (local.get 1)) (i64.shr_s (local.get 0) (local.get 1))
+        (i32.lt_s (local.get 0) (local.get 1)) (i32.lt_u (local.get 0)
+          (local.get 1)))
+      (func (export \"i64\") (param i64 i64) (result i64 i64 i64 i64 i64 i64
+        i32 i32 i64 i64)
+        (i64.mul (local.get 0) (local.get 1)) (i64.shr_s (local.get 0)
+          (local.get 1))
         (i64.rotl (local.get 0) (local.get 1)) (i64.clz (local.get 0))
         (i64.ctz (local.get 0)) (i64.popcnt (local.get 0))
-        (i64.ge_s (local.get 0) (local.get 1)) (i64.ge_u (local.get 0) (local.get 1))
-        (i64.div_u (local.get 0) (i64.const 7)) (i64.rem_s (local.get 0) (i64.const -7)))
-      (func (export \"ext\") (param i64) (result i32 i64 i64 i32 i32 i64 i64 i64)
-        (i32.wrap_i64 (local.get 0)) (i64.extend_i32_s (i32.wrap_i64 (local.get 0)))
+        (i64.ge_s (local.get 0) (local.get 1)) (i64.ge_u (local.get 0)
+          (local.get 1))
+        (i64.div_u (local.get 0) (i64.const 7)) (i64.rem_s (local.get 0)
+          (i64.const -7)))
+      (func (export \"ext\") (param i64) (result i32 i64 i64 i32 i32 i64 i64
+        i64)
+        (i32.wrap_i64 (local.get 0)) (i64.extend_i32_s (i32.wrap_i64 (local.get
+          0)))
         (i64.extend_i32_u (i32.wrap_i64 (local.get 0)))
-        (i32.extend8_s (i32.wrap_i64 (local.get 0))) (i32.extend16_s (i32.wrap_i64 (local.get 0)))
-        (i64.extend8_s (local.get 0)) (i64.extend16_s (local.get 0)) (i64.extend32_s (local.get 0)))
+        (i32.extend8_s (i32.wrap_i64 (local.get 0))) (i32.extend16_s
+          (i32.wrap_i64 (local.get 0)))
+        (i64.extend8_s (local.get 0)) (i64.extend16_s (local.get 0))
+          (i64.extend32_s (local.get 0)))
       (func (export \"mem\") (param i32 i64) (result i64 i32 i32 i64 i64 i32)
         (i64.store (local.get 0) (local.get 1))
-        (i64.load (local.get 0)) (i32.load8_s (local.get 0)) (i32.load16_u offset=1 (local.get 0))
-        (i64.load32_s (local.get 0)) (i64.load8_u offset=7 (local.get 0)) (memory.size))
+        (i64.load (local.get 0)) (i32.load8_s (local.get 0)) (i32.load16_u
+          offset=1 (local.get 0))
+        (i64.load32_s (local.get 0)) (i64.load8_u offset=7 (local.get 0))
+          (memory.size))
       (func (export \"ctl\") (param i32) (result i32)
         (block $b (result i32)
           (if (result i32) (local.get 0)
-            (then (drop (br_if $b (i32.const 10) (i32.eq (local.get 0) (i32.const 3))))
+            (then (drop (br_if $b (i32.const 10) (i32.eq (local.get 0)
+              (i32.const 3))))
                   (i32.const 20))
             (else (i32.const 30))))
         (select (i32.const 1) (i32.const 2) (local.get 0)) i32.add))".
@@ -321,15 +341,23 @@ arithmetic_matches_the_interpreter(_Config) ->
 
 traps_match_the_interpreter(_Config) ->
     Wat = ~"(module (memory 1)
-      (func (export \"div_s\") (param i32 i32) (result i32) (i32.div_s (local.get 0) (local.get 1)))
-      (func (export \"div_u\") (param i32 i32) (result i32) (i32.div_u (local.get 0) (local.get 1)))
-      (func (export \"rem_s\") (param i32 i32) (result i32) (i32.rem_s (local.get 0) (local.get 1)))
-      (func (export \"div_s64\") (param i64 i64) (result i64) (i64.div_s (local.get 0) (local.get 1)))
-      (func (export \"rem_s64\") (param i64 i64) (result i64) (i64.rem_s (local.get 0) (local.get 1)))
-      (func (export \"rem_u64\") (param i64 i64) (result i64) (i64.rem_u (local.get 0) (local.get 1)))
+      (func (export \"div_s\") (param i32 i32) (result i32) (i32.div_s
+        (local.get 0) (local.get 1)))
+      (func (export \"div_u\") (param i32 i32) (result i32) (i32.div_u
+        (local.get 0) (local.get 1)))
+      (func (export \"rem_s\") (param i32 i32) (result i32) (i32.rem_s
+        (local.get 0) (local.get 1)))
+      (func (export \"div_s64\") (param i64 i64) (result i64) (i64.div_s
+        (local.get 0) (local.get 1)))
+      (func (export \"rem_s64\") (param i64 i64) (result i64) (i64.rem_s
+        (local.get 0) (local.get 1)))
+      (func (export \"rem_u64\") (param i64 i64) (result i64) (i64.rem_u
+        (local.get 0) (local.get 1)))
       (func (export \"ld\") (param i32) (result i32) (i32.load (local.get 0)))
-      (func (export \"ld_far\") (param i32) (result i64) (i64.load offset=4294967295 (local.get 0)))
-      (func (export \"st8\") (param i32) (i32.store8 (local.get 0) (i32.const 1)))
+      (func (export \"ld_far\") (param i32) (result i64) (i64.load
+        offset=4294967295 (local.get 0)))
+      (func (export \"st8\") (param i32) (i32.store8 (local.get 0) (i32.const
+        1)))
       (func (export \"un\") (result i32) unreachable))",
     Min32 = -2147483648, Min64 = -9223372036854775808,
     differ(Wat, fun no_imports/0,
@@ -355,8 +383,10 @@ globals_match_the_interpreter(_Config) ->
         (global.set $cell (i32.add (global.get $cell) (i32.const 1)))
         (global.get $slot) (global.get $imm) (global.get $cell))
       (func (export \"bump_then_trap\") (result i32)
-        (global.set $slot (i64.const 77)) (global.set $cell (i32.const 55)) unreachable)
-      (func (export \"read\") (result i64 i32) (global.get $slot) (global.get $cell)))",
+        (global.set $slot (i64.const 77)) (global.set $cell (i32.const 55))
+          unreachable)
+      (func (export \"read\") (result i64 i32) (global.get $slot) (global.get
+        $cell)))",
     differ(Wat, fun no_imports/0,
            [{~"bump", [3], #{}}, {~"bump", [-10], #{}},
             {~"bump_then_trap", [], #{}}, {~"read", [], #{}}]).
@@ -366,8 +396,10 @@ fuel_wat() ->
       (import \"env\" \"h\" (func $h (param i32) (result i32)))
       (memory 1)
       (func $sq (param i32) (result i32) (i32.mul (local.get 0) (local.get 0)))
-      (func $fl (param i32) (result i32) (i32.trunc_f64_s (f64.convert_i32_s (local.get 0))))
-      (func (export \"run\") (param $n i32) (result i32) (local $i i32) (local $a i32)
+      (func $fl (param i32) (result i32) (i32.trunc_f64_s (f64.convert_i32_s
+        (local.get 0))))
+      (func (export \"run\") (param $n i32) (result i32) (local $i i32) (local
+        $a i32)
         (block $d (loop $l
           (br_if $d (i32.ge_u (local.get $i) (local.get $n)))
           (local.set $a (i32.add (local.get $a) (call $sq (local.get $i))))
@@ -404,7 +436,8 @@ rec_wat() ->
     ~"(module (memory 1)
       (func $r (export \"r\") (param i32) (result i32)
         (if (result i32) (i32.eqz (local.get 0)) (then (i32.const 0))
-          (else (i32.add (i32.const 1) (call $r (i32.sub (local.get 0) (i32.const 1))))))))".
+          (else (i32.add (i32.const 1) (call $r (i32.sub (local.get 0)
+            (i32.const 1))))))))".
 
 depth_runs_out_where_the_interpreter_runs_out(_Config) ->
     differ(rec_wat(), fun no_imports/0,
@@ -417,7 +450,8 @@ host_rec_wat() ->
       (memory 1)
       (func (export \"r\") (param i32) (result i32)
         (if (result i32) (i32.eqz (local.get 0)) (then (i32.const 0))
-          (else (i32.add (i32.const 1) (call $back (i32.sub (local.get 0) (i32.const 1))))))))".
+          (else (i32.add (i32.const 1) (call $back (i32.sub (local.get 0)
+            (i32.const 1))))))))".
 
 %% Back in through a host function, from the depth already reached.
 host_back() ->
@@ -460,8 +494,10 @@ a_host_calling_back_in_nests_engines(_Config) ->
         (i32.store (i32.mul (local.get 0) (i32.const 4)) (global.get $g))
         (if (i32.eqz (local.get 0))
           (then (local.set $r (i32.load (i32.const 0))))
-          (else (local.set $r (i32.add (call $h (i32.sub (local.get 0) (i32.const 1)))
-                                       (i32.load (i32.mul (local.get 0) (i32.const 4)))))))
+          (else (local.set $r (i32.add (call $h (i32.sub (local.get 0)
+            (i32.const 1)))
+                                       (i32.load (i32.mul (local.get 0)
+                                         (i32.const 4)))))))
         ;; After the call: the global as the deeper levels left it.
         (global.set $g (i32.add (global.get $g) (i32.const 100)))
         (i32.add (local.get $r) (global.get $g)))
@@ -501,7 +537,8 @@ a_memory_retired_during_a_call_traps(_Config) ->
                 fun() ->
                         #{{~"env", ~"h"} =>
                               fun(_C, []) ->
-                                      {ok, Mem} = wasm:extern(get(inst), ~"mem"),
+                                      {ok, Mem} = wasm:extern(get(inst),
+                                                              ~"mem"),
                                       Nif = element(?MEM_NIF, Mem),
                                       R = wasm_mem_nif:retire(Nif),
                                       _ = Release andalso R =:= remap andalso
@@ -516,7 +553,8 @@ a_memory_retired_during_a_call_traps(_Config) ->
 %% from the first native call, and goes when the module leaves the cache.
 code_objects_count_in_the_cache_budget(_Config) ->
     {ok, {wasm_module, Hash} = M} =
-        wasm:load({wat, ~"(module (func (export \"budget\") (result i32) (i32.const 424242)))"}),
+        wasm:load({wat, ~"(module (func (export \"budget\") (result i32)
+                            (i32.const 424242)))"}),
     #{bytes := B0, vm_code_bytes := V0} = wasm_module_cache:stats(),
     {ok, I} = wasm:instantiate(M, #{}, #{execution => native}),
     {ok, [424242]} = wasm:call(I, ~"budget", []),
@@ -559,30 +597,46 @@ f64s() -> [wasm_num:f64_from_bits(B) || B <- f64_bits()].
 
 floats_wat() ->
     ~"(module
-      (func (export \"f32bin\") (param f32 f32) (result f32 f32 f32 f32 f32 f32 f32)
-        (f32.add (local.get 0) (local.get 1)) (f32.sub (local.get 0) (local.get 1))
-        (f32.mul (local.get 0) (local.get 1)) (f32.div (local.get 0) (local.get 1))
-        (f32.min (local.get 0) (local.get 1)) (f32.max (local.get 0) (local.get 1))
+      (func (export \"f32bin\") (param f32 f32) (result f32 f32 f32 f32 f32 f32
+        f32)
+        (f32.add (local.get 0) (local.get 1)) (f32.sub (local.get 0) (local.get
+          1))
+        (f32.mul (local.get 0) (local.get 1)) (f32.div (local.get 0) (local.get
+          1))
+        (f32.min (local.get 0) (local.get 1)) (f32.max (local.get 0) (local.get
+          1))
         (f32.copysign (local.get 0) (local.get 1)))
       (func (export \"f32cmp\") (param f32 f32) (result i32 i32 i32 i32 i32 i32)
-        (f32.eq (local.get 0) (local.get 1)) (f32.ne (local.get 0) (local.get 1))
-        (f32.lt (local.get 0) (local.get 1)) (f32.gt (local.get 0) (local.get 1))
-        (f32.le (local.get 0) (local.get 1)) (f32.ge (local.get 0) (local.get 1)))
-      (func (export \"f32un\") (param f32) (result f32 f32 f32 f32 f32 f32 f32 f64 i32)
+        (f32.eq (local.get 0) (local.get 1)) (f32.ne (local.get 0) (local.get
+          1))
+        (f32.lt (local.get 0) (local.get 1)) (f32.gt (local.get 0) (local.get
+          1))
+        (f32.le (local.get 0) (local.get 1)) (f32.ge (local.get 0) (local.get
+          1)))
+      (func (export \"f32un\") (param f32) (result f32 f32 f32 f32 f32 f32 f32
+        f64 i32)
         (f32.abs (local.get 0)) (f32.neg (local.get 0)) (f32.ceil (local.get 0))
         (f32.floor (local.get 0)) (f32.trunc (local.get 0))
         (f32.nearest (local.get 0)) (f32.sqrt (local.get 0))
         (f64.promote_f32 (local.get 0)) (i32.reinterpret_f32 (local.get 0)))
-      (func (export \"f64bin\") (param f64 f64) (result f64 f64 f64 f64 f64 f64 f64)
-        (f64.add (local.get 0) (local.get 1)) (f64.sub (local.get 0) (local.get 1))
-        (f64.mul (local.get 0) (local.get 1)) (f64.div (local.get 0) (local.get 1))
-        (f64.min (local.get 0) (local.get 1)) (f64.max (local.get 0) (local.get 1))
+      (func (export \"f64bin\") (param f64 f64) (result f64 f64 f64 f64 f64 f64
+        f64)
+        (f64.add (local.get 0) (local.get 1)) (f64.sub (local.get 0) (local.get
+          1))
+        (f64.mul (local.get 0) (local.get 1)) (f64.div (local.get 0) (local.get
+          1))
+        (f64.min (local.get 0) (local.get 1)) (f64.max (local.get 0) (local.get
+          1))
         (f64.copysign (local.get 0) (local.get 1)))
       (func (export \"f64cmp\") (param f64 f64) (result i32 i32 i32 i32 i32 i32)
-        (f64.eq (local.get 0) (local.get 1)) (f64.ne (local.get 0) (local.get 1))
-        (f64.lt (local.get 0) (local.get 1)) (f64.gt (local.get 0) (local.get 1))
-        (f64.le (local.get 0) (local.get 1)) (f64.ge (local.get 0) (local.get 1)))
-      (func (export \"f64un\") (param f64) (result f64 f64 f64 f64 f64 f64 f64 f32 i64)
+        (f64.eq (local.get 0) (local.get 1)) (f64.ne (local.get 0) (local.get
+          1))
+        (f64.lt (local.get 0) (local.get 1)) (f64.gt (local.get 0) (local.get
+          1))
+        (f64.le (local.get 0) (local.get 1)) (f64.ge (local.get 0) (local.get
+          1)))
+      (func (export \"f64un\") (param f64) (result f64 f64 f64 f64 f64 f64 f64
+        f32 i64)
         (f64.abs (local.get 0)) (f64.neg (local.get 0)) (f64.ceil (local.get 0))
         (f64.floor (local.get 0)) (f64.trunc (local.get 0))
         (f64.nearest (local.get 0)) (f64.sqrt (local.get 0))
@@ -592,7 +646,8 @@ floats_wat() ->
         (f32.store (local.get 0) (local.get 1))
         (f64.store offset=8 (local.get 0) (local.get 2))
         (global.set $g (f64.add (global.get $g) (local.get 2)))
-        (f32.load (local.get 0)) (f64.load offset=8 (local.get 0)) (global.get $g)
+        (f32.load (local.get 0)) (f64.load offset=8 (local.get 0)) (global.get
+          $g)
         (f32.const nan:0x200001))
       (memory 1))".
 
@@ -635,11 +690,15 @@ conv_wat() ->
     iolist_to_binary(
       ["(module ", Traps,
        "(func (export \"sat32\") (param f32) (result i32 i32 i64 i64)
-          (i32.trunc_sat_f32_s (local.get 0)) (i32.trunc_sat_f32_u (local.get 0))
-          (i64.trunc_sat_f32_s (local.get 0)) (i64.trunc_sat_f32_u (local.get 0)))
+          (i32.trunc_sat_f32_s (local.get 0)) (i32.trunc_sat_f32_u (local.get
+            0))
+          (i64.trunc_sat_f32_s (local.get 0)) (i64.trunc_sat_f32_u (local.get
+            0)))
         (func (export \"sat64\") (param f64) (result i32 i32 i64 i64)
-          (i32.trunc_sat_f64_s (local.get 0)) (i32.trunc_sat_f64_u (local.get 0))
-          (i64.trunc_sat_f64_s (local.get 0)) (i64.trunc_sat_f64_u (local.get 0)))
+          (i32.trunc_sat_f64_s (local.get 0)) (i32.trunc_sat_f64_u (local.get
+            0))
+          (i64.trunc_sat_f64_s (local.get 0)) (i64.trunc_sat_f64_u (local.get
+            0)))
         (func (export \"cvt32\") (param i32) (result f32 f32 f64 f64 f32)
           (f32.convert_i32_s (local.get 0)) (f32.convert_i32_u (local.get 0))
           (f64.convert_i32_s (local.get 0)) (f64.convert_i32_u (local.get 0))
@@ -654,7 +713,8 @@ trunc_ops() ->
          [{i32_trunc_f32_s, ~"f32", ~"i32"}, {i32_trunc_f32_u, ~"f32", ~"i32"},
           {i32_trunc_f64_s, ~"f64", ~"i32"}, {i32_trunc_f64_u, ~"f64", ~"i32"},
           {i64_trunc_f32_s, ~"f32", ~"i64"}, {i64_trunc_f32_u, ~"f32", ~"i64"},
-          {i64_trunc_f64_s, ~"f64", ~"i64"}, {i64_trunc_f64_u, ~"f64", ~"i64"}]].
+          {i64_trunc_f64_s, ~"f64", ~"i64"},
+          {i64_trunc_f64_u, ~"f64", ~"i64"}]].
 
 dotted(Op) ->
     [T, Rest] = string:split(atom_to_binary(Op), ~"_"),
@@ -702,7 +762,8 @@ tables_wat() ->
       (func (export \"ind\") (param $i i32) (param $x i32) (result i32)
         (call_indirect $t (type $ii) (local.get $x) (local.get $i)))
       (func (export \"ind2\") (param $i i32) (param $x i32) (result i32)
-        (call_indirect $t (type $iii) (local.get $x) (local.get $x) (local.get $i)))
+        (call_indirect $t (type $iii) (local.get $x) (local.get $x) (local.get
+          $i)))
       (func (export \"indf\") (param $i i32) (param $x f64) (result f64)
         (call_indirect $t (type $ff) (local.get $x) (local.get $i)))
       (func (export \"indw\") (param $i i32) (param $x i32) (result i32)
@@ -712,7 +773,8 @@ tables_wat() ->
       (func $set (param $i i32)
         (table.set $w (local.get $i) (ref.func $dbl)))
       (func (export \"setw\") (param $i i32) (call $set (local.get $i)))
-      (func $count (export \"count\") (param $n i32) (param $acc i32) (result i32)
+      (func $count (export \"count\") (param $n i32) (param $acc i32) (result
+        i32)
         (if (result i32) (i32.eqz (local.get $n)) (then (local.get $acc))
           (else (return_call $count (i32.sub (local.get $n) (i32.const 1))
                                     (i32.add (local.get $acc) (i32.const 2))))))
@@ -724,7 +786,8 @@ tables_wat() ->
         (return_call_indirect $w (type $ii) (local.get $x) (local.get $i)))
       (func (export \"tail_inde\") (param $i i32) (param $x i32) (result i32)
         (return_call_indirect $ext (type $ii) (local.get $x) (local.get $i)))
-      (func (export \"sw\") (param $k i32) (result i32) (local $acc i32) (local $t i32)
+      (func (export \"sw\") (param $k i32) (result i32) (local $acc i32) (local
+        $t i32)
         (block $out
           (loop $top
             (local.set $t (local.get $k))
@@ -748,8 +811,10 @@ tables_wat() ->
 %% A provider of the imported table: another instance's functions, so a call
 %% through it is a call into that instance.
 other_table() ->
-    M = load(~"(module (table (export \"t\") 2 funcref) (elem (i32.const 0) func $a)
-                (func $a (param i32) (result i32) (i32.mul (local.get 0) (i32.const 3))))"),
+    M = load(~"(module (table (export \"t\") 2 funcref)
+                (elem (i32.const 0) func $a)
+                (func $a (param i32) (result i32) (i32.mul (local.get 0)
+                  (i32.const 3))))"),
     {ok, O} = wasm:instantiate(M, #{}, #{}),
     {ok, T} = wasm:extern(O, ~"t"),
     T.
@@ -885,7 +950,8 @@ memory_operations_match_the_interpreter(_Config) ->
         (i64.store (i32.const 0) (i64.const 0x0102030405060708))
         (i64.store (i32.const 8) (i64.const 0x1112131415161718))
         (memory.copy (local.get 0) (local.get 1) (local.get 2))
-        (i64.load (i32.const 0)) (i64.load (i32.const 8)) (i64.load (i32.const 16))))",
+        (i64.load (i32.const 0)) (i64.load (i32.const 8)) (i64.load (i32.const
+          16))))",
     Big = 70000,
     differ(Wat, fun no_imports/0,
            [{~"fill", [0, 16#AB, 16], #{}}, {~"fill", [65528, 7, 8], #{}},
@@ -910,18 +976,21 @@ memory_operations_match_the_interpreter(_Config) ->
 %% 10 and 13 iterations early).
 fuel_across_yields_matches_the_interpreter(_Config) ->
     Pad = fun(K) ->
-                  binary:copy(~"(local.set $j (i32.add (local.get $j) (i32.const 1)))", K)
+                  binary:copy(~"(local.set $j (i32.add (local.get $j)
+                                 (i32.const 1)))", K)
           end,
     Ks = lists:seq(0, 11),
     Fs = [[~"(func (export \"run", integer_to_binary(K),
-           ~"\") (local $i i32) (local $j i32) (loop $l (local.set $i (call $id (i32.add (local.get $i) (i32.const 1))))",
+           ~"\") (local $i i32) (local $j i32) (loop $l (local.set $i
+               (call $id (i32.add (local.get $i) (i32.const 1))))",
            Pad(K), ~"(i32.store (i32.const ", integer_to_binary(K * 4),
            ~") (local.get $i)) (br $l)))
             (func (export \"count", integer_to_binary(K),
            ~"\") (result i32) (i32.load (i32.const ", integer_to_binary(K * 4),
            ~")))"] || K <- Ks],
     Wat = iolist_to_binary(
-            [~"(module (memory 1) (func $id (param i32) (result i32) (local.get 0))",
+            [~"(module (memory 1)
+                (func $id (param i32) (result i32) (local.get 0))",
              Fs, ~")"]),
     differ(Wat, fun no_imports/0,
            lists:append(
@@ -936,7 +1005,8 @@ refused_without_the_engine(_Config) ->
     case wasm_vm:available() of
         true ->
             {skip, "the engine is built on this node; "
-                   "execution_is_refused_where_it_cannot_run fakes its absence"};
+                   "execution_is_refused_where_it_cannot_run "
+                   "fakes its absence"};
         false ->
             M = load(arith_wat()),
             ?assertMatch({error, #{class := invalid,
@@ -966,8 +1036,9 @@ a_runaway_loop_yields_and_dies_promptly(_Config) ->
                                       args => ["+S", "1:1" | Paths]}),
     try
         R = peer:call(Peer, ?MODULE, preempt, [], 180000),
-        _ = [ct:pal("~p: ticker gap max ~b us, p99 ~b us; exit to DOWN p50 ~b us, "
-                    "p99 ~b us; woke late p50 ~b us, p99 ~b us; load ~s",
+        _ = [ct:pal("~p: ticker gap max ~b us, p99 ~b us; "
+                    "exit to DOWN p50 ~b us, p99 ~b us; "
+                    "woke late p50 ~b us, p99 ~b us; load ~s",
                     [V, G, p(99, Gs), p(50, K), p(99, K), p(50, L), p(99, L),
                      os:cmd("sysctl -n vm.loadavg 2>/dev/null")])
              || {V, #{gap := G, gaps := Gs, kill := K, late := L}}
@@ -985,7 +1056,8 @@ p(Pct, Xs) ->
     S = lists:sort(Xs),
     lists:nth(max(1, (length(S) * Pct) div 100), S).
 
--define(SPIN, ~"(module (memory 1) (func (export \"spin\") (loop $l (br $l))))").
+-define(SPIN, ~"(module (memory 1)
+                  (func (export \"spin\") (loop $l (br $l))))").
 
 %% Runs in the peer, once per kind of victim.
 preempt() ->
@@ -1525,7 +1597,8 @@ tail_calls_change_arity(_Config) ->
 words(Ws) -> << <<W:32/little>> || W <- Ws >>.
 
 op(Name) ->
-    {I, _} = lists:keyfind(Name, 2, lists:enumerate(0, [N || {N, _} <- wasm_vm_lower:ops()])),
+    Names = [N || {N, _} <- wasm_vm_lower:ops()],
+    {I, _} = lists:keyfind(Name, 2, lists:enumerate(0, Names)),
     I.
 
 %% A module of one native function: header, then the code.
@@ -1542,7 +1615,8 @@ module(Funcs, Types, Views, Slots) ->
                     end, {[], [], 0}, Funcs),
     Code = lists:flatten(Codes),
     words(lists:flatten(
-            [?MAGIC, wasm_mem_nif:vm_abi(), length(Funcs), 0, length(Types), length(Views),
+            [?MAGIC, wasm_mem_nif:vm_abi(), length(Funcs), 0, length(Types),
+             length(Views),
              length(Slots), length(Code), Heads,
              [[P, R, C] || {P, R, C} <- Types],
              [[O, L] || {O, L} <- Views], Slots, Code])).
@@ -1674,9 +1748,9 @@ try_mutant(Bin, Mem) ->
         {ok, Code} ->
             <<_:32, _:32, NF:32/little, NG:32/little, _:16/binary,
               Heads/binary>> = Bin,
+            Hs = [H || <<H:32/binary>> <= binary:part(Heads, 0, NF * 32)],
             Fs = [{F, NP} || {F, <<0:32, NP:32/little, _:24/binary>>}
-                                 <- lists:enumerate(0, [H || <<H:32/binary>>
-                                                                <= binary:part(Heads, 0, NF * 32)])],
+                                 <- lists:enumerate(0, Hs)],
             _ = [run_mutant(Code, Mem, F, NP, NG) || {F, NP} <- Fs],
             ran
     end.

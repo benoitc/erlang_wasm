@@ -102,10 +102,12 @@ jobs:
           # with its previous owner's destructor. +Mea min sends allocation
           # to malloc, which TSan tracks.
           export ERL_FLAGS="+Mea min"
+          S=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
+          S=$S,test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
           # Reports go to files and do not change the exit status: the next
           # step reads them.
           TSAN_OPTIONS="detect_deadlocks=0 halt_on_error=0 exitcode=0 report_signal_unsafe=0 log_path=$RUNNER_TEMP/tsan/report" \
-            rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE,test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
+            rebar3 ct --suite=$S
       # ERTS is full of deliberate lock-free code that ThreadSanitizer
       # reports, and some of it runs under a NIF's call into the emulator:
       # releasing the last reference to a resource runs ERTS's destructor
@@ -118,15 +120,17 @@ jobs:
         run: |
           shopt -s nullglob
           files=("$RUNNER_TEMP"/tsan/report*)
+          sum="$GITHUB_STEP_SUMMARY"
+          out="$RUNNER_TEMP/nif.txt"
           if [ "${#files[@]}" -eq 0 ]; then
-            echo "### ThreadSanitizer: no reports" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "### ThreadSanitizer: no reports" | tee -a "$sum"
             exit 0
           fi
           status=0
-          ./scripts/tsan-nif-reports.sh "${files[@]}" > "$RUNNER_TEMP/nif.txt" || status=$?
-          cat "$RUNNER_TEMP/nif.txt"
+          ./scripts/tsan-nif-reports.sh "${files[@]}" > "$out" || status=$?
+          cat "$out"
           {
             echo "### ThreadSanitizer"
-            echo "- $(tail -1 "$RUNNER_TEMP/nif.txt"), in ${#files[@]} log files"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- $(tail -1 "$out"), in ${#files[@]} log files"
+          } | tee -a "$sum"
           exit "$status"

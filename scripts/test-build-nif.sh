@@ -93,7 +93,8 @@ for i in 1 2 3; do
     WASM_NIF_CFLAGS=-DA build
     consistent || fail "after concurrent builds a stamp names another library"
     for L in $LIBS; do
-        grep -q "^flags cc|.*|-DA|" "$PRIV/$L.stamp" || fail "after concurrent builds a stamp has the other build's flags"
+        grep -q "^flags cc|.*|-DA|" "$PRIV/$L.stamp" \
+            || fail "after concurrent builds a stamp has the other's flags"
     done
 done
 echo "ok: concurrent builds leave libraries and stamps that agree"

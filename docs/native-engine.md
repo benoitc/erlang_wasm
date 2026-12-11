@@ -49,7 +49,9 @@ The first call lowers the module and loads its code object. That took 0.55 s
 and 221 MB for CPython, about 10,600 functions; a small module takes
 milliseconds. Every later call, from this instance or another of the same
 module, reuses it. The code object counts in the module cache's byte budget
-and goes when the module leaves the cache.
+and goes when the module leaves the cache. When the budget has no room for
+it, the call runs interpreted, with the same answer, and a later call tries
+again once there is room.
 
 `execution => erlang`, the default, runs the instance as before.
 

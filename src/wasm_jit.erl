@@ -11,7 +11,7 @@ loaded into and when that name may be reused.
 
 | you want | look at |
 | --- | --- |
-| what a call runs: compiled code or the interpreter | `entry/3`, and `%%% api` |
+| what a call runs: compiled code, the native engine or the interpreter | `entry/3`, `entry/4`, and `%%% api` |
 | adopting a module another instance already compiled | `maybe_adopt/3`, `adopt/2` |
 | the per-instance compiled entry, and its lease | `cached_entry/3`, `compiled/3`, `hashed_entry/6`, `generational_entry/4` |
 | asking for a compile when a call returns | `after_call/2`, `ask/2` |
@@ -82,7 +82,8 @@ why it is affordable there and nowhere else.
 moved, because even with all three a refusal still interprets.
 """.
 
--export([entry/3, after_call/2, counts/0, reset_counts/0, await/2, release/1]).
+-export([entry/3, entry/4, after_call/2, counts/0, reset_counts/0, await/2,
+         release/1]).
 -export([crossing/8, instantiated/1]).
 -export([diagnostics/0, normalize_reason/1, shard_count/2, shards/1]).
 -export([compile_limits/0, max_heap_words/0, compile_budget_heap_words/0]).
@@ -315,6 +316,27 @@ moved, because even with all three a refusal still interprets.
 %%% ------------------------------------------------------------------ api ---
 
 -doc """
+The entry for an instance made with `execution => native`: the native
+engine's, or the one given when the engine cannot take the call.
+
+`Publish` is how the engine's code object for the module joins the module
+cache, `wasm_module_cache:vm_code_publish/2`; `wasm` passes it, since the
+cache is above this module. The engine replaces the compiled tier for such an
+instance: nothing is counted toward a compile and `after_call/2` finds
+nothing to ask.
+""".
+-spec entry(#inst{}, map(), fun(), fun()) -> fun().
+entry(#inst{execution = native} = Inst, Limits, Entry, Publish) ->
+    wasm_vm:entry(Inst, Limits, Entry,
+                  #{call_out => fun wasm_exec:call_out/7,
+                    indirect => fun wasm_exec:indirect_index_checked/5,
+                    foreign => fun wasm_exec:foreign_out/5,
+                    grow => fun wasm_exec:memory_grow_at/5,
+                    fill => fun wasm_exec:memory_fill_at/6,
+                    copy => fun wasm_exec:memory_copy_at/8,
+                    publish => Publish}).
+
+-doc """
 The entry to run this invocation through: generated code, or the one given.
 
 Called once per outermost invocation. Everything it can answer cheaply it
@@ -322,17 +344,6 @@ answers first -- the tier being off, or fuel being finite -- so a workload that
 does not use this pays one map lookup.
 """.
 -spec entry(#inst{}, map(), fun()) -> fun().
-entry(#inst{execution = native} = Inst, Limits, Entry) ->
-    %% The engine replaces the compiled tier for an instance that asked for
-    %% it: `entry_1/3' never runs, so nothing is counted toward a compile and
-    %% `after_call/2' finds nothing to ask.
-    wasm_vm:entry(Inst, Limits, Entry,
-                  #{call_out => fun wasm_exec:call_out/7,
-                    indirect => fun wasm_exec:indirect_index_checked/5,
-                    foreign => fun wasm_exec:foreign_out/5,
-                    grow => fun wasm_exec:memory_grow_at/5,
-                    fill => fun wasm_exec:memory_fill_at/6,
-                    copy => fun wasm_exec:memory_copy_at/8});
 entry(Inst, Limits, Entry) ->
     case maps:get(compile, Limits, false) andalso
          identified(Inst) andalso

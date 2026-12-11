@@ -64,6 +64,7 @@
          large_budgets_are_clamped/1,
          empty_bulk_operations_on_an_empty_memory/1,
          an_evicted_module_keeps_no_code_object/1,
+         code_objects_stay_inside_the_cache_budget/1,
          tail_calls_change_arity/1,
          refused_without_the_engine/1,
          a_call_passing_nothing_at_the_top_of_the_stack/1,
@@ -108,6 +109,7 @@ groups() ->
        large_budgets_are_clamped,
        empty_bulk_operations_on_an_empty_memory,
        an_evicted_module_keeps_no_code_object,
+       code_objects_stay_inside_the_cache_budget,
        tail_calls_change_arity,
        a_runaway_loop_yields_and_dies_promptly,
        straight_line_code_yields_and_dies_promptly,
@@ -1670,9 +1672,66 @@ empty_bulk_operations_on_an_empty_memory(_Config) ->
 %% kept: nothing else would ever drop it.
 an_evicted_module_keeps_no_code_object(_Config) ->
     Id = {sha256, crypto:strong_rand_bytes(32)},
-    ?assertEqual(entry, wasm_store:vm_code_put(Id, entry, 100)),
+    ?assertEqual({error, not_resident},
+                 wasm_module_cache:vm_code_publish(Id, {put, entry, 100})),
     ?assertEqual(none, wasm_store:vm_code(Id)),
     ?assertEqual(0, wasm_store:vm_code_bytes(Id)).
+
+%% Four modules that fill the cache's byte budget exactly: the engine's code
+%% objects do not fit, so each call runs interpreted, answers the same, and
+%% the cache stays inside its budget. Once one module is unloaded there is
+%% room, and the next call runs in the engine.
+code_objects_stay_inside_the_cache_budget(_Config) ->
+    Wats = [<<"(module (func (export \"f\") (result i32) (i32.const ",
+              (integer_to_binary(K))/binary, ")))">>
+            || K <- [erlang:unique_integer([positive])
+                     || _ <- lists:seq(1, 4)]],
+    ok = restart_cache(),
+    Hs0 = [load(W) || W <- Wats],
+    #{bytes := Total, vm_code_bytes := 0} = wasm_module_cache:stats(),
+    _ = [ok = wasm:unload(H) || H <- Hs0],
+    ok = application:set_env(wasm, max_resident_module_bytes, Total),
+    try
+        ok = restart_cache(),
+        Hs = [load(W) || W <- Wats],
+        Calls = [begin
+                     {ok, I} = wasm:instantiate(H, #{},
+                                                #{execution => native}),
+                     {R, Runs} = engine_runs(fun() ->
+                                                     wasm:call(I, ~"f", [])
+                                             end),
+                     {R, Runs, I}
+                 end || H <- Hs],
+        #{bytes := Bytes, max_resident_bytes := Max} =
+            wasm_module_cache:stats(),
+        ct:pal("budget ~b, resident ~b, calls ~p",
+               [Max, Bytes, [{R, N} || {R, N, _} <- Calls]]),
+        ?assert(Bytes =< Max, {over_budget, Bytes, Max}),
+        _ = [?assertMatch({{ok, [_]}, 0}, {R, N}) || {R, N, _} <- Calls],
+        [H1 | _] = Hs,
+        [{_, _, I1}, {_, _, I2} | _] = Calls,
+        ok = wasm:destroy(I1),
+        ok = wasm:unload(H1),
+        {{ok, [_]}, Runs2} = engine_runs(fun() -> wasm:call(I2, ~"f", []) end),
+        ?assert(Runs2 >= 1, no_room_after_an_unload),
+        #{bytes := Bytes2} = wasm_module_cache:stats(),
+        ?assert(Bytes2 =< Max, {over_budget, Bytes2, Max})
+    after
+        application:unset_env(wasm, max_resident_module_bytes),
+        ok = restart_cache()
+    end.
+
+restart_cache() ->
+    Old = whereis(wasm_module_cache),
+    exit(Old, kill),
+    wait_for_restart(Old, 2000).
+
+wait_for_restart(_Old, Ms) when Ms =< 0 -> ct:fail(no_restart);
+wait_for_restart(Old, Ms) ->
+    case whereis(wasm_module_cache) of
+        New when is_pid(New), New =/= Old -> _ = sys:get_state(New), ok;
+        _ -> timer:sleep(20), wait_for_restart(Old, Ms - 20)
+    end.
 
 %% Tail calls to a function with more parameters and a larger frame, and to
 %% one with none, as the interpreter runs them.

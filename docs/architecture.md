@@ -228,9 +228,11 @@ wasm:call/3                      check per-call limits, if any were given
   wasm:invoke_at/6               takes the heap lease, opens the fuel budget,
                                  reads #mut{} once
      wasm_jit:entry/3            depth 0 only. Answers a compiled entry point
-                                 if a slot is resident, the engine's entry
-                                 (wasm_vm) for an instance that runs
-                                 natively, otherwise the one it was given
+                                 if a slot is resident, otherwise the one it
+                                 was given. An instance that runs natively
+                                 goes through wasm_jit:entry/4 instead, at
+                                 any depth, which answers the engine's entry
+                                 (wasm_vm)
   wasm_exec:call/5               the interpreter: dispatch in run/3, control
                                  flow in branch/3, calls in do_call/4, which
                                  runs a callee the unit holds compiled
@@ -262,8 +264,10 @@ it. Taking a second lease would add two atomic operations to each nested call,
 with no benefit.
 
 **The native engine is one more tier behind the same entry.** For an
-instance made with `execution => native`, `wasm_jit:entry/3` answers
-`wasm_vm`'s entry, which runs the call in C until it needs Erlang. A host
+instance made with `execution => native`, `wasm_jit:entry/4` answers
+`wasm_vm`'s entry, which runs the call in C until it needs Erlang. `wasm`
+passes it `wasm_module_cache:vm_code_publish/2`, so the engine's code object
+joins the cache's budget without the engine calling up into the cache. A host
 function, a call to another instance or a function the engine cannot run
 goes through the interpreter, and interpreted code that calls a function
 the engine runs comes back through `wasm_vm:invoke/6`, the protocol the

@@ -33,7 +33,7 @@ the invocation's budget, as in `wasm_exec`.
 | --- | --- |
 | the entry for an outermost call | `entry/4` |
 | a call from interpreted code | `invoke/6` |
-| the code object of a module, lowered once | `code/1`, kept by `wasm_store` |
+| the code object of a module, lowered once | `code/2`, published by the module cache |
 | what the engine answers, one exit at a time | `loop/3` |
 | a trap, raised as `wasm_exec` raises it | `trap/4` |
 """.
@@ -65,7 +65,8 @@ the invocation's budget, as in `wasm_exec`.
 %% table slot, a call into another instance, and the memory instructions
 %% whose work stays in Erlang.
 -type exec() :: #{call_out := fun(), indirect := fun(), foreign := fun(),
-                  grow := fun(), fill := fun(), copy := fun()}.
+                  grow := fun(), fill := fun(), copy := fun(),
+                  publish := fun()}.
 -export_type([exec/0]).
 
 %%% ------------------------------------------------------------- the api ---
@@ -81,7 +82,7 @@ frame needs from it: passed in, so this module sits below them.
 """.
 -spec entry(#inst{}, map(), fun(), exec()) -> fun().
 entry(Inst, _Limits, Interp, Exec) ->
-    case code(Inst) of
+    case code(Inst, maps:get(publish, Exec)) of
         {ok, Code, Kinds} ->
             Vm = #vm{code = Code, kinds = Kinds, exec = Exec},
             fun(I, Mut, Idx, Args, Opts) ->
@@ -93,7 +94,7 @@ entry(Inst, _Limits, Interp, Exec) ->
                                    Opts#{code_module => {?MODULE, Vm}})
                     end
             end;
-        refused ->
+        _RefusedOrNoRoom ->
             Interp
     end.
 
@@ -113,21 +114,44 @@ invoke(Inst, Mut, Idx, Args, Depth, #vm{kinds = Kinds} = Vm) ->
 %%% ----------------------------------------------------------- code objects ---
 
 %% One per module identity, lowered by the first caller and shared by every
-%% instance and process after, kept with the module's cache entry
-%% (`wasm_store'), whose byte budget counts it. An instance runs natively only
-%% from a module the cache names (`wasm_instance' refuses any other), so the
-%% row goes when the module does. A module that cannot be loaded is remembered
-%% as refused and runs as if it had not asked.
-code(#inst{identity = {sha256, _} = Id} = Inst) ->
+%% instance and process after, kept with the module's cache entry, whose byte
+%% budget counts it. `Publish' (`wasm_module_cache:vm_code_publish/2') keeps
+%% it only while the module is resident and the budget has room. Without
+%% room, this call runs interpreted, and the size that did not fit is
+%% remembered in this process, so the next call asks whether it fits before
+%% lowering again. A module the cache no longer holds keeps nothing either:
+%% this call runs on what it built, and drops it after. A module that cannot
+%% be loaded is kept as refused and runs as if it had not asked.
+code(#inst{identity = {sha256, _} = Id} = Inst, Publish) ->
     case wasm_store:vm_code(Id) of
         none ->
-            {Entry, Bytes} = build(Inst),
-            wasm_store:vm_code_put(Id, Entry, Bytes);
+            case get({?MODULE, no_room, Id}) of
+                undefined ->
+                    publish(Id, Inst, Publish);
+                Bytes ->
+                    case Publish(Id, {fits, Bytes}) of
+                        {error, no_room} -> no_room;
+                        _ -> publish(Id, Inst, Publish)
+                    end
+            end;
         Entry ->
             Entry
     end;
-code(#inst{}) ->
+code(#inst{}, _Publish) ->
     refused.
+
+publish(Id, Inst, Publish) ->
+    {Entry, Bytes} = build(Inst),
+    case Publish(Id, {put, Entry, Bytes}) of
+        {ok, Kept} ->
+            _ = erase({?MODULE, no_room, Id}),
+            Kept;
+        {error, no_room} ->
+            put({?MODULE, no_room, Id}, Bytes),
+            no_room;
+        {error, not_resident} ->
+            Entry
+    end.
 
 %% A lowering that fails, or bytecode the loader refuses, is a defect of the
 %% lowering, never of the guest: logged once per module, and the module runs

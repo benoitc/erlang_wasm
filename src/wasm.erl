@@ -711,10 +711,11 @@ invoke_at(Mode, Inst, Idx, Args, Opts, Depth) ->
     %% A host function calling back into an instance that runs natively goes
     %% back into the engine, at any depth; every other nested call is
     %% interpreted, as it always was.
-    Entry = case Depth of
-                0 -> wasm_jit:entry(Inst, Limits, fun wasm_exec:call/5);
-                _ when Inst#inst.execution =:= native ->
-                    wasm_jit:entry(Inst, Limits, fun wasm_exec:call/5);
+    Entry = case {Depth, Inst#inst.execution} of
+                {_, native} ->
+                    wasm_jit:entry(Inst, Limits, fun wasm_exec:call/5,
+                                   fun wasm_module_cache:vm_code_publish/2);
+                {0, _} -> wasm_jit:entry(Inst, Limits, fun wasm_exec:call/5);
                 _ -> fun wasm_exec:call/5
             end,
     try

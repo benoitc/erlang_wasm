@@ -114,6 +114,24 @@ request, and has a deadline too: `timeout` in the worker's `limits`, or
 [Stop a runaway](examples/stop-a-runaway.md) shows both limits stopping a
 guest.
 
+## Run the guest in the native engine
+
+To run each instance in the optional native engine, give the worker
+`execution => native`. Read [The native engine](native-engine.md) first:
+the guest's code then runs in C. Load the module with `wasm:load_file/1`,
+since the engine needs a module from the cache:
+
+```erlang
+{ok, Mod} = wasm:load_file("plugin.wasm"),
+{ok, W}   = wasm_instance_worker:start_link(Mod, #{execution => native}).
+```
+
+The deadline and fuel work as before: the engine gives the scheduler back
+often, so a call past its deadline is killed as promptly. What cannot run
+natively is `start_link/2`'s answer, `{error, Error}`: a value other than
+`erlang` or `native`, a node without the engine, or a module that did not
+come from the cache.
+
 ## Run requests in parallel with more workers
 
 Do not call one instance from several processes at once: both calls would read
@@ -149,8 +167,8 @@ and the capability model, and they work the same way in an inline call.
 by many workers, and host functions you write yourself. See
 [Security](security.md).
 
-`start_link/2` takes four options: `imports`, `limits`, `isolation` and
-`name`. The `worker_timeout` application setting is in
+`start_link/2` takes five options: `imports`, `limits`, `isolation`,
+`execution` and `name`. The `worker_timeout` application setting is in
 [Configuration](configuration.md).
 
 ## Read this next

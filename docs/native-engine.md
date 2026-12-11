@@ -55,6 +55,14 @@ again once there is room.
 
 `execution => erlang`, the default, runs the instance as before.
 
+The WASI runners and the instance worker take the same option and pass it
+on: `wasi_preview2:run_command/3` and `run_serve/3`, their
+`wasi_preview3` forms, `wasi_http_listener` in its `serve_opts`, and
+`wasm_instance_worker:start_link/2`. A component's core modules each run
+natively, one that imports its memory on the memory another made native.
+See [WASI 0.2](wasi-0-2.md#run-a-command-component) and
+[Using workers](worker.md#run-the-guest-in-the-native-engine).
+
 ## What changes for the instance
 
 - **Memory 0 is a native memory.** The engine reads a guest's memory
@@ -88,6 +96,7 @@ again once there is room.
 | kind `native_unavailable` | the engine is not built on this node | build the memory library, or leave `execution` out |
 | kind `native_execution`, reason `uncached_module` | the module did not come from `wasm:load/1` or `wasm:load_file/1` | load it through the cache |
 | reason `imported_memory` | memory 0 is imported and is not a `native` memory | create the memory with `kind => native` |
+| reason `memory_kind` | another kind was asked for memory 0, such as `memory => words64` | leave the kind out, or ask for `native` |
 | reason `shared_memory` or `memory64` | the engine reads only an unshared 32-bit memory 0 | run the instance as `erlang` |
 | reason `snapshot_restore` | an image cannot be restored into a native instance yet | restore it without `execution => native` |
 

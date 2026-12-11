@@ -38,8 +38,8 @@ options and result as `wasi_preview2:run_command/3`:
 ```
 
 That includes the compiled tier's options, `profile`, `compile_quality` and
-`compile_after`, and the kind of memory, `memory`, which go to every core
-module; see
+`compile_after`, the kind of memory, `memory`, and the native engine,
+`execution`, which go to every core module; see
 [Run a command component](wasi-0-2.md#run-a-command-component).
 
 A 0.3 program built through the wasip1 adapter imports 0.2 interfaces as well.

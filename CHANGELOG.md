@@ -11,6 +11,12 @@
   (`wasm_vm:available/0` says whether this node has it), and the runtime
   still builds and works without a C compiler. Read the native engine page
   before you use it for a guest you do not trust.
+- **WASI components and workers can run in the native engine.** The WASI
+  0.2 and 0.3 command and HTTP runners, the HTTP listener and
+  `wasm_instance_worker` take `execution => native` and pass it to every
+  core module. A worker refuses what it cannot run from `start_link/2`, and
+  asking for another kind of memory with it is refused instead of being
+  quietly replaced.
 
 ## 0.23.0
 

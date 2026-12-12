@@ -23,21 +23,27 @@ Building this project never requires a C compiler.
 
 ## Scope
 
-Six functions, all file I/O. No WebAssembly semantics cross the boundary:
-capability decisions, rights masking and errno mapping stay in Erlang. Every
-call is O(1) or bounded by an explicit length, and all of them run on dirty I/O
-schedulers because they block.
+File I/O only. No WebAssembly semantics cross the boundary: capability
+decisions, rights masking and errno mapping stay in Erlang. Every call into
+the library is O(1) or bounded by an explicit length or count, a listing
+included, which is read in batches; all of them run on dirty I/O schedulers
+because they block.
 """.
 
 -export([available/0, open_at/4, open_dir/1, dup/1, pread/3, pwrite/3,
          pwrite_append/2, fstat/1,
          futimes/2,
-         readdir/3, readdir_names/1, readdir_types/1, path_op/4, path_op2/5,
+         readdir/3, readdir_names/1, readdir_types/1, readdir_batch/4,
+         path_op/4, path_op2/5,
          ftruncate/2, allocate/3, fsync/2, close/1]).
 -export([fail_next_shrink/0]).
 -on_load(init/0).
 
 -define(NOT_LOADED, erlang:nif_error({nif_not_loaded, ?MODULE})).
+%% Entries a listing asks for in each call: a batch is a few hundred
+%% `readdir' calls and as many stats at most, well inside what a dirty I/O
+%% scheduler should be held for.
+-define(READDIR_BATCH, 256).
 
 -doc "Whether the native backend loaded. `false` means the fallback is in use.".
 -spec available() -> boolean().
@@ -129,20 +135,45 @@ that is neither `0` nor the last-emitted token answers `EINVAL`.
           {ok, binary()} | {error, integer()}.
 readdir(_H, _Cookie, _BufLen) -> ?NOT_LOADED.
 
--doc "The whole of a directory as name binaries, unbounded. Not for guests.".
+-doc """
+The whole of a directory as name binaries, `.` and `..` included.
+
+Read in batches of 256 (`readdir_batch/4`), so no call into the library
+holds a dirty I/O scheduler for the whole directory. The list is still the
+whole directory.
+""".
 -spec readdir_names(term()) -> {ok, [binary()]} | {error, integer()}.
-readdir_names(_H) -> ?NOT_LOADED.
+readdir_names(H) -> batches(H, 0, 0, []).
 
 -doc """
-The whole of a directory but `.` and `..`, each name with the type `fstat`
-would give it (`directory`, `regular`, `symlink` or `other`), unbounded. The
-type is the one the directory records for the entry; an entry it records no
-type for is stated without following a symlink. Not for guests.
+The whole of a directory but `.` and `..`, each name with its type
+(`directory`, `regular`, `symlink` or `other`) as a stat that does not follow
+a symlink gives it. The type is the one the directory records for the entry;
+an entry it records no type for is stated without following a symlink. Read
+in batches, as `readdir_names/1` is.
 """.
 -spec readdir_types(term()) ->
           {ok, [{binary(), directory | regular | symlink | other}]}
         | {error, integer()}.
-readdir_types(_H) -> ?NOT_LOADED.
+readdir_types(H) -> batches(H, 1, 0, []).
+
+batches(H, Typed, Cookie, Acc) ->
+    case readdir_batch(H, Cookie, ?READDIR_BATCH, Typed) of
+        {ok, Entries, eof} ->
+            {ok, lists:append(lists:reverse([Entries | Acc]))};
+        {ok, Entries, Next} -> batches(H, Typed, Next, [Entries | Acc]);
+        {error, _} = E -> E
+    end.
+
+-doc """
+At most `Max` entries of a directory from `Cookie` (`0` to start), and the
+cookie of the next batch or `eof`: names, or with `Typed` set to 1, names
+and types without `.` and `..`. The stream is the handle's own, so a listing
+and an `fd_readdir` on one handle each seek to their own place.
+""".
+-spec readdir_batch(term(), non_neg_integer(), pos_integer(), 0 | 1) ->
+          {ok, list(), pos_integer() | eof} | {error, integer()}.
+readdir_batch(_H, _Cookie, _Max, _Typed) -> ?NOT_LOADED.
 
 -doc """
 Act on a name inside a directory, without resolving that name twice.

@@ -90,6 +90,9 @@ typedef struct {
      * every call. The cookie a guest passes back is a `telldir' offset on this
      * same stream. */
     DIR *dirp;
+    /* The cookie `readdir_batch' left the stream at, so the batch after it
+     * reads on without a seek; 0 when the stream is anywhere else. */
+    uint64_t batch_at;
 } file_handle;
 
 static void file_dtor(ErlNifEnv *env, void *obj) {
@@ -117,6 +120,7 @@ static file_handle *new_handle(int fd, int is_dir) {
     h->fd = fd;
     h->is_dir = is_dir;
     h->dirp = NULL;
+    h->batch_at = 0;
     h->lock = enif_mutex_create("wasi_file");
     if (!h->lock) {
         /* The descriptor stays the caller's. Both failures return NULL and
@@ -1118,39 +1122,6 @@ static ERL_NIF_TERM fstat_nif(ErlNifEnv *env, int argc,
     return mk_ok(env, stat_map(env, &st));
 }
 
-/* The whole of a directory as a list of name binaries, unbounded. Kept for the
- * name-listing helpers (`wasi_fs:list/1`, `list_dir/2`); `fd_readdir' uses the
- * bounded `readdir/3' below. */
-static ERL_NIF_TERM readdir_names_nif(ErlNifEnv *env, int argc,
-                                      const ERL_NIF_TERM argv[]) {
-    file_handle *h;
-    (void)argc;
-    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h))
-        return enif_make_badarg(env);
-    int lerr = handle_lock(h);
-    if (lerr != 0) return mk_errno(env, lerr);
-    if (!h->is_dir) { enif_mutex_unlock(h->lock); return mk_errno(env, ENOTDIR); }
-    int dup_fd = dup(h->fd);
-    int derr = (dup_fd < 0) ? errno : 0;
-    enif_mutex_unlock(h->lock);
-    if (dup_fd < 0) return mk_errno(env, derr);
-    DIR *d = fdopendir(dup_fd);
-    if (!d) { int e = errno; close(dup_fd); return mk_errno(env, e); }
-    rewinddir(d);
-
-    ERL_NIF_TERM list = enif_make_list(env, 0);
-    struct dirent *de;
-    while ((de = readdir(d)) != NULL) {
-        size_t nlen = strlen(de->d_name);
-        ERL_NIF_TERM nb;
-        unsigned char *p = enif_make_new_binary(env, nlen, &nb);
-        memcpy(p, de->d_name, nlen);
-        list = enif_make_list_cell(env, nb, list);
-    }
-    closedir(d);
-    return mk_ok(env, list);
-}
-
 /* An entry's type as `stat_map' names it, without following a symlink: the
  * type the directory records for it, or, where it records none, an lstat of
  * the name relative to the directory being read (`dfd', the listing's own
@@ -1172,16 +1143,48 @@ static const char *type_of_entry(int dfd, const struct dirent *de) {
     return type_of_mode(st.st_mode);
 }
 
-/* Every entry of a directory but `.' and `..', as {Name, Type} with the type
- * `stat' would give it, so a listing needs no stat per entry. Read through a
- * duplicate of the descriptor, as `readdir_names' is, so the lock is held only
- * for the dup. A read error ends the listing as that error rather than as a
- * short list. */
-static ERL_NIF_TERM readdir_types_nif(ErlNifEnv *env, int argc,
+/* The handle's directory stream, opened on the first listing and kept: under
+ * `h->lock', 0 or an errno. `fdopendir' takes ownership of the descriptor it
+ * is given, so it gets a duplicate; the handle's own `fd' stays usable for
+ * stat and close. */
+static int dir_stream(file_handle *h) {
+    if (h->dirp != NULL) return 0;
+    int dup_fd = dup(h->fd);
+    if (dup_fd < 0) return errno;
+    h->dirp = fdopendir(dup_fd);
+    if (h->dirp == NULL) { int e = errno; close(dup_fd); return e; }
+    return 0;
+}
+
+/* At most this many entries in one `readdir_batch'. */
+#define MAX_BATCH 1024
+
+/* readdir_batch(H, Cookie, Max, Typed) -> {ok, Entries, Next | eof}
+ *
+ * At most `Max' entries of the handle's directory from `Cookie' (0 to start),
+ * read from the stream the handle keeps and under its lock, so a listing and
+ * an `fd_readdir' on the same handle each seek to their own place. Names alone,
+ * `.' and `..' included, or with `Typed' {Name, Type}, without them, the type
+ * as `stat' without following a symlink gives it: what the directory records
+ * for the entry, or an lstat where it records none.
+ *
+ * A whole directory read in one call held a dirty I/O scheduler for as long as
+ * the directory took and built every entry at once; `readdir_names/1' and
+ * `readdir_types/1' in `wasi_file_nif' now ask batch by batch. `Next' is one
+ * past a `telldir' offset, so it is never 0: the first `telldir' on a stream
+ * answers 0 on some systems, and 0 would start the listing over. A read error
+ * is answered as that error rather than as a short batch. */
+static ERL_NIF_TERM readdir_batch_nif(ErlNifEnv *env, int argc,
                                       const ERL_NIF_TERM argv[]) {
     file_handle *h;
+    ErlNifUInt64 cookie;
+    unsigned max;
+    int typed;
     (void)argc;
-    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h))
+    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h) ||
+        !enif_get_uint64(env, argv[1], &cookie) ||
+        !enif_get_uint(env, argv[2], &max) || max == 0 || max > MAX_BATCH ||
+        !enif_get_int(env, argv[3], &typed))
         return enif_make_badarg(env);
     int lerr = handle_lock(h);
     if (lerr != 0) return mk_errno(env, lerr);
@@ -1189,34 +1192,47 @@ static ERL_NIF_TERM readdir_types_nif(ErlNifEnv *env, int argc,
         enif_mutex_unlock(h->lock);
         return mk_errno(env, ENOTDIR);
     }
-    int dup_fd = dup(h->fd);
-    int derr = (dup_fd < 0) ? errno : 0;
-    enif_mutex_unlock(h->lock);
-    if (dup_fd < 0) return mk_errno(env, derr);
-    DIR *d = fdopendir(dup_fd);
-    if (!d) { int e = errno; close(dup_fd); return mk_errno(env, e); }
-    rewinddir(d);
-    int dfd = dirfd(d);
+    int e = dir_stream(h);
+    if (e != 0) { enif_mutex_unlock(h->lock); return mk_errno(env, e); }
+    if (cookie == 0)
+        rewinddir(h->dirp);
+    else if (cookie != h->batch_at)
+        seekdir(h->dirp, (long)(cookie - 1));
+    h->batch_at = 0;
+    int dfd = dirfd(h->dirp);
 
     ERL_NIF_TERM list = enif_make_list(env, 0);
-    int rerr = 0;
-    for (;;) {
+    unsigned n = 0;
+    int end = 0;
+    while (n < max) {
         errno = 0;
-        struct dirent *de = readdir(d);
-        if (de == NULL) { rerr = errno; break; }
-        const char *n = de->d_name;
-        if (n[0] == '.' && (n[1] == '\0' || (n[1] == '.' && n[2] == '\0')))
-            continue;
-        size_t nlen = strlen(n);
+        struct dirent *de = readdir(h->dirp);
+        if (de == NULL) { e = errno; end = 1; break; }
+        const char *d = de->d_name;
+        int dots = d[0] == '.'
+                   && (d[1] == '\0' || (d[1] == '.' && d[2] == '\0'));
+        if (typed && dots) continue;
+        size_t nlen = strlen(d);
         ERL_NIF_TERM nb;
         unsigned char *p = enif_make_new_binary(env, nlen, &nb);
-        memcpy(p, n, nlen);
-        ERL_NIF_TERM type = enif_make_atom(env, type_of_entry(dfd, de));
-        list = enif_make_list_cell(env, enif_make_tuple2(env, nb, type), list);
+        memcpy(p, d, nlen);
+        ERL_NIF_TERM entry = typed
+            ? enif_make_tuple2(env, nb,
+                               enif_make_atom(env, type_of_entry(dfd, de)))
+            : nb;
+        list = enif_make_list_cell(env, entry, list);
+        n++;
     }
-    closedir(d);
-    if (rerr != 0) return mk_errno(env, rerr);
-    return mk_ok(env, list);
+    if (e != 0) { enif_mutex_unlock(h->lock); return mk_errno(env, e); }
+    ERL_NIF_TERM next;
+    if (end) {
+        next = enif_make_atom(env, "eof");
+    } else {
+        h->batch_at = (uint64_t)telldir(h->dirp) + 1;
+        next = enif_make_uint64(env, h->batch_at);
+    }
+    enif_mutex_unlock(h->lock);
+    return enif_make_tuple3(env, enif_make_atom(env, "ok"), list, next);
 }
 
 static int wt_of_mode(mode_t m) {
@@ -1260,18 +1276,10 @@ static ERL_NIF_TERM readdir_nif(ErlNifEnv *env, int argc,
     if (lerr != 0) return mk_errno(env, lerr);
     if (!h->is_dir) { enif_mutex_unlock(h->lock); return mk_errno(env, ENOTDIR); }
 
-    /* Open the stream once and keep it on the handle. `fdopendir' takes
-     * ownership of the descriptor it is given, so it gets a duplicate; the
-     * handle's own `fd' stays usable for stat and close. */
-    if (h->dirp == NULL) {
-        int dup_fd = dup(h->fd);
-        if (dup_fd < 0) { int e = errno; enif_mutex_unlock(h->lock);
-                          return mk_errno(env, e); }
-        h->dirp = fdopendir(dup_fd);
-        if (h->dirp == NULL) { int e = errno; close(dup_fd);
-                               enif_mutex_unlock(h->lock);
-                               return mk_errno(env, e); }
-    }
+    /* Open the stream once and keep it on the handle. */
+    int serr = dir_stream(h);
+    if (serr != 0) { enif_mutex_unlock(h->lock); return mk_errno(env, serr); }
+    h->batch_at = 0;
 
     if (cookie == 0)
         rewinddir(h->dirp);
@@ -1536,6 +1544,7 @@ static ERL_NIF_TERM close_nif(ErlNifEnv *env, int argc,
         return enif_make_badarg(env);
     enif_mutex_lock(h->lock);
     if (h->dirp) { closedir(h->dirp); h->dirp = NULL; }
+    h->batch_at = 0;
     if (h->fd >= 0) { close(h->fd); h->fd = -1; }
     enif_mutex_unlock(h->lock);
     return enif_make_atom(env, "ok");
@@ -1584,8 +1593,7 @@ static ErlNifFunc funcs[] = {
     {"fstat",    1, fstat_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"futimes",  2, futimes_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"readdir",  3, readdir_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
-    {"readdir_names", 1, readdir_names_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
-    {"readdir_types", 1, readdir_types_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"readdir_batch", 4, readdir_batch_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"pwrite_append", 2, pwrite_append_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"close",    1, close_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"ftruncate", 2, ftruncate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},

@@ -37,7 +37,8 @@ all() ->
      a_followed_link_names_its_sibling_in_a_subdirectory,
      links_are_counted_across_the_whole_resolution,
      a_dot_dot_never_leaves_the_preopen_while_the_tree_moves,
-     a_walk_deeper_than_its_own_room_comes_back_up].
+     a_walk_deeper_than_its_own_room_comes_back_up,
+     a_listing_lets_other_file_work_through].
 
 init_per_testcase(_Case, Config) ->
     Priv = ?config(priv_dir, Config),
@@ -729,4 +730,61 @@ a_walk_deeper_than_its_own_room_comes_back_up(Config) ->
             Out = iolist_to_binary([lists:join("/", Down),
                                     lists:duplicate(81, "/.."), "/x"]),
             ?assertEqual({error, ?ENOTCAPABLE}, wasi_fs:open(Root, Out, [read]))
+    end.
+
+%% A listing is read in batches, so it never holds a dirty I/O scheduler for
+%% the whole of a directory. On a node with one, a `stat' made while 20,000
+%% entries are listed with their types waits for one batch at most, not for
+%% the listing. Fail-first: on the parent the stat waited about as long as
+%% the whole listing took.
+a_listing_lets_other_file_work_through(Config) ->
+    case wasi_fs:backend() of
+        fallback ->
+            {skip, "no native backend built"};
+        native ->
+            Dir = filename:join(?config(data, Config), "many"),
+            ok = filelib:ensure_path(Dir),
+            _ = [ok = file:write_file(filename:join(Dir, integer_to_list(I)),
+                                      <<>>)
+                 || I <- lists:seq(1, 20000)],
+            {ok, Peer, _} =
+                peer:start_link(#{connection => standard_io,
+                                  args => ["+SDio", "1"
+                                           | ["-pa" | code:get_path()]]}),
+            try
+                {Listed, ListUs, WaitUs} =
+                    peer:call(Peer, ?MODULE, list_while_stating, [Dir],
+                              120000),
+                ct:pal("listed ~b entries in ~b us; the longest stat waited "
+                       "~b us", [Listed, ListUs, WaitUs]),
+                ?assertEqual(20000, Listed),
+                ?assert(WaitUs * 4 < ListUs, {waited, WaitUs, ListUs})
+            after
+                peer:stop(Peer)
+            end
+    end.
+
+%% On the peer: list `Dir' in one process while another stats a name in it
+%% over and over, and answer how long the listing took and the longest any
+%% stat took.
+list_while_stating(Dir) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    {ok, Root} = wasi_fs:preopen(Dir),
+    Self = self(),
+    _ = spawn_link(fun() ->
+                       T0 = erlang:monotonic_time(microsecond),
+                       {ok, Es} = wasi_fs:list_types(Root),
+                       T1 = erlang:monotonic_time(microsecond),
+                       Self ! {listed, length(Es), T1 - T0}
+                   end),
+    stat_until_listed(Root, 0).
+
+stat_until_listed(Root, Max) ->
+    receive
+        {listed, N, Us} -> {N, Us, Max}
+    after 0 ->
+        T0 = erlang:monotonic_time(microsecond),
+        {ok, _} = wasi_fs:stat(Root, ~"1", nofollow),
+        T1 = erlang:monotonic_time(microsecond),
+        stat_until_listed(Root, max(Max, T1 - T0))
     end.

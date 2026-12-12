@@ -860,9 +860,9 @@ following a symlink types it: `directory`, `regular`, `symlink` or `other`.
 `.` and `..` are left out.
 
 On the native backend the types come with the listing, from what the
-directory records for each entry, so a directory of 500 entries is one call
-rather than 501. The fallback has no such record and states each entry, as a
-listing always did.
+directory records for each entry, so a directory of 500 entries is two calls,
+256 entries each, rather than 501. The fallback has no such record and states
+each entry, as a listing always did.
 """.
 -spec list_types(root()) ->
           {ok, [{binary(), directory | regular | symlink | other}]}

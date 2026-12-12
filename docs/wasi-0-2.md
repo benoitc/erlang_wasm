@@ -342,8 +342,8 @@ Canonical ABI (see the [glossary](concepts.md#glossary)). Run it with
   its place since is not read.
 - `read-directory` gives each entry the type a stat of it gives without
   following a symlink: a FIFO, a socket or a device is `unknown`. On the
-  native backend the type comes with the listing, so a directory of 500
-  entries is one call rather than 501.
+  native backend the type comes with the listing, read 256 entries a call,
+  so a directory of 500 entries is two calls rather than 501.
 
 ## Read this next
 

@@ -111,6 +111,8 @@ jobs:
           export ERL_FLAGS="+Mea min"
           S=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
           S=$S,test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
+          S=$S,test/wasi_file_stream_SUITE,test/wasi_dir_entries_SUITE
+          S=$S,test/wasi_p1_iovec_SUITE
           # Reports go to files and do not change the exit status: the next
           # step reads them.
           TSAN_OPTIONS="detect_deadlocks=0 halt_on_error=0 exitcode=0 report_signal_unsafe=0 log_path=$RUNNER_TEMP/tsan/report" \

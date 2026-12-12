@@ -334,6 +334,16 @@ Canonical ABI (see the [glossary](concepts.md#glossary)). Run it with
   read.
 - `wasi:cli/terminal-*` report no terminal, so a guest writes plain text
   without terminal codes.
+- `read-via-stream` reads the file a chunk at a time as the guest reads the
+  stream, on both backends, through a copy of the descriptor: the stream
+  keeps working after the guest drops the descriptor, and dropping the stream
+  closes the copy. On the fallback backend the copy shares the file the
+  descriptor opened and never opens the name again, so a file or link put in
+  its place since is not read.
+- `read-directory` gives each entry the type a stat of it gives without
+  following a symlink: a FIFO, a socket or a device is `unknown`. On the
+  native backend the type comes with the listing, so a directory of 500
+  entries is one call rather than 501.
 
 ## Read this next
 

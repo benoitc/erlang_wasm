@@ -18,6 +18,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NIF_SUITES=test/wasi_nif_SUITE,test/wasm_native_memory_SUITE
+NIF_SUITES=$NIF_SUITES,test/wasi_file_stream_SUITE,test/wasi_dir_entries_SUITE
+NIF_SUITES=$NIF_SUITES,test/wasi_p1_iovec_SUITE
 ENGINE_SUITES=test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
 SUITE="${1:-$NIF_SUITES,$ENGINE_SUITES}"
 SAN="${WASM_SANITIZER:-address}"

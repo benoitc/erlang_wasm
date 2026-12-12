@@ -142,6 +142,7 @@ wasi_fs:backend().        %% native | fallback
 | a path changed between the check and the open | still refused: the time-of-check-to-time-of-use window (a race where an attacker changes a path between the check and the open) is closed | the window is smaller but still open, because Erlang gives access to neither `openat` nor `O_NOFOLLOW` |
 | a preopen | a directory, opened once when you grant it: renaming or replacing the host directory later does not change what the guest sees | a name, resolved again on every open |
 | a link's own timestamps, or a time finer than one second | set | not set |
+| an append (`FDFLAGS_APPEND`) | the end of the file is found and written at in one step, under the descriptor's lock | the size is asked, then the write is made there |
 
 Both refuse every escape listed above. With the fallback, do not grant a
 directory that a hostile party can write to at the same time. To refuse file
@@ -218,6 +219,22 @@ power loss on macOS.
 
 On Linux, `fsync(2)` and `fdatasync(2)` already include the drive's cache,
 on both backends.
+
+### Writes through several buffers
+
+`fd_write`, `fd_pwrite`, `fd_read` and `fd_pread` take an array of buffers,
+iovecs. Buffers next to each other in the guest's memory are read or written
+as one, so a guest that splits 4 KiB across 16 touching buffers pays for
+about one. A buffer that runs past the end of memory is still empty for a
+write and left unfilled for a read, while the others are done. A pointer to
+the array itself out of bounds is `EFAULT`, and more than 1,024 buffers is
+`EINVAL`.
+
+Appends through one descriptor never land on each other: on the native
+backend the end of the file is found and written at in one step. Two
+descriptors opened on the same file can still interleave, as below, because
+the host does not open files with `O_APPEND`, which would stop the same
+descriptor from writing at a position.
 
 ### Two writers on one file
 

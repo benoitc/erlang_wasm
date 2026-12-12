@@ -32,6 +32,24 @@
   requests took half the time too. `compiled => true` with the engine is
   refused, and a worker now refuses any option it cannot run before it
   loads its guest.
+- **A file read through a WASI stream is read as the guest reads it.** At
+  0.3, and at 0.2 on the fallback backend, the whole file used to be read
+  when the stream was made, so a guest that read the start of a large file
+  paid for all of it. Now a stream reads a chunk each time the guest finds it
+  empty: a 4 MiB file streamed to its end took half the time, and its first
+  chunk arrived in 15 to 30 µs instead of over a millisecond. The stream
+  keeps working after the guest drops the descriptor it came from, and
+  closes the file at its end or when the guest drops it.
+- **Listing a directory no longer stats each entry on the native backend.**
+  WASI 0.2 and 0.3 `read-directory` take each entry's type from the listing
+  itself: 500 entries took a twelfth of the time at 0.2, and an eighth at
+  0.3. The types are the ones a stat gives, as before.
+- **Preview 1 appends and single-buffer writes are faster.** An append took
+  about half the time on both backends, and on the native backend it is one
+  step, so appends through one descriptor never land on each other. A 4 KiB
+  write from one buffer took two thirds of the time. Buffers next to each
+  other are read or written as one, which saved 4 to 10% for a write split
+  across 4 or 16 of them.
 
 ## 0.23.0
 

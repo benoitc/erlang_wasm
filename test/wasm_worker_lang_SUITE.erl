@@ -35,7 +35,9 @@ suite() -> [{timetrap, {minutes, 10}}].
 %% that measurement belongs.
 all() -> [{group, qjs_metered}, {group, qjs_compiled}, {group, qjs_reactor},
           {group, lua_reactor}, {group, qjs_reactor_ahead},
-          {group, lua_reactor_ahead}].
+          {group, lua_reactor_ahead}, {group, qjs_reactor_native},
+          {group, lua_reactor_native}, {group, qjs_reactor_ahead_native},
+          {group, lua_reactor_ahead_native}].
 
 groups() ->
     [{qjs_metered, [], cases() ++ [asking_for_both_silently_gets_the_interpreter]},
@@ -80,7 +82,23 @@ groups() ->
       lua_cases() ++ ahead_cases() ++ [compiled_requests]},
      {python_reactor_ahead_compiled, [],
       python_reactor_cases() ++ ahead_cases() ++ [compiled_requests]},
-     {python_entry_compiled, [], entry_cases() ++ [compiled_requests]}].
+     {python_entry_compiled, [], entry_cases() ++ [compiled_requests]},
+     %% Each reactor again with `execution => native': captured and restored
+     %% by the engine, with and without `restore_ahead'. The kit must hold
+     %% unchanged, and the case added to each shows a request entering the
+     %% engine. QuickJS and Lua start in milliseconds and are in `all/0'; the
+     %% CPython groups are not, for the reason its other groups are not.
+     {qjs_reactor_native, [], reactor_cases() ++ [native_requests]},
+     {lua_reactor_native, [], lua_cases() ++ [native_requests]},
+     {python_reactor_native, [],
+      python_reactor_cases() ++ [native_requests]},
+     {qjs_reactor_ahead_native, [],
+      reactor_cases() ++ ahead_cases() ++ [native_requests]},
+     {lua_reactor_ahead_native, [],
+      lua_cases() ++ ahead_cases() ++ [native_requests]},
+     {python_reactor_ahead_native, [],
+      python_reactor_cases() ++ ahead_cases() ++ [native_requests]},
+     {python_entry_native, [], entry_cases() ++ [native_requests]}].
 
 %% `groups/0' runs before `init_per_suite', and listing an adapter's capability
 %% cases means building its artifact, which for a real engine means loading a
@@ -223,6 +241,20 @@ init_per_group(python_reactor_ahead_compiled, Config) ->
     compiled_tier(init_per_group(python_reactor_ahead, Config));
 init_per_group(python_entry_compiled, Config) ->
     compiled_tier(init_per_group(python_entry, Config));
+init_per_group(qjs_reactor_native, Config) ->
+    native(init_per_group(qjs_reactor, Config));
+init_per_group(lua_reactor_native, Config) ->
+    native(init_per_group(lua_reactor, Config));
+init_per_group(python_reactor_native, Config) ->
+    native(init_per_group(python_reactor, Config));
+init_per_group(qjs_reactor_ahead_native, Config) ->
+    native(init_per_group(qjs_reactor_ahead, Config));
+init_per_group(lua_reactor_ahead_native, Config) ->
+    native(init_per_group(lua_reactor_ahead, Config));
+init_per_group(python_reactor_ahead_native, Config) ->
+    native(init_per_group(python_reactor_ahead, Config));
+init_per_group(python_entry_native, Config) ->
+    native(init_per_group(python_entry, Config));
 init_per_group(python_metered, Config) ->
     skip_without(python(), [{adapter, wasm_python_command}, {config, metered},
                             {engine, python()}, {opts, python_opts()},
@@ -241,6 +273,19 @@ compiled_tier(Config) ->
     [{worker_opts, Opts#{compiled => true}},
      {limits, Limits#{fuel => infinity}}
      | proplists:delete(limits, proplists:delete(worker_opts, Config))].
+
+%% `execution => native' on the worker, where the engine is built.
+native({skip, _} = Skip) ->
+    Skip;
+native(Config) ->
+    case wasm_vm:available() of
+        true ->
+            Opts = proplists:get_value(worker_opts, Config, #{}),
+            [{worker_opts, Opts#{execution => native}}
+             | proplists:delete(worker_opts, Config)];
+        false ->
+            {skip, "the native engine is not built on this node"}
+    end.
 
 ahead({skip, _} = Skip) ->
     Skip;
@@ -563,6 +608,19 @@ compiled_requests(Config) ->
     %% and fast requests would spend any count before it lands.
     Deadline = erlang:monotonic_time(second) + 25 * 60,
     ?assert(traced_until_generated(W, echo(Config), Deadline)).
+
+%% A request's own call is run by the engine, in whichever process runs it.
+native_requests(Config) ->
+    W = ?config(worker, Config),
+    {module, _} = code:ensure_loaded(wasm_mem_nif),
+    MFA = {wasm_mem_nif, vm_start, 8},
+    1 = erlang:trace_pattern(MFA, true, [call_count]),
+    _ = erlang:trace_pattern(MFA, restart, [call_count]),
+    Got = wasm_script_worker:run(W, echo(Config)),
+    {call_count, Runs} = erlang:trace_info(MFA, call_count),
+    _ = erlang:trace_pattern(MFA, false, [call_count]),
+    ?assertMatch({ok, _}, Got),
+    ?assert(Runs >= 1, no_engine_entry).
 
 traced_until_generated(W, R, Deadline) ->
     erlang:monotonic_time(second) < Deadline

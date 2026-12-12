@@ -43,7 +43,8 @@ all() ->
      {group, typed}, {group, command}, {group, script_v1},
      {group, script_v1_channel}, {group, reactor}, {group, reactor_ahead},
      {group, wrappers}, {group, pool}, {group, reactor_pooled},
-     {group, loader}].
+     {group, loader}, {group, reactor_native}, {group, reactor_native_ahead},
+     {group, reactor_native_memory}, {group, native_options}].
 
 groups() ->
     [{typed, [], cases(fake_typed_adapter)},
@@ -84,7 +85,22 @@ groups() ->
       cases(fake_reactor_adapter) ++ [a_request_starts_from_the_image]},
      %% The artifact is loaded in a process of its own, which hands its module
      %% claims to the worker and takes the module file with it when it exits.
-     {loader, [], loader_cases()}].
+     {loader, [], loader_cases()},
+     %% Every case the kit has, the snapshot path's and restoring ahead, on a
+     %% worker whose capture and requests the native engine runs: a request
+     %% restored natively must be as fresh and as bounded as any other.
+     {reactor_native, [],
+      cases(fake_reactor_adapter) ++ snapshot_cases() ++ native_cases()},
+     {reactor_native_ahead, [],
+      cases(fake_reactor_adapter) ++ snapshot_cases() ++ ahead_cases()},
+     %% And on a native memory, which the interpreter and the compiled tier
+     %% both run.
+     {reactor_native_memory, [],
+      cases(fake_reactor_adapter) ++ snapshot_cases()
+      ++ [a_request_restores_onto_the_memory_asked]},
+     %% What a worker answers to `execution' and `memory' it cannot have, on
+     %% any node.
+     {native_options, [], native_option_cases()}].
 
 %% A declared capability makes its cases mandatory; an undeclared one
 %% contributes none and is reported rather than passed.
@@ -120,7 +136,29 @@ init_per_group(reactor_pooled, Config) ->
     [{adapter, fake_reactor_adapter}, {pooled, true} | Config];
 init_per_group(reactor_ahead, Config) ->
     [{adapter, fake_reactor_adapter},
-     {worker_opts, #{restore_ahead => true}} | Config].
+     {worker_opts, #{restore_ahead => true}} | Config];
+init_per_group(reactor_native, Config) ->
+    engine_group(Config, #{execution => native});
+init_per_group(reactor_native_ahead, Config) ->
+    engine_group(Config, #{execution => native, restore_ahead => true});
+init_per_group(reactor_native_memory, Config) ->
+    case wasm_mem_nif:available() of
+        true ->
+            [{adapter, fake_reactor_adapter},
+             {worker_opts, #{memory => native}} | Config];
+        false ->
+            {skip, "the memory NIF is not built on this node"}
+    end;
+init_per_group(native_options, Config) ->
+    [{adapter, fake_reactor_adapter} | Config].
+
+engine_group(Config, Opts) ->
+    case wasm_vm:available() of
+        true ->
+            [{adapter, fake_reactor_adapter}, {worker_opts, Opts} | Config];
+        false ->
+            {skip, "the native engine is not built on this node"}
+    end.
 
 %% Three things the kernel does only on this path, each of which would
 %% otherwise be exercised by nothing in the required gate.
@@ -141,6 +179,18 @@ snapshot_cases() ->
      a_zero_floor_turns_the_adapter_default_off,
      an_adapter_default_follows_the_tier,
      an_adapter_default_with_no_room_is_said_and_skipped].
+
+%% A worker whose capture and requests the engine runs.
+native_cases() ->
+    [a_native_worker_runs_its_requests_in_the_engine,
+     a_native_worker_captures_in_the_engine,
+     an_image_one_execution_filed_serves_the_other,
+     a_request_restores_onto_the_memory_asked].
+
+native_option_cases() ->
+    [native_execution_refuses_compiled,
+     an_execution_or_memory_it_does_not_have_refuses_to_start,
+     a_native_worker_needs_the_engine].
 
 %% `compiled => true', and the one combination it refuses.
 compiled_cases() ->
@@ -1349,6 +1399,159 @@ compiled_with_a_finite_fuel_refuses_to_start(Config) ->
     ok = wasm_script_worker:stop(W),
     {ok, W2} = start(Config, Root, #{compiled => false}),
     ok = wasm_script_worker:stop(W2).
+
+%%% ------------------------------------------------------- native engine ---
+
+%% The group asks for `execution => native', and a request is answered by the
+%% engine with what a worker the interpreter runs answers. A top-level
+%% `execution' wins over the group's.
+a_native_worker_runs_its_requests_in_the_engine(Config) ->
+    W = ?config(worker, Config),
+    {Native, Runs} = engine_runs(fun() -> wasm_script_worker:run(W, #{}) end),
+    ?assert(Runs >= 1, no_engine_entry),
+    {ok, E} = start(Config, ?config(root, Config), #{execution => erlang}),
+    {Erlang, None} = engine_runs(fun() -> wasm_script_worker:run(E, #{}) end),
+    ?assertEqual(0, None),
+    ?assertEqual(Erlang, Native),
+    ?assertEqual({ok, #{values => [1235]}}, Native),
+    ok = wasm_script_worker:stop(E).
+
+%% The capture runs where the requests do: the guest's `init' is entered in
+%% the engine, before any request.
+a_native_worker_captures_in_the_engine(Config) ->
+    Start = maps:get(start, ctx(Config)),
+    with_store(fresh_dir(Config, "native-capture"), fun() ->
+        ok = fake_reactor_adapter:reset_captures(),
+        {{ok, W}, Runs} = engine_runs(fun() -> Start(own()) end),
+        ?assertEqual(1, fake_reactor_adapter:captures()),
+        ?assert(Runs >= 1, no_engine_entry),
+        ok = wasm_script_worker:stop(W)
+    end).
+
+%% An image does not say which execution captured it, so the file one worker
+%% wrote serves a worker of the other execution without a capture, in both
+%% directions: both answer the same, and only the native one enters the
+%% engine.
+an_image_one_execution_filed_serves_the_other(Config) ->
+    Start = maps:get(start, ctx(Config)),
+    [with_store(fresh_dir(Config, "cross"), fun() ->
+         Own = own(),
+         ok = fake_reactor_adapter:reset_captures(),
+         {ok, W1} = Start(Own#{execution => First}),
+         {Answer, Runs1} =
+             engine_runs(fun() -> wasm_script_worker:run(W1, #{}) end),
+         ok = wasm_script_worker:stop(W1),
+         ?assertEqual(1, fake_reactor_adapter:captures()),
+         {ok, W2} = Start(Own#{execution => Second}),
+         {Again, Runs2} =
+             engine_runs(fun() -> wasm_script_worker:run(W2, #{}) end),
+         ?assertEqual({ok, #{values => [1235]}}, Answer),
+         ?assertEqual(Answer, Again),
+         ?assertEqual({First, Second, 1},
+                      {First, Second, fake_reactor_adapter:captures()}),
+         ?assertEqual({entered, First == native, Second == native},
+                      {entered, Runs1 > 0, Runs2 > 0}),
+         ok = wasm_script_worker:stop(W2)
+     end) || {First, Second} <- [{erlang, native}, {native, erlang}]],
+    ok.
+
+%% Each request's instance is restored onto a native memory when the worker
+%% asks for one, by `execution => native' or by `memory => native', and on
+%% the compiled tier as well as the interpreter.
+a_request_restores_onto_the_memory_asked(Config) ->
+    Self = self(),
+    Seen = fun(Inst) ->
+                   #mut{mems = {M}} = wasm_instance:mut(Inst),
+                   Self ! {memory_kind, wasm_memory:kind(M)},
+                   ok
+           end,
+    Root = ?config(root, Config),
+    Group = proplists:get_value(worker_opts, Config, #{}),
+    Tiers = case Group of
+                #{execution := native} -> [#{}];
+                _ -> [#{}, #{compiled => true,
+                             limits => #{fuel => infinity}}]
+            end,
+    [begin
+         {ok, W} = start(Config, Root, Tier#{on_restore => Seen}),
+         ?assertEqual({ok, #{values => [1235]}},
+                      wasm_script_worker:run(W, #{})),
+         ?assertEqual({Tier, native},
+                      {Tier, receive {memory_kind, K} -> K
+                             after 5_000 -> none
+                             end}),
+         ok = wasm_script_worker:stop(W)
+     end || Tier <- Tiers],
+    ok.
+
+%% The engine takes the compiled tier's place, so asking for both cannot mean
+%% what it says and is refused, whichever way `execution' is given. A
+%% `compile' inside `limits' is left to the engine to ignore, as it is for an
+%% instance.
+native_execution_refuses_compiled(Config) ->
+    Root = ?config(root, Config),
+    Refused = {error, {bad_option, compiled, #{execution => native}}},
+    ?assertEqual(Refused, start(Config, Root, #{execution => native,
+                                                compiled => true})),
+    ?assertEqual(Refused, start(Config, Root,
+                                #{compiled => true,
+                                  limits => #{execution => native}})),
+    {ok, W} = start(Config, Root, #{execution => erlang, compiled => true,
+                                    limits => #{execution => native}}),
+    ok = wasm_script_worker:stop(W),
+    case wasm_vm:available() of
+        true ->
+            {ok, W2} = start(Config, Root,
+                             #{execution => native,
+                               limits => #{compile => true,
+                                           fuel => infinity}}),
+            ?assertEqual({ok, #{values => [1235]}},
+                         wasm_script_worker:run(W2, #{})),
+            ok = wasm_script_worker:stop(W2);
+        false ->
+            ok
+    end.
+
+%% A value the runtime does not have is refused by name, and so is a memory 0
+%% of the default kind under the engine, which reads only a native one.
+an_execution_or_memory_it_does_not_have_refuses_to_start(Config) ->
+    Root = ?config(root, Config),
+    ?assertEqual({error, {bad_option, execution, bogus}},
+                 start(Config, Root, #{execution => bogus})),
+    ?assertEqual({error, {bad_option, execution, bogus}},
+                 start(Config, Root, #{limits => #{execution => bogus}})),
+    ?assertEqual({error, {bad_option, memory, sparse}},
+                 start(Config, Root, #{memory => sparse})),
+    ?assertEqual({error, {bad_option, memory, #{execution => native}}},
+                 start(Config, Root, #{memory => words64,
+                                       execution => native})).
+
+%% A worker that asks for the engine on a node without it does not start, and
+%% says why.
+a_native_worker_needs_the_engine(Config) ->
+    Key = {wasm_mem_nif, vm},
+    Was = persistent_term:get(Key, false),
+    persistent_term:put(Key, false),
+    try
+        ?assertMatch({error,
+                      #{class := runtime,
+                        ctx := #{error := #{kind := native_unavailable}}}},
+                     start(Config, ?config(root, Config),
+                           #{execution => native}))
+    after
+        persistent_term:put(Key, Was)
+    end.
+
+%% How many runs the engine started while `Fun' ran, in any process.
+engine_runs(Fun) ->
+    {module, _} = code:ensure_loaded(wasm_mem_nif),
+    MFA = {wasm_mem_nif, vm_start, 8},
+    1 = erlang:trace_pattern(MFA, true, [call_count]),
+    _ = erlang:trace_pattern(MFA, restart, [call_count]),
+    R = Fun(),
+    {call_count, N} = erlang:trace_info(MFA, call_count),
+    _ = erlang:trace_pattern(MFA, false, [call_count]),
+    {R, N}.
 
 %%% ------------------------------------------------- the runner heap floor ---
 %%

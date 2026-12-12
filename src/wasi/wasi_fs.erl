@@ -73,8 +73,8 @@ the right to read may still be refused a path that escapes its preopen.
 %% descriptor. It also carries its share of the device (`dup/1'): how many
 %% handles hold it, and whether this one still does.
 -nominal handle() :: {native, term()}
-                   | {fallback, file:io_device(), string(), share()}.
--type share() :: {atomics:atomics_ref(), atomics:atomics_ref()}.
+                   | {fallback, file:io_device(), string(),
+                      {atomics:atomics_ref(), atomics:atomics_ref()}}.
 
 -doc """
 A directory that guest paths are resolved beneath.

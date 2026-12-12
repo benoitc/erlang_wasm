@@ -57,6 +57,9 @@ These are the suites behind the claims in
 | `wasm_worker_SUITE` | limits actually bound, tested through `wasm_instance_worker` |
 | `wasi_SUITE` | WASI syscalls, and one case per filesystem escape technique |
 | `wasi_nif_SUITE` | the native backend, including the symlink-swap race |
+| `wasi_file_stream_SUITE` | a file read through a 0.2 or 0.3 stream only as the guest reads it, on both backends |
+| `wasi_dir_entries_SUITE` | a 0.2 and 0.3 directory listing typed as `stat` types each entry, without a stat each on the native backend |
+| `wasi_p1_iovec_SUITE` | preview 1 iovecs that touch read and written at once, and an append in one call |
 | `wasi_net_SUITE` | the network grant on its own, with no sockets in it |
 | `wasi_sock_SUITE` | the four standard socket calls, and readiness |
 | `wasi_sock_ext_SUITE` | the client extension, layouts built byte by byte |

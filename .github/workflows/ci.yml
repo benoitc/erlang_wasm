@@ -476,7 +476,7 @@ jobs:
     needs: compile
     runs-on: ubuntu-latest
     env:
-      NIF_SUITES: test/wasi_nif_SUITE,test/wasi_SUITE
+      NIF_SUITES: test/wasi_nif_SUITE,test/wasi_SUITE,test/wasi_file_stream_SUITE,test/wasi_dir_entries_SUITE,test/wasi_p1_iovec_SUITE
       MEMORY_SUITES: test/wasm_native_memory_SUITE
       ENGINE_SUITES: test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
     steps:

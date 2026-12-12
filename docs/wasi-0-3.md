@@ -93,8 +93,22 @@ chunk of a chunked body.
 - stdout and stderr take each write as the guest makes it.
 - A file takes at most 64 KiB from one write. A larger write is short, and the
   guest writes the rest, as the specification allows.
-- `read-via-stream` reads the file from its offset when the guest asks for the
-  stream, so a large file is held in memory while the guest reads it.
+- `read-via-stream` reads the file as the guest reads the stream: nothing
+  when the stream is made, then 64 KiB whenever the guest finds it empty. A
+  guest that reads the start of a large file and drops the stream has read
+  one chunk. The stream reads through a copy of the descriptor, so it keeps
+  working after the guest drops the descriptor, and the copy is closed at the
+  end of the file, at an error, or when the guest drops the stream.
+- The future `read-via-stream` returns resolves when the stream ends: `ok` at
+  the end of the file or when the guest drops the stream early, the error
+  code if a read fails. An offset no file can have, past 2^63 - 1, ends the
+  stream with `invalid`.
+- A file stream the guest forwards into a stream another component reads is
+  read whole when it is forwarded, as every file stream was before. A stream
+  the host writes somewhere, such as stdout, is read a chunk at a time.
+- `read-directory` gives each entry the type a stat of it gives without
+  following a symlink. On the native backend the type comes with the listing,
+  with no stat of each entry.
 - Mount files with `preopen`, `writable` and `preopens`, as for 0.2.
 - `sync` and `sync-data`, on a file or a directory, and the sync flags
   `open-at` refuses, are as for 0.2; see

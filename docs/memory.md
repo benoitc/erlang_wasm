@@ -42,10 +42,14 @@ A bulk operation moves whole words. `wasm:read_memory/3`,
 `wasm:write_memory/3`, `memory.copy`, `memory.fill` and `memory.init` make
 one `atomics` call for each 8-byte word they read and one for each word they
 write. A word that the range covers only in part, at either end, is read
-once, changed and written once. When the source and the destination of a
-copy are not aligned alike, which means their addresses differ by a number of
-bytes that is not a multiple of 8, the copy reads up to 4 KiB of the source
-into a binary, then writes it out word by word.
+once, changed and written once. A read of 512 bytes or more reads four
+words at a time, so it may read up to three words more at each end, six at
+most; it builds its binary with a binary comprehension, which every OTP
+release appends to in place, into a binary of exactly the read's size.
+When the source and the destination of a copy are not aligned alike,
+which means their addresses differ by a number of bytes that is not a
+multiple of 8, the copy reads up to 4 KiB of the source into a binary, then
+writes it out word by word.
 
 Four cases check the bulk operations. Run them before you change one:
 
@@ -54,14 +58,17 @@ Four cases check the bulk operations. Run them before you change one:
   compare every path, at every alignment, with a plain binary.
 - `wasm_paged_memory_SUITE:a_bulk_operation_touches_each_word_once` counts
   the `atomics` calls, and fails when an operation reads a word it needs, or
-  writes a word it changes, more than once.
+  writes a word it changes, more than once, or when a long read reads more
+  than six words past its ends.
 - `wasm_paged_memory_SUITE:a_read_grows_its_binary_without_copying_it`
-  fails when a read creates binaries of four times its length or more,
-  which is what happens when each append copies what the read has built
-  so far, or when it builds a heap term for every word. Up to OTP 29.1 the
-  compiler also appends to the result in place, with no term on the heap,
-  while nothing but appends reach it; OTP 29.2 no longer does, and a read
-  there is a fifth to a quarter slower.
+  fails when a read of 4 KiB or more makes binaries of more than 64 bytes
+  beyond its length, or builds 64 heap words or more. A loop of
+  `<<Acc/binary, ...>>` appends fails it on every OTP release: up to OTP
+  29.1 its binary keeps room to grow, and OTP 29.2, which removed the
+  compiler pass that appended to it in place, builds a binary term at each
+  append. The suite runs the reads on a node of their own, because cover
+  compiles the module in a way that builds each step of a comprehension
+  separately.
 
 A NIF is not the default. It puts the sandbox boundary in C, where a bug is a
 node crash rather than a trap, and the pure Erlang version is what makes the

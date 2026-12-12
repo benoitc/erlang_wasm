@@ -1699,38 +1699,62 @@ shared(Bytes) ->
     ok = wasm_memory:store_bytes(M, 0, Bytes),
     M.
 
-%% A read of whole words builds its binary by appending to it, and the
-%% binary grows where it is: the bytes of the binaries the read leaves on
-%% its process stay under four times its length (a read from the image also
-%% holds the page it read), and its heap terms under a quarter of a word for
-%% each byte, from a chunk, a private page or a page of the image. A read
-%% that copied what it had built at each step created about 260 times its
-%% length in binaries; one that built a term for each word, two heap words
-%% for each eight bytes or more. From OTP 29.2 the compiler no longer
-%% appends in place (it disabled its destructive-update pass), so every
-%% append leaves a few heap words: 653 words for a 4 KiB read, against 18
-%% before (`test/audit/PERF.md', "Appending on OTP 29.2").
+%% A read of 4 KiB or more builds one binary of its own size where it is,
+%% from a chunk, a private page or a page of the image: the binaries it
+%% leaves on its process come to at most 64 bytes more than it read (the
+%% words it reads past each end), and its heap terms to under 64 words. A
+%% read that copied what it had built at each step created about 260 times
+%% its length in binaries and a heap word for each byte. An append loop
+%% fails one bound or the other: up to OTP 29.1, where the compiler appends
+%% in place, its binary keeps room to grow, 5,056 bytes for 4 KiB; from
+%% OTP 29.2, which builds a binary term at each append, it allocates 653 heap
+%% words for 4 KiB (`test/audit/PERF.md', "Reads built by a comprehension").
+%%
+%% The reads run on a node of their own. Cover compiles `wasm_memory' here
+%% with line coverage, which builds each step of a binary comprehension as a
+%% binary of its own, six heap words for each 32 bytes read; the peer loads
+%% the module as it was built.
 a_read_grows_its_binary_without_copying_it(_Config) ->
+    {ok, Peer, _} = peer:start_link(#{connection => standard_io,
+                                      args => ["-pa" | code:get_path()]}),
+    try
+        Reads = peer:call(Peer, ?MODULE, read_growth, [], 60000),
+        _ = [begin
+                 ?assert(Same, {What, A, L, wrong_bytes}),
+                 ?assert(Words < 64, {What, A, L, {words, Words}}),
+                 ?assert(Made =< L + 64, {What, A, L, {binary_bytes, Made}})
+             end || {What, A, L, Same, Words, Made} <- Reads],
+        ok
+    after
+        peer:stop(Peer)
+    end.
+
+%% Run on the peer: each read's bytes checked, its heap words and the bytes
+%% of the binaries it made. The module must be the one built, not cover's.
+read_growth() ->
+    {ok, _} = application:ensure_all_started(wasm),
+    {module, wasm_memory} = code:ensure_loaded(wasm_memory),
+    {file, Beam} = code:is_loaded(wasm_memory),
+    true = filelib:is_regular(Beam),
     %% Bytes of 7 make words below 2^59, which are not bignums.
     Two = binary:copy(<<7>>, 2 * ?PAGE),
     {ok, M} = wasm_memory:create(#limits{min = 2}, #{}),
     ok = wasm_memory:store_bytes(M, 0, Two),
     I = paged(Two),
     ok = wasm_memory:store(I, 8, 8, 16#0707070707070707),
-    _ = [begin
-             Read = fun() -> wasm_memory:load_bytes(Mem, A, L) end,
-             {Bin, #{words := Words}} = traced([], Read),
-             ?assertEqual(binary:part(Two, A, L), Bin),
-             ?assert(Words < L div 4, {What, A, L, {words, Words}}),
-             Made = binaries_made(Read),
-             ?assert(Made < 4 * L, {What, A, L, {binary_bytes, Made}})
-         end || {What, Mem, A, L} <- [{chunk, M, 0, 4096},
-                                       {chunk, M, 0, ?PAGE},
-                                       {chunk, M, 3, 4097},
-                                       {private_page, I, 0, 4096},
-                                       {image_page, I, 4096, 4096}]],
+    Reads = [begin
+                 Read = fun() -> wasm_memory:load_bytes(Mem, A, L) end,
+                 {Bin, #{words := Words}} = traced([], Read),
+                 {What, A, L, Bin =:= binary:part(Two, A, L), Words,
+                  binaries_made(Read)}
+             end || {What, Mem, A, L} <- [{chunk, M, 0, 4096},
+                                           {chunk, M, 0, ?PAGE},
+                                           {chunk, M, 3, 4097},
+                                           {private_page, I, 0, 4096},
+                                           {image_page, I, 4096, 4096}]],
     ok = wasm_memory:free(I),
-    ok = wasm_memory:free(M).
+    ok = wasm_memory:free(M),
+    Reads.
 
 %% The bytes of the binaries `F' creates and leaves on the process, each
 %% counted once however many references it has, in a process whose heaps
@@ -1763,15 +1787,20 @@ binaries() ->
 %% A bulk operation reads each word it needs once and writes each word it
 %% changes once. A word the destination covers only in part is read and
 %% written once, not once for each of its bytes, and a copy between ranges
-%% aligned differently reads each source word once whatever its length. On
-%% a private memory, whose size is in its handle, so every `atomics' call
-%% counted is one on a word.
+%% aligned differently reads each source word once whatever its length. A
+%% read of 512 bytes or more reads four words at a time, so at most three
+%% more at each end: the long read here starts three words into a group of
+%% four and ends two words into one, so it reads six more. On a private
+%% memory, whose size is in its handle, so every `atomics' call counted is
+%% one on a word.
 a_bulk_operation_touches_each_word_once(_Config) ->
     {ok, M} = wasm_memory:create(#limits{min = 2}, #{}),
     ok = wasm_memory:store_bytes(M, 0, noise(2 * ?PAGE)),
     Bin = binary:part(noise(64), 3, 22),
     Cases = [{read, fun() -> wasm_memory:load_bytes(M, 5, 20) end,
               {words(5, 20), 0}},
+             {long_read, fun() -> wasm_memory:load_bytes(M, 27, 4010) end,
+              {words(27, 4010) + 6, 0}},
              {write, fun() -> wasm_memory:store_bytes(M, 1, Bin) end,
               {ends(1, 22), words(1, 22)}},
              {fill, fun() -> wasm_memory:fill(M, 3, 16#5A, 30) end,

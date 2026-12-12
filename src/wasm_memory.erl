@@ -109,6 +109,19 @@ the region with the last holder. `docs/memory.md` has the two sequences.
 %% measured 31 us for 64 KiB; comparing with a literal is a memory compare.
 -define(ZERO_SLOT, <<0:(?SLOT_BYTES * 8)>>).
 -define(ZERO_PAGE, <<0:(?PAGE_SIZE * 8)>>).
+%% A read of `LONG_READ' words or more, 512 bytes, is built by a binary
+%% comprehension over the offsets of every fourth word of 64 KiB, as 16-bit
+%% values: 0, 4, 8 up to 8188 (`run_bytes/3'). They are a literal, so a read
+%% takes the ones it needs as a sub-binary and builds nothing to walk.
+-define(O4(B), (B):16, (B + 4):16, (B + 8):16, (B + 12):16).
+-define(O16(B), ?O4(B), ?O4(B + 16), ?O4(B + 32), ?O4(B + 48)).
+-define(O64(B), ?O16(B), ?O16(B + 64), ?O16(B + 128), ?O16(B + 192)).
+-define(O256(B), ?O64(B), ?O64(B + 256), ?O64(B + 512), ?O64(B + 768)).
+-define(O1024(B), ?O256(B), ?O256(B + 1024), ?O256(B + 2048),
+        ?O256(B + 3072)).
+-define(OFFSETS, <<?O1024(0), ?O1024(4096)>>).
+-define(OFFSET_WORDS, 8192).
+-define(LONG_READ, 64).
 
 %% 1 MiB per chunk: 16 pages, 131072 atomic words.
 -define(CHUNK_BITS, 20).
@@ -1084,12 +1097,11 @@ fill_run(C, I, W, N) ->
     atomics:put(C, I, W),
     fill_run(C, I + 1, W, N - 1).
 
-%% Four words per append rather than one. The append is amortised constant
-%% time but not free, and reading is `atomics:get` at about 4.7 nanoseconds a
-%% word against nearly twice that measured, so the difference was the appending
-%% rather than the reading. Where each append builds a term (OTP 29.2,
-%% `words/4'), eight words per append measured no faster and sixteen
-%% slower.
+%% Four words per append rather than one, for a read under 512 bytes
+%% (`words/4'). The append is amortised constant time but not free, and
+%% reading is `atomics:get` at about 4.7 nanoseconds a word against nearly
+%% twice that measured, so the difference was the appending rather than the
+%% reading.
 collect_run(C, I, N, Acc) when N >= 4 ->
     collect_run(C, I + 4, N - 4,
                 <<Acc/binary,
@@ -1157,7 +1169,9 @@ Read a byte range as a binary, for host functions and WASI.
 
 Costs one `atomics:get` for each 64-bit word the range touches, because the
 bytes have to be assembled from atomic words. A range that does not start or
-end on a word costs a word at each end, not a read per byte.
+end on a word costs a word at each end, not a read per byte. A range of 512
+bytes or more is read four words at a time, so it may cost up to three more
+words at each end, six at most.
 """.
 -spec load_bytes(mem(), non_neg_integer(), non_neg_integer()) -> binary().
 load_bytes(#mem{kind = words64} = M, Addr, Len) ->
@@ -1177,36 +1191,92 @@ bytes(_M, _Addr, 0) ->
     <<>>;
 %% Whole words, the common case, first: nothing to cut.
 bytes(M, Addr, Len) when Addr band 7 =:= 0, Len band 7 =:= 0 ->
-    words(M, Addr, Len bsr 3, <<>>);
+    words(M, Addr, Len bsr 3);
 bytes(M, Addr, Len) when (Addr band 7) + Len =< 8 ->
     <<(read(M, Addr, Len)):Len/little-unit:8>>;
 bytes(M, Addr, Len) ->
     Lo = Addr band (bnot 7),
-    Words = words(M, Lo, (Addr + Len - Lo + 7) bsr 3, <<>>),
+    Words = words(M, Lo, (Addr + Len - Lo + 7) bsr 3),
     binary:part(Words, Addr - Lo, Len).
 
-%% `N' whole words from the aligned `Addr', appended to `Acc' a run at a time:
-%% a run never leaves its chunk or, in the image region, its page
-%% (`run_words/3'), so its array and index are resolved once for the run.
+%% `N' whole words from the aligned `Addr', a run at a time: a run never
+%% leaves its chunk or, in the image region, its page (`run_words/3'), so
+%% its array and index are resolved once for the run.
 %%
-%% Appending to the accumulator is amortised: the binary grows where it is
-%% and no append copies what is already there. Up to OTP 29.1 the compiler
-%% also appends in place, building no term on the heap, but only for a
-%% binary that starts as `<<>>' in the caller and goes through nothing but
-%% appends on its way back (`private_append', in the Efficiency Guide's
-%% "Constructing and Matching Binaries"); a segment of variable width breaks
-%% it (`collect_src/3'). OTP 29.2 disabled the compiler pass that does it, so
-%% there every append builds a new binary term: a 4 KiB read allocates 653
-%% heap words against 18, and takes about a quarter longer. Larger appends
-%% were no faster and a binary comprehension slower (`test/audit/PERF.md',
-%% "Appending on OTP 29.2").
+%% A read of 512 bytes or more builds each run with a binary comprehension
+%% (`run_bytes/3'), which every OTP compiles to an append in place into a
+%% binary of exactly the run's size, with no term built on the heap for each
+%% step (`private_append', in the Efficiency Guide's "Constructing and
+%% Matching Binaries"). A plain `<<Acc/binary, ...>>' loop is appended in
+%% place only by a compiler pass that OTP 29.2 removed, and there it builds
+%% a binary term at each append: 653 heap words for a 4 KiB read, against 30
+%% here. Several runs are joined into one binary, and a lone part from the
+%% image region is copied, so that what a read returns never refers to a
+%% page of the image.
+%%
+%% A shorter read keeps the append loop (`words/4'): under 512 bytes the
+%% comprehension's setup cost more than it saved on OTP 29.1.
 %% `wasm_paged_memory_SUITE:a_read_grows_its_binary_without_copying_it'
-%% fails if a change here copies the binary at each append.
+%% fails if a change here copies the binary at each append, builds a term
+%% for each step, or returns a binary with room to grow
+%% (`test/audit/PERF.md', "Reads built by a comprehension").
+words(M, Addr, N) when N < ?LONG_READ ->
+    words(M, Addr, N, <<>>);
+words(M, Addr, N) ->
+    case long_words(M, Addr, N, []) of
+        [Run] when is_binary(Run) -> Run;
+        [[Part]] -> binary:copy(Part);
+        Parts -> iolist_to_binary(lists:reverse(Parts))
+    end.
+
+%% Up to OTP 29.1 the compiler appends to `Acc' in place, building no term on
+%% the heap, because it starts as `<<>>' in `words/3' and goes through
+%% nothing but appends on its way back; a segment of variable width breaks
+%% it (`collect_src/3').
 words(_M, _Addr, 0, Acc) ->
     Acc;
 words(M, Addr, N, Acc) ->
     R = run_words(M, N * 8, [Addr]),
     words(M, Addr + R * 8, N - R, collect_src(src_at(M, Addr), R, Acc)).
+
+long_words(_M, _Addr, 0, Parts) ->
+    Parts;
+long_words(M, Addr, N, Parts) ->
+    R = run_words(M, N * 8, [Addr]),
+    long_words(M, Addr + R * 8, N - R,
+               [src_bytes(src_at(M, Addr), R) | Parts]).
+
+%% A run's bytes, or a list that `words/3' joins. A part from the image
+%% region is a list, so that it is copied rather than returned.
+src_bytes({at, C, I}, N) -> run_bytes(C, I, N);
+src_bytes({bin, Bin, Off}, N) -> [binary:part(Bin, Off, N * 8)];
+src_bytes(zero, N) -> [binary:part(?ZERO_SLOT, 0, N * 8)].
+
+%% The `N' words of a run from word `I' of array `C', read four at a time,
+%% from the multiple of four at or below the run's first word to the one at
+%% or above its end, and cut to the run. Each array a run is in is a whole
+%% number of four-word groups from its start: a chunk, a fixed memory's one
+%% array, and each 512-word page of the image region's arena. A run stays
+%% in its chunk or page, so what it reads past its ends is in that chunk or
+%% page too, and only at the ends of the range: the runs between meet on a
+%% group. A run longer than the offsets is read in two parts, the second
+%% starting on a group.
+run_bytes(C, I, N) when ((I - 1) band 3) + N > ?OFFSET_WORDS ->
+    Take = ?OFFSET_WORDS - ((I - 1) band 3),
+    [run_bytes(C, I, Take), run_bytes(C, I + Take, N - Take)];
+run_bytes(C, I, N) ->
+    Head = (I - 1) band 3,
+    From = I - Head,
+    Quads = (Head + N + 3) bsr 2,
+    Body = << <<(atomics:get(C, From + K)):64/little,
+                (atomics:get(C, From + K + 1)):64/little,
+                (atomics:get(C, From + K + 2)):64/little,
+                (atomics:get(C, From + K + 3)):64/little>>
+              || <<K:16>> <= binary:part(?OFFSETS, 0, Quads * 2) >>,
+    case Head =:= 0 andalso Quads * 4 =:= N of
+        true -> Body;
+        false -> binary:part(Body, Head * 8, N * 8)
+    end.
 
 -spec store_bytes(mem(), non_neg_integer(), binary()) -> ok.
 store_bytes(#mem{kind = words64} = M, Addr, Bin) ->
@@ -1450,8 +1520,8 @@ src_at(#mem{shift = Shift} = M, Addr) ->
 
 %% A run of zeros is cut from a literal page rather than written as one wide
 %% integer: a segment of variable width is something the compiler cannot
-%% append in place where it does so at all (`words/4'), and a run in the
-%% image region never leaves its page.
+%% append in place, up to OTP 29.1 (`words/4'), and a run in the image
+%% region never leaves its page.
 collect_src({at, C, I}, N, Acc) -> collect_run(C, I, N, Acc);
 collect_src({bin, Bin, Off}, N, Acc) ->
     <<Acc/binary, (binary:part(Bin, Off, N * 8))/binary>>;

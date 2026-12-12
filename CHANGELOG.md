@@ -50,6 +50,15 @@
   write from one buffer took two thirds of the time. Buffers next to each
   other are read or written as one, which saved 4 to 10% for a write split
   across 4 or 16 of them.
+- **OTP 29.2 no longer slows down memory reads and snapshot tables.** The
+  0.23.0 note that on OTP 29.2 reading a guest's memory into a binary was a
+  fifth to a quarter slower, and decoding a snapshot's function tables about
+  a quarter slower, no longer holds: neither depends any more on the
+  compiler optimisation OTP 29.2 turned off. There, a read of 4 KiB or more
+  takes about three quarters of the time it did and leaves almost no
+  garbage, and a table decodes in two thirds of the time. On OTP 29.1 tables
+  decode a tenth faster and most reads are as fast as before; reads under
+  512 bytes can be a few percent slower, and reads over 64 KiB about 3%.
 
 ## 0.23.0
 

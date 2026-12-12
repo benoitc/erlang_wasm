@@ -237,54 +237,140 @@ static ERL_NIF_TERM mk_ok(ErlNifEnv *env, ERL_NIF_TERM v) {
  *
  * ".." used to be refused outright. Preview 1 allows it as long as it stays
  * inside the preopen, and ordinary programs produce it, so it is permitted
- * while `depth' is above zero and refused at zero. A path can go up and back
- * down and can never reach the root, which is true by construction: depth
- * counts components consumed below the preopen, and a symlink's text is walked
- * from the directory it sits in with that same counter.
+ * while the depth is above zero and refused at zero. A path can go up and back
+ * down and can never reach the root's parent: depth counts components consumed
+ * below the preopen, and a symlink's text is walked from the directory it sits
+ * in with that same counter.
+ *
+ * The counter alone trusted the tree not to move while it was walked. Another
+ * agent on the same preopen renaming an ancestor of the directory a walk was
+ * in moved that directory up, and the ".." the counter still allowed then
+ * left the preopen. So the walk records the identity (device and inode) of
+ * each directory it enters, and a ".." is followed only when it lands on the
+ * directory the walk came down from; any other answer is a tree that moved
+ * under the walk, and is refused.
  *
  * Refusals by this walk are E_REFUSED, not an errno. Borrowing EACCES for them
  * meant a real EACCES from the host and "the sandbox said no" arrived at the
  * guest as the same code.
  */
-/* Eight, which is what Linux allows per path. It has to be a constant a cycle
- * cannot outrun; a self-referential link is otherwise not an error but a hang. */
+/* Eight links in one resolution, counted across all of it. Counted per level
+ * of nesting, as it was, a link whose text names other links many times over
+ * multiplied: 2,048 components that each name a link to ".", named 2,048
+ * times by another, is four million hops within a budget of two. Eight in
+ * all also bounds the recursion, which holds a path and a link's text on the
+ * stack at each level. */
 #define MAX_SYMLINKS 8
+/* And at most this many components in one resolution, links' text included:
+ * eight links of up to 2,048 components each is still a long walk. */
+#define MAX_STEPS 4096
 
-static int walk_from(int dirfd, const char *path, int flags, mode_t mode,
-                     int depth, int budget, int follow_final, int *out_fd,
-                     int *out_depth);
+typedef struct {
+    dev_t dev;
+    ino_t ino;
+} ident_t;
+
+/* Room for this many levels in the walk itself; a deeper walk moves them to
+ * the heap. */
+#define WALK_INLINE 64
+
+/* One resolution, from its first component to its last: the links and
+ * components it may still take, how far below its root it is, and the
+ * identity of the directory it entered at each depth, `up[0]' the root. */
+typedef struct {
+    int links;
+    int steps;
+    int depth;
+    int cap;
+    ident_t *up;
+    ident_t inl[WALK_INLINE];
+} walk_t;
+
+static int walk_from(walk_t *w, int dirfd, const char *path, int flags,
+                     mode_t mode, int follow_final, int *out_fd);
+
+/* A resolution beneath `root': 0, or an errno. */
+static int walk_init(walk_t *w, int root) {
+    struct stat st;
+    if (fstat(root, &st) != 0) return errno;
+    w->links = MAX_SYMLINKS;
+    w->steps = MAX_STEPS;
+    w->depth = 0;
+    w->cap = WALK_INLINE;
+    w->up = w->inl;
+    w->up[0].dev = st.st_dev;
+    w->up[0].ino = st.st_ino;
+    return 0;
+}
+
+static void walk_done(walk_t *w) {
+    if (w->up != w->inl) enif_free(w->up);
+}
+
+/* `fd' is the directory one level down: remember what it is. The depth
+ * cannot pass MAX_STEPS, since each step goes down one level at most. */
+static int descend(walk_t *w, int fd) {
+    struct stat st;
+    if (fstat(fd, &st) != 0) return errno;
+    if (w->depth + 1 >= w->cap) {
+        int cap = w->cap * 2;
+        ident_t *up = enif_alloc((size_t)cap * sizeof *up);
+        if (!up) return ENOMEM;
+        memcpy(up, w->up, (size_t)w->cap * sizeof *up);
+        walk_done(w);
+        w->up = up;
+        w->cap = cap;
+    }
+    w->depth++;
+    w->up[w->depth].dev = st.st_dev;
+    w->up[w->depth].ino = st.st_ino;
+    return 0;
+}
 
 /* Open one component, following it if it turns out to be a symlink.
  *
- * `depth' is how far below the preopen `cur' sits, and is what "." and ".."
- * are counted against. On success the caller owns *out_fd and *out_depth holds
- * the new depth.
+ * `cur' sits at the walk's depth, which is what "." and ".." are counted
+ * against. On success the caller owns *out_fd and the walk's depth is where
+ * *out_fd is.
  */
 /* `may_follow' is what `LOOKUPFLAGS_SYMLINK_FOLLOW' decides for the final
  * component. Intermediate components are always followed, which is what a path
  * means; only the thing at the end is a choice, and Preview 1 gives it to the
  * caller. Refusing to follow answers ELOOP, which is what the guest is looking
  * for: `nofollow_errors' and `dangling_symlink' both assert it. */
-static int step(int cur, const char *comp, int oflags, mode_t mode,
-                int depth, int budget, int may_follow,
-                int *out_fd, int *out_depth) {
+static int step(walk_t *w, int cur, const char *comp, int oflags, mode_t mode,
+                int may_follow, int *out_fd) {
+    if (w->steps-- <= 0) return ELOOP;
     if (strcmp(comp, ".") == 0) {
         int fd = openat(cur, ".", O_RDONLY | O_DIRECTORY);
         if (fd < 0) return errno;
-        *out_fd = fd; *out_depth = depth;
+        *out_fd = fd;
         return 0;
     }
     if (strcmp(comp, "..") == 0) {
         /* At the root there is no parent inside the capability. */
-        if (depth == 0) return E_REFUSED;
+        if (w->depth == 0) return E_REFUSED;
         int fd = openat(cur, "..", O_RDONLY | O_DIRECTORY);
         if (fd < 0) return errno;
-        *out_fd = fd; *out_depth = depth - 1;
+        struct stat st;
+        if (fstat(fd, &st) != 0) { int e = errno; close(fd); return e; }
+        const ident_t *was = &w->up[w->depth - 1];
+        if (st.st_dev != was->dev || st.st_ino != was->ino) {
+            close(fd);
+            return E_REFUSED;
+        }
+        w->depth--;
+        *out_fd = fd;
         return 0;
     }
 
     int fd = openat(cur, comp, oflags, mode);
-    if (fd >= 0) { *out_fd = fd; *out_depth = depth + 1; return 0; }
+    if (fd >= 0) {
+        int e = descend(w, fd);
+        if (e != 0) { close(fd); return e; }
+        *out_fd = fd;
+        return 0;
+    }
 
     /* ELOOP is O_NOFOLLOW's way of saying "that is a symlink". ENOTDIR is the
      * same answer when the caller also asked for O_DIRECTORY, and ENXIO on
@@ -292,7 +378,7 @@ static int step(int cur, const char *comp, int oflags, mode_t mode,
     int e = errno;
     if (e != ELOOP && e != ENOTDIR && e != ENXIO) return e;
     if (!may_follow) return ELOOP;
-    if (budget <= 0) return ELOOP;
+    if (w->links <= 0) return ELOOP;
 
     char target[MAX_PATH_LEN];
     ssize_t len = readlinkat(cur, comp, target, sizeof(target) - 1);
@@ -300,6 +386,7 @@ static int step(int cur, const char *comp, int oflags, mode_t mode,
         /* Not a symlink after all, so the original error stands. */
         return e;
     }
+    w->links--;
     target[len] = '\0';
     /* An absolute link target is refused for the same reason an absolute guest
      * path is: resolving it against the preopen would silently mean something
@@ -308,23 +395,15 @@ static int step(int cur, const char *comp, int oflags, mode_t mode,
 
     /* The link's text, from the directory the link sits in, at the same depth.
      * The last component of the target is what the caller asked for, so it
-     * carries the caller's flags. */
-    int nd;
-    int rc = walk_from(cur, target, oflags, mode, depth, budget - 1, 1, out_fd,
-                       &nd);
-    if (rc != 0) return rc;
-    /* The real depth the recursion reached, not `depth + 1'. A link that
-     * resolves to the same directory or higher leaves the walk at `depth' or
-     * below; crediting `depth + 1' overcounted it, and each overcount bought
-     * one extra ".." past the preopen. */
-    *out_depth = nd;
-    return 0;
+     * carries the caller's flags. The depth it leaves is the real one: a link
+     * that resolves to the same directory or higher leaves the walk at its
+     * depth or above. */
+    return walk_from(w, cur, target, oflags, mode, 1, out_fd);
 }
 
-/* `path' relative to `dirfd', which sits `depth' components below the preopen. */
-static int walk_from(int dirfd, const char *path, int flags, mode_t mode,
-                     int depth, int budget, int follow_final, int *out_fd,
-                     int *out_depth) {
+/* `path' relative to `dirfd', which sits at the walk's depth. */
+static int walk_from(walk_t *w, int dirfd, const char *path, int flags,
+                     mode_t mode, int follow_final, int *out_fd) {
     char buf[MAX_PATH_LEN];
     size_t n = strlen(path);
     if (n == 0) return EINVAL;
@@ -338,7 +417,6 @@ static int walk_from(int dirfd, const char *path, int flags, mode_t mode,
 
     int cur = dirfd;
     int cur_owned = 0;
-    int d = depth;
     char *save = NULL;
     char *comp = strtok_r(buf, "/", &save);
 
@@ -347,27 +425,28 @@ static int walk_from(int dirfd, const char *path, int flags, mode_t mode,
         int last = (next == NULL);
         int oflags = last ? (flags | O_NOFOLLOW)
                           : (O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-        int fd, nd;
-        int rc = step(cur, comp, oflags, mode, d, budget,
-                      last ? follow_final : 1, &fd, &nd);
+        int fd;
+        int rc = step(w, cur, comp, oflags, mode, last ? follow_final : 1,
+                      &fd);
         if (cur_owned) close(cur);
         if (rc != 0) return rc;
         cur = fd;
         cur_owned = 1;
-        d = nd;
         comp = next;
     }
     if (!cur_owned) return EINVAL;               /* path was "." or empty */
     *out_fd = cur;
-    *out_depth = d;
     return 0;
 }
 
 static int walk_open(int dirfd, const char *path, int flags, mode_t mode,
                      int follow_final, int *out_fd) {
-    int nd;
-    return walk_from(dirfd, path, flags, mode, 0, MAX_SYMLINKS, follow_final,
-                     out_fd, &nd);
+    walk_t w;
+    int e = walk_init(&w, dirfd);
+    if (e != 0) return e;
+    e = walk_from(&w, dirfd, path, flags, mode, follow_final, out_fd);
+    walk_done(&w);
+    return e;
 }
 
 /* Walk to the *parent* of the last component, leaving that component unopened.
@@ -382,30 +461,33 @@ static int walk_open(int dirfd, const char *path, int flags, mode_t mode,
  * The last component is never followed here even if it is a symlink, and that
  * is right: unlink, rmdir and rename act on the link itself, not on what it
  * points at.
+ *
+ * With no component before the last, the parent is `dirfd' itself, handed
+ * back with `*out_owned' 0.
  */
-static int walk_parent(int dirfd, const char *path, char *buf, size_t buflen,
-                       int *out_fd, int *out_owned, char **out_name) {
+static int walk_parent_in(walk_t *w, int dirfd, const char *path, char *buf,
+                          size_t buflen, int *out_fd, int *out_owned,
+                          char **out_name) {
     size_t n = strlen(path);
     if (n == 0) return EINVAL;
     if (n >= buflen) return ENAMETOOLONG;
     if (path[0] == '/') return E_REFUSED;
     memcpy(buf, path, n + 1);
 
-    int cur = dirfd, owned = 0, d = 0;
+    int cur = dirfd, owned = 0;
     char *save = NULL, *last = NULL;
     char *comp = strtok_r(buf, "/", &save);
 
     while (comp) {
         char *next = strtok_r(NULL, "/", &save);
         if (next == NULL) { last = comp; break; }
-        int fd, nd;
-        int rc = step(cur, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW, 0,
-                      d, MAX_SYMLINKS, 1, &fd, &nd);
+        int fd;
+        int rc = step(w, cur, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW, 0, 1,
+                      &fd);
         if (owned) close(cur);
         if (rc != 0) return rc;
         cur = fd;
         owned = 1;
-        d = nd;
         comp = next;
     }
     /* A path naming no component, "." or "/./", is the directory itself, and
@@ -430,15 +512,27 @@ static int walk_parent(int dirfd, const char *path, char *buf, size_t buflen,
     return 0;
 }
 
+static int walk_parent(int dirfd, const char *path, char *buf, size_t buflen,
+                       int *out_fd, int *out_owned, char **out_name) {
+    walk_t w;
+    int e = walk_init(&w, dirfd);
+    if (e != 0) return e;
+    e = walk_parent_in(&w, dirfd, path, buf, buflen, out_fd, out_owned,
+                       out_name);
+    walk_done(&w);
+    return e;
+}
+
 /* Resolve to the anchored parent and final name a FOLLOW operation should act
- * on, following the final component's symlink chain under the depth and symlink
- * budget rather than handing it to the kernel.
+ * on, following the final component's symlink chain under the walk's own
+ * budget and depth rather than handing it to the kernel.
  *
  * `path_filestat_get`/`set_times` with the follow flag would otherwise pass the
  * final name to `fstatat`/`utimensat` with `flags == 0`, and the kernel would
  * follow a relative final symlink out of the preopen. This walks the chain the
- * same way `step` walks the rest of a path: an absolute target is refused, and
- * a target that steps up out of its directory is refused by the depth counter.
+ * same way `step` walks the rest of a path, in the same resolution: an
+ * absolute target is refused, a target that steps up out of the preopen is
+ * refused by the depth counter, and every link counts against the one budget.
  * The caller then acts with `AT_SYMLINK_NOFOLLOW`, so a name swapped for a
  * symlink after this returns is operated on as the link itself.
  *
@@ -452,34 +546,49 @@ static int resolve_final(int base, const char *path, char *buf, char *nbuf,
                          char **out_name) {
     int pfd, owned;
     char *name;
-    int e = walk_parent(base, path, buf, buflen, &pfd, &owned, &name);
+    walk_t ws, *w = &ws;
+    int e = walk_init(w, base);
     if (e != 0) return e;
+    e = walk_parent_in(w, base, path, buf, buflen, &pfd, &owned, &name);
+    if (e != 0) { walk_done(w); return e; }
 
     char link[MAX_PATH_LEN];
-    for (int budget = MAX_SYMLINKS; budget > 0; budget--) {
+    for (;;) {
         ssize_t n = readlinkat(pfd, name, link, sizeof(link) - 1);
         if (n < 0) {
             /* Not a symlink (EINVAL), or does not exist yet: this is the name
              * to act on. The caller's NOFOLLOW `*at' call reports any real
              * error. */
             *out_fd = pfd; *out_owned = owned; *out_name = name;
+            walk_done(w);
             return 0;
         }
+        if (w->links-- <= 0) { e = ELOOP; break; }
         link[n] = '\0';
-        if (link[0] == '/') { if (owned) close(pfd); return E_REFUSED; }
-        /* The target is relative to the directory the link sits in. `readlinkat'
-         * above has already read `name', so reusing `nbuf' for the new parent
-         * name is safe. `walk_parent' resolves intermediate links and refuses a
-         * `..' that would leave the preopen. */
+        if (link[0] == '/') { e = E_REFUSED; break; }
+        /* The target is relative to the directory the link sits in.
+         * `readlinkat' above has already read `name', so reusing `nbuf' for
+         * the new parent name is safe. `walk_parent_in' resolves intermediate
+         * links and refuses a `..' that would leave the preopen. */
         int npfd, nowned;
         char *nname;
-        e = walk_parent(pfd, link, nbuf, buflen, &npfd, &nowned, &nname);
-        if (owned) close(pfd);
-        if (e != 0) return e;
-        pfd = npfd; owned = nowned; name = nname;
+        e = walk_parent_in(w, pfd, link, nbuf, buflen, &npfd, &nowned, &nname);
+        if (e != 0) break;
+        /* A target with no directory in it names a sibling of the link, and
+         * its parent is `pfd' itself, handed back unowned: still ours to close
+         * if it was. Closing it there and then using it was an operation on
+         * a closed descriptor, or on whatever another thread had opened in
+         * its place. */
+        if (nowned) {
+            if (owned) close(pfd);
+            pfd = npfd;
+            owned = 1;
+        }
+        name = nname;
     }
     if (owned) close(pfd);
-    return ELOOP;
+    walk_done(w);
+    return e;
 }
 
 /* A check build (`-DWASM_NIF_STACK_CHECK -O0 -fno-inline`, the CI job "NIF

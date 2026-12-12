@@ -33,7 +33,11 @@ all() ->
      the_nif_refuses_a_nul_in_a_path,
      zeros_in_a_timestamp_buffer_are_data,
      a_sync_the_filesystem_cannot_make_is_reported,
-     a_short_read_whose_shrink_fails_hands_over_nothing].
+     a_short_read_whose_shrink_fails_hands_over_nothing,
+     a_followed_link_names_its_sibling_in_a_subdirectory,
+     links_are_counted_across_the_whole_resolution,
+     a_dot_dot_never_leaves_the_preopen_while_the_tree_moves,
+     a_walk_deeper_than_its_own_room_comes_back_up].
 
 init_per_testcase(_Case, Config) ->
     Priv = ?config(priv_dir, Config),
@@ -613,4 +617,116 @@ fault_build() ->
         ok -> true
     catch
         error:{nif_not_loaded, _} -> false
+    end.
+
+%% A followed link whose target names a sibling, below the preopen:
+%% `sub/lnk' pointing at `f'. The second step of the chain handed back the
+%% directory it was given, unowned, and the walk closed that directory and
+%% then stated `f' through the closed number: EBADF, or, had another thread
+%% opened something under that number in between, `f' in whatever directory
+%% it was. Fail-first: on the parent both calls answered `{error, ?EBADF}'.
+a_followed_link_names_its_sibling_in_a_subdirectory(Config) ->
+    case wasi_fs:backend() of
+        fallback ->
+            {skip, "no native backend built"};
+        native ->
+            Data = ?config(data, Config),
+            Sub = filename:join(Data, "sub"),
+            ok = file:write_file(filename:join(Sub, "f"), <<"hello">>),
+            ok = file:make_symlink("f", filename:join(Sub, "lnk")),
+            Root = root(Data),
+            ?assertMatch({ok, #{size := 5, type := regular}},
+                         wasi_fs:stat(Root, ~"sub/lnk", follow)),
+            ?assertEqual(ok, wasi_fs:set_times(Root, ~"sub/lnk",
+                                               1_000_000_000, 2_000_000_000,
+                                               follow)),
+            {ok, Info} = file:read_file_info(filename:join(Sub, "f"),
+                                             [{time, posix}]),
+            ?assertEqual(2, Info#file_info.mtime)
+    end.
+
+%% Links are counted across a whole resolution. Counted per level of nesting,
+%% a link whose text names other links many times over multiplied: `e',
+%% naming `d' (a link to ".") eight times, is nine links in `e/note.txt', and
+%% stayed within a budget of eight per level, and three levels of such links
+%% of 2,048 components each are billions of hops. Eight in all is the budget
+%% now, so seven `d's still resolve. Fail-first: on the parent the open of
+%% `e/note.txt' succeeded.
+links_are_counted_across_the_whole_resolution(Config) ->
+    case wasi_fs:backend() of
+        fallback ->
+            {skip, "no native backend built"};
+        native ->
+            Data = ?config(data, Config),
+            ok = file:make_symlink(".", filename:join(Data, "d")),
+            Eight = string:join(lists:duplicate(8, "d"), "/"),
+            Seven = string:join(lists:duplicate(7, "d"), "/"),
+            ok = file:make_symlink(Eight, filename:join(Data, "e")),
+            ok = file:make_symlink(Seven, filename:join(Data, "e7")),
+            Root = root(Data),
+            ?assertEqual({error, ?ELOOP},
+                         wasi_fs:open(Root, ~"e/note.txt", [read])),
+            {ok, H} = wasi_fs:open(Root, ~"e7/note.txt", [read]),
+            ?assertEqual({ok, ~"hello"}, wasi_fs:pread(H, 0, 5)),
+            ok = wasi_fs:close(H)
+    end.
+
+%% A ".." lands on the directory the walk came down from, or is refused. The
+%% depth counter alone trusted the tree to stay still: another agent on the
+%% same preopen renaming an ancestor while a walk was below it moved the
+%% walk's directory up, and the ".." the counter still allowed left the
+%% preopen. One process moves `x/y' up to the preopen and back while another
+%% stats `x/y/z/' and three `..' to `secret/key.txt', which names nothing
+%% inside the preopen; the `.' components between widen the window.
+%% Fail-first: on the parent the stat found the secret file above the
+%% preopen.
+a_dot_dot_never_leaves_the_preopen_while_the_tree_moves(Config) ->
+    case wasi_fs:backend() of
+        fallback ->
+            {skip, "no native backend built"};
+        native ->
+            Data = ?config(data, Config),
+            ok = filelib:ensure_path(filename:join([Data, "x", "y", "z"])),
+            Root = root(Data),
+            Path = <<"x/y/z/", (binary:copy(<<"./">>, 200))/binary,
+                     "../../../secret/key.txt">>,
+            Mover = spawn_link(fun() -> move(Data) end),
+            Escaped = lists:sum([escaped(wasi_fs:stat(Root, Path, nofollow))
+                                 || _ <- lists:seq(1, 3000)]),
+            unlink(Mover),
+            exit(Mover, kill),
+            ?assertEqual(0, Escaped)
+    end.
+
+escaped({ok, _}) -> 1;
+escaped({error, _}) -> 0.
+
+move(Data) ->
+    In = filename:join([Data, "x", "y"]),
+    Up = filename:join(Data, "y"),
+    _ = file:rename(In, Up),
+    _ = file:rename(Up, In),
+    move(Data).
+
+%% A walk keeps the identity of each directory it enters, and has room for
+%% 64 levels before it moves them to the heap: a path 80 levels down and 80
+%% back up checks every ".." against an identity recorded after the move.
+a_walk_deeper_than_its_own_room_comes_back_up(Config) ->
+    case wasi_fs:backend() of
+        fallback ->
+            {skip, "no native backend built"};
+        native ->
+            Data = ?config(data, Config),
+            Down = lists:duplicate(80, "d"),
+            ok = filelib:ensure_path(filename:join([Data | Down])),
+            Root = root(Data),
+            Path = iolist_to_binary([lists:join("/", Down),
+                                     lists:duplicate(80, "/.."),
+                                     "/note.txt"]),
+            {ok, H} = wasi_fs:open(Root, Path, [read]),
+            ?assertEqual({ok, ~"hello"}, wasi_fs:pread(H, 0, 5)),
+            ok = wasi_fs:close(H),
+            Out = iolist_to_binary([lists:join("/", Down),
+                                    lists:duplicate(81, "/.."), "/x"]),
+            ?assertEqual({error, ?ENOTCAPABLE}, wasi_fs:open(Root, Out, [read]))
     end.

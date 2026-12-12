@@ -30,6 +30,7 @@ middleware ones (not vendored).
 %% How long a program may run: the sweep's bound, and the slow programs'.
 -define(DEADLINE, 60000).
 -define(SLOW_DEADLINE, 900000).
+-export([a_handler_serves_natively/1]).
 -export([hello_stdout/1, read_stdin/1, cli/1, clocks_sleep/1, random_imports/1,
          big_random_buf/1, random_limits/1, much_stdout/1,
          many_tasks_reach_the_resource_limit/1, file_write_chunked/1,
@@ -62,7 +63,7 @@ all() ->
      empty_frame_at_end_of_stream, data_frame_at_end_of_stream,
      empty_frames_interleaved, chunks_over_h1,
      outbound_by_host_name_under_the_http_grant, outbound_refused_by_the_hook,
-     p3_cases, slow_programs].
+     a_handler_serves_natively, p3_cases, slow_programs].
 
 %% Programs still failing, by group, and why. Each step of the WASI 0.3 work
 %% lowers its group to 0.
@@ -448,6 +449,32 @@ h2_response(C, Sid, Status, Headers, Body) ->
             h2_response(C, Sid, Status, Headers, <<Body/binary, D/binary>>);
         {h2, C, {trailers, Sid, Ts}} -> {Status, Headers, Body, Ts}
     after 30000 -> {timeout, Status, Headers, Body}
+    end.
+
+%% `execution => native' reaches a 0.3 handler's cores: the same response,
+%% from the engine. Fail-first: the runner did not read `execution'.
+a_handler_serves_natively(_) ->
+    case wasm_vm:available() of
+        false ->
+            {skip, "the native engine is not built on this node"};
+        true ->
+            {ok, Bin} = file:read_file(serve_path("p3_cli_serve_hello_world")),
+            Req = #{method => ~"GET", path => ~"/", scheme => ~"http",
+                    authority => ~"localhost", headers => [], body => <<>>},
+            Want = bounded(fun() -> wasi_preview3:run_serve(Bin, Req, #{}) end),
+            MFA = {wasm_mem_nif, vm_start, 8},
+            {module, _} = code:ensure_loaded(wasm_mem_nif),
+            1 = erlang:trace_pattern(MFA, true, [call_count]),
+            _ = erlang:trace_pattern(MFA, restart, [call_count]),
+            Got = bounded(fun() ->
+                                  wasi_preview3:run_serve(
+                                    Bin, Req, #{execution => native})
+                          end),
+            {call_count, Runs} = erlang:trace_info(MFA, call_count),
+            _ = erlang:trace_pattern(MFA, false, [call_count]),
+            ?assertMatch({ok, 200, _, _}, Want),
+            ?assertEqual(Want, Got),
+            ?assert(Runs >= 1, no_engine_entry)
     end.
 
 serve_path(Name) ->

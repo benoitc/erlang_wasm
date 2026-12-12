@@ -70,7 +70,7 @@ in its options. `docs/components.md` shows both from the caller's side.
 %% import builder: both runners take them out of what the imports see, from
 %% this one list, so a key cannot reach one runner's cores and the other's
 %% imports.
--define(RUNNER_KEYS, [compile, memory, resource_limit
+-define(RUNNER_KEYS, [compile, memory, execution, resource_limit
                       | ?EXEC_LIMITS ++ ?TIER_OPTS]).
 -define(STREAM_ERROR,
         {variant, [{<<"last-operation-failed">>, handle}, {<<"closed">>, none}]}).
@@ -482,7 +482,8 @@ give the command a directory to read (a mount), or `network => Grant` to grant t
                     profile => plugin | script,
                     compile_quality => baseline | full,
                     compile_after => non_neg_integer(),
-                    memory => wasm_memory:kind()}) ->
+                    memory => wasm_memory:kind(),
+                    execution => erlang | native}) ->
           {ok, #{stdout := binary(), stderr := binary(),
                  exit_code := integer()}} | {error, term()}.
 run_command(Bin, Stdin, Extra) ->
@@ -497,7 +498,7 @@ together.
           {ok, #{stdout := binary(), stderr := binary(),
                  exit_code := integer()}} | {error, term()}.
 run_command_with(Bin, Stdin, Extra, Host) ->
-    case memory_kind(Extra) of
+    case run_options(Extra) of
         ok -> command_with(Bin, Stdin, Extra, Host);
         {error, _} = E -> E
     end.
@@ -525,9 +526,8 @@ command_with(Bin, Stdin, Extra, Host) ->
              stdin => Source,
              stdout => Stdout,
              stderr => fun(B) -> Self ! {ErrRef, B}, ok end},
-    Loader = case maps:get(compile, Extra, false) of true -> compile; false -> load end,
     InstOpts = (core_opts(Extra))#{
-                 loader => Loader,
+                 loader => loader(Extra),
                  resource_closer => fun close_resource/1,
                  resource_predrop => fun stream_predrop/1,
                  resource_limit => maps:get(resource_limit, Extra, infinity)},
@@ -611,6 +611,7 @@ options (a `network` grant lets the reactor make its own outbound requests).
                   compile_quality => baseline | full,
                   compile_after => non_neg_integer(),
                   memory => wasm_memory:kind(),
+                  execution => erlang | native,
                   config => wasi_config:values()}) ->
           {ok, 0..65535, [{binary(), binary()}], binary()} | {error, term()}.
 run_serve(Bin, Request, Extra) ->
@@ -624,7 +625,7 @@ built once beforehand, and the request served by `Serve(Instance, Request)`:
 -spec run_serve_with(wasi_preview3:component(), map(), map(), fun((map()) -> map()) | map(),
                      fun((wasm_component:instance(), map()) -> term())) -> term().
 run_serve_with(Bin, Request, Extra, Host, Serve) ->
-    case memory_kind(Extra) of
+    case run_options(Extra) of
         ok -> serve_with(Bin, Request, Extra, Host, Serve);
         {error, _} = E -> E
     end.
@@ -632,9 +633,9 @@ run_serve_with(Bin, Request, Extra, Host, Serve) ->
 serve_with(Bin, Request, Extra, Host, Serve) ->
     _ = erase(?EXIT_STATUS),
     _ = erase(?INSECURE_SEED),
-    Loader = case maps:get(compile, Extra, false) of true -> compile; false -> load end,
     InstOpts = (core_opts(Extra))#{
-                 loader => Loader, resource_closer => fun close_resource/1,
+                 loader => loader(Extra),
+                 resource_closer => fun close_resource/1,
                  resource_predrop => fun stream_predrop/1,
                  resource_limit => maps:get(resource_limit, Extra, infinity)},
     Imports = case Host of
@@ -655,12 +656,29 @@ serve_with(Bin, Request, Extra, Host, Serve) ->
 %% here bounded nothing and a `profile' could not turn the tier on.
 %% `memory' becomes the kind of each core's first memory: a core that defines
 %% one makes it of that kind, and one that imports it takes the kind of the
-%% memory it is given.
+%% memory it is given. `execution' goes to every core as it is.
 core_opts(Extra) ->
-    Opts = maps:with(?EXEC_LIMITS ++ ?TIER_OPTS, Extra),
+    Opts = maps:with([execution | ?EXEC_LIMITS ++ ?TIER_OPTS], Extra),
     case maps:find(memory, Extra) of
         {ok, Kind} -> Opts#{memory_opts => #{0 => #{kind => Kind}}};
         error -> Opts
+    end.
+
+%% How the cores are built. The compiled tier's `compile' builds them inline;
+%% a native run keeps them in the module cache, which the engine's code lives
+%% with, and the engine takes the tier's place, so it wins.
+loader(#{execution := native}) -> load;
+loader(#{compile := true}) -> compile;
+loader(_) -> load.
+
+%% What a run is asked for that cannot be had is refused before anything is
+%% built: a memory kind the runtime does not have, then an `execution' it
+%% does not have, a native run on another kind of memory, or one on a node
+%% without the engine (`wasm_instance:check_execution/2').
+run_options(Extra) ->
+    case memory_kind(Extra) of
+        ok -> wasm_instance:check_execution(none, core_opts(Extra));
+        {error, _} = E -> E
     end.
 
 %% A kind the runtime does not have is refused here, before anything is

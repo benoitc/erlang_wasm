@@ -78,6 +78,22 @@ value is `{error, #{kind := bad_memory}}`:
     wasi_preview2:run_command(Bin, <<>>, #{memory => native}).
 ```
 
+To run the guest's code in the optional native engine, pass
+`execution => native`; the default is `erlang`. It goes to every core module,
+as `wasm:instantiate/3` takes it, and each core's first memory is then a
+native memory. Read [The native engine](native-engine.md) before you use it
+for a guest you do not trust. The core modules are loaded through the module
+cache whatever `compile` says, since the engine needs that and takes the
+compiled tier's place. Before anything is built, a value other than `erlang`
+or `native` is refused with `{error, #{kind := native_execution}}`, so is
+`native` with `memory => words64`, and on a node without the engine `native`
+is `{error, #{kind := native_unavailable}}`:
+
+```erlang
+{ok, #{exit_code := 0}} =
+    wasi_preview2:run_command(Bin, <<>>, #{execution => native}).
+```
+
 The exit code is 0 when `run` returns `ok` and 1 when it returns `err`.
 `wasi:cli/exit.exit` works the same way. `exit-with-code` reports the code
 it was given. A trap that is not an exit is `{error, Reason}`.
@@ -190,6 +206,7 @@ names and shapes. `wasi_preview3:run_command/3` takes the same options as
 | how core modules are built | your choice before the call: `wasm:load_file/1` (the cache) or `wasm:compile/1` | `compile => true` builds them in the calling process; without it, the module cache |
 | compiled tier | none on `wasi:run/2`: call `wasm:instantiate/3` with `profile` | `profile`, `compile_quality`, `compile_after` in the same map, given to every core module |
 | kind of memory | none on `wasi:run/2`: make the memory with `wasm_memory:new/3` and import it | `memory => words64 \| native` in the same map, for each core module's first memory |
+| native engine | none on `wasi:run/2`: call `wasm:instantiate/3` with `execution => native` | `execution => erlang \| native` in the same map, given to every core module |
 | directory listing | `readdir_batch_bytes`, `readdir_fallback` | none |
 | outgoing HTTP | none | `http`, `http_authorize`, `http_transport`, `http_tls`, `http_max_body_bytes` |
 

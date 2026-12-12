@@ -179,7 +179,7 @@ adds its own output limits; see
 | `compile` | `false` | `true` turns on the compiled tier for this instance | [The compiled tier](compiled-tier.md#turn-it-on) |
 | `compile_after` | 32 | how many calls of the module before its hot functions compile, calls from another instance included for a module of 256 functions or fewer; `0` compiles a module of 256 functions or fewer when it is instantiated | [The compiled tier](compiled-tier.md#turn-it-on) |
 | `compile_quality` | `full` | `baseline` compiles about twice as fast and ran about 14% slower before 0.16.0, which made `full` faster still | [The compiled tier](compiled-tier.md#short-notes) |
-| `execution` | `erlang` | `native` runs the instance in the optional native engine; its module must come from `wasm:load/1` | [The native engine](native-engine.md) |
+| `execution` | `erlang` | `native` runs the instance in the optional native engine; its module must come from `wasm:load/1`. The WASI runners and `wasm_instance_worker` take it too | [The native engine](native-engine.md) |
 | `link` | none | an instance to share a garbage-collected object store with | `wasm:instantiate/3` |
 | `snapshotable` | `false` | `true` makes the instance capturable with `wasm:snapshot/1` | [Snapshots](snapshots.md#capture-one) |
 | `snapshot_hooks` | `#{}` | what your imports hold, so a capture can check it | [Snapshots](snapshots.md#declare-what-your-imports-hold) |

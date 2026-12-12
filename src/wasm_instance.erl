@@ -57,6 +57,7 @@ restore twice. The bounds are still checked, because they trap.
 -include("wasm_body.hrl").
 
 -export([new/2, new/3, exports/1, export_kind/2, func_type/2, global_type/2]).
+-export([check_execution/2]).
 -export([params_of/2, value_matches/2]).
 -export([ran_table/1, executed_in_module/1]).
 -export([mark/1, executed_since/2, mark_moved/2]).
@@ -218,23 +219,56 @@ new_0(M, Imports, Opts) ->
 %% replaces the compiled tier, so `compile' is stored off. Anything it cannot
 %% have is refused here, before anything is built, never ignored.
 execution(M, Provided, Opts) ->
+    wasm_error:capture(
+      fun() ->
+              case execution_of(Opts) of
+                  erlang -> {ok, Opts};
+                  native -> {ok, native_opts(M, Provided, Opts)}
+              end
+      end).
+
+-doc """
+Whether the `execution` in `Opts` can be had, checked before anything is
+built: the value is `erlang` or `native`, and for `native` the memory kind
+asked for memory 0 is native or none, the engine is on this node, and
+`Module` comes from the module cache (`none` when it is not known yet).
+`wasm:instantiate/3` checks the same, and what only the module's own
+memories can say, when it builds; a caller that builds later, such as a WASI
+runner or `wasm_instance_worker`, calls this to refuse first.
+""".
+-spec check_execution(wasm:module_() | none, map()) ->
+          ok | {error, wasm_error:error()}.
+check_execution(Module, Opts) ->
+    wasm_error:capture(
+      fun() ->
+              case execution_of(Opts) of
+                  erlang -> ok;
+                  native -> native_before(Module, Opts)
+              end
+      end).
+
+execution_of(Opts) ->
     case maps:get(execution, Opts, erlang) of
-        erlang ->
-            {ok, Opts};
-        native ->
-            wasm_error:capture(
-              fun() -> {ok, native_opts(M, Provided, Opts)} end);
+        erlang -> erlang;
+        native -> native;
         Other ->
-            wasm_error:capture(
-              fun() ->
-                      wasm_error:invalid(native_execution,
-                                         ~"execution is erlang or native",
-                                         #{execution => Other})
-              end)
+            wasm_error:invalid(native_execution,
+                               ~"execution is erlang or native",
+                               #{execution => Other})
     end.
 
-native_opts(#module{imports = Imports, mems = Mems, identity = Id}, Provided,
-            Opts) ->
+%% What `native' needs that is known before the module's memories are: in
+%% this order, so a contradiction in the options is refused alike on every
+%% node, and only then whether this node can run it.
+native_before(Module, Opts) ->
+    case Opts of
+        #{memory_opts := #{0 := #{kind := Kind}}} when Kind =/= native ->
+            wasm_error:invalid(native_execution,
+                               ~"a native instance runs on a native memory 0",
+                               #{reason => memory_kind, memory => Kind});
+        _ ->
+            ok
+    end,
     wasm_mem_nif:vm_available() orelse
         wasm_error:invalid(native_unavailable,
                            ~"the native engine is not built on this node",
@@ -242,10 +276,17 @@ native_opts(#module{imports = Imports, mems = Mems, identity = Id}, Provided,
     %% The engine's code for a module lives as long as the module's cache
     %% entry, and is counted in its budget: a module the cache does not name
     %% would hold it for ever.
-    is_tuple(Id) andalso element(1, Id) =:= sha256 orelse
-        wasm_error:invalid(native_execution,
-                           ~"a native module must come from wasm:load/1",
-                           #{reason => uncached_module}),
+    case Module of
+        none -> ok;
+        {wasm_module, _} -> ok;
+        #module{identity = {sha256, _}} -> ok;
+        _ -> wasm_error:invalid(native_execution,
+                                ~"a native module must come from wasm:load/1",
+                                #{reason => uncached_module})
+    end.
+
+native_opts(#module{imports = Imports, mems = Mems} = M, Provided, Opts) ->
+    ok = native_before(M, Opts),
     Opts1 = Opts#{compile => false},
     case {[I || #import{desc = {mem, _}} = I <- Imports], Mems} of
         {[#import{module = Mod, name = Name} | _], _} ->

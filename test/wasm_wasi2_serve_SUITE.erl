@@ -19,7 +19,8 @@ the serve reactors in `test/fixtures/wasmtime-p2-serve` (not vendored).
 -include_lib("stdlib/include/assert.hrl").
 
 all() -> [hello_world, with_print, authority_and_scheme, live_over_h1,
-          live_over_h2, a_listener_serves_past_the_load_rate].
+          live_over_h2, a_listener_serves_past_the_load_rate,
+          a_handler_serves_natively, a_listener_serves_natively].
 
 init_per_suite(Config) ->
     case filelib:is_dir(dir()) of
@@ -105,6 +106,67 @@ a_listener_serves_past_the_load_rate(_) ->
             wasi_http_listener:stop(Listener)
         end
     end).
+
+%% `execution => native' reaches the handler's cores: the same response, from
+%% the engine. Fail-first: the runner gave `execution' to the import builder,
+%% which ignored it.
+a_handler_serves_natively(_) ->
+    native(fun() ->
+                   {ok, Bin} = file:read_file(
+                                 filename:join(dir(), "p2_cli_serve_hello_world"
+                                                      ".component.wasm")),
+                   Want = wasi_preview2:run_serve(Bin, request(), #{}),
+                   {Got, Runs} = engine_runs(
+                                   fun() ->
+                                           wasi_preview2:run_serve(
+                                             Bin, request(),
+                                             #{execution => native})
+                                   end),
+                   ?assertMatch({ok, 200, _, <<"Hello, WASI!">>}, Want),
+                   ?assertEqual(Want, Got),
+                   ?assert(Runs >= 1, no_engine_entry)
+           end).
+
+%% And through a live listener, whose `serve_opts' are the runner's options.
+a_listener_serves_natively(_) ->
+    native(fun() ->
+                   {ok, Bin} = file:read_file(
+                                 filename:join(dir(), "p2_cli_serve_hello_world"
+                                                      ".component.wasm")),
+                   {ok, Listener} = wasi_http_listener:start(
+                                      #{component => Bin, port => 0,
+                                        serve_opts => #{execution => native}}),
+                   try
+                       {Host, Port} = split(wasi_http_listener:address(Listener)),
+                       Req = #{host => Host, port => Port, method => <<"GET">>,
+                               path => <<"/">>, headers => [], body => <<>>},
+                       {Answer, Runs} = engine_runs(
+                                          fun() ->
+                                                  wasi_http_h1:request(Req, 5000)
+                                          end),
+                       ?assertMatch({ok, 200, _, <<"Hello, WASI!">>}, Answer),
+                       ?assert(Runs >= 1, no_engine_entry)
+                   after
+                       wasi_http_listener:stop(Listener)
+                   end
+           end).
+
+native(Fun) ->
+    case wasm_vm:available() of
+        true -> Fun();
+        false -> {skip, "the native engine is not built on this node"}
+    end.
+
+%% How many runs the engine started while `Fun' ran, in any process.
+engine_runs(Fun) ->
+    {module, _} = code:ensure_loaded(wasm_mem_nif),
+    MFA = {wasm_mem_nif, vm_start, 8},
+    1 = erlang:trace_pattern(MFA, true, [call_count]),
+    _ = erlang:trace_pattern(MFA, restart, [call_count]),
+    R = Fun(),
+    {call_count, N} = erlang:trace_info(MFA, call_count),
+    _ = erlang:trace_pattern(MFA, false, [call_count]),
+    {R, N}.
 
 %% The module cache reads its rate when it starts.
 with_load_rate(Rate, Fun) ->

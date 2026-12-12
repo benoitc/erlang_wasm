@@ -67,6 +67,7 @@ all() ->
      every_producer_restores_a_plain_table_alike,
      every_producer_restores_a_grown_table_alike,
      a_file_table_is_packed_without_a_list,
+     a_packed_table_allocates_under_two_words_a_slot,
      the_packed_decode_keeps_the_term_decode_limits,
      an_out_of_range_funcref_on_disk_is_refused,
      packed_words_fill_a_table_directly,
@@ -973,10 +974,9 @@ answer({error, #{class := trap}})    -> trap.
 %% list holds at least two words a slot (a cons, and four more for a
 %% funcref's tuple) until the decode ends; the packed words are one binary
 %% that grows where it is, so what the decode keeps live on its heap stays
-%% under a quarter of a word a slot at every collection. Total allocation is
-%% no measure: from OTP 29.2 each append leaves a few words of garbage
-%% (`test/audit/PERF.md', "Appending on OTP 29.2"), as many as the list
-%% would, but none of it lives.
+%% under a quarter of a word a slot at every collection. What it allocates
+%% in all, garbage included, is bounded by
+%% `a_packed_table_allocates_under_two_words_a_slot'.
 a_file_table_is_packed_without_a_list(_Config) ->
     N = 20000,
     Table = [case I rem 3 of 0 -> null; _ -> {funcref, self, I} end
@@ -991,6 +991,61 @@ a_file_table_is_packed_without_a_list(_Config) ->
     ?assertEqual(<< <<(case E of null -> 16#FFFFFFFF;
                                  {funcref, self, F} -> F
                        end):32>> || E <- Table >>, Packed).
+
+%% Decoding a file's funcref table allocates under two heap words a slot in
+%% `wasm_snapshot_file', garbage included. From OTP 29.2, where each append
+%% to a binary builds a term, appending one entry at a time allocated five
+%% words a slot, 101,365 for 20,000; four at a time it allocates about a
+%% word and a third. Up to OTP 29.1 the compiler appends in place and the
+%% decode allocates about 1,400 words either way, so only a build from OTP
+%% 29.2's compiler can fail this (`test/audit/PERF.md', "Reads built by a
+%% comprehension").
+a_packed_table_allocates_under_two_words_a_slot(_Config) ->
+    N = 20000,
+    Table = [case I rem 3 of 0 -> null; _ -> {funcref, self, I} end
+             || I <- lists:seq(1, N)],
+    Bin = wasm_snapshot_file:encode(bare_parts(#{tables => [Table]})),
+    {ok, Lim} = wasm_snapshot_file:limits(),
+    {Result, Words} =
+        allocated(wasm_snapshot_file,
+                  fun() -> wasm_snapshot_file:decode(Bin, Lim) end),
+    ct:pal("decode of ~b slots allocated ~b words", [N, Words]),
+    ?assert(Words < 2 * N, {words, Words}),
+    {ok, #{tables := [Packed]}} = Result,
+    ?assertEqual(4 * N, byte_size(Packed)).
+
+%% What `Fun' answers, run in a fresh process, and the heap words the
+%% functions of `Mod' allocated there while it ran, from `call_memory'
+%% tracing. The process reads its own counters before it exits.
+allocated(Mod, Fun) ->
+    Self = self(),
+    {Pid, Ref} =
+        spawn_monitor(
+          fun() ->
+                  _ = erlang:trace_pattern({Mod, '_', '_'}, true,
+                                           [call_memory]),
+                  1 = erlang:trace(self(), true, [call]),
+                  R = Fun(),
+                  1 = erlang:trace(self(), false, [call]),
+                  Words = lists:sum(
+                            [W || {F, A} <- Mod:module_info(functions),
+                                  {call_memory, Rows}
+                                      <- [erlang:trace_info({Mod, F, A},
+                                                            call_memory)],
+                                  is_list(Rows),
+                                  {P, _Calls, W} <- Rows,
+                                  P =:= self()]),
+                  _ = erlang:trace_pattern({Mod, '_', '_'}, false,
+                                           [call_memory]),
+                  Self ! {self(), R, Words}
+          end),
+    receive
+        {Pid, R, Words} ->
+            erlang:demonitor(Ref, [flush]),
+            {R, Words};
+        {'DOWN', Ref, process, Pid, Why} ->
+            error({allocated, Why})
+    end.
 
 %% The most words live on a fresh process's heap after any collection while
 %% it runs `Fun', from the collections traced in it, and what `Fun' answers.

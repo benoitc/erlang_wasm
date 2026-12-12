@@ -497,11 +497,12 @@ name(N, Table) when is_map(Table) ->
 %% `wasm_snapshot' would have built, one 32-bit word per entry
 %% (`?NULL_FUNC_WORD' for `null'). `F' is checked against the module's function
 %% count later, by `wasm_snapshot:from_parts/3', which is the first place that
-%% knows it. From OTP 29.2, where the compiler no longer appends in place
-%% (`wasm_memory:words/4'), each entry's append leaves a few words of garbage,
-%% about what the list cost, but none of it stays live as the list did:
-%% `wasm_snapshot_SUITE:a_file_table_is_packed_without_a_list' bounds what
-%% the decode keeps live.
+%% knows it. From OTP 29.2, where the compiler no longer appends in place,
+%% each append leaves a few words of garbage, so entries are appended four at
+%% a time (`packed/4'): about a word and a third an entry, none of it live
+%% for long. `wasm_snapshot_SUITE:a_file_table_is_packed_without_a_list'
+%% bounds what the decode keeps live, and
+%% `a_packed_table_allocates_under_two_words_a_slot' what it allocates.
 %%
 %% Anything else, and any table the depth or node limit would refuse, is
 %% decoded by `unterm/3' from its first byte, so its value and every refusal
@@ -541,16 +542,53 @@ untable(Bin, D, Budget, Atoms) ->
     unterm(Bin, D, Budget, Atoms).
 
 %% The bytes first, so the match carries from one entry to the next without a
-%% sub-binary each.
-packed(<<3, 4:16, "null", R/binary>>, N, Acc, Budget) when N > 0, Budget > 0 ->
-    packed(R, N - 1, <<Acc/binary, ?NULL_FUNC_WORD:32>>, Budget - 1);
-packed(<<5, 3:32, 3, 7:16, "funcref", 3, 4:16, "self", 0, U:64, R/binary>>,
-       N, Acc, Budget)
-  when N > 0, Budget > 0, U band 1 =:= 0, U bsr 1 < ?NULL_FUNC_WORD ->
-    packed(R, N - 1, <<Acc/binary, (U bsr 1):32>>, Budget - 4);
-packed(R, 0, Acc, Budget) ->
-    {ok, Acc, R, Budget};
-packed(_R, _N, _Acc, _Budget) ->
+%% sub-binary each. Up to three words wait in arguments (`packed/5' to
+%% `packed/7') and go into the binary four at a time: up to OTP 29.1 the
+%% compiler appends in place, and from 29.2, where each append builds a
+%% binary term, a quarter of the appends leave a quarter of the garbage and
+%% take three quarters of the time.
+-define(NULL_ENTRY(R), <<3, 4:16, "null", R/binary>>).
+-define(SELF_ENTRY(U, R),
+        <<5, 3:32, 3, 7:16, "funcref", 3, 4:16, "self", 0, U:64, R/binary>>).
+-define(SELF_OK(U), U band 1 =:= 0, U bsr 1 < ?NULL_FUNC_WORD).
+
+packed(?NULL_ENTRY(R), N, Acc, B) when N > 0, B > 0 ->
+    packed(R, N - 1, Acc, B - 1, ?NULL_FUNC_WORD);
+packed(?SELF_ENTRY(U, R), N, Acc, B) when N > 0, B > 0, ?SELF_OK(U) ->
+    packed(R, N - 1, Acc, B - 4, U bsr 1);
+packed(R, 0, Acc, B) ->
+    {ok, Acc, R, B};
+packed(_R, _N, _Acc, _B) ->
+    declined.
+
+packed(?NULL_ENTRY(R), N, Acc, B, W1) when N > 0, B > 0 ->
+    packed(R, N - 1, Acc, B - 1, W1, ?NULL_FUNC_WORD);
+packed(?SELF_ENTRY(U, R), N, Acc, B, W1) when N > 0, B > 0, ?SELF_OK(U) ->
+    packed(R, N - 1, Acc, B - 4, W1, U bsr 1);
+packed(R, 0, Acc, B, W1) ->
+    {ok, <<Acc/binary, W1:32>>, R, B};
+packed(_R, _N, _Acc, _B, _W1) ->
+    declined.
+
+packed(?NULL_ENTRY(R), N, Acc, B, W1, W2) when N > 0, B > 0 ->
+    packed(R, N - 1, Acc, B - 1, W1, W2, ?NULL_FUNC_WORD);
+packed(?SELF_ENTRY(U, R), N, Acc, B, W1, W2) when N > 0, B > 0, ?SELF_OK(U) ->
+    packed(R, N - 1, Acc, B - 4, W1, W2, U bsr 1);
+packed(R, 0, Acc, B, W1, W2) ->
+    {ok, <<Acc/binary, W1:32, W2:32>>, R, B};
+packed(_R, _N, _Acc, _B, _W1, _W2) ->
+    declined.
+
+packed(?NULL_ENTRY(R), N, Acc, B, W1, W2, W3) when N > 0, B > 0 ->
+    packed(R, N - 1, <<Acc/binary, W1:32, W2:32, W3:32, ?NULL_FUNC_WORD:32>>,
+           B - 1);
+packed(?SELF_ENTRY(U, R), N, Acc, B, W1, W2, W3)
+  when N > 0, B > 0, ?SELF_OK(U) ->
+    packed(R, N - 1, <<Acc/binary, W1:32, W2:32, W3:32, (U bsr 1):32>>,
+           B - 4);
+packed(R, 0, Acc, B, W1, W2, W3) ->
+    {ok, <<Acc/binary, W1:32, W2:32, W3:32>>, R, B};
+packed(_R, _N, _Acc, _B, _W1, _W2, _W3) ->
     declined.
 
 %% Adjacent sigils do not concatenate, and a message long enough to want two

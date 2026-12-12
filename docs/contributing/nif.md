@@ -164,9 +164,11 @@ error: the read succeeds, against whatever file the kernel handed that number
 to next. ThreadSanitizer is what sees that one, because the race is on the
 descriptor field itself. It is also what watches the memory NIF's own state,
 the size and the lock around growth and release, while several processes use
-one memory. The guest's bytes are left out on purpose: two processes may race
-on them, WebAssembly lets such an access tear, and `GUEST_BYTES` in
-`c_src/wasm_mem_nif.c` tells ThreadSanitizer so.
+one memory, and the guest's bytes themselves. Two processes may race on
+those, and WebAssembly lets such an access tear, but C11 does not let a plain
+load or store race anything: every access to a guest's bytes is therefore a
+relaxed atomic one, in `c_src/wasm_mem.h`, and a plain `memcpy` on them is a
+race the sanitizer reports.
 
 **ThreadSanitizer cannot be preloaded.** Unlike AddressSanitizer it needs the
 whole program instrumented, and preloading it into a stock emulator segfaults

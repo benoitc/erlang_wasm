@@ -23,9 +23,10 @@
  *    never a fault, and every access through it answers `oob'. The destructor
  *    only unmaps the reservation.
  *
- * Aligned accesses of eight bytes or less are relaxed atomic loads and stores,
- * so two processes racing on one memory is defined behaviour in C. Unaligned
- * and bulk accesses may tear, which WebAssembly allows.
+ * Every access to a guest's bytes is atomic, relaxed, aligned or not, bulk or
+ * not (`wasm_mem.h'), so two processes racing on one memory is defined
+ * behaviour in C. An unaligned or bulk access may still tear, which
+ * WebAssembly allows.
  */
 #include <erl_nif.h>
 #include <stdint.h>
@@ -589,8 +590,9 @@ static ERL_NIF_TERM rmw(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 /* ------------------------------------------------------------------- bulk */
 
 /* Each of these answers as soon as its bounds are checked when there is
- * nothing to move: a memory that reserved nothing has a NULL base, and a NULL
- * pointer is not one `memcpy' may be given, whatever the length. */
+ * nothing to move: a memory that reserved nothing has a NULL base, and no
+ * arithmetic is done on a NULL pointer. The bytes move through the atomic
+ * accesses of `wasm_mem.h', never `memcpy'. */
 
 /* fill(Mem, Addr, Byte, Len) -> ok | oob */
 static ERL_NIF_TERM fill_now(ErlNifEnv *env, int argc,
@@ -604,7 +606,7 @@ static ERL_NIF_TERM fill_now(ErlNifEnv *env, int argc,
     if (!get_word(env, argv[2], &b)) return enif_make_badarg(env);
     if (!enif_get_uint64(env, argv[3], &len) || !inb(m, o, len)) return A_OOB;
     if (len == 0) return A_OK;
-    GUEST_BYTES(memset(m->base + o, (int)(b & 0xff), len));
+    guest_fill(m->base + o, (uint8_t)(b & 0xff), len);
     return A_OK;
 }
 
@@ -623,7 +625,7 @@ static ERL_NIF_TERM copy_now(ErlNifEnv *env, int argc,
         || !inb(dm, d, len) || !inb(sm, s, len))
         return A_OOB;
     if (len == 0) return A_OK;
-    GUEST_BYTES(memmove(dm->base + d, sm->base + s, len));
+    guest_move(dm->base + d, sm->base + s, len);
     return A_OK;
 }
 
@@ -651,11 +653,11 @@ static ERL_NIF_TERM read_now(ErlNifEnv *env, int argc,
     if (len <= BULK_DIRTY) {
         if (!(p = enif_make_new_binary(env, len, &t)))
             return mk_error(env, A_ENOMEM);
-        GUEST_BYTES(memcpy(p, m->base + o, len));
+        guest_read(p, m->base + o, len);
         return t;
     }
     if (!enif_alloc_binary(len, &b)) return mk_error(env, A_ENOMEM);
-    GUEST_BYTES(memcpy(b.data, m->base + o, len));
+    guest_read(b.data, m->base + o, len);
     return enif_make_binary(env, &b);
 }
 
@@ -671,7 +673,7 @@ static ERL_NIF_TERM write_now(ErlNifEnv *env, int argc,
     if (!enif_inspect_binary(env, argv[2], &b)) return enif_make_badarg(env);
     if (!inb(m, o, b.size)) return A_OOB;
     if (b.size == 0) return A_OK;
-    GUEST_BYTES(memcpy(m->base + o, b.data, b.size));
+    guest_write(m->base + o, b.data, b.size);
     return A_OK;
 }
 

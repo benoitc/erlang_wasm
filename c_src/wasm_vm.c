@@ -1713,7 +1713,7 @@ top:
              * that takes far longer than its words. A yield here runs the
              * fill when it resumes. */
             TICK(1 + (n >> 2));
-            if (n) GUEST_BYTES(memset(mem->base + d, (int)(r[A2] & 0xFF), n));
+            if (n) guest_fill(mem->base + d, (uint8_t)(r[A2] & 0xFF), n);
             NEXT(4);
         }
         WAIT(W_RESULTS, 0, 0, 0);
@@ -1731,7 +1731,7 @@ top:
         uint64_t d = U32(r[A1]), sa = U32(r[A2]), n = U32(r[A3]);
         if (mem && n <= BULK_MAX && inb(mem, d, n) && inb(mem, sa, n)) {
             TICK(1 + (n >> 2));
-            if (n) GUEST_BYTES(memmove(mem->base + d, mem->base + sa, n));
+            if (n) guest_move(mem->base + d, mem->base + sa, n);
             NEXT(4);
         }
         WAIT(W_RESULTS, 0, 0, 0);

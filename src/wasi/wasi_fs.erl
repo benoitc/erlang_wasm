@@ -44,7 +44,8 @@ handle safe to share. The path sandbox is `wasi_path`, and a descriptor with
 the right to read may still be refused a path that escapes its preopen.
 """.
 
--export([open/3, pread/3, pwrite/3, pwrite_all/3, size/1, stat_fd/1, close/1,
+-export([open/3, pread/3, pwrite/3, pwrite_all/3, append/2, size/1, stat_fd/1,
+         close/1,
          list_dir/2, backend/0]).
 -export([truncate/2, allocate/3, sync/1, sync/2, sync_dir/2, preopen/1,
          forget/1, list/1, readdir/3]).
@@ -688,6 +689,31 @@ pwrite({fallback, D, _, _}, Offset, Data) ->
     case file:pwrite(D, Offset, Data) of
         ok -> {ok, byte_size(Data)};
         {error, R} -> {error, map_posix(R)}
+    end.
+
+-doc """
+Write `Data` at the end of the file, and answer how much was written and at
+what offset. On the native backend finding the end and writing are one call,
+in one step under the handle's lock; the fallback asks the size, then writes
+there, as an append always did.
+""".
+-spec append(handle(), binary()) ->
+          {ok, non_neg_integer(), non_neg_integer()}
+        | {error, non_neg_integer()}.
+append({native, H}, Data) ->
+    case wasi_file_nif:pwrite_append(H, Data) of
+        {error, E} -> {error, map_posix(E)};
+        Other -> Other
+    end;
+append(H, Data) ->
+    %% A handle that has gone writes at 0 and answers the write's errno.
+    At = case ?MODULE:size(H) of
+             {ok, Size} -> Size;
+             _ -> 0
+         end,
+    case pwrite(H, At, Data) of
+        {ok, N} -> {ok, N, At};
+        {error, _} = E -> E
     end.
 
 -doc """

@@ -29,7 +29,8 @@ call is O(1) or bounded by an explicit length, and all of them run on dirty I/O
 schedulers because they block.
 """.
 
--export([available/0, open_at/4, open_dir/1, dup/1, pread/3, pwrite/3, fstat/1,
+-export([available/0, open_at/4, open_dir/1, dup/1, pread/3, pwrite/3,
+         pwrite_append/2, fstat/1,
          futimes/2,
          readdir/3, readdir_names/1, readdir_types/1, path_op/4, path_op2/5,
          ftruncate/2, allocate/3, fsync/2, close/1]).
@@ -84,6 +85,16 @@ pread(_H, _Offset, _Len) -> ?NOT_LOADED.
 
 -spec pwrite(term(), integer(), binary()) -> {ok, non_neg_integer()} | {error, integer()}.
 pwrite(_H, _Offset, _Data) -> ?NOT_LOADED.
+
+-doc """
+Write `Data` at the end of the file, and answer how much was written and at
+what offset. Finding the end and writing are one step under the handle's
+lock, without `O_APPEND`, so the descriptor still reads and writes at
+positions. At most 1 MiB, as `pwrite/3`.
+""".
+-spec pwrite_append(term(), binary()) ->
+          {ok, non_neg_integer(), non_neg_integer()} | {error, integer()}.
+pwrite_append(_H, _Data) -> ?NOT_LOADED.
 
 -spec fstat(term()) -> {ok, map()} | {error, integer()}.
 fstat(_H) -> ?NOT_LOADED.

@@ -908,6 +908,39 @@ static ERL_NIF_TERM pwrite_nif(ErlNifEnv *env, int argc,
     return mk_ok(env, enif_make_ulong(env, (unsigned long)n));
 }
 
+/* Write at the end of the file and answer where: {ok, Written, Offset}. The
+ * size and the write are one step under the handle's lock, so two appends
+ * through one handle never land at the same offset, and an append is one call
+ * here rather than a size and then a write. O_APPEND is not used: the same
+ * descriptor also reads and writes at positions. At most MAX_IO_CHUNK bytes,
+ * as `pwrite_nif' writes; the caller is told the count. */
+static ERL_NIF_TERM pwrite_append_nif(ErlNifEnv *env, int argc,
+                                      const ERL_NIF_TERM argv[]) {
+    file_handle *h;
+    ErlNifBinary data;
+    (void)argc;
+    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h) ||
+        !enif_inspect_binary(env, argv[1], &data))
+        return enif_make_badarg(env);
+    size_t len = data.size > MAX_IO_CHUNK ? MAX_IO_CHUNK : data.size;
+    int lerr = handle_lock(h);
+    if (lerr != 0) return mk_errno(env, lerr);
+    struct stat st;
+    if (fstat(h->fd, &st) < 0) {
+        int serr = errno;
+        enif_mutex_unlock(h->lock);
+        return mk_errno(env, serr);
+    }
+    off_t at = st.st_size;
+    ssize_t n = pwrite(h->fd, data.data, len, at);
+    int perr = (n < 0) ? errno : 0;
+    enif_mutex_unlock(h->lock);
+    if (n < 0) return mk_errno(env, perr);
+    return enif_make_tuple3(env, enif_make_atom(env, "ok"),
+                            enif_make_ulong(env, (unsigned long)n),
+                            enif_make_int64(env, (ErlNifSInt64)at));
+}
+
 /* futimens(Handle, AtimeSpec, MtimeSpec): four 64-bit little-endian words, the
  * same shape OP_SETTIMES takes. An open descriptor has no name to walk, so
  * `fd_filestat_set_times' cannot go through the path ops. */
@@ -1416,6 +1449,7 @@ static ErlNifFunc funcs[] = {
     {"readdir",  3, readdir_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"readdir_names", 1, readdir_names_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"readdir_types", 1, readdir_types_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"pwrite_append", 2, pwrite_append_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"close",    1, close_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"ftruncate", 2, ftruncate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"fsync",    2, fsync_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},

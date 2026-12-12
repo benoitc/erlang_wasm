@@ -113,6 +113,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [What makes A4's generated code large: two diagnostics](#what-makes-a4s-generated-code-large-two-diagnostics)
 - [The miss path out of line](#the-miss-path-out-of-line)
 - [Bulk copies between the host and linear memory (2026-11-30)](#bulk-copies-between-the-host-and-linear-memory-2026-11-30)
+- [Reads built by a comprehension (2026-12-12)](#reads-built-by-a-comprehension-2026-12-12)
 
 **Snapshots and restore**
 
@@ -13854,6 +13855,9 @@ on both.
 Raw files: `raw/otp-29.2-append/` (`README.md`, `results.txt`, the two
 scripts and the patch of each variant).
 
+Both loops were rewritten later, measured in "Reads built by a
+comprehension (2026-12-12)".
+
 ## A CPython reactor unit built since a mark (2026-12-09)
 
 **The question.** `wasm_jit:mark/1` leaves a guest's setup out of the list
@@ -14166,3 +14170,111 @@ short of the gates set for them, for the reason above.
 Raw files: `raw/wasi-fs-io/` (`gates.md`, `wfs.escript` for one run,
 `setup.sh`, `drive.sh` and `report.py`, and `results/` with every pair in
 `timed.tsv`, `report.txt` and the progress log).
+
+## Reads built by a comprehension (2026-12-12)
+
+**The question.** OTP 29.2 removed the compiler pass that appended to a
+binary in place ("Appending on OTP 29.2"), so the loop behind
+`wasm_memory:load_bytes/3` and the one that packs a snapshot's funcref
+table, `wasm_snapshot_file:packed/4`, built a binary term at every append:
+653 heap words for a 4 KiB read, 101,365 for a 20,000-slot decode as
+`call_memory` counts it. A binary
+comprehension is appended to in place by the code the compiler generates
+for it, not by the pass that was removed: `erlc -S` shows `private_append`
+in its helper on 29.1.3 and on 29.2, and its binary is allocated at its
+final size. Can the reads and the decode get back what 29.2 took, at no
+cost on 29.1?
+
+**What changed.** A read of 512 bytes or more builds each run with a
+comprehension over a literal of 16-bit word offsets, four words a step,
+from the group of four at or below the run's first word to the one at or
+above its end, and cuts it to the run: it may read up to three words more at
+each end, six at most, and returns a binary of exactly its size. Several
+runs are joined with `iolist_to_binary/1`. Shorter reads keep the
+four-word append loop: on the maintainer's laptop the comprehension's setup
+made 20 to 256-byte reads 12 to 60% slower on 29.1.3, and drew level only
+at 512 bytes. Two other ways with the one to three words past a multiple of
+four were tried there and dropped: reading them exactly and joining them to
+the rest cost 1.02 to 1.07 on 29.1.3, and appending them to the
+comprehension's binary left it with its own size again in room. The decode
+holds up to three entries in arguments and appends four at a time.
+
+**Measured.** The Mac mini, Apple M5 Pro, `main` at 2bd255db against the
+branch at cc4ff213, with the gates written before any run
+(`raw/otp-29.2-private-append/gates.md`). The mini has only OTP 29.1.3, so
+the 29.2 arm builds both trees with
+`ERL_COMPILER_OPTIONS='[no_ssa_opt_destructive_update]'`, which turns off
+the pass 29.2 removed. `erlc -S` gives the same code that OTP 29.2 gives for
+the loops measured, and both sides' heap counts are the ones OTP 29.2
+itself gives on the laptop: 653, 10,253 and 101,365 words for the base, 30,
+30 and 26,365 for the change. `setup.sh` checked every build's beams before
+the runs, and CI runs the suites on OTP 29.2. The 29.1 arm is 29.1.3 as
+installed. Every run is a fresh emulator, started at a 5-minute load under
+4.5 and ended under 8; the load stayed between 0.97 and 1.55 and no pair was
+redone. A number is the median of 15 rounds; six pairs per ordering, and a
+ratio is the median of the paired ratios, change over base, base first /
+change first. The 29.2 null passed on its first attempt (0.954 to 1.021);
+the 29.1 null failed its first, with four reads at 0.913 to 0.950 in one
+ordering, and passed its second (0.954 to 1.028).
+
+| gate | measure | 29.2 code: base | change | ratio | limit | 29.1.3: ratio | limit |
+| --- | --- | ---: | ---: | --- | --- | --- | --- |
+| R-S | 20-byte read | 93 to 102 ns | 93 to 102 ns | 1.023 / 1.015 | **1.03, passes** | 0.982 / 0.956 | **1.02, passes** |
+| R-S | 100-byte read | 148 to 161 ns | 151 to 168 ns | 1.021 / 1.040 | **1.03, missed** | 0.989 / 0.982 | **1.02, passes** |
+| R-S | 256-byte read | 253 to 274 ns | 256 to 280 ns | 1.035 / 1.012 | **1.03, missed** | 1.021 / 1.003 | **1.02, missed** |
+| R-4K | 4 KiB read | 3.35 to 3.63 µs | 2.46 to 2.52 µs | 0.723 / 0.706 | **0.80, passes** | 0.980 / 0.957 | **1.02, passes** |
+| R-64K | 64 KiB read | 49.8 to 55.1 µs | 36.9 to 38.0 µs | 0.729 / 0.724 | **0.85, passes** | 1.005 / 1.005 | **1.02, passes** |
+| R-U | 4,097 bytes at 3 | 3.39 to 3.62 µs | 2.48 to 2.56 µs | 0.712 / 0.708 | **0.85, passes** | 0.988 / 0.967 | **1.02, passes** |
+| R-M | 192 KiB across a chunk boundary | 151 to 165 µs | 114 to 117 µs | 0.745 / 0.737 | **0.85, passes** | 1.035 / 1.033 | **1.12, passes** |
+| R-I | 4 KiB of an image page | 118 to 133 ns | 120 to 125 ns | 0.939 / 0.957 | **1.03, passes** | 0.791 / 0.790 | **1.02, passes** |
+| R-P | 4 KiB of a private page | 3.05 to 3.34 µs | 2.48 to 2.59 µs | 0.803 / 0.786 | **0.90, passes** | 0.964 / 0.959 | **1.02, passes** |
+| D-20 | decode of 20,000 slots | 318 to 324 µs | 217 to 220 µs | 0.682 / 0.680 | **0.85, passes** | 0.904 / 0.901 | **1.02, passes** |
+
+Counts in every change run of the 29.2 arm: 30 heap words for the 4 KiB and
+the 64 KiB read (limit 64), 26,365 for the decode (limit 40,000); 18, 18 and
+1,370 for the base on 29.1.3, and 30, 30 and 1,370 for the change. A
+4,010-byte read at 27, which covers 502 words, makes 508 `atomics:get`
+calls on the change.
+
+**Why R-S missed.** A read under 512 bytes runs the same loop as before;
+the change adds one local call, `words/3` choosing the path before
+`words/4`. A diagnostic run after the gates, not a gate
+(`results/diag-report.txt`), measured the same trees again and a build with
+`words/3` inlined. On the 29.2 arm the same trees gave 1.008 / 1.034 for
+100 bytes and 1.005 / 1.010 for 256, and with the call inlined 0.992 /
+0.987 and 0.982 / 0.983: the call costs about 1 to 3% of those reads. The
+20-byte read stayed at 1.02 to 1.03 either way (1.011 / 1.037, then 1.032 /
+1.019), and on 29.1.3 both builds stayed between 0.94 and 1.02. At 90 to 270
+ns a call that is about what the instrument resolves: the null put the
+100-byte read at 0.959 / 0.967 with the same tree on both sides, and
+identical trees moved by up to 2.5 points between runs. The code is kept as
+measured.
+
+**What it says.** On OTP 29.2's code, a read of 4 KiB or more takes 0.71
+to 0.80 of the time it did, allocates 30 heap words where it allocated 653
+at 4 KiB and 10,253 at 64 KiB, and returns a binary of its own size where
+the loop's had a quarter more room. A
+20,000-slot table decodes in 0.68 of the time with a quarter of the
+allocation. On 29.1.3 reads of 4 KiB and more are level or faster, an image
+page 0.79, the decode 0.90, and a 192 KiB read across a chunk boundary
+3.5% slower, the cost of joining its parts. Reads under 512 bytes are up to
+4% slower, the gate they missed above.
+
+**The suites.** `wasm_paged_memory_SUITE:a_read_grows_its_binary_without_copying_it`
+now bounds a read of 4 KiB or more at under 64 heap words and at most 64
+bytes of binaries beyond its length. It fails `main` on both releases (5,056
+bytes on 29.1.3, 653 words on 29.2), a run built by prepending, and a plain
+one-word append loop (4,336 bytes, 2,575 words). Cover, which this project
+turns on for every `rebar3 ct`, compiles with line coverage, and that builds
+each step of a comprehension as a binary of its own, six heap words for each
+32 bytes; the case therefore runs its reads on a peer node that loads the
+module as built. `a_bulk_operation_touches_each_word_once` has a long read
+bounded at the words it covers plus six, which a read of one more group of
+four fails. `wasm_snapshot_SUITE:a_packed_table_allocates_under_two_words_a_slot`
+fails `main` on OTP 29.2 at 101,365 words; up to 29.1 the decode allocates
+1,370 words either way, so only 29.2 can fail it.
+
+Raw files: `raw/otp-29.2-private-append/` (`README.md`, `gates.md`,
+`otp292.escript` for one run, `check.escript`, `setup.sh`, `drive.sh` and
+`report.py`, and `results/` with every pair of the gate run and of the
+diagnostic run).

@@ -33,7 +33,7 @@ groups() ->
       [native_is_refused_where_the_library_is_not_built,
        a_runner_refuses_a_kind_it_does_not_have,
        native_is_refused_for_a_memory_it_cannot_be,
-       a_restore_into_a_native_memory_is_refused]},
+       a_restore_refuses_a_kind_it_cannot_have]},
      {native, [],
       [a_native_memory_is_a_memory,
        a_command_runs_on_a_native_memory,
@@ -67,7 +67,14 @@ groups() ->
        an_access_after_the_region_is_retired_traps,
        a_release_gives_the_pages_back,
        a_keeper_killed_while_it_retires_gives_the_pages_back,
-       a_snapshot_captures_the_bytes_written]}].
+       a_snapshot_captures_the_bytes_written,
+       a_native_memory_is_made_from_an_image,
+       only_the_slots_that_are_not_zero_are_written,
+       a_restore_crosses_the_two_kinds,
+       two_native_restores_share_nothing,
+       a_native_restore_charges_every_page_and_gives_them_back,
+       a_native_restore_past_the_instance_limit_is_refused,
+       a_released_image_is_not_restored_into_a_native_memory]}].
 
 init_per_group(native, Config) ->
     case wasm_mem_nif:available() of
@@ -148,43 +155,67 @@ a_runner_refuses_a_kind_it_does_not_have(_Config) ->
                  wasi_preview2:run_command(Cat, <<"hi">>,
                                            #{memory => words64})).
 
-%% A thread-shared memory and one laid over an image are never of this kind,
-%% whether or not the library is built, and a 64-bit one is not where it is.
+%% A thread-shared memory is never of this kind, whether or not the library
+%% is built, and a 64-bit one is not where it is: with an image to copy or
+%% without one.
 native_is_refused_for_a_memory_it_cannot_be(_Config) ->
     Base = pages(),
     Image = wasm_memory:image_of(binary:copy(<<1>>, ?PAGE)),
-    ?assertEqual({error, {memory_kind, native, shared}},
-                 wasm_memory:create(#limits{min = 1, max = 2, shared = true},
-                                    #{kind => native})),
-    ?assertEqual({error, {memory_kind, native, image}},
-                 wasm_memory:create(#limits{min = 1},
-                                    #{kind => native, image => Image})),
-    Sixty4 = wasm_memory:create(#limits{min = 1, index_type = i64},
-                                #{kind => native}),
-    case wasm_mem_nif:available() of
-        true -> ?assertEqual({error, {memory_kind, native, memory64}}, Sixty4);
-        false -> ?assertEqual({error, {memory_kind, native, unavailable}},
-                              Sixty4)
-    end,
+    [?assertEqual({error, {memory_kind, native, shared}},
+                  wasm_memory:create(#limits{min = 1, max = 2, shared = true},
+                                     Opts))
+     || Opts <- [#{kind => native}, #{kind => native, image => Image}]],
+    [begin
+         Sixty4 = wasm_memory:create(#limits{min = 1, index_type = i64},
+                                     Opts),
+         case wasm_mem_nif:available() of
+             true -> ?assertEqual({error, {memory_kind, native, memory64}},
+                                  Sixty4);
+             false -> ?assertEqual({error, {memory_kind, native, unavailable}},
+                                   Sixty4)
+         end
+     end || Opts <- [#{kind => native}, #{kind => native, image => Image}]],
     ?assertEqual({error, {memory_kind, sparse}},
                  wasm_memory:new(1, 4, #{kind => sparse})),
     ?assertEqual(Base, pages()).
 
-%% A restore lays its memory over the image, which only the default kind can
-%% be. Asking for another is an error with a name, made before anything is
-%% built: no instance, no page, and the image restores as before afterwards.
-a_restore_into_a_native_memory_is_refused(_Config) ->
+%% A restore makes each memory of the kind asked, from the image. A kind the
+%% runtime does not have, a 64-bit memory asked to be native and a native one
+%% asked where the library is not built are refused by name, before anything
+%% is built: no instance, no page, and the image restores as before
+%% afterwards. Fail-first: every kind but the default was refused without a
+%% reason.
+a_restore_refuses_a_kind_it_cannot_have(_Config) ->
     {ok, H} = wasm:load(own_bytes()),
     {ok, I} = wasm:instantiate(H, #{}, #{snapshotable => true}),
     {ok, []} = wasm:call(I, ~"st8", [5, 9]),
     {ok, Snap} = wasm:snapshot(I),
     ok = wasm:destroy(I),
+    {ok, H64} = wasm:load(sixty4_bytes()),
+    {ok, I64} = wasm:instantiate(H64, #{}, #{snapshotable => true}),
+    {ok, Snap64} = wasm:snapshot(I64),
+    ok = wasm:destroy(I64),
     Base = pages(),
     Rows = wasm_keeper:resources(),
+    Native = #{memory_opts => #{0 => #{kind => native}}},
     ?assertMatch({error, #{class := invalid, kind := snapshot_memory_kind,
-                           ctx := #{memory := 0, kind := native}}},
+                           ctx := #{memory := 0, kind := sparse}}},
                  wasm:restore(Snap, #{},
-                              #{memory_opts => #{0 => #{kind => native}}})),
+                              #{memory_opts => #{0 => #{kind => sparse}}})),
+    ?assertMatch({error, #{class := invalid, kind := snapshot_memory_kind,
+                           ctx := #{memory := 0, kind := native,
+                                    reason := memory64}}},
+                 wasm:restore(Snap64, #{}, Native)),
+    Available = wasm_mem_nif:available(),
+    try
+        persistent_term:put({wasm_mem_nif, available}, false),
+        ?assertMatch({error, #{class := invalid, kind := snapshot_memory_kind,
+                               ctx := #{memory := 0, kind := native,
+                                        reason := unavailable}}},
+                     wasm:restore(Snap, #{}, Native))
+    after
+        persistent_term:put({wasm_mem_nif, available}, Available)
+    end,
     ?assertEqual({Base, Rows}, {pages(), wasm_keeper:resources()}),
     %% Naming the default kind asks for nothing.
     {ok, R} = wasm:restore(Snap, #{},
@@ -192,7 +223,8 @@ a_restore_into_a_native_memory_is_refused(_Config) ->
     ?assertEqual(words64, wasm_memory:kind(mem(R))),
     ?assertEqual({ok, <<9>>}, wasm:read_memory(R, 5, 1)),
     ok = wasm:destroy(R),
-    ok = wasm:release(Snap).
+    ok = wasm:release(Snap),
+    ok = wasm:release(Snap64).
 
 %%% ----------------------------------------------------------- a memory ---
 
@@ -1391,6 +1423,178 @@ a_snapshot_captures_the_bytes_written(_Config) ->
     ok = wasm:release(Snap),
     ok = wasm:release(DSnap).
 
+%%% ------------------------------------------------------------ images ---
+
+%% A native memory made from an image holds the image's bytes at the image's
+%% size, or the minimum if that is larger, and is a native memory like any
+%% other: it grows, and it is captured as the image it was made from.
+a_native_memory_is_made_from_an_image(_Config) ->
+    Bytes = put_bytes(binary:copy(<<0>>, 3 * ?PAGE), ?PAGE - 10,
+                      noise(4200, 3)),
+    Image = wasm_memory:image_of(Bytes),
+    ?assertMatch({_, _, zero}, Image),
+    {ok, M} = wasm_memory:create(#limits{min = 1, max = 8},
+                                 #{kind => native, image => Image}),
+    ?assertEqual(native, wasm_memory:kind(M)),
+    ?assertEqual(3, wasm_memory:size_pages(M)),
+    ?assert(Bytes =:= wasm_memory:to_binary(M)),
+    ?assertEqual(Image, wasm_memory:image(M)),
+    ?assertEqual({ok, 3}, grown(wasm_memory:grow(M, 2))),
+    ?assertEqual(5, wasm_memory:size_pages(M)),
+    ok = wasm_memory:free(M),
+    {ok, Big} = wasm_memory:create(#limits{min = 4, max = 8},
+                                   #{kind => native, image => Image}),
+    ?assertEqual(4, wasm_memory:size_pages(Big)),
+    ?assert(<<Bytes/binary, 0:(?PAGE * 8)>> =:= wasm_memory:to_binary(Big)),
+    ok = wasm_memory:free(Big).
+
+%% The region is zero until written, so the copy writes only the 4 KiB slots
+%% of the image that hold something, a run of them at a time, and never more
+%% than a page in one write: a page of zeros, `zero' or a binary, costs no
+%% write at all.
+only_the_slots_that_are_not_zero_are_written(_Config) ->
+    Slot = 4096,
+    Z = binary:copy(<<0>>, Slot),
+    Page0 = iolist_to_binary([noise(Slot, 1), Z, noise(2 * Slot, 2),
+                              binary:copy(Z, 12)]),
+    Page2 = noise(?PAGE, 4),
+    Page3 = binary:copy(<<0>>, ?PAGE),
+    Page4 = iolist_to_binary([binary:copy(Z, 15), noise(Slot, 5)]),
+    Image = {Page0, zero, Page2, Page3, Page4},
+    MFA = {wasm_mem_nif, write, 3},
+    {module, _} = code:ensure_loaded(wasm_mem_nif),
+    1 = erlang:trace_pattern(MFA, true, [call_count]),
+    _ = erlang:trace_pattern(MFA, restart, [call_count]),
+    {ok, M} = wasm_memory:create(#limits{min = 1},
+                                 #{kind => native, image => Image}),
+    {call_count, Writes} = erlang:trace_info(MFA, call_count),
+    _ = erlang:trace_pattern(MFA, false, [call_count]),
+    ?assertEqual(4, Writes),
+    ?assert(iolist_to_binary([Page0, Page3, Page2, Page3, Page4])
+            =:= wasm_memory:to_binary(M)),
+    ok = wasm_memory:free(M).
+
+%% An image restores into either kind whichever kind it was captured from,
+%% byte for byte, and the memory grows afterwards as any of its kind does.
+a_restore_crosses_the_two_kinds(_Config) ->
+    {ok, H} = wasm:load(own_bytes()),
+    Written = noise(?PAGE + 300, 17),
+    Capture =
+        fun(Opts) ->
+                {ok, I} = wasm:instantiate(H, #{}, Opts#{snapshotable => true}),
+                {ok, [1]} = call(I, ~"grow", [3]),
+                ok = wasm:write_memory(I, ?PAGE - 100, Written),
+                {ok, []} = call(I, ~"st8", [4 * ?PAGE - 1, 16#EE]),
+                {ok, Snap} = wasm:snapshot(I),
+                ok = wasm:destroy(I),
+                Snap
+        end,
+    Want = put_bytes(put_bytes(binary:copy(<<0>>, 4 * ?PAGE), ?PAGE - 100,
+                               Written),
+                     4 * ?PAGE - 1, <<16#EE>>),
+    Native = #{memory_opts => #{0 => #{kind => native}}},
+    [begin
+         Snap = Capture(From),
+         {ok, R} = wasm:restore(Snap, #{}, To),
+         ?assertEqual({From, To, Kind},
+                      {From, To, wasm_memory:kind(mem(R))}),
+         ?assertEqual({ok, 4}, wasm:memory_size(R)),
+         ?assert({ok, Want} =:= wasm:read_memory(R, 0, 4 * ?PAGE),
+                 {From, To}),
+         ?assertEqual({ok, [16#EE]}, call(R, ~"ld8", [4 * ?PAGE - 1])),
+         ?assertEqual({ok, [4]}, call(R, ~"grow", [2])),
+         ?assertEqual({ok, [6]}, call(R, ~"size", [])),
+         {ok, []} = call(R, ~"st8", [6 * ?PAGE - 1, 7]),
+         ?assertEqual({ok, [7]}, call(R, ~"ld8", [6 * ?PAGE - 1])),
+         ok = wasm:destroy(R),
+         ok = wasm:release(Snap)
+     end || {From, To, Kind} <- [{#{}, Native, native},
+                                 {Native, Native, native},
+                                 {Native, #{}, words64}]].
+
+%% Two native memories from one image share nothing: a write to one is never
+%% seen by the other, nor by the image a third restore is made from.
+two_native_restores_share_nothing(_Config) ->
+    {ok, H} = wasm:load(own_bytes()),
+    {ok, I} = wasm:instantiate(H, #{}, #{snapshotable => true}),
+    {ok, []} = call(I, ~"st32", [64, 1234]),
+    {ok, Snap} = wasm:snapshot(I),
+    ok = wasm:destroy(I),
+    Native = #{memory_opts => #{0 => #{kind => native}}},
+    {ok, A} = wasm:restore(Snap, #{}, Native),
+    {ok, B} = wasm:restore(Snap, #{}, Native),
+    {ok, []} = call(A, ~"st32", [64, 1]),
+    {ok, []} = call(A, ~"st32", [9000, 2]),
+    ?assertEqual({ok, [1234]}, call(B, ~"ld32", [64])),
+    ?assertEqual({ok, [0]}, call(B, ~"ld32", [9000])),
+    {ok, []} = call(B, ~"st32", [64, 3]),
+    ?assertEqual({ok, [1]}, call(A, ~"ld32", [64])),
+    {ok, C} = wasm:restore(Snap, #{}, Native),
+    ?assertEqual({ok, [1234]}, call(C, ~"ld32", [64])),
+    ?assertEqual({ok, [0]}, call(C, ~"ld32", [9000])),
+    [ok = wasm:destroy(X) || X <- [A, B, C]],
+    ok = wasm:release(Snap).
+
+%% A native memory made from an image is charged every page, as any native
+%% memory is and unlike a default one laid over the image, and they all come
+%% back when the instance goes.
+a_native_restore_charges_every_page_and_gives_them_back(_Config) ->
+    {ok, H} = wasm:load(own_bytes()),
+    {ok, I} = wasm:instantiate(H, #{}, #{snapshotable => true}),
+    {ok, [1]} = call(I, ~"grow", [5]),
+    {ok, []} = call(I, ~"st8", [10, 1]),
+    {ok, Snap} = wasm:snapshot(I),
+    ok = wasm:destroy(I),
+    Base = pages(),
+    Rows = wasm_keeper:resources(),
+    {ok, D} = wasm:restore(Snap, #{}, #{}),
+    Laid = pages() - Base,
+    ok = wasm:destroy(D),
+    {ok, R} = wasm:restore(Snap, #{},
+                           #{memory_opts => #{0 => #{kind => native}}}),
+    ?assertEqual(Base + 6, pages()),
+    ?assert(Laid < 6, {laid, Laid}),
+    {ok, [6]} = call(R, ~"grow", [1]),
+    ?assertEqual(Base + 7, pages()),
+    ok = wasm:destroy(R),
+    ?assertEqual({Base, Rows}, {pages(), wasm_keeper:resources()}),
+    ok = wasm:release(Snap).
+
+%% `max_memory_pages' bounds a native restore as it bounds any memory: an
+%% image larger than the limit is refused and nothing is charged.
+a_native_restore_past_the_instance_limit_is_refused(_Config) ->
+    {ok, H} = wasm:load(own_bytes()),
+    {ok, I} = wasm:instantiate(H, #{}, #{snapshotable => true}),
+    {ok, [1]} = call(I, ~"grow", [3]),
+    {ok, Snap} = wasm:snapshot(I),
+    ok = wasm:destroy(I),
+    Base = pages(),
+    Rows = wasm_keeper:resources(),
+    Opts = #{memory_opts => #{0 => #{kind => native}}},
+    ?assertMatch({error, #{class := exhaustion}},
+                 wasm:restore(Snap, #{}, Opts#{max_memory_pages => 3})),
+    ?assertEqual({Base, Rows}, {pages(), wasm_keeper:resources()}),
+    {ok, R} = wasm:restore(Snap, #{}, Opts#{max_memory_pages => 4}),
+    ?assertEqual({ok, 4}, wasm:memory_size(R)),
+    ok = wasm:destroy(R),
+    ok = wasm:release(Snap).
+
+%% An image whose record the keeper no longer holds is not made into a
+%% memory, whichever kind is asked: a native memory copies the bytes, but only
+%% from an image that is still live, as a default one is laid only over one.
+%% `wasm:restore/3' says so first when it sees the release; this is the
+%% release it has not seen yet.
+a_released_image_is_not_restored_into_a_native_memory(_Config) ->
+    Image = wasm_memory:image_of(noise(?PAGE, 8)),
+    Base = pages(),
+    Rows = wasm_keeper:resources(),
+    [?assertEqual({error, gone},
+                  wasm_memory:create(#limits{min = 1},
+                                     Opts#{image => Image,
+                                           image_res => make_ref()}))
+     || Opts <- [#{}, #{kind => native}]],
+    ?assertEqual({Base, Rows}, {pages(), wasm_keeper:resources()}).
+
 %%% -------------------------------------------------------------- modules ---
 
 %% Imports a memory `n', which the cases make `native', and a second one `w'
@@ -1446,6 +1650,13 @@ own_module() ->
 %% The same module as bytes, which is what the module cache takes.
 own_bytes() ->
     {ok, Bytes} = wasm_encode:module(own_parsed()),
+    Bytes.
+
+%% A 64-bit memory, captured and restored by the default kind only.
+sixty4_bytes() ->
+    {ok, P} = wasm_wat:module(
+                ~"(module (memory (export \"memory\") i64 1 4))"),
+    {ok, Bytes} = wasm_encode:module(P),
     Bytes.
 
 own_parsed() ->

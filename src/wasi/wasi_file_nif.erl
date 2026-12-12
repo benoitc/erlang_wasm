@@ -31,7 +31,7 @@ schedulers because they block.
 
 -export([available/0, open_at/4, open_dir/1, dup/1, pread/3, pwrite/3, fstat/1,
          futimes/2,
-         readdir/3, readdir_names/1, path_op/4, path_op2/5,
+         readdir/3, readdir_names/1, readdir_types/1, path_op/4, path_op2/5,
          ftruncate/2, allocate/3, fsync/2, close/1]).
 -on_load(init/0).
 
@@ -113,6 +113,17 @@ readdir(_H, _Cookie, _BufLen) -> ?NOT_LOADED.
 -doc "The whole of a directory as name binaries, unbounded. Not for guests.".
 -spec readdir_names(term()) -> {ok, [binary()]} | {error, integer()}.
 readdir_names(_H) -> ?NOT_LOADED.
+
+-doc """
+The whole of a directory but `.` and `..`, each name with the type `fstat`
+would give it (`directory`, `regular`, `symlink` or `other`), unbounded. The
+type is the one the directory records for the entry; an entry it records no
+type for is stated without following a symlink. Not for guests.
+""".
+-spec readdir_types(term()) ->
+          {ok, [{binary(), directory | regular | symlink | other}]}
+        | {error, integer()}.
+readdir_types(_H) -> ?NOT_LOADED.
 
 -doc """
 Act on a name inside a directory, without resolving that name twice.

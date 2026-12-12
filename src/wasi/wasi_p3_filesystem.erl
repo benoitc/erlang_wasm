@@ -13,9 +13,9 @@ descriptor types are variants with an `other` case, and timestamps are signed.
 -export([filesystem/1]).
 
 -ifdef(TEST).
-%% The import itself, called without an instance, for the suites that count
-%% what opening a stream reads.
--export([read_via_stream/2]).
+% The imports themselves, called without an instance, for the suites that
+% count what opening a stream or listing a directory reads.
+-export([read_via_stream/2, read_directory/1]).
 -endif.
 
 -define(TYPES, ~"wasi:filesystem/types@0.3").

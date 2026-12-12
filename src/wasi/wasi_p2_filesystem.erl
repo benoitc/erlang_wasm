@@ -25,9 +25,9 @@ streams a descriptor opens are the `output-stream` and `input-stream` resources
          readable_file/1, dir_entries/1, errno_name/1]).
 
 -ifdef(TEST).
-%% The import itself, called without an instance, for the suites that count
-%% what opening a stream reads.
--export([read_via_stream/2]).
+% The imports themselves, called without an instance, for the suites that
+% count what opening a stream or listing a directory reads.
+-export([read_via_stream/2, read_directory/1]).
 -endif.
 
 %% wasi:filesystem enums, in WIT order (the enum discriminant is the index).
@@ -828,12 +828,11 @@ readable_file(File) ->
 read_directory(Dir) ->
     case wasm_component:host_get(Dir) of
         {ok, {fs_dir, {Root, _}}} ->
-            case wasi_fs:list(Root) of
-                {ok, Names} ->
-                    Entries = [dir_entry(Root, N) || N <- Names],
+            case typed_entries(Root) of
+                {ok, Entries} ->
                     {ok, wasm_component:host_new(dir_entries, Entries)};
-                {error, Errno} ->
-                    {error, errno_name(Errno)}
+                {error, _} = E ->
+                    E
             end;
         _ ->
             {error, <<"bad-descriptor">>}
@@ -843,21 +842,21 @@ read_directory(Dir) ->
 -spec dir_entries(non_neg_integer()) -> {ok, [map()]} | {error, binary()}.
 dir_entries(Dir) ->
     case wasm_component:host_get(Dir) of
-        {ok, {fs_dir, {Root, _}}} ->
-            case wasi_fs:list(Root) of
-                {ok, Names} -> {ok, [dir_entry(Root, N) || N <- Names]};
-                {error, Errno} -> {error, errno_name(Errno)}
-            end;
+        {ok, {fs_dir, {Root, _}}} -> typed_entries(Root);
         {ok, {fs_file, _}} -> {error, <<"not-directory">>};
         _ -> {error, <<"bad-descriptor">>}
     end.
 
-dir_entry(Root, Name) ->
-    Type = case wasi_fs:stat(Root, Name, nofollow) of
-               {ok, #{type := T}} -> fs_type_name(T);
-               _ -> <<"unknown">>
-           end,
-    #{<<"type">> => Type, <<"name">> => Name}.
+%% Each entry with the type a stat of it without following gives, which the
+%% native backend has from the listing itself (`wasi_fs:list_types/1`).
+typed_entries(Root) ->
+    case wasi_fs:list_types(Root) of
+        {ok, Typed} ->
+            {ok, [#{<<"type">> => fs_type_name(T), <<"name">> => N}
+                  || {N, T} <- Typed]};
+        {error, Errno} ->
+            {error, errno_name(Errno)}
+    end.
 
 read_directory_entry(Stream) ->
     case wasm_component:host_get(Stream) of

@@ -48,7 +48,7 @@ the right to read may still be refused a path that escapes its preopen.
          list_dir/2, backend/0]).
 -export([truncate/2, allocate/3, sync/1, sync/2, sync_dir/2, preopen/1,
          forget/1, list/1, readdir/3]).
--export([open_dir_at/2, dup/1]).
+-export([open_dir_at/2, dup/1, list_types/1]).
 -export([mkdir/2, unlink/2, rmdir/2, symlink/3, readlink/2, stat/2,
          set_times/4, set_times/5, set_times_fd/3,
          stat/3, rename/4, link/4]).
@@ -826,6 +826,35 @@ list({fallback, Path}) ->
     case prim_file:list_dir(Path) of
         {ok, Names} -> {ok, [unicode:characters_to_binary(N) || N <- Names]};
         {error, R} -> {error, map_posix(R)}
+    end.
+
+-doc """
+List the directory a root names with each entry's type, as `stat/3` without
+following a symlink types it: `directory`, `regular`, `symlink` or `other`.
+`.` and `..` are left out.
+
+On the native backend the types come with the listing, from what the
+directory records for each entry, so a directory of 500 entries is one call
+rather than 501. The fallback has no such record and states each entry, as a
+listing always did.
+""".
+-spec list_types(root()) ->
+          {ok, [{binary(), directory | regular | symlink | other}]}
+        | {error, non_neg_integer()}.
+list_types({native, H}) ->
+    case wasi_file_nif:readdir_types(H) of
+        {ok, Entries} -> {ok, Entries};
+        {error, E} -> {error, map_posix(E)}
+    end;
+list_types({fallback, _} = Root) ->
+    case list(Root) of
+        {ok, Names} ->
+            {ok, [{N, case stat(Root, N, nofollow) of
+                          {ok, #{type := T}} -> T;
+                          _ -> other
+                      end} || N <- Names]};
+        {error, _} = E ->
+            E
     end.
 
 list_dir(Root, Guest) ->

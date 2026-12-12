@@ -1037,8 +1037,8 @@ static ERL_NIF_TERM run(ErlNifEnv *env, cont_t *c, ERL_NIF_TERM self)
         }                                                                    \
     } while (0)
 #define U32(x) ((uint32_t)(x))
-#define S32(x) ((int32_t)(uint32_t)(x))
-#define S64(x) ((int64_t)(x))
+#define S32(x) s32((uint32_t)(x))
+#define S64(x) s64((uint64_t)(x))
 #define A1 w[pc + 1]
 #define A2 w[pc + 2]
 #define A3 w[pc + 3]
@@ -1194,7 +1194,7 @@ top:
     BIN32(I32_OR, a | b)
     BIN32(I32_XOR, a ^ b)
     BIN32(I32_SHL, a << (b & 31))
-    BIN32(I32_SHR_S, (uint32_t)(S32(a) >> (b & 31)))
+    BIN32(I32_SHR_S, sar32(a, b & 31))
     BIN32(I32_SHR_U, a >> (b & 31))
     BIN32(I32_ROTL, (a << (b & 31)) | (a >> ((32 - (b & 31)) & 31)))
     BIN32(I32_ROTR, (a >> (b & 31)) | (a << ((32 - (b & 31)) & 31)))
@@ -1244,7 +1244,7 @@ top:
     BIN64(I64_OR, a | b)
     BIN64(I64_XOR, a ^ b)
     BIN64(I64_SHL, a << (b & 63))
-    BIN64(I64_SHR_S, (uint64_t)(S64(a) >> (b & 63)))
+    BIN64(I64_SHR_S, sar64(a, (unsigned)(b & 63)))
     BIN64(I64_SHR_U, a >> (b & 63))
     BIN64(I64_ROTL, (a << (b & 63)) | (a >> ((64 - (b & 63)) & 63)))
     BIN64(I64_ROTR, (a >> (b & 63)) | (a << ((64 - (b & 63)) & 63)))
@@ -1272,11 +1272,11 @@ top:
     UN(I32_WRAP_I64, U32(a))
     UN(I64_EXTEND_I32_S, (uint64_t)(int64_t)S32(a))
     UN(I64_EXTEND_I32_U, (uint64_t)U32(a))
-    UN(I32_EXTEND8_S, (uint32_t)(int32_t)(int8_t)(uint8_t)a)
-    UN(I32_EXTEND16_S, (uint32_t)(int32_t)(int16_t)(uint16_t)a)
-    UN(I64_EXTEND8_S, (uint64_t)(int64_t)(int8_t)(uint8_t)a)
-    UN(I64_EXTEND16_S, (uint64_t)(int64_t)(int16_t)(uint16_t)a)
-    UN(I64_EXTEND32_S, (uint64_t)(int64_t)(int32_t)(uint32_t)a)
+    UN(I32_EXTEND8_S, sext32(a, 8))
+    UN(I32_EXTEND16_S, sext32(a, 16))
+    UN(I64_EXTEND8_S, sext(a, 8))
+    UN(I64_EXTEND16_S, sext(a, 16))
+    UN(I64_EXTEND32_S, sext(a, 32))
 
     CASE(SELECT) { r[A1] = U32(r[A2]) ? r[A3] : r[A4]; NEXT(5); }
 
@@ -1325,15 +1325,15 @@ top:
     }
     LOAD(I32_LOAD, 4, U32(v))
     LOAD(I64_LOAD, 8, v)
-    LOAD(I32_LOAD8_S, 1, (uint32_t)(int32_t)(int8_t)(uint8_t)v)
+    LOAD(I32_LOAD8_S, 1, sext32((uint32_t)v, 8))
     LOAD(I32_LOAD8_U, 1, (uint8_t)v)
-    LOAD(I32_LOAD16_S, 2, (uint32_t)(int32_t)(int16_t)(uint16_t)v)
+    LOAD(I32_LOAD16_S, 2, sext32((uint32_t)v, 16))
     LOAD(I32_LOAD16_U, 2, (uint16_t)v)
-    LOAD(I64_LOAD8_S, 1, (uint64_t)(int64_t)(int8_t)(uint8_t)v)
+    LOAD(I64_LOAD8_S, 1, sext(v, 8))
     LOAD(I64_LOAD8_U, 1, (uint8_t)v)
-    LOAD(I64_LOAD16_S, 2, (uint64_t)(int64_t)(int16_t)(uint16_t)v)
+    LOAD(I64_LOAD16_S, 2, sext(v, 16))
     LOAD(I64_LOAD16_U, 2, (uint16_t)v)
-    LOAD(I64_LOAD32_S, 4, (uint64_t)(int64_t)(int32_t)(uint32_t)v)
+    LOAD(I64_LOAD32_S, 4, sext(v, 32))
     LOAD(I64_LOAD32_U, 4, (uint32_t)v)
 /* A store names the address in its first register and the value in its
  * second, so the address register is A1 here. */
@@ -1480,7 +1480,7 @@ top:
         NEXT(4);                                                             \
     }
     VSHIFT32(I32X4_SHL, a << s)
-    VSHIFT32(I32X4_SHR_S, (uint32_t)(S32(a) >> s))
+    VSHIFT32(I32X4_SHR_S, sar32(a, s))
     VSHIFT32(I32X4_SHR_U, a >> s)
 #define V64(name, lo_, hi_)                                                  \
     CASE(name) {                                                             \

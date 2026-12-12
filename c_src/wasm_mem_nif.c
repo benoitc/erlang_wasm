@@ -405,18 +405,19 @@ static ERL_NIF_TERM name(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) \
     if (!inb(m, o, N)) return A_OOB;                                         \
     return enif_make_uint64(env, (T)load_n(m->base + o, N));                 \
 }
-#define LOADS(name, N, T)                                                    \
+#define LOADS(name, N)                                                       \
 static ERL_NIF_TERM name(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) \
 {                                                                            \
-    mem_t *m; ErlNifUInt64 o; (void)argc;                                    \
+    mem_t *m; ErlNifUInt64 o; uint64_t v; (void)argc;                        \
     ACCESS(m, o);                                                            \
     if (!inb(m, o, N)) return A_OOB;                                         \
-    return enif_make_int64(env, (T)load_n(m->base + o, N));                  \
+    v = load_n(m->base + o, N);                                              \
+    return enif_make_int64(env, s64((N) == 8 ? v : sext(v, 8 * (N))));       \
 }
 LOADU(ld8, 1, uint8_t) LOADU(ld16, 2, uint16_t)
 LOADU(ld32, 4, uint32_t) LOADU(ld64, 8, uint64_t)
-LOADS(ld8s, 1, int8_t) LOADS(ld16s, 2, int16_t)
-LOADS(ld32s, 4, int32_t) LOADS(ld64s, 8, int64_t)
+LOADS(ld8s, 1) LOADS(ld16s, 2)
+LOADS(ld32s, 4) LOADS(ld64s, 8)
 
 /* ld64s_2(Mem, A1, A2) -> [V1 | V2] | oob: two signed i64 loads in one call,
  * for generated code that makes two with nothing between them that orders
@@ -433,8 +434,8 @@ static ERL_NIF_TERM ld64s_2(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
     if (!enif_get_uint64(env, argv[2], &a2)) return A_OOB;
     sz = msize(m);
     if (sz < 8 || a1 > sz - 8 || a2 > sz - 8) return A_OOB;
-    v1 = enif_make_int64(env, (int64_t)load_n(m->base + a1, 8));
-    v2 = enif_make_int64(env, (int64_t)load_n(m->base + a2, 8));
+    v1 = enif_make_int64(env, s64(load_n(m->base + a1, 8)));
+    v2 = enif_make_int64(env, s64(load_n(m->base + a2, 8)));
     return enif_make_list_cell(env, v1, v2);
 }
 

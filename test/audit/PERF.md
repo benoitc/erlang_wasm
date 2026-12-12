@@ -14091,3 +14091,78 @@ Raw files: `raw/native-restore/` (`gates.md`, `nr.escript` for one run,
 `setup.sh`, `drive.sh` and `report.py`, and `results/` with every pair in
 `timed.tsv`, `report.txt`, the setup and progress logs and the QuickJS
 list). The units were built on the mini by `setup.sh` and are not kept.
+
+## WASI file streams, typed listings and preview 1 writes (2026-12-12)
+
+**The question.** Three changes to how WASI reaches files. A 0.3 file
+stream, and a 0.2 one on the fallback backend, read the whole file when the
+stream was made; it now reads a chunk each time the guest finds it empty. A
+0.2 or 0.3 directory listing stated every entry for its type; on the native
+backend the type now comes with the listing. Preview 1 read or wrote each
+iovec on its own and asked the size of the file before each append; buffers
+that touch are now one access, and a native append is one call. Does the
+stream read only what the guest reads, and reach the end no slower? Is a
+listing faster, and the fallback's unchanged? Are the writes faster?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, `main` at 15dad4fc
+against the branch at bafaea54. Both trees are built in the test profile,
+which defines `TEST` for this application only, so the 0.3 module exports
+its two imports to the harness; the base gets the same three-line export
+block and nothing else. The gates were written before any timed run
+(`raw/wasi-fs-io/gates.md`). Every run is a fresh emulator, started at a
+5-minute load under 4.5 and ended under 8; the load stayed between 0.83 and
+1.48 and no pair was redone. One run measures a family of numbers, each the
+median of its timed rounds; six pairs per ordering, a ratio is the median of
+the paired ratios, change over base. Each family's null, the base against
+itself, ran before its gates and passed on its first attempt: stream 0.988
+to 1.016, listing 0.992 to 1.005, preview 1 0.957 to 1.024.
+
+| gate | measure | base | change | ratio, base first / change first | pass |
+| --- | --- | ---: | ---: | --- | --- |
+| S-0 | reads before the first read, both backends | 65 | 0 in every run | | **= 0, passes** |
+| S-P | reads for a 64-byte read and a drop, both backends | 65 | 1 in every run | | **1, passes** |
+| S-T | a 4 MiB file through `read-via-stream` to its end, native | 1.15 to 1.60 ms | 0.58 to 0.60 ms | 0.498 / 0.502 | **at most 1.03, passes** |
+| S-T | the same, fallback | 1.18 to 1.57 ms | 0.57 to 0.75 ms | 0.491 / 0.494 | **at most 1.03, passes** |
+| D-N | 0.2 listing of 500 entries, native | 1.68 to 1.72 ms, 500 stats | 0.14 ms, 0 stats | 0.083 / 0.083 | **at most 0.25, passes** |
+| D-3 | 0.3 listing, drained, native | 1.70 to 1.74 ms | 0.20 to 0.21 ms | 0.120 / 0.120 | **at most 0.25, passes** |
+| D-F | 0.2 listing, fallback | 16.5 to 17.2 ms | 16.6 to 17.4 ms | 1.005 / 0.998 | **at most 1.03, passes** |
+| W1 | `fd_write` of 4 KiB from one buffer, native | 10.0 to 12.1 µs | 7.2 to 8.3 µs | 0.635 / 0.636 | **at most 1.03, passes** |
+| W4 | the same over 4 touching buffers | 7.5 to 14.8 µs | 7.3 to 7.8 µs | 0.957 / 0.959 | **at most 0.95, missed** |
+| W16 | the same over 16 touching buffers | 8.5 to 16.4 µs | 7.6 to 8.4 µs | 0.910 / 0.899 | **at most 0.80, missed** |
+| A | appending `fd_write` of 4 KiB, native | 18.1 to 18.5 µs | 9.6 to 9.9 µs | 0.534 / 0.541 | **at most 0.85, passes** |
+| A-F | the same, fallback | 18.9 to 20.7 µs | 11.5 to 12.1 µs | 0.614 / 0.592 | **at most 1.03, passes** |
+
+Reported, no gate: the first 64 KiB of the stream came in 14 to 31 µs
+against 1.13 to 1.56 ms (0.014 / 0.015), and `fd_read` of 4 KiB into 16
+touching buffers took 0.903 / 0.910 of the time. One base run was slow in
+one pair of G-P1 (14.8 and 16.4 µs for W4 and W16), and one in the P1 null;
+neither moved a median.
+
+**Why W4 and W16 missed.** The gates assumed each buffer cost the base about
+1.5 µs on its own, so that merging 16 reads into one would save most of a
+write. It costs about 0.08 µs: the base's W16 is 1 µs above its W4, for 12
+more buffers. A 4 KiB `fd_write` on the change takes 7.2 µs, of which about
+3.5 µs is reading the 512 words of guest memory and 2.5 µs the write on a
+dirty scheduler (measured alone), and neither depends on how many buffers
+there were. What did depend on them was found while checking the harness,
+before any timed run: the binary `wasm:read_memory/3` answers is still open
+for appending, with room past its end, and handed to the file NIF as it is,
+the write took about 3 µs longer. Measured in one emulator: reading 4 KiB in
+one piece and writing it took 10.3 µs, reading four pieces and joining them
+8.2 µs, reading one piece and copying it before the write 6.6 µs. The base
+paid this only on a single buffer, since joining several made a fresh
+binary. The change copies a single piece before the write, which is why a
+single-buffer write and an append are a third to a half faster, while
+merging touching buffers saves only their 0.08 µs each: 4 and 10%.
+
+**What it says.** A file stream now costs nothing until it is read and
+reads only what the guest takes: the first chunk is about 70 times sooner, and
+the whole file comes in half the time on both backends. A native listing is
+12 times faster at 0.2 and 8 times at 0.3, and the fallback's is unchanged.
+An append is about half the time on both backends, and a write from one
+buffer two thirds. Writes over several touching buffers gain 4 to 10%,
+short of the gates set for them, for the reason above.
+
+Raw files: `raw/wasi-fs-io/` (`gates.md`, `wfs.escript` for one run,
+`setup.sh`, `drive.sh` and `report.py`, and `results/` with every pair in
+`timed.tsv`, `report.txt` and the progress log).

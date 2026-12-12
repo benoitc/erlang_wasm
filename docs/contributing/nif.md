@@ -9,7 +9,7 @@ passes are in [Contributing](../../CONTRIBUTING.md).
 
 | library | what it is | its suite |
 | --- | --- | --- |
-| `wasi_file_nif` | file access that closes the time-of-check-to-time-of-use window in WASI path resolution described in [WASI preview 1](../wasi.md#check-which-backend-you-have) | `wasi_nif_SUITE`, and `wasi_SUITE` on the native backend |
+| `wasi_file_nif` | file access that closes the time-of-check-to-time-of-use window in WASI path resolution described in [WASI preview 1](../wasi.md#check-which-backend-you-have), a directory listed with each entry's type, and an append in one call | `wasi_nif_SUITE`, `wasi_dir_entries_SUITE`, `wasi_p1_iovec_SUITE` and `wasi_file_stream_SUITE`, and `wasi_SUITE` on the native backend |
 | `wasm_mem_nif` | the bytes of a linear memory in one reserved mapping, bounds-checked in C. `wasm_memory` keeps a memory of the `native` kind in it, and `wasm_keeper` publishes its growth and retires it | `wasm_native_memory_SUITE`, and `wasm_native_kind_SUITE` through the runtime |
 | the engine, in `wasm_mem_nif` | runs an instance made with `execution => native`: loads the bytecode `wasm_vm_lower` writes, checks it, and interprets it against a native memory, as [The native engine](../native-engine.md) describes | `wasm_vm_SUITE`, `wasm_vm_prop_SUITE`, and the native phase of `wasm_spec_SUITE` |
 
@@ -140,8 +140,10 @@ resolution has just returned from, before the name is used. It is built
 unoptimised and not inlined, so each function keeps its own frame:
 
 ```sh
-WASM_NIF_CFLAGS="-DWASM_NIF_STACK_CHECK -O0 -fno-inline" rebar3 compile
-rebar3 ct --suite=test/wasi_nif_SUITE,test/wasi_SUITE
+export WASM_NIF_CFLAGS="-DWASM_NIF_STACK_CHECK -O0 -fno-inline"
+rebar3 compile
+S=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasi_file_stream_SUITE
+rebar3 ct --suite=$S,test/wasi_dir_entries_SUITE,test/wasi_p1_iovec_SUITE
 ```
 
 CI runs it in the job "NIF checks", with the suites under AddressSanitizer
@@ -186,6 +188,8 @@ export ERL_FLAGS="+Mea min"
 export TSAN_OPTIONS="detect_deadlocks=0 halt_on_error=0 exitcode=0 log_path=/tmp/tsan/report"
 S=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
 S=$S,test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
+S=$S,test/wasi_file_stream_SUITE,test/wasi_dir_entries_SUITE
+S=$S,test/wasi_p1_iovec_SUITE
 WASM_NIF_SANITIZE=thread rebar3 ct --suite=$S
 ./scripts/tsan-nif-reports.sh /tmp/tsan/report*
 ```

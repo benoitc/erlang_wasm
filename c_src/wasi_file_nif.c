@@ -566,10 +566,16 @@ static int decode_times(ErlNifBinary *arg, struct timespec ts[2]) {
     return 1;
 }
 
+/* The type a stat answers, by name: one function, so a directory listing
+ * types an entry exactly as `stat' types it. */
+static const char *type_of_mode(mode_t m) {
+    return S_ISDIR(m) ? "directory"
+         : S_ISREG(m) ? "regular"
+         : S_ISLNK(m) ? "symlink" : "other";
+}
+
 static ERL_NIF_TERM stat_map(ErlNifEnv *env, struct stat *st) {
-    const char *type = S_ISDIR(st->st_mode) ? "directory"
-                     : S_ISREG(st->st_mode) ? "regular"
-                     : S_ISLNK(st->st_mode) ? "symlink" : "other";
+    const char *type = type_of_mode(st->st_mode);
     ERL_NIF_TERM map = enif_make_new_map(env);
     enif_make_map_put(env, map, enif_make_atom(env, "size"),
                       enif_make_int64(env, (ErlNifSInt64)st->st_size), &map);
@@ -902,6 +908,39 @@ static ERL_NIF_TERM pwrite_nif(ErlNifEnv *env, int argc,
     return mk_ok(env, enif_make_ulong(env, (unsigned long)n));
 }
 
+/* Write at the end of the file and answer where: {ok, Written, Offset}. The
+ * size and the write are one step under the handle's lock, so two appends
+ * through one handle never land at the same offset, and an append is one call
+ * here rather than a size and then a write. O_APPEND is not used: the same
+ * descriptor also reads and writes at positions. At most MAX_IO_CHUNK bytes,
+ * as `pwrite_nif' writes; the caller is told the count. */
+static ERL_NIF_TERM pwrite_append_nif(ErlNifEnv *env, int argc,
+                                      const ERL_NIF_TERM argv[]) {
+    file_handle *h;
+    ErlNifBinary data;
+    (void)argc;
+    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h) ||
+        !enif_inspect_binary(env, argv[1], &data))
+        return enif_make_badarg(env);
+    size_t len = data.size > MAX_IO_CHUNK ? MAX_IO_CHUNK : data.size;
+    int lerr = handle_lock(h);
+    if (lerr != 0) return mk_errno(env, lerr);
+    struct stat st;
+    if (fstat(h->fd, &st) < 0) {
+        int serr = errno;
+        enif_mutex_unlock(h->lock);
+        return mk_errno(env, serr);
+    }
+    off_t at = st.st_size;
+    ssize_t n = pwrite(h->fd, data.data, len, at);
+    int perr = (n < 0) ? errno : 0;
+    enif_mutex_unlock(h->lock);
+    if (n < 0) return mk_errno(env, perr);
+    return enif_make_tuple3(env, enif_make_atom(env, "ok"),
+                            enif_make_ulong(env, (unsigned long)n),
+                            enif_make_int64(env, (ErlNifSInt64)at));
+}
+
 /* futimens(Handle, AtimeSpec, MtimeSpec): four 64-bit little-endian words, the
  * same shape OP_SETTIMES takes. An open descriptor has no name to walk, so
  * `fd_filestat_set_times' cannot go through the path ops. */
@@ -972,6 +1011,74 @@ static ERL_NIF_TERM readdir_names_nif(ErlNifEnv *env, int argc,
         list = enif_make_list_cell(env, nb, list);
     }
     closedir(d);
+    return mk_ok(env, list);
+}
+
+/* An entry's type as `stat_map' names it, without following a symlink: the
+ * type the directory records for it, or, where it records none, an lstat of
+ * the name relative to the directory being read (`dfd', the listing's own
+ * descriptor, never the handle's). An entry gone before it could be stated is
+ * `other', as a failed stat of it is. */
+static const char *type_of_entry(int dfd, const struct dirent *de) {
+#ifdef DT_UNKNOWN
+    switch (de->d_type) {
+    case DT_DIR: return "directory";
+    case DT_REG: return "regular";
+    case DT_LNK: return "symlink";
+    case DT_UNKNOWN: break;
+    default: return "other";
+    }
+#endif
+    struct stat st;
+    if (fstatat(dfd, de->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0)
+        return "other";
+    return type_of_mode(st.st_mode);
+}
+
+/* Every entry of a directory but `.' and `..', as {Name, Type} with the type
+ * `stat' would give it, so a listing needs no stat per entry. Read through a
+ * duplicate of the descriptor, as `readdir_names' is, so the lock is held only
+ * for the dup. A read error ends the listing as that error rather than as a
+ * short list. */
+static ERL_NIF_TERM readdir_types_nif(ErlNifEnv *env, int argc,
+                                      const ERL_NIF_TERM argv[]) {
+    file_handle *h;
+    (void)argc;
+    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h))
+        return enif_make_badarg(env);
+    int lerr = handle_lock(h);
+    if (lerr != 0) return mk_errno(env, lerr);
+    if (!h->is_dir) {
+        enif_mutex_unlock(h->lock);
+        return mk_errno(env, ENOTDIR);
+    }
+    int dup_fd = dup(h->fd);
+    int derr = (dup_fd < 0) ? errno : 0;
+    enif_mutex_unlock(h->lock);
+    if (dup_fd < 0) return mk_errno(env, derr);
+    DIR *d = fdopendir(dup_fd);
+    if (!d) { int e = errno; close(dup_fd); return mk_errno(env, e); }
+    rewinddir(d);
+    int dfd = dirfd(d);
+
+    ERL_NIF_TERM list = enif_make_list(env, 0);
+    int rerr = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *de = readdir(d);
+        if (de == NULL) { rerr = errno; break; }
+        const char *n = de->d_name;
+        if (n[0] == '.' && (n[1] == '\0' || (n[1] == '.' && n[2] == '\0')))
+            continue;
+        size_t nlen = strlen(n);
+        ERL_NIF_TERM nb;
+        unsigned char *p = enif_make_new_binary(env, nlen, &nb);
+        memcpy(p, n, nlen);
+        ERL_NIF_TERM type = enif_make_atom(env, type_of_entry(dfd, de));
+        list = enif_make_list_cell(env, enif_make_tuple2(env, nb, type), list);
+    }
+    closedir(d);
+    if (rerr != 0) return mk_errno(env, rerr);
     return mk_ok(env, list);
 }
 
@@ -1341,6 +1448,8 @@ static ErlNifFunc funcs[] = {
     {"futimes",  2, futimes_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"readdir",  3, readdir_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"readdir_names", 1, readdir_names_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"readdir_types", 1, readdir_types_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"pwrite_append", 2, pwrite_append_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"close",    1, close_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"ftruncate", 2, ftruncate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"fsync",    2, fsync_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},

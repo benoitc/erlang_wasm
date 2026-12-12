@@ -54,7 +54,7 @@ The banners divide the file in this order.
 | banner | what is there |
 | --- | --- |
 | `%%% task frame` | opening, joining and closing a frame: `begin_task/2`, `leave_call/0`, `end_task/0`, `close_frame/0`, `nested/1`, `take_return/0`, `resolved/0` |
-| `%%% host-created ends` | a stream or future the host makes for a call: `new_future_readable/2`, `new_stream_readable/2`, `new_future_channel/1`, `new_stream_channel/1,2`, `register_producer/2,3`, `deliver_before/2`; and `backpressure/1` |
+| `%%% host-created ends` | a stream or future the host makes for a call: `new_future_readable/2`, `new_stream_readable/2`, `new_future_channel/1`, `new_stream_channel/1,2`, `new_stream_pull/2`, `register_producer/2,3`, `deliver_before/2`; and `backpressure/1` |
 | `%%% built-ins` | `builtin/2`: what each async canon built-in does |
 | `%%% copies` | `stream.read`, `stream.write`, `future.read` and `future.write` into and out of guest memory |
 | `%%% subtasks` | an async-lowered import called as a subtask: `async_lower/2,3`, `subtask.cancel`, `fiber_waiting/1`, `take_produced/1` |
@@ -75,6 +75,7 @@ The banners divide the file in this order.
 -export([builtin/2, begin_task/2, end_task/0, take_return/0, task_ref/0, waits/0,
          new_future_readable/2, new_stream_readable/2,
          new_future_channel/1, new_stream_channel/1, new_stream_channel/2,
+         new_stream_pull/2,
          register_producer/2, register_producer/3, deliver_before/2, wait_on_set/1, take_produced/1,
          async_lower/2, async_lower/3, sync_lower/3, backpressure/1]).
 %% Tasks that outlive the call that started them, and the host's side of the
@@ -477,6 +478,41 @@ new_stream_channel(Desc, Map) ->
     update(H, fun(R) -> R#{map => Map} end),
     H.
 
+-doc """
+Create the readable end of a `stream<T>` the host fills only when it is
+read. `Pull()` is called in the owner when a read finds nothing buffered and
+the stream not ended, by a guest `stream.read`, by `host_read/3` and by a
+host sink, and answers `{data, Elements}` (a binary for `stream<u8>`, never
+empty), which is buffered, or `close`, which ends the stream. Nothing is
+pulled before the first read, and nothing more than the reader takes, so a
+host can stream a file it reads one chunk at a time. Give it an `on_end/2`
+hook to let go of what it reads from.
+""".
+-spec new_stream_pull(wasm_canon:desc(),
+                      fun(() -> {data, binary() | [term()]} | close)) ->
+          non_neg_integer().
+new_stream_pull(Desc, Pull) ->
+    H = new_stream_channel(Desc),
+    update(H, fun(R) -> R#{pull => Pull} end),
+    H.
+
+%% A reader that fills itself, read with nothing buffered and its writer still
+%% there, is asked once; any other reader is as it was.
+pulled(H, #{pull := Pull, buf := Buf, writer := open} = R) ->
+    case is_empty(Buf) of
+        false ->
+            R;
+        true ->
+            R1 = case Pull() of
+                     {data, Items} -> R#{buf => cat(Buf, Items)};
+                     close -> R#{writer => closed}
+                 end,
+            put(?WAITABLE(H), R1),
+            R1
+    end;
+pulled(_H, R) ->
+    R.
+
 new_reader(Kind, Desc, Buf, Writer) ->
     H = next_handle(),
     put(?WAITABLE(H), #{'end' => read, kind => Kind, elem => Desc, buf => Buf,
@@ -776,9 +812,9 @@ copy(Dir, Kind, Meta, H, Ptr, Count) ->
         _ -> {trap, wrong_end}
     end.
 
-start_copy(read, Kind, H, #{buf := Buf, writer := Writer} = R0, Ptr, Count) ->
+start_copy(read, Kind, H, R0, Ptr, Count) ->
     %% Only the instance that holds an end can use it: the caller owns it.
-    R = R0#{owner => comp()},
+    #{buf := Buf, writer := Writer} = R = (pulled(H, R0))#{owner => comp()},
     case is_empty(Buf) of
         false ->
             put(?WAITABLE(H), R#{state => {copying, Ptr, Count}}),
@@ -926,6 +962,9 @@ forward_1(RI, R1, WI, W2) ->
             forget_waitable(RI),
             ok = detach(R1),
             ok = stop_producer(RI),
+            %% Nothing reads it any more, as for a dropped end: its maker is
+            %% told, so what it reads from is let go.
+            ok = run_on_end(R1),
             forget_waitable(WI),
             ok = detach(W2),
             {ok, []};
@@ -2666,6 +2705,9 @@ uses it, so a guest learns the host does not take writes of any size at once.
                 pos_integer() | infinity) -> ok | {error, term()}.
 host_sink(H, Sink, Max) ->
     case get(?WAITABLE(H)) of
+        #{'end' := read, pull := _} = R ->
+            ok = hold_end(H),
+            sink_pulled(H, R, Sink, Max);
         #{'end' := read, buf := Buf} = R ->
             put(?WAITABLE(H), R#{host => sink, sink => Sink, sink_max => Max,
                                  buf => empty_like(Buf)}),
@@ -2684,6 +2726,46 @@ host_sink(H, Sink, Max) ->
         _ -> {error, unknown_end}
     end.
 
+%% A stream that fills itself when read, read to its end into the sink now:
+%% nothing else would ever read it. What was buffered goes first, then each
+%% pull, until the stream ends or the sink stops taking it. Either way its
+%% maker is told, so what it reads from is let go.
+sink_pulled(H, #{buf := Buf} = R, Sink, Max) ->
+    Taken = sink_in(Sink, Buf, Max),
+    R1 = R#{buf => empty_like(Buf)},
+    case Taken of
+        closed ->
+            end_pulled(H, R1);
+        ok ->
+            case pulled(H, R1) of
+                #{writer := closed} = R2 ->
+                    _ = Sink(eof),
+                    end_pulled(H, R2);
+                R2 ->
+                    sink_pulled(H, R2, Sink, Max)
+            end
+    end.
+
+%% At most `Max' elements to each call, as a guest's write to a sink is cut.
+sink_in(Sink, Items, Max) ->
+    case is_empty(Items) of
+        true -> ok;
+        false ->
+            {Now, Rest, _} = take(Items, case Max of
+                                             infinity -> len(Items);
+                                             _ -> Max
+                                         end),
+            case Sink(Now) of
+                ok -> sink_in(Sink, Rest, Max);
+                closed -> closed
+            end
+    end.
+
+end_pulled(H, R) ->
+    forget_waitable(H),
+    ok = release_end(H),
+    run_on_end(R).
+
 %% A write that was waiting for room when the sink took over completes into it.
 sink_waiting_writer(#{peer := W}, Sink, Max) when W =/= undefined ->
     case get(?WAITABLE(W)) of
@@ -2701,9 +2783,11 @@ sink_waiting_writer(_R, _Sink, _Max) ->
     ok.
 
 -doc """
-Run `Fun()` once, in the owner, when the guest drops the readable end `H`, or
-when the frame is torn down with it still open: the host that made a stream
-learns when nobody reads it any more, as a socket's receive stream must.
+Run `Fun()` once, in the owner, when nobody reads the readable end `H` any
+more: the guest drops it, the host closes it with `host_close/1`, a host sink
+has read it to its end, a forward drops it, or the frame is torn down with it
+still open. The host that made a stream learns it, as a socket's receive
+stream must, and a file stream closes its descriptor.
 """.
 -spec on_end(non_neg_integer(), fun(() -> any())) -> ok | {error, term()}.
 on_end(H, Fun) ->
@@ -2791,7 +2875,10 @@ write_loop(W, Items, Deadline) ->
 host_close(H) ->
     case get(?WAITABLE(H)) of
         #{'end' := write} = E -> forget_waitable(H), ok = detach(E);
-        #{'end' := read} = E -> forget_waitable(H), ok = detach(E);
+        %% The host lets go of a stream it read: its maker is told, as when
+        %% a guest drops one.
+        #{'end' := read} = E ->
+            forget_waitable(H), ok = detach(E), ok = run_on_end(E);
         _ -> ok
     end,
     release_end(H),
@@ -2824,7 +2911,8 @@ host_read(H, Max, Timeout) ->
 read_loop(H, Max, Deadline) ->
     ingest_available(task_ref(), ?POLL_DRAIN),
     case get(?WAITABLE(H)) of
-        #{'end' := read, buf := Buf, writer := Writer} = R ->
+        #{'end' := read} = R0 ->
+            #{buf := Buf, writer := Writer} = R = pulled(H, R0),
             case is_empty(Buf) of
                 false ->
                     {Taken, Rest, _} = take(Buf, Max),

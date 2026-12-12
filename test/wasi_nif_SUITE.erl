@@ -26,7 +26,8 @@ all() ->
      closing_a_handle_under_a_read_never_yields_another_file,
      a_root_replaced_after_it_was_opened_is_not_followed,
      a_duplicated_handle_reads_after_the_original_is_closed,
-     a_fallback_handle_is_not_duplicated_by_reopening,
+     a_fallback_copy_reads_the_file_it_was_opened_on,
+     a_fallback_handle_closes_once_and_is_not_copied_closed,
      path_operations_refuse_what_the_walk_refuses,
      requiring_the_native_backend_grants_nothing_on_the_fallback,
      the_nif_refuses_a_nul_in_a_path,
@@ -101,11 +102,60 @@ a_duplicated_handle_reads_after_the_original_is_closed(Config) ->
     ?assertEqual({ok, ~"lo"}, wasi_fs:pread(H2, 3, 2)),
     ok = wasi_fs:close(H2).
 
-%% dup is refused on the fallback backend rather than reopening the pathname: a
-%% reopen would resolve the name a second time and could follow a symlink swapped
-%% in since the descriptor was opened. The read stream reads eagerly there instead.
-a_fallback_handle_is_not_duplicated_by_reopening(_Config) ->
-    ?assertMatch({error, _}, wasi_fs:dup({fallback, self(), "/tmp/anything"})).
+%% A fallback copy shares the device the descriptor opened, and never opens
+%% the name again: a reopen would resolve it a second time and could follow a
+%% file or symlink swapped in since. So the copy reads the file it was taken
+%% from after its name is taken by another, after the original is closed, and
+%% the device closes with the last of them. Fail-first: `dup' was refused on
+%% the fallback.
+a_fallback_copy_reads_the_file_it_was_opened_on(Config) ->
+    Data = ?config(data, Config),
+    on_fallback(
+      fun() ->
+              {ok, H} = wasi_fs:open(root(Data), ~"note.txt", [read]),
+              {ok, Copy} = wasi_fs:dup(H),
+              Name = filename:join(Data, "note.txt"),
+              ok = file:rename(Name, filename:join(Data, "moved.txt")),
+              ok = file:write_file(Name, <<"swapped">>),
+              ?assertEqual({ok, ~"hel"}, wasi_fs:pread(Copy, 0, 3)),
+              ok = wasi_fs:close(H),
+              ?assertEqual({ok, ~"lo"}, wasi_fs:pread(Copy, 3, 2)),
+              ok = wasi_fs:close(Copy),
+              ?assertEqual({error, einval}, file:pread(device(Copy), 0, 1))
+      end).
+
+%% Closing a handle twice closes it once: the second close of the original
+%% must not take the device from under a copy. A handle already closed is not
+%% copied.
+a_fallback_handle_closes_once_and_is_not_copied_closed(Config) ->
+    Data = ?config(data, Config),
+    on_fallback(
+      fun() ->
+              {ok, H} = wasi_fs:open(root(Data), ~"note.txt", [read]),
+              {ok, A} = wasi_fs:dup(H),
+              {ok, B} = wasi_fs:dup(A),
+              ok = wasi_fs:close(A),
+              ok = wasi_fs:close(A),
+              ok = wasi_fs:close(H),
+              ok = wasi_fs:close(H),
+              ?assertEqual({ok, ~"hello"}, wasi_fs:pread(B, 0, 5)),
+              ?assertEqual({error, ?EBADF}, wasi_fs:dup(H)),
+              ok = wasi_fs:close(B),
+              ?assertEqual({error, ?EBADF}, wasi_fs:dup(B)),
+              ?assertEqual({error, einval}, file:pread(device(B), 0, 1))
+      end).
+
+on_fallback(Fun) ->
+    Available = wasi_file_nif:available(),
+    try
+        persistent_term:put({wasi_file_nif, available}, false),
+        fallback = wasi_fs:backend(),
+        Fun()
+    after
+        persistent_term:put({wasi_file_nif, available}, Available)
+    end.
+
+device(H) -> element(2, H).
 
 %% The preopen is a directory, opened once. Naming it by path on every open
 %% would leave it to be resolved again every time, so replacing it between two

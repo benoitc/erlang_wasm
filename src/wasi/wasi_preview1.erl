@@ -1982,9 +1982,14 @@ do_write(Ctx, #wasi_fd{type = stdio, device = Dev}, Data, NWrittenPtr, _St, _Fd)
     write_u32(Ctx, NWrittenPtr, byte_size(Data));
 do_write(Ctx, #wasi_fd{type = file, handle = H, offset = Off, append = App},
          Data, NWrittenPtr, St, Fd) ->
-    At = case App of true -> file_size(H); false -> Off end,
-    case wasi_fs:pwrite(H, At, Data) of
-        {ok, N} ->
+    Written = case App of
+                  %% The end of the file is found where it is written, in
+                  %% one call on the native backend.
+                  true -> wasi_fs:append(H, Data);
+                  false -> at(wasi_fs:pwrite(H, Off, Data), Off)
+              end,
+    case Written of
+        {ok, N, At} ->
             %% An append leaves the descriptor's offset where the write ended,
             %% which is what a subsequent `fd_tell' has to report.
             St1 = fd_set_offset(St, Fd, At + N),
@@ -2001,6 +2006,9 @@ do_write(Ctx, #wasi_fd{type = socket, handle = H}, Data, NWrittenPtr, _St, _Fd) 
     end;
 do_write(_Ctx, _Entry, _Data, _Ptr, _St, _Fd) ->
     {errno, ?EBADF}.
+
+at({ok, N}, Off) -> {ok, N, Off};
+at({error, _} = E, _Off) -> E.
 
 %% Writing to a pid delivers a message rather than blocking on io. That keeps
 %% the instance's output under the embedder's control, and means a slow or
@@ -2060,26 +2068,78 @@ do_read(Ctx, #wasi_fd{type = stdio, device = Dev, offset = Off}, Specs,
 do_read(_Ctx, _E, _S, _P, _St, _Fd) ->
     {errno, ?EBADF}.
 
-scatter(_Ctx, [], _Data) -> ok;
-scatter(_Ctx, _Specs, <<>>) -> ok;
-scatter(Ctx, [{Ptr, Len} | Rest], Data) ->
+%% What was read, into the guest's buffers in order. Buffers that touch are
+%% one range, written at once; a range whose write fails is written again
+%% buffer by buffer, so a buffer out of bounds is left unfilled and the others
+%% are filled, as when each was written on its own.
+scatter(Ctx, Specs, Data) ->
+    scatter_runs(Ctx, runs(Specs), Data).
+
+scatter_runs(_Ctx, [], _Data) -> ok;
+scatter_runs(_Ctx, _Runs, <<>>) -> ok;
+scatter_runs(Ctx, [{Ptr, Len, Specs} | Rest], Data) ->
+    Take = min(Len, byte_size(Data)),
+    <<Chunk:Take/binary, Tail/binary>> = Data,
+    ok = case wasm:write_memory(Ctx, Ptr, Chunk) of
+             ok -> ok;
+             _ -> scatter_each(Ctx, Specs, Chunk)
+         end,
+    scatter_runs(Ctx, Rest, Tail).
+
+scatter_each(_Ctx, [], _Data) -> ok;
+scatter_each(_Ctx, _Specs, <<>>) -> ok;
+scatter_each(Ctx, [{Ptr, Len} | Rest], Data) ->
     Take = min(Len, byte_size(Data)),
     <<Chunk:Take/binary, Tail/binary>> = Data,
     _ = wasm:write_memory(Ctx, Ptr, Chunk),
-    scatter(Ctx, Rest, Tail).
+    scatter_each(Ctx, Rest, Tail).
 
 %% An iovec array is pairs of {pointer, length}. Reading them all before
 %% touching the target file means a malformed vector cannot leave a partial
-%% write behind.
+%% write behind. Buffers that touch are read as one range; a range that fails
+%% is read again buffer by buffer, so a buffer out of bounds is empty and the
+%% others are not, as when each was read on its own.
 read_iovecs(Ctx, Ptr, Len) ->
     case iovec_specs(Ctx, Ptr, Len) of
         {error, E} -> {error, E};
+        {ok, [{P, L}]} -> {ok, compact([gather(Ctx, P, L)])};
         {ok, Specs} ->
-            Chunks = [case wasm:read_memory(Ctx, P, L) of
-                          {ok, B} -> B;
-                          _ -> <<>>
-                      end || {P, L} <- Specs], {ok, iolist_to_binary(Chunks)}
+            {ok, compact([gather_run(Ctx, Run) || Run <- runs(Specs)])}
     end.
+
+%% One binary of what was read. A read straight from memory is a binary still
+%% open for appending, with room past its end, and handed to the file library
+%% as it is, a 4 KiB write took about 3 µs longer, so it is copied into one of
+%% its own size, as joining several reads already makes one.
+compact([B]) when is_binary(B) -> binary:copy(B);
+compact(Parts) -> iolist_to_binary(Parts).
+
+gather_run(Ctx, {Ptr, Len, Specs}) ->
+    case wasm:read_memory(Ctx, Ptr, Len) of
+        {ok, B} -> B;
+        _ -> [gather(Ctx, P, L) || {P, L} <- Specs]
+    end.
+
+gather(Ctx, Ptr, Len) ->
+    case wasm:read_memory(Ctx, Ptr, Len) of
+        {ok, B} -> B;
+        _ -> <<>>
+    end.
+
+%% The iovecs as ranges of buffers that touch, each `{Ptr, Len, Iovecs}', in
+%% order.
+runs([]) ->
+    [];
+runs([{P, L} | Rest]) ->
+    runs(Rest, P, L, [{P, L}], []).
+
+runs([{P, L} | Rest], Start, Len, Run, Acc) when P =:= Start + Len ->
+    runs(Rest, Start, Len + L, [{P, L} | Run], Acc);
+runs([{P, L} | Rest], Start, Len, Run, Acc) ->
+    runs(Rest, P, L, [{P, L}],
+         [{Start, Len, lists:reverse(Run)} | Acc]);
+runs([], Start, Len, Run, Acc) ->
+    lists:reverse([{Start, Len, lists:reverse(Run)} | Acc]).
 
 iovec_specs(Ctx, Ptr, Count0) ->
     Count = wasm_num:to_u32(Count0),

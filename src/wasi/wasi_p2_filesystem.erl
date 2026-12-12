@@ -22,7 +22,13 @@ streams a descriptor opens are the `output-stream` and `input-stream` resources
          sync_fd/2, is_same_object/2, metadata_hash/1, metadata_hash_at/3,
          type_of/1, stat/1, stat_at/3, get_flags/1, fs_drop/1, write_at/3,
          write_all_at/3,
-         readable_file/1, read_all/3, dir_entries/1, errno_name/1]).
+         readable_file/1, dir_entries/1, errno_name/1]).
+
+-ifdef(TEST).
+% The imports themselves, called without an instance, for the suites that
+% count what opening a stream or listing a directory reads.
+-export([read_via_stream/2, read_directory/1]).
+-endif.
 
 %% wasi:filesystem enums, in WIT order (the enum discriminant is the index).
 -define(ERROR_CODE,
@@ -411,11 +417,11 @@ append_via_stream(File) ->
 new_output_stream(Backing) ->
     wasm_component:host_new(output_stream, {ostream, 0, false, Backing}).
 
-%% A file-backed output stream owns a duplicated descriptor on the native backend,
-%% so it outlives the descriptor it was taken from; the fallback cannot duplicate a
-%% handle, so it borrows the descriptor's and is closed with it. An append stream
-%% carries no offset: each write goes to the current end, so concurrent appends do
-%% not overwrite each other.
+%% A file-backed output stream owns a copy of the descriptor (`wasi_fs:dup/1`),
+%% so it outlives the descriptor it was taken from; a handle that can no longer
+%% be copied is borrowed and closed with the descriptor. An append stream
+%% carries no offset: each write goes to the current end, so concurrent appends
+%% do not overwrite each other.
 output_file(Handle, Mode) ->
     {Own, Fh} = case wasi_fs:dup(Handle) of
                     {ok, Dup}  -> {own, Dup};
@@ -780,9 +786,10 @@ opt_datetime(_) ->
 %% reading, so the sandbox is unchanged.
 %% The stream reads the file lazily, one chunk per read, so a guest reading a
 %% small prefix of a large file never makes the host materialise the rest. It
-%% duplicates the descriptor's handle (`wasi_fs:dup/1`) and owns the copy, so
-%% dropping the descriptor does not close the stream and the stream never touches
-%% the descriptor's own fd. The stream closes its handle on drop and teardown.
+%% duplicates the descriptor's handle (`wasi_fs:dup/1`) and owns the copy, on
+%% either backend, so dropping the descriptor does not close the stream and the
+%% stream never touches the descriptor's own fd or offset. The stream closes its
+%% handle on drop and teardown.
 read_via_stream(File, Off) ->
     %% A directory is not a byte stream: streaming it is is-directory, not a bad
     %% descriptor. Check read permission up front otherwise, before deferring any
@@ -799,28 +806,12 @@ read_via_stream_file(File, Off) ->
         {ok, Handle} ->
             case wasi_fs:dup(Handle) of
                 {ok, Own} ->
-                    %% Native: an owned fd, read lazily one chunk at a time.
                     {ok, wasm_component:host_new(input_stream, {file, Own, Off})};
-                {error, _} ->
-                    %% Fallback: no safe dup, so read eagerly into a self-contained
-                    %% binary rather than hold a re-resolvable pathname.
-                    case read_all(Handle, Off, <<>>) of
-                        {ok, Bytes}  -> {ok, wasm_component:host_new(input_stream, Bytes)};
-                        {error, Errno} -> {error, errno_name(Errno)}
-                    end
+                {error, Errno} ->
+                    {error, errno_name(Errno)}
             end;
         {error, _} = E ->
             E
-    end.
-
-%% Read a whole file (from Off) into one binary, for the fallback backend where a
-%% lazy stream cannot own an independent descriptor.
-read_all(Handle, Off, Acc) ->
-    case wasi_fs:pread(Handle, Off, 65536) of
-        {ok, <<>>}     -> {ok, Acc};
-        eof            -> {ok, Acc};
-        {ok, Bin}      -> read_all(Handle, Off + byte_size(Bin), <<Acc/binary, Bin/binary>>);
-        {error, Errno} -> {error, Errno}
     end.
 
 readable_file(File) ->
@@ -837,12 +828,11 @@ readable_file(File) ->
 read_directory(Dir) ->
     case wasm_component:host_get(Dir) of
         {ok, {fs_dir, {Root, _}}} ->
-            case wasi_fs:list(Root) of
-                {ok, Names} ->
-                    Entries = [dir_entry(Root, N) || N <- Names],
+            case typed_entries(Root) of
+                {ok, Entries} ->
                     {ok, wasm_component:host_new(dir_entries, Entries)};
-                {error, Errno} ->
-                    {error, errno_name(Errno)}
+                {error, _} = E ->
+                    E
             end;
         _ ->
             {error, <<"bad-descriptor">>}
@@ -852,21 +842,21 @@ read_directory(Dir) ->
 -spec dir_entries(non_neg_integer()) -> {ok, [map()]} | {error, binary()}.
 dir_entries(Dir) ->
     case wasm_component:host_get(Dir) of
-        {ok, {fs_dir, {Root, _}}} ->
-            case wasi_fs:list(Root) of
-                {ok, Names} -> {ok, [dir_entry(Root, N) || N <- Names]};
-                {error, Errno} -> {error, errno_name(Errno)}
-            end;
+        {ok, {fs_dir, {Root, _}}} -> typed_entries(Root);
         {ok, {fs_file, _}} -> {error, <<"not-directory">>};
         _ -> {error, <<"bad-descriptor">>}
     end.
 
-dir_entry(Root, Name) ->
-    Type = case wasi_fs:stat(Root, Name, nofollow) of
-               {ok, #{type := T}} -> fs_type_name(T);
-               _ -> <<"unknown">>
-           end,
-    #{<<"type">> => Type, <<"name">> => Name}.
+%% Each entry with the type a stat of it without following gives, which the
+%% native backend has from the listing itself (`wasi_fs:list_types/1`).
+typed_entries(Root) ->
+    case wasi_fs:list_types(Root) of
+        {ok, Typed} ->
+            {ok, [#{<<"type">> => fs_type_name(T), <<"name">> => N}
+                  || {N, T} <- Typed]};
+        {error, Errno} ->
+            {error, errno_name(Errno)}
+    end.
 
 read_directory_entry(Stream) ->
     case wasm_component:host_get(Stream) of

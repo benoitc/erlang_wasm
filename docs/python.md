@@ -154,7 +154,9 @@ out, the same capabilities.
 Notes:
 
 - **`start_link/2` takes about 14 seconds**, or 5 with the capture heap floor
-  described below, because it starts the interpreter once. Workers started
+  described below, because it starts the interpreter once. In the native
+  engine it takes under 2 seconds: see [Run requests in the native
+  engine](#run-requests-in-the-native-engine). Workers started
   with the same options share that image, so it happens once per pool, not
   once per worker or per request; see [Run a pool from one
   image](scripting.md#run-a-pool-from-one-image). Start your
@@ -277,7 +279,8 @@ during a request, to 2.88 M words. At 1,500,000 it never grew: a request was
 3 to 6% faster at p50, and a pool of ten answered 29 to 34% more requests,
 against 17 to 24%. The interpreter gains nothing above 1,000,000. Both values
 fit under `wasm_python:limits/0`, and under the untrusted preset with the
-worker's extra margin.
+worker's extra margin. The native engine gets the interpreter's 1,000,000,
+and needs it: without a floor its requests took 22% longer.
 
 The adapter does **not** set the floor for the capture. Add
 `capture_min_heap_words` yourself, together with the larger `max_heap_words`
@@ -419,6 +422,67 @@ What to know:
 
 `test/audit/PERF.md`, section "A CPython reactor unit built since a mark",
 has every measurement.
+
+## Run requests in the native engine
+
+Use this when you trust native code on your node and want CPython's shortest
+requests and starts, with no unit to build. The
+[native engine](native-engine.md) runs the guest's code in C: give the
+worker `execution => native`, and the interpreter's start at
+`start_link/2` and every request then run in it.
+
+<!-- check: run -->
+<!-- check: fresh -->
+<!-- check: needs python_reactor -->
+```erlang
+Limits = (wasm_python:limits())#{max_heap_words => 32 * 1024 * 1024},
+{ok, W} = wasm_script_worker:start_link(
+            wasm_python,
+            #{path => "test/fixtures/lang/py_reactor.wasm",
+              lib  => "test/fixtures/lang/py_reactor_lib",
+              execution => native,
+              capture_min_heap_words => 2_000_000,
+              limits => Limits}),
+{ok, #{result := #{~"answer" := 42}}} =
+    wasm_script_worker:run(W, #{source => <<"def main(c):\n"
+                                       "    return {'answer': c['value'] + 1}\n">>,
+                           context => #{~"value" => 41}}).
+```
+
+Measured on the Mac mini, against the compiled tier with a unit built as in
+the previous section:
+
+| | compiled tier | native engine |
+| --- | ---: | ---: |
+| a request through `handle()` | 14.3 ms | 6.3 ms |
+| a request with a fixed entry | 6.4 ms | 3.1 ms |
+| the same, with `restore_ahead` | 6.2 ms | 2.4 ms |
+| from loading the module to the first answer, no image filed | 31.5 s | 1.8 s |
+| the capture alone, in that | 30.6 s | 1.65 s |
+
+What it costs, and what to know:
+
+- **Each live instance has memory of its own.** The engine reads a native
+  memory, so each request's instance is a copy of the image's pages that
+  hold data instead of a page table over them. Each one is charged all 640
+  of the image's pages to the node page budget and holds 4.5 to 8.5 MB of
+  its own, where the default kind charges 2 pages and holds nothing until
+  CPython writes. Count the instances live at once, one per worker that
+  holds one with `restore_ahead`, when you set the page budget.
+- **The restore is longer, and `restore_ahead` hides it.** A restore takes
+  0.84 ms instead of 0.23 and is part of the request, unless the worker
+  restores ahead while it waits.
+- **There is no unit to build.** `compiled => true` is refused with
+  `{bad_option, compiled, #{execution => native}}`; the engine takes the
+  compiled tier's place, and the module only has to come from
+  `wasm:load/1`, which the adapter does.
+- **Images are shared with the other execution.** The image a native
+  worker files is the one a worker on the interpreter or the compiled tier
+  reads, and the other way round.
+- **Keep the heap floor**, as the section above says.
+
+`test/audit/PERF.md`, section "Native restore and script workers on the
+engine", has the measurements, the QuickJS reactor's among them.
 
 ## Errors
 

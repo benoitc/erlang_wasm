@@ -14009,3 +14009,85 @@ Raw files: `raw/track2-cp3/` (`gates.md`, the scripts in `jobs/`,
 `results-cp3b/` for round 2: every run of every set, the lowering, ticker,
 first-request and gap runs, the unit builds' logs and `report.txt`, the
 paired ratios).
+
+## Native restore and script workers on the engine (2026-12-12)
+
+**The question.** A snapshot image can now be restored into a native
+memory, and so into an instance the native engine runs, and
+`wasm_script_worker` takes `execution => native`. A native restore copies
+the image's 4 KiB pages that hold data into a region of the instance's own
+where a default restore shares them. Is a restored CPython worker faster on
+the engine than on the compiled tier with a unit preloaded, the fastest
+configuration before, once the longer restore is paid in every request? And
+how much sooner does it give its first answer?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, the change at
+f7625384 and, for R-B only, `main` at 7c8783f5. The gates were written
+before any timed run (`raw/native-restore/gates.md`). Every run is a fresh
+emulator, started at a 5-minute load under 4.5 and ended under 8; the load
+stayed between 1.42 and 2.68 and no pair was redone. Pairs alternate the two
+orderings, six of each for the gates and their nulls, three for the rest;
+a ratio is the median of the paired ratios in one ordering, change over
+base. Every null ran before its gate and passed on its first attempt.
+
+The arms are `wasm_python` workers on `py_reactor.wasm` with
+`wasm_python:limits()`, `max_heap_words` 33,554,432 and the 2,000,000-word
+capture floor. **W** is the compiled tier, `compile => true` with
+`fuel => infinity`, with the unit of what requests run since a mark
+preloaded ("A CPython reactor unit built since a mark"). **N** is
+`execution => native`. **NC** is `memory => native` with W's tier and a
+unit built for a native memory 0. A warm run starts its worker from an
+image filed once, makes 20 requests, then times 50: its number is their
+median. A cold run starts with no image filed and is timed from loading the
+module to the first answer. Every run proves what it ran over its timed
+requests: W and NC entered generated code on all 50 and compiled nothing,
+N started the engine on all 50, N and NC made a native memory for each, and
+no warm start captured.
+
+| gate | measure | W | N | N/W, base first / change first | pass |
+| --- | --- | ---: | ---: | --- | --- |
+| G-H | a warm request through `handle()` | 14.3 ms | 6.34 ms | 0.441 / 0.445 | **at most 1.00, passes** |
+| G-L | a warm request with a fixed entry | 6.39 ms | 3.14 ms | 0.491 / 0.495 | **at most 1.05, passes** |
+| G-F | from loading the module to the first answer, no image filed | 31.5 s | 1.83 s | 0.058 / 0.058 | **at most 0.50, passes** |
+
+Nulls, each arm against itself: `handle()` W 1.005 / 0.999, N 1.003 /
+1.003; fixed entry W 1.002 / 1.001, N 0.999 / 0.996; cold W 0.998 / 0.998,
+N 1.002 / 1.000. Single slow runs, none making a side bimodal: one W
+fixed-entry run at 8.2 ms against about 6.4, in a null and in G-L, one N at
+3.4 ms against about 3.15 in its null and one at 4.1 ms in G-L, and one W
+cold run at 37.0 s in its null and one at 32.9 s
+in G-F, against about 31.5.
+
+G-F's phases, a median run: W loads the module in 0.17 s, preloads its unit
+in 0.69 s, captures in 30.6 s, interpreted, since a capture runs without the
+tier, and answers in 21.5 ms; N loads in 0.17 s, captures in the engine in
+1.65 s, lowering included, and answers in 11.2 ms.
+
+| reported | measure | result |
+| --- | --- | --- |
+| R-A | the fixed-entry request with `restore_ahead => true`, each request sent once the next instance is waiting, N/W | 0.388 / 0.392 (2.42 against 6.20 ms) |
+| G-R | `wasm:restore/3` alone, median of 20 | W 219 to 240 µs, N 833 to 854 µs; `wasm:destroy/1` 4 to 9 µs for both |
+| G-R | eight restored instances held at once, per instance | W: 2 pages charged, resident size within noise (-0.26 to 0.04 MB); N: 640 pages charged, 4.5 to 8.5 MB resident |
+| R-B | W's restore alone, this tree over `main` | 0.973 / 1.014 |
+| NC | NC over W | `handle()` 0.598 / 0.592 (8.5 against 14.4 ms); fixed entry 0.649 / 0.627 (4.1 against 6.4 ms) |
+| F-0 | N with `runner_min_heap_words => 0` over N with the adapter's 1,000,000 | 1.219 / 1.227 (7.8 against 6.36 ms) |
+| QJS | `qjs_reactor.wasm` and `reactorlib`'s request, N over W with a unit of what its requests run since a mark | warm 0.519 / 0.514 (1.45 against 2.80 ms); first answer 0.503 / 0.509 (231 against 455 ms, of which W's unit preload is 0.30 s) |
+
+**What it says.** On the engine a restored CPython worker answers in 44%
+of the compiled tier's time through `handle()` and 49% with a fixed entry,
+with no unit to build, and gives its first answer 17 times sooner: the
+interpreter's start runs in the engine in 1.65 s where the compiled tier's
+worker runs it interpreted in 30.6 s. QuickJS answers in half the time.
+The restore costs 0.84 ms instead of 0.23, which the requests absorb and
+`restore_ahead` takes out of them. The trade is memory: each live native
+instance is charged all 640 of the image's pages and holds 4.5 to 8.5 MB
+of its own, where a default one is charged 2 pages and shares the image.
+The resident size per native instance moved between about 4.5 and 8 MB
+from one run to another, for a reason not looked into. The default path
+is unchanged (R-B), and the request heap floor still matters on the engine
+(F-0). The compiled tier on a native memory sits between the two.
+
+Raw files: `raw/native-restore/` (`gates.md`, `nr.escript` for one run,
+`setup.sh`, `drive.sh` and `report.py`, and `results/` with every pair in
+`timed.tsv`, `report.txt`, the setup and progress logs and the QuickJS
+list). The units were built on the mini by `setup.sh` and are not kept.

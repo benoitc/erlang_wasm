@@ -1,0 +1,352 @@
+== NW-H.1 (median_us, change over base)
+  bf: median 1.005  pairs 0.999 1.006 1.005 1.014 1.011 0.987
+      base 14357 14268 14300 14282 14332 14452
+      chg  14343 14349 14375 14478 14491 14269
+      load 1.49 to 1.75
+      start_us             base 39127 38732 37891 38243 39293 39059 | chg 38732 38234 38546 38115 39321 38933
+      p90_us               base 16470 14547 14491 14547 14849 14736 | chg 14572 14936 14616 14783 14791 18123
+      min_us               base 14006 13801 14052 13866 14059 14103 | chg 14026 13786 14019 13930 14079 13764
+      engine               base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+      entered              base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+      native_mems          base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+  cf: median 0.999  pairs 1.014 1.001 1.030 0.997 0.996 0.989
+      base 14243 14390 14269 14269 14372 14432
+      chg  14449 14403 14691 14226 14310 14275
+      load 1.49 to 1.81
+      start_us             base 39091 37808 37803 38810 38643 39291 | chg 40142 39232 38211 38826 37981 39212
+      p90_us               base 14525 14660 14547 14417 14678 14637 | chg 14639 14669 16279 18083 14625 14730
+      min_us               base 13860 13974 13655 13848 13754 13778 | chg 14080 13855 14031 13686 13748 13929
+      engine               base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+      entered              base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+      native_mems          base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+== NN-H.1 (median_us, change over base)
+  bf: median 1.003  pairs 1.018 1.002 1.006 0.999 0.998 1.004
+      base 6328 6354 6314 6332 6383 6306
+      chg  6440 6366 6351 6323 6373 6333
+      load 1.80 to 2.00
+      start_us             base 195492 198177 196689 196411 196956 196171 | chg 200003 196296 196187 196896 197312 196160
+      p90_us               base 6439 6543 6483 6717 6620 6422 | chg 7241 6567 6460 6488 6460 6451
+      min_us               base 6202 6208 6192 6147 6225 6187 | chg 6264 6233 6188 6191 6255 6219
+      engine               base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+      entered              base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+      native_mems          base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+  cf: median 1.003  pairs 1.004 0.996 1.007 0.995 1.012 1.001
+      base 6289 6363 6289 6345 6335 6319
+      chg  6316 6340 6333 6311 6412 6328
+      load 1.80 to 2.00
+      start_us             base 196927 195221 196167 196760 196244 196615 | chg 198695 199574 196544 197287 196101 197342
+      p90_us               base 6461 6508 6420 6435 6510 6478 | chg 6428 6471 6773 6442 6627 6438
+      min_us               base 6187 6226 6159 6251 6245 6203 | chg 6194 6234 6213 6171 6137 6179
+      engine               base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+      entered              base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+      native_mems          base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+== G-H (median_us, change over base)
+  bf: median 0.441  pairs 0.444 0.442 0.440 0.437 0.441 0.451
+      base 14251 14409 14435 14494 14406 14272
+      chg  6334 6366 6355 6328 6355 6431
+      load 1.99 to 2.23
+      start_us             base 39062 39577 38767 39223 39528 38441 | chg 197401 196392 196899 195639 223634 200071
+      p90_us               base 14529 14674 14696 15080 14650 14513 | chg 7229 6494 6740 6418 6427 6882
+      min_us               base 13762 14069 14063 13996 13726 13904 | chg 6191 6180 6226 6187 6219 6198
+      engine               base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+      entered              base 50 50 50 50 50 50 | chg 0 0 0 0 0 0
+      native_mems          base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+  cf: median 0.445  pairs 0.436 0.445 0.445 0.446 0.444 0.445
+      base 14528 14241 14293 14215 14223 14348
+      chg  6339 6338 6357 6334 6310 6380
+      load 1.99 to 2.23
+      start_us             base 37527 38528 39311 38518 39396 39779 | chg 195970 195736 198520 196911 215606 207402
+      p90_us               base 16337 14638 14595 14533 14487 14599 | chg 6461 6436 6523 6435 6485 6512
+      min_us               base 13951 13674 13898 13704 13768 13991 | chg 6158 6189 6254 6227 6173 6268
+      engine               base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+      entered              base 50 50 50 50 50 50 | chg 0 0 0 0 0 0
+      native_mems          base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+  gate at most 1.00: PASS
+== NW-L.1 (median_us, change over base)
+  bf: median 1.002  pairs 1.007 1.012 1.006 0.995 0.998 0.995
+      base 6307 6290 6362 6406 6370 6355
+      chg  6348 6365 6397 6372 6356 6323
+      load 2.19 to 2.43
+      start_us             base 39230 37977 39055 39464 39442 39351 | chg 37938 38663 39943 38279 36835 39215
+      p90_us               base 6449 6439 6535 6555 6518 6489 | chg 6472 6505 6539 6685 6516 6490
+      min_us               base 6139 6143 6204 6203 6205 6154 | chg 6224 6165 6157 6192 6165 6152
+      engine               base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+      entered              base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+      native_mems          base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+  cf: median 1.001  pairs 0.985 1.265 1.004 0.991 1.002 1.001
+      base 6417 6463 6312 6352 6363 6384
+      chg  6323 8174 6335 6296 6377 6389
+      load 2.19 to 2.43
+      start_us             base 39015 38328 38711 38135 39413 38763 | chg 39149 38737 39298 38302 39150 39492
+      p90_us               base 8204 6624 6485 6538 6579 6580 | chg 6465 8622 6533 6459 6514 6540
+      min_us               base 6162 6276 6101 6166 6197 6234 | chg 6171 6219 6144 6165 6204 6255
+      engine               base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+      entered              base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+      native_mems          base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+== NN-L.1 (median_us, change over base)
+  bf: median 0.999  pairs 1.020 0.989 1.008 0.991 0.983 1.058
+      base 3164 3149 3143 3151 3192 3146
+      chg  3226 3114 3167 3123 3137 3328
+      load 2.39 to 2.58
+      start_us             base 265515 198200 197182 197399 197996 197914 | chg 201888 198654 218678 201124 198331 198430
+      p90_us               base 3325 3206 3228 3220 3301 3210 | chg 3293 3204 3284 3216 3232 3398
+      min_us               base 3097 3072 3060 3085 3122 3070 | chg 3120 3055 3083 3061 3075 3280
+      engine               base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+      entered              base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+      native_mems          base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+  cf: median 0.996  pairs 1.010 0.993 0.993 0.917 0.999 1.002
+      base 3138 3170 3149 3423 3154 3138
+      chg  3170 3147 3127 3140 3150 3143
+      load 2.53 to 2.58
+      start_us             base 199119 198027 197583 198020 197696 196520 | chg 198380 204553 195546 199473 197684 197640
+      p90_us               base 3264 3565 3210 3500 3247 3240 | chg 3225 3214 3206 3739 3202 3201
+      min_us               base 3041 3072 3066 3346 3073 3042 | chg 3078 3051 3082 3057 3087 3065
+      engine               base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+      entered              base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+      native_mems          base 50 50 50 50 50 50 | chg 50 50 50 50 50 50
+== G-L (median_us, change over base)
+  bf: median 0.491  pairs 0.482 0.495 0.490 0.491 0.491 0.492
+      base 6468 6358 6399 6388 6422 6384
+      chg  3119 3145 3135 3134 3152 3138
+      load 2.46 to 2.53
+      start_us             base 38715 39567 39770 39184 38611 38919 | chg 198532 198324 198160 198096 197456 197651
+      p90_us               base 6956 6476 6540 6515 6562 6551 | chg 3228 3253 3236 3210 3765 3226
+      min_us               base 6173 6160 6295 6220 6266 6239 | chg 3051 3054 3053 3070 3084 3056
+      engine               base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+      entered              base 50 50 50 50 50 50 | chg 0 0 0 0 0 0
+      native_mems          base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+  cf: median 0.495  pairs 0.497 0.494 0.492 0.642 0.388 0.526
+      base 6339 6391 6402 6402 8081 6376
+      chg  3148 3158 3147 4107 3138 3353
+      load 2.46 to 2.53
+      start_us             base 39174 38882 39525 39223 38397 39075 | chg 217918 199347 198707 198094 199497 199413
+      p90_us               base 6562 6565 6572 6551 8350 6514 | chg 3246 3227 3218 4233 3228 3431
+      min_us               base 6216 6203 6230 6268 6258 6245 | chg 3057 3073 3060 3889 3051 3264
+      engine               base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+      entered              base 50 50 50 50 50 50 | chg 0 0 0 0 0 0
+      native_mems          base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+  gate at most 1.05: PASS
+== R-A (median_us, change over base)
+  bf: median 0.388  pairs 0.396 0.397 0.385 0.387 0.390 0.386
+      base 6128 6190 6252 6208 6167 6212
+      chg  2424 2456 2406 2403 2404 2395
+      load 2.46 to 2.68
+      start_us             base 39945 37735 37525 39284 38995 38648 | chg 198194 197154 197552 198378 197552 199173
+      p90_us               base 6257 6335 6365 6295 6373 6376 | chg 2490 2819 2478 2488 2516 2448
+      min_us               base 5986 6035 6084 6024 6044 6057 | chg 2345 2377 2340 2334 2326 2334
+      engine               base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+      entered              base 50 50 50 50 50 50 | chg 0 0 0 0 0 0
+      native_mems          base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+  cf: median 0.392  pairs 0.393 0.396 0.387 0.395 0.389 0.390
+      base 6197 6173 6201 6195 6228 6213
+      chg  2436 2447 2399 2444 2422 2425
+      load 2.58 to 2.68
+      start_us             base 39249 39321 39009 39248 39162 38567 | chg 215787 198937 198525 198364 197221 198000
+      p90_us               base 6359 6349 6317 6329 6493 6526 | chg 2523 2556 2481 2704 2486 2759
+      min_us               base 6054 6025 6040 6038 6064 6037 | chg 2374 2358 2341 2377 2351 2359
+      engine               base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+      entered              base 50 50 50 50 50 50 | chg 0 0 0 0 0 0
+      native_mems          base 0 0 0 0 0 0 | chg 50 50 50 50 50 50
+== NW-F.1 (total_us, change over base)
+  bf: median 0.998  pairs 1.003 1.002 0.985 0.995 0.995 1.180
+      base 31344296 31419869 31737276 31462407 31465366 31379168
+      chg  31442438 31479565 31263151 31302413 31307841 37041404
+      load 1.43 to 2.58
+      start_us             base 30469028 30549677 30797350 30581969 30592874 30501709 | chg 30565420 30603848 30387117 30422457 30425559 36159268
+      load_us              base 169837 169352 235885 169757 168846 170011 | chg 170612 169367 169647 172455 169962 179588
+      preload_us           base 683540 679420 682510 687413 682086 686076 | chg 684589 685271 684711 685721 691020 680932
+      first_us             base 21891 21420 21531 23268 21560 21372 | chg 21817 21079 21676 21780 21300 21616
+      capture_engine       base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+      capture_native_mems  base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+  cf: median 0.998  pairs 0.980 0.997 1.008 0.996 1.000 1.003
+      base 32188270 31305795 31348290 31495823 31442426 31477851
+      chg  31544802 31215881 31589197 31369235 31436658 31581044
+      load 1.44 to 2.32
+      start_us             base 31310659 30428513 30457539 30617357 30543521 30599325 | chg 30670194 30348195 30715800 30494169 30562274 30704322
+      load_us              base 169074 169409 183203 170654 191287 169980 | chg 169960 167742 169000 169742 170025 169658
+      preload_us           base 687071 686066 685587 686071 686169 687488 | chg 682958 678528 682841 684235 683135 685458
+      first_us             base 21466 21807 21961 21741 21449 21058 | chg 21690 21416 21556 21089 21224 21606
+      capture_engine       base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+      capture_native_mems  base 0 0 0 0 0 0 | chg 0 0 0 0 0 0
+== NN-F.1 (total_us, change over base)
+  bf: median 1.002  pairs 1.030 0.993 1.005 0.998 0.990 1.008
+      base 1827999 1836327 1822206 1832830 1840800 1820769
+      chg  1882024 1824141 1831669 1828990 1822600 1835159
+      load 1.42 to 1.76
+      start_us             base 1647165 1653349 1641419 1650907 1660171 1640107 | chg 1700910 1641062 1651045 1648333 1640211 1654197
+      load_us              base 169737 172298 169895 170570 169709 169953 | chg 169966 172016 169773 169514 171179 169969
+      preload_us           base 1 1 1 0 0 0 | chg 0 0 0 1 0 1
+      first_us             base 11096 10679 10891 11353 10920 10709 | chg 11148 11063 10851 11142 11210 10992
+      capture_engine       base 3 3 3 3 3 3 | chg 3 3 3 3 3 3
+      capture_native_mems  base 1 1 1 1 1 1 | chg 1 1 1 1 1 1
+  cf: median 1.000  pairs 1.000 0.972 1.034 1.006 0.992 0.999
+      base 1827184 1881736 1834695 1817020 1852300 1828636
+      chg  1827454 1828557 1897702 1827761 1837399 1826748
+      load 1.43 to 1.76
+      start_us             base 1646916 1700749 1654339 1635927 1671585 1646655 | chg 1647127 1647398 1650254 1646986 1655555 1645208
+      load_us              base 169186 170233 169635 170109 169795 170660 | chg 169517 169816 236322 169508 170615 170784
+      preload_us           base 1 1 1 0 1 0 | chg 0 0 0 1 0 1
+      first_us             base 11081 10753 10720 10984 10919 11321 | chg 10810 11343 11126 11266 11229 10755
+      capture_engine       base 3 3 3 3 3 3 | chg 3 3 3 3 3 3
+      capture_native_mems  base 1 1 1 1 1 1 | chg 1 1 1 1 1 1
+== G-F (total_us, change over base)
+  bf: median 0.058  pairs 0.058 0.058 0.058 0.056 0.058 0.061
+      base 31423643 31450670 31533139 32928946 31375402 31503119
+      chg  1826111 1832682 1830701 1836543 1833244 1934304
+      load 1.42 to 1.74
+      start_us             base 30546808 30574060 30639934 32050785 30496103 30622214 | chg 1644039 1651339 1648660 1654726 1650608 1687612
+      load_us              base 169905 169703 190800 172264 170130 170231 | chg 170692 170123 171038 170395 171178 235686
+      preload_us           base 685719 685303 680823 684332 687495 689185 | chg 1 1 1 0 0 1
+      first_us             base 21211 21604 21582 21565 21674 21489 | chg 11379 11219 11002 11422 11458 11005
+      capture_engine       base 0 0 0 0 0 0 | chg 3 3 3 3 3 3
+      capture_native_mems  base 0 0 0 0 0 0 | chg 1 1 1 1 1 1
+  cf: median 0.058  pairs 0.058 0.058 0.058 0.058 0.058 0.058
+      base 31524477 31429512 31628460 31541872 31472750 31434002
+      chg  1831244 1823431 1824878 1827140 1831455 1828330
+      load 1.46 to 1.67
+      start_us             base 30647776 30541464 30747880 30658330 30593153 30556651 | chg 1649773 1641564 1644399 1646545 1649888 1647965
+      load_us              base 169667 170093 169873 169950 170275 169935 | chg 170177 170680 169637 169060 170653 169468
+      preload_us           base 685469 696437 689448 691670 687488 685474 | chg 1 0 1 1 0 1
+      first_us             base 21565 21518 21259 21922 21834 21942 | chg 11293 11187 10841 11534 10914 10896
+      capture_engine       base 0 0 0 0 0 0 | chg 3 3 3 3 3 3
+      capture_native_mems  base 0 0 0 0 0 0 | chg 1 1 1 1 1 1
+  gate at most 0.50: PASS
+== G-R (restore_us, change over base)
+  bf: median 3.546  pairs 3.584 3.546 3.515
+      base 233 240 237
+      chg  835 851 833
+      load 1.53 to 1.77
+      destroy_us           base 9 9 9 | chg 9 8 7
+      pages_per            base 2 2 2 | chg 640 640 640
+      rss_kb_per           base 42 44 44 | chg 4592 4484 8468
+      kind                 base words64 words64 words64 | chg native native native
+  cf: median 3.854  pairs 3.700 3.854 3.864
+      base 227 219 221
+      chg  840 844 854
+      load 1.53 to 1.77
+      destroy_us           base 5 4 4 | chg 9 9 8
+      pages_per            base 2 2 2 | chg 640 640 640
+      rss_kb_per           base -30 -260 -8 | chg 7934 4982 7882
+      kind                 base words64 words64 words64 | chg native native native
+== R-B (restore_us, change over base)
+  bf: median 0.973  pairs 0.979 0.933 0.973
+      base 233 239 226
+      chg  228 223 220
+      load 1.76 to 1.77
+      destroy_us           base 4 5 5 | chg 4 4 5
+      pages_per            base 2 2 2 | chg 2 2 2
+      rss_kb_per           base -102 1000 992 | chg 30 -62 1070
+      kind                 base words64 words64 words64 | chg words64 words64 words64
+  cf: median 1.014  pairs 1.014 1.064 1.009
+      base 219 218 223
+      chg  222 232 225
+      load 1.76 to 1.76
+      destroy_us           base 4 5 4 | chg 5 4 4
+      pages_per            base 2 2 2 | chg 2 2 2
+      rss_kb_per           base -102 806 1070 | chg 1070 -128 -22
+      kind                 base words64 words64 words64 | chg words64 words64 words64
+== NC-H (median_us, change over base)
+  bf: median 0.598  pairs 0.605 0.598 0.589
+      base 14486 14282 14431
+      chg  8767 8535 8501
+      load 1.75 to 1.99
+      start_us             base 37610 36405 39398 | chg 39790 39602 38725
+      p90_us               base 14671 14592 14702 | chg 8940 8821 8714
+      min_us               base 13819 13789 14073 | chg 8509 8254 8277
+      engine               base 0 0 0 | chg 0 0 0
+      entered              base 50 50 50 | chg 50 50 50
+      native_mems          base 0 0 0 | chg 50 50 50
+  cf: median 0.592  pairs 0.592 0.607 0.587
+      base 14282 14451 14392
+      chg  8451 8768 8452
+      load 1.75 to 1.99
+      start_us             base 38591 38591 38647 | chg 38730 38938 41253
+      p90_us               base 14774 14680 14607 | chg 8631 8990 8604
+      min_us               base 13909 14193 13928 | chg 8204 8439 8265
+      engine               base 0 0 0 | chg 0 0 0
+      entered              base 50 50 50 | chg 50 50 50
+      native_mems          base 0 0 0 | chg 50 50 50
+== NC-L (median_us, change over base)
+  bf: median 0.649  pairs 0.697 0.634 0.649
+      base 6402 6437 6506
+      chg  4461 4079 4224
+      load 1.96 to 1.99
+      start_us             base 38584 38865 38734 | chg 41228 40223 40666
+      p90_us               base 6540 6538 6664 | chg 4581 4182 4348
+      min_us               base 6239 6225 6388 | chg 4283 3960 3992
+      engine               base 0 0 0 | chg 0 0 0
+      entered              base 50 50 50 | chg 50 50 50
+      native_mems          base 0 0 0 | chg 50 50 50
+  cf: median 0.627  pairs 0.633 0.618 0.627
+      base 6401 6630 6474
+      chg  4050 4098 4057
+      load 1.96 to 1.97
+      start_us             base 38913 38798 38982 | chg 40805 41253 40191
+      p90_us               base 6533 7262 6606 | chg 4193 4202 4180
+      min_us               base 6213 6368 6288 | chg 3930 3983 3931
+      engine               base 0 0 0 | chg 0 0 0
+      entered              base 50 50 50 | chg 50 50 50
+      native_mems          base 0 0 0 | chg 50 50 50
+== F-0 (median_us, change over base)
+  bf: median 1.219  pairs 1.264 1.217 1.219
+      base 6364 6393 6418
+      chg  8045 7781 7823
+      load 1.94 to 1.96
+      start_us             base 197530 198204 199235 | chg 198594 197210 205163
+      p90_us               base 6463 6909 6533 | chg 8149 7888 7897
+      min_us               base 6213 6242 6263 | chg 7773 7642 7690
+      engine               base 50 50 50 | chg 50 50 50
+      entered              base 0 0 0 | chg 0 0 0
+      native_mems          base 50 50 50 | chg 50 50 50
+  cf: median 1.227  pairs 1.220 1.227 1.229
+      base 6363 6364 6336
+      chg  7764 7807 7790
+      load 1.92 to 1.96
+      start_us             base 198487 197809 198273 | chg 197689 198001 197550
+      p90_us               base 6460 6465 6427 | chg 7890 7923 7966
+      min_us               base 6224 6218 6195 | chg 7621 7640 7589
+      engine               base 50 50 50 | chg 50 50 50
+      entered              base 0 0 0 | chg 0 0 0
+      native_mems          base 50 50 50 | chg 50 50 50
+== QJS-W (median_us, change over base)
+  bf: median 0.519  pairs 0.519 0.512 0.522
+      base 2787 2810 2789
+      chg  1446 1438 1455
+      load 1.91 to 1.92
+      start_us             base 11694 9545 9953 | chg 53524 54633 53719
+      p90_us               base 2955 3082 2954 | chg 1785 1810 1782
+      min_us               base 2686 2714 2676 | chg 1371 1373 1395
+      engine               base 0 0 0 | chg 50 50 50
+      entered              base 50 50 50 | chg 0 0 0
+      native_mems          base 0 0 0 | chg 50 50 50
+  cf: median 0.514  pairs 0.410 0.531 0.514
+      base 3554 2797 2813
+      chg  1456 1485 1445
+      load 1.91 to 1.92
+      start_us             base 10068 9707 9366 | chg 54250 54309 56415
+      p90_us               base 3666 3019 3002 | chg 1647 1645 1543
+      min_us               base 2743 2721 2712 | chg 1379 1392 1378
+      engine               base 0 0 0 | chg 50 50 50
+      entered              base 50 50 50 | chg 0 0 0
+      native_mems          base 0 0 0 | chg 50 50 50
+== QJS-F (total_us, change over base)
+  bf: median 0.503  pairs 0.509 0.503 0.501
+      base 453098 460621 453825
+      chg  230793 231710 227541
+      load 1.89 to 1.91
+      start_us             base 103606 105288 104008 | chg 181162 182457 178559
+      load_us              base 44203 43901 44059 | chg 44467 44002 43731
+      preload_us           base 296986 302987 297632 | chg 0 1 1
+      first_us             base 8303 8445 8126 | chg 5164 5250 5250
+      capture_engine       base 0 0 0 | chg 3 3 3
+      capture_native_mems  base 0 0 0 | chg 1 1 1
+  cf: median 0.509  pairs 0.500 0.558 0.509
+      base 464420 414215 452957
+      chg  232277 231266 230506
+      load 1.89 to 1.90
+      start_us             base 109739 63810 103787 | chg 183529 181711 180631
+      load_us              base 44148 43966 43966 | chg 43504 44236 44247
+      preload_us           base 302264 298324 297025 | chg 1 0 1
+      first_us             base 8269 8115 8179 | chg 5243 5319 5627
+      capture_engine       base 0 0 0 | chg 3 3 3
+      capture_native_mems  base 0 0 0 | chg 1 1 1

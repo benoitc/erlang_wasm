@@ -139,7 +139,66 @@ to 4.4 and CPython from 93.1 to 37.6. Plan for two things:
 - **Time is the only limit.** In this configuration, only the deadline stops
   an untrusted guest.
 
-[The compiled tier](compiled-tier.md) has the rest.
+[The compiled tier](compiled-tier.md) has the rest. A third configuration,
+the native engine, is in the next section.
+
+## Run requests in the native engine
+
+Use this when you trust native code on your node and want the shortest
+requests and starts. The [native engine](native-engine.md) runs the
+guest's code in C. Give the worker `execution => native`, and the capture at
+start and every request then run in the engine:
+
+<!-- check: modules my_adapter -->
+```erlang
+wasm_script_worker:start_link(my_adapter, #{execution => native}).
+```
+
+Measured on the Mac mini, against the compiled tier with a unit preloaded,
+the fastest configuration before:
+
+| | compiled tier | native engine |
+| --- | ---: | ---: |
+| CPython, a request through `handle()` | 14.3 ms | 6.3 ms |
+| CPython, a request with a fixed entry | 6.4 ms | 3.1 ms |
+| the same, with `restore_ahead` | 6.2 ms | 2.4 ms |
+| CPython, from loading the module to the first answer, no image filed | 31.5 s | 1.8 s |
+| QuickJS, a request | 2.8 ms | 1.45 ms |
+
+What changes:
+
+- **Each live instance has memory of its own.** The engine reads a native
+  memory 0, so every request's instance is restored as a copy of the
+  image's pages that hold data, where the default kind shares them. For
+  CPython each live instance is charged 640 pages to the node page budget
+  and holds 4.5 to 8.5 MB, against 2 pages and nothing until it writes.
+  Size the page budget for the instances you run at once, and for the one
+  each idle worker holds with `restore_ahead`.
+- **The restore costs more and is in the request.** It takes 0.84 ms for
+  CPython instead of 0.23. `restore_ahead` takes it out of the request, as
+  the table shows.
+- **Keep the heap floor.** The adapters' defaults apply as before, and they
+  still matter: without `wasm_python`'s 1,000,000 words a CPython request
+  took 22% longer.
+- **The compiled tier does not run.** `compiled => true` is refused, with
+  `{bad_option, compiled, #{execution => native}}`, and a `compile => true`
+  in `limits` is ignored: the engine takes its place. Fuel still counts, as
+  in the interpreter, and the deadline still stops a runaway.
+- **Images do not change.** An image one worker filed serves a worker of
+  the other execution without a capture.
+
+To give requests a native memory without the engine, pass
+`memory => native` instead. Requests then keep the interpreter or the
+compiled tier, with the same memory trade: with `compiled => true`, a
+CPython request took 8.5 ms through `handle()` and 4.1 ms with a fixed
+entry.
+
+`start_link/2` refuses, before it loads anything, an `execution` other than
+`erlang` or `native`, a `memory` other than `words64` or `native`,
+`memory => words64` together with `execution => native`, and the engine on
+a node without it. [Worker configuration](worker-reference.md) has the
+shapes. The numbers are in `test/audit/PERF.md`, "Native restore and script
+workers on the engine".
 
 ## Give requests room: heap floors
 
@@ -203,7 +262,11 @@ What it changes:
   later request. `wasm_worker_lang_SUITE` checks each of these for every
   shipped reactor.
 - An idle worker holds one restored instance. For CPython that is about 42 MB
-  of linear memory per worker.
+  of linear memory per worker, read from the image. On a native memory, with
+  `execution => native` or `memory => native`, it is a copy: 640 pages
+  charged and 4.5 to 8.5 MB of its own. There the restore takes 0.84 ms
+  instead of 0.23, and restoring ahead takes it out of the request: a
+  fixed-entry CPython request took 2.4 ms with it and 3.1 ms without.
 - It needs an adapter that supports snapshots, and imports that are all
   functions. An adapter without snapshots ignores the option. If an import is
   not a function, the worker logs a warning and restores for each request, as

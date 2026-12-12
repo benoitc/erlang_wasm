@@ -17,6 +17,21 @@
   core module. A worker refuses what it cannot run from `start_link/2`, and
   asking for another kind of memory with it is refused instead of being
   quietly replaced.
+- **A snapshot image can be restored into the native engine.** Restore it
+  with `execution => native`, or into a native memory with `memory_opts`,
+  whichever kind of memory it was captured from; image files do not change.
+  A native memory restored this way is a copy of the image's pages that
+  hold data rather than a view of them, so each live instance is charged
+  all of the image's pages to the node page budget and holds memory of its
+  own: 640 pages and 4.5 to 8.5 MB for a started CPython.
+- **Script workers can run in the native engine.** `wasm_script_worker`
+  takes `execution => native`, and `memory => native` for a native memory
+  alone, and uses them for the image it captures at start and for every
+  request. A CPython worker answered requests in about half the time of the
+  compiled tier and started in 1.8 s instead of 31.5 s; a QuickJS worker's
+  requests took half the time too. `compiled => true` with the engine is
+  refused, and a worker now refuses any option it cannot run before it
+  loads its guest.
 
 ## 0.23.0
 

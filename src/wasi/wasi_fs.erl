@@ -69,8 +69,11 @@ the right to read may still be refused a path that escapes its preopen.
 %% The fallback carries the path it was opened from as well as the device.
 %% Erlang has no `fstat', so answering `fd_filestat_get' on that backend means
 %% stating the name again; the native handle needs no path because it has the
-%% descriptor.
--nominal handle() :: {native, term()} | {fallback, file:io_device(), string()}.
+%% descriptor. It also carries its share of the device (`dup/1'): how many
+%% handles hold it, and whether this one still does.
+-nominal handle() :: {native, term()}
+                   | {fallback, file:io_device(), string(), share()}.
+-type share() :: {atomics:atomics_ref(), atomics:atomics_ref()}.
 
 -doc """
 A directory that guest paths are resolved beneath.
@@ -255,7 +258,7 @@ open_fallback_1(Root, Full, Modes) ->
             %% Re-verify after opening. This narrows the window; only the
             %% native backend closes it.
             case wasi_path:verify_within(Root, Full) of
-                ok -> {ok, {fallback, IoDev, Full}};
+                ok -> {ok, {fallback, IoDev, Full, {one(), one()}}};
                 {error, E} -> _ = file:close(IoDev), {error, E}
             end;
         {error, Reason} -> {error, map_posix(Reason)}
@@ -268,7 +271,7 @@ truncate({native, H}, Len) ->
         ok -> ok;
         {error, E} -> {error, map_posix(E)}
     end;
-truncate({fallback, IoDev, _}, Len) ->
+truncate({fallback, IoDev, _, _}, Len) ->
     %% `file:truncate/1' cuts at the current position, so the position is what
     %% has to be set. Nothing else uses this descriptor's own offset, which is
     %% kept in the WASI descriptor rather than here.
@@ -300,7 +303,7 @@ allocate({native, H}, Offset, Len) ->
         ok -> ok;
         {error, E} -> {error, map_posix(E)}
     end;
-allocate({fallback, IoDev, _}, Offset, Len) ->
+allocate({fallback, IoDev, _, _}, Offset, Len) ->
     to_error(file:allocate(IoDev, Offset, Len)).
 
 -doc """
@@ -310,7 +313,7 @@ error. This is what a stream flush asks for; a guest's own sync is `sync/2`.
 """.
 -spec sync(handle()) -> ok | {error, non_neg_integer()}.
 sync({native, H}) -> native_sync(H, ?SYNC_PLAIN);
-sync({fallback, IoDev, _}) -> to_error(file:sync(IoDev)).
+sync({fallback, IoDev, _, _}) -> to_error(file:sync(IoDev)).
 
 -doc """
 Make a file durable, as the guest asked: `all` for its data and metadata,
@@ -326,8 +329,8 @@ durability has no other call to make. The fallback can only do what
 -spec sync(handle(), all | data) -> ok | {error, non_neg_integer()}.
 sync({native, H}, all) -> native_sync(H, ?SYNC_ALL);
 sync({native, H}, data) -> native_sync(H, ?SYNC_DATA);
-sync({fallback, IoDev, _}, all) -> to_error(file:sync(IoDev));
-sync({fallback, IoDev, _}, data) -> to_error(file:datasync(IoDev)).
+sync({fallback, IoDev, _, _}, all) -> to_error(file:sync(IoDev));
+sync({fallback, IoDev, _, _}, data) -> to_error(file:datasync(IoDev)).
 
 -doc """
 Make a directory durable: the names created, renamed or removed in it, which
@@ -527,7 +530,7 @@ set_times_fd({native, H}, Atime, Mtime) ->
         ok -> ok;
         {error, E} -> {error, map_posix(E)}
     end;
-set_times_fd({fallback, _D, Path}, Atime, Mtime) ->
+set_times_fd({fallback, _D, Path, _}, Atime, Mtime) ->
     case file:read_link_info(Path, [raw, {time, posix}]) of
         {error, R} -> {error, map_posix(R)};
         {ok, Info} ->
@@ -668,7 +671,7 @@ pread({native, H}, Offset, Len) ->
         {error, E} -> {error, map_posix(E)};
         Other -> Other
     end;
-pread({fallback, D, _}, Offset, Len) ->
+pread({fallback, D, _, _}, Offset, Len) ->
     case file:pread(D, Offset, Len) of
         {error, R} -> {error, map_posix(R)};
         Other -> Other
@@ -681,7 +684,7 @@ pwrite({native, H}, Offset, Data) ->
         {error, E} -> {error, map_posix(E)};
         Other -> Other
     end;
-pwrite({fallback, D, _}, Offset, Data) ->
+pwrite({fallback, D, _, _}, Offset, Data) ->
     case file:pwrite(D, Offset, Data) of
         ok -> {ok, byte_size(Data)};
         {error, R} -> {error, map_posix(R)}
@@ -730,7 +733,7 @@ stat_fd({native, H}) ->
         {ok, Info} -> {ok, Info};
         {error, E} -> {error, map_posix(E)}
     end;
-stat_fd({fallback, _D, Path}) ->
+stat_fd({fallback, _D, Path, _}) ->
     case file:read_link_info(Path, [raw, {time, posix}]) of
         {ok, Info} -> {ok, info_map(Info)};
         {error, R} -> {error, map_posix(R)}
@@ -742,7 +745,7 @@ size({native, H}) ->
         {ok, #{size := S}} -> {ok, S};
         {error, E} -> {error, map_posix(E)}
     end;
-size({fallback, D, _}) ->
+size({fallback, D, _, _}) ->
     case file:position(D, eof) of
         {ok, S} -> {ok, S};
         {error, R} -> {error, map_posix(R)}
@@ -750,17 +753,31 @@ size({fallback, D, _}) ->
 
 -spec close(handle()) -> ok.
 close({native, H}) -> wasi_file_nif:close(H);
-close({fallback, D, _}) -> _ = file:close(D), ok.
+%% A fallback handle gives up its share once, however often it is closed, and
+%% the device closes with the last share.
+close({fallback, D, _, {Refs, Held}}) ->
+    case atomics:exchange(Held, 1, 0) of
+        1 ->
+            case atomics:sub_get(Refs, 1, 1) of
+                0 -> _ = file:close(D), ok;
+                _ -> ok
+            end;
+        _ ->
+            ok
+    end.
 
 -doc """
 Duplicate a handle into an independent one, closed on its own.
 
-Native only: it duplicates the open descriptor, so the copy owns its own fd and
-reads positionally without touching the descriptor's offset, and closing either
-does not affect the other. The fallback cannot duplicate an `io_device`, and
-reopening by pathname would resolve the name a second time and could follow a
-symlink swapped in since the descriptor was opened, so `dup` is refused there and
-the caller reads eagerly instead.
+On the native backend it duplicates the open descriptor, so the copy owns its
+own fd and reads positionally without touching the descriptor's offset, and
+closing either does not affect the other. The fallback cannot duplicate an
+`io_device`, and reopening by pathname would resolve the name a second time
+and could follow a file or symlink swapped in since the descriptor was opened.
+So the copy shares the device instead: each handle holds a share, and the
+device closes with the last. A raw device can only be used by the process
+that opened it, which is where a guest's host calls run. A handle already
+closed is not copied: `EBADF`.
 """.
 -spec dup(handle()) -> {ok, handle()} | {error, non_neg_integer()}.
 dup({native, H}) ->
@@ -768,8 +785,24 @@ dup({native, H}) ->
         {ok, H2}       -> {ok, {native, H2}};
         {error, Errno} -> {error, map_posix(Errno)}
     end;
-dup({fallback, _D, _Path}) ->
-    {error, ?ENOTSUP}.
+dup({fallback, D, Path, {Refs, Held}}) ->
+    case atomics:get(Held, 1) =:= 1 andalso share(Refs) of
+        true -> {ok, {fallback, D, Path, {Refs, one()}}};
+        false -> {error, ?EBADF}
+    end.
+
+%% One more share, while the device is still held at all.
+share(Refs) ->
+    N = atomics:get(Refs, 1),
+    N > 0 andalso case atomics:compare_exchange(Refs, 1, N, N + 1) of
+                      ok -> true;
+                      _ -> share(Refs)
+                  end.
+
+one() ->
+    A = atomics:new(1, []),
+    ok = atomics:put(A, 1, 1),
+    A.
 
 -spec list_dir(file:filename_all(), binary()) ->
           {ok, [binary()]} | {error, non_neg_integer()}.

@@ -12,6 +12,12 @@ descriptor types are variants with an `other` case, and timestamps are signed.
 
 -export([filesystem/1]).
 
+-ifdef(TEST).
+%% The import itself, called without an instance, for the suites that count
+%% what opening a stream reads.
+-export([read_via_stream/2]).
+-endif.
+
 -define(TYPES, ~"wasi:filesystem/types@0.3").
 -define(ERRORS,
         [~"access", ~"already", ~"bad-descriptor", ~"busy", ~"deadlock", ~"quota",
@@ -52,6 +58,10 @@ descriptor types are variants with an `other` case, and timestamps are signed.
 %% The most a file takes from one write: a larger one is a short write, which
 %% the guest finishes by writing the rest.
 -define(WRITE_CHUNK, 65536).
+%% What a file stream reads each time the guest finds it empty.
+-define(READ_CHUNK, 65536).
+%% The largest offset a file can have: `off_t' is signed 64 bits.
+-define(MAX_OFFSET, 16#7FFFFFFFFFFFFFFF).
 
 -doc """
 `wasi:filesystem` at 0.3 over the mounts in `Opts`, as for
@@ -130,24 +140,75 @@ filesystem(Opts) ->
 
 %%% ------------------------------------------------------------- streams ---
 
-%% The file from `Off', read now and fed to the guest's stream by a producer,
-%% then ended; the future reports how reading went.
+%% The file from `Off', read as the guest reads the stream: nothing when it is
+%% made, one chunk whenever the guest finds it empty. The stream reads through
+%% a copy of the descriptor (`wasi_fs:dup/1'), so it outlives the descriptor
+%% and never moves it. The copy is closed and the future resolved once, at the
+%% end of the file, at an error, or when the guest drops the stream or the
+%% task ends with it open, which is how the future reports how reading went.
 read_via_stream(File, Off) ->
-    {Data, Status} =
-        case wasi_p2_filesystem:type_of(File) of
-            {ok, ~"directory"} -> {<<>>, {error, {~"is-directory", undefined}}};
-            _ ->
-                case wasi_p2_filesystem:readable_file(File) of
-                    {ok, Handle} ->
-                        case wasi_p2_filesystem:read_all(Handle, Off, <<>>) of
-                            {ok, Bytes} -> {Bytes, {ok, undefined}};
-                            {error, Errno} ->
-                                {<<>>, {error, code(wasi_p2_filesystem:errno_name(Errno))}}
-                        end;
-                    {error, E} -> {<<>>, {error, code(E)}}
-                end
-        end,
-    {feed(u8, Data), resolved(Status)}.
+    case wasi_p2_filesystem:type_of(File) of
+        {ok, ~"directory"} -> ended({error, {~"is-directory", undefined}});
+        _ ->
+            case wasi_p2_filesystem:readable_file(File) of
+                {ok, Handle} ->
+                    case wasi_fs:dup(Handle) of
+                        {ok, Own} -> file_stream(Own, Off);
+                        {error, Errno} -> ended({error, errno_code(Errno)})
+                    end;
+                {error, E} -> ended({error, code(E)})
+            end
+    end.
+
+%% A stream already at its end, and its future already resolved.
+ended(Status) ->
+    {wasm_async:new_stream_readable(u8, <<>>), resolved(Status)}.
+
+%% The future is resolved by a message to this process, as a producer
+%% resolves one, rather than through a writer the host holds: a held writer
+%% would keep the task's frame open until the stream ended.
+file_stream(Own, Off) ->
+    Future = wasm_async:new_future_channel(?UNIT),
+    %% The next offset, then whether the stream is done. Unsigned: a `u64'
+    %% offset may be past what a signed counter holds.
+    State = atomics:new(2, [{signed, false}]),
+    ok = atomics:put(State, 1, Off),
+    Done = fun(Status) ->
+                   case atomics:exchange(State, 2, 1) of
+                       0 ->
+                           ok = wasi_fs:close(Own),
+                           wasm_async:deliver_before(Future, {value, Status});
+                       _ ->
+                           ok
+                   end
+           end,
+    Pull = fun() -> next_chunk(Own, State, Done) end,
+    R = wasm_async:new_stream_pull(u8, Pull),
+    ok = wasm_async:on_end(R, fun() -> Done({ok, undefined}) end),
+    {R, Future}.
+
+%% One chunk from where the stream is, or its end. An offset no file can have
+%% is `invalid', as `pread(2)' would answer it.
+next_chunk(Own, State, Done) ->
+    case atomics:get(State, 1) of
+        At when At > ?MAX_OFFSET ->
+            ok = Done({error, code(~"invalid")}),
+            close;
+        At ->
+            case wasi_fs:pread(Own, At, ?READ_CHUNK) of
+                {ok, Bin} when Bin =/= <<>> ->
+                    ok = atomics:put(State, 1, At + byte_size(Bin)),
+                    {data, Bin};
+                {error, Errno} ->
+                    ok = Done({error, errno_code(Errno)}),
+                    close;
+                _Eof ->
+                    ok = Done({ok, undefined}),
+                    close
+            end
+    end.
+
+errno_code(Errno) -> code(wasi_p2_filesystem:errno_name(Errno)).
 
 %% Every write the guest makes to its stream goes to the file as it is made;
 %% the future resolves when the guest ends the stream, or at the first error.

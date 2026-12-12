@@ -32,7 +32,8 @@ all() ->
      requiring_the_native_backend_grants_nothing_on_the_fallback,
      the_nif_refuses_a_nul_in_a_path,
      zeros_in_a_timestamp_buffer_are_data,
-     a_sync_the_filesystem_cannot_make_is_reported].
+     a_sync_the_filesystem_cannot_make_is_reported,
+     a_short_read_whose_shrink_fails_hands_over_nothing].
 
 init_per_testcase(_Case, Config) ->
     Priv = ?config(priv_dir, Config),
@@ -579,4 +580,37 @@ a_sync_the_filesystem_cannot_make_is_reported(Config) ->
             ok = wasi_fs:forget(Root);
         _ ->
             {skip, "needs Linux procfs and the native backend"}
+    end.
+
+%% A read shorter than it asked for shrinks its binary to the bytes read. A
+%% shrink that fails leaves the binary its full length, the bytes past the
+%% read never written, and the parent handed that binary over: 64 bytes for
+%% a file of 5. Only a library built with `-DWASM_NIF_FAULTS' can make a
+%% shrink fail, so the case skips on any other, unless WASM_NIF_FAULTS is
+%% set, as it is in the CI job "NIF checks", where it fails instead.
+a_short_read_whose_shrink_fails_hands_over_nothing(Config) ->
+    case {wasi_fs:backend(), fault_build()} of
+        {native, true} ->
+            Root = unicode:characters_to_list(?config(data, Config)),
+            {ok, H} = wasi_file_nif:open_at(Root, ~"note.txt", 0, 0),
+            ok = wasi_file_nif:fail_next_shrink(),
+            ?assertEqual({error, enomem}, wasi_file_nif:pread(H, 0, 64)),
+            ?assertEqual({ok, ~"hello"}, wasi_file_nif:pread(H, 0, 64)),
+            ok = wasi_file_nif:close(H);
+        {native, false} ->
+            case os:getenv("WASM_NIF_FAULTS") of
+                "1" -> ct:fail("the file NIF has no -DWASM_NIF_FAULTS");
+                _ -> {skip, "needs a build with -DWASM_NIF_FAULTS"}
+            end;
+        _ ->
+            {skip, "no native backend built"}
+    end.
+
+%% Whether the library has the hook, which arms it: the case arms it again
+%% right before the read it is for.
+fault_build() ->
+    try wasi_file_nif:fail_next_shrink() of
+        ok -> true
+    catch
+        error:{nif_not_loaded, _} -> false
     end.

@@ -863,6 +863,29 @@ static ERL_NIF_TERM open_dir_nif(ErlNifEnv *env, int argc,
     return mk_ok(env, term);
 }
 
+/* `enif_realloc_binary' can fail, and a test cannot make it fail. A build
+ * with `-DWASM_NIF_FAULTS' has `fail_next_shrink/0', which makes the next
+ * shrink fail; no other build has the function or the flag. */
+#ifdef WASM_NIF_FAULTS
+static int fail_shrink;
+
+static ERL_NIF_TERM fail_next_shrink_nif(ErlNifEnv *env, int argc,
+                                         const ERL_NIF_TERM argv[]) {
+    (void)argc; (void)argv;
+    __atomic_store_n(&fail_shrink, 1, __ATOMIC_SEQ_CST);
+    return enif_make_atom(env, "ok");
+}
+
+static int shrink_binary(ErlNifBinary *bin, size_t n) {
+    if (__atomic_exchange_n(&fail_shrink, 0, __ATOMIC_SEQ_CST)) return 0;
+    return enif_realloc_binary(bin, n);
+}
+#else
+static int shrink_binary(ErlNifBinary *bin, size_t n) {
+    return enif_realloc_binary(bin, n);
+}
+#endif
+
 static ERL_NIF_TERM pread_nif(ErlNifEnv *env, int argc,
                               const ERL_NIF_TERM argv[]) {
     file_handle *h;
@@ -884,7 +907,12 @@ static ERL_NIF_TERM pread_nif(ErlNifEnv *env, int argc,
     enif_mutex_unlock(h->lock);
     if (n < 0) { enif_release_binary(&bin); return mk_errno(env, perr); }
     if (n == 0) { enif_release_binary(&bin); return enif_make_atom(env, "eof"); }
-    if ((unsigned long)n < len) enif_realloc_binary(&bin, n);
+    /* A shrink that fails leaves the binary its full length, with bytes past
+     * `n' that no read wrote: refused rather than handed to the guest. */
+    if ((unsigned long)n < len && !shrink_binary(&bin, (size_t)n)) {
+        enif_release_binary(&bin);
+        return mk_errno(env, ENOMEM);
+    }
     return mk_ok(env, enif_make_binary(env, &bin));
 }
 
@@ -1455,7 +1483,10 @@ static ErlNifFunc funcs[] = {
     {"fsync",    2, fsync_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"allocate", 3, allocate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"path_op",  4, path_op_nif,  ERL_NIF_DIRTY_JOB_IO_BOUND},
-    {"path_op2", 5, path_op2_nif, ERL_NIF_DIRTY_JOB_IO_BOUND}
+    {"path_op2", 5, path_op2_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
+#ifdef WASM_NIF_FAULTS
+    {"fail_next_shrink", 0, fail_next_shrink_nif, 0},
+#endif
 };
 
 ERL_NIF_INIT(wasi_file_nif, funcs, load, NULL, NULL, NULL)

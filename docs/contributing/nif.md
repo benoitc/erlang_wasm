@@ -140,11 +140,18 @@ resolution has just returned from, before the name is used. It is built
 unoptimised and not inlined, so each function keeps its own frame:
 
 ```sh
-export WASM_NIF_CFLAGS="-DWASM_NIF_STACK_CHECK -O0 -fno-inline"
+export WASM_NIF_CFLAGS="-DWASM_NIF_STACK_CHECK -DWASM_NIF_FAULTS"
+WASM_NIF_CFLAGS="$WASM_NIF_CFLAGS -O0 -fno-inline"
+export WASM_NIF_FAULTS=1
 rebar3 compile
 S=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasi_file_stream_SUITE
 rebar3 ct --suite=$S,test/wasi_dir_entries_SUITE,test/wasi_p1_iovec_SUITE
 ```
+
+`-DWASM_NIF_FAULTS` adds what no other build has: a way for a case to make
+an allocation fail that nothing else can, such as the shrink of a short
+read's binary. A case that needs it skips on any other build, unless
+`WASM_NIF_FAULTS=1` is set, which makes it fail instead.
 
 CI runs it in the job "NIF checks", with the suites under AddressSanitizer
 and UndefinedBehaviorSanitizer and the engine's on the `switch` build.

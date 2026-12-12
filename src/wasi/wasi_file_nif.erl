@@ -34,6 +34,7 @@ schedulers because they block.
          futimes/2,
          readdir/3, readdir_names/1, readdir_types/1, path_op/4, path_op2/5,
          ftruncate/2, allocate/3, fsync/2, close/1]).
+-export([fail_next_shrink/0]).
 -on_load(init/0).
 
 -define(NOT_LOADED, erlang:nif_error({nif_not_loaded, ?MODULE})).
@@ -82,6 +83,13 @@ dup(_H) -> ?NOT_LOADED.
 -spec pread(term(), integer(), non_neg_integer()) ->
           {ok, binary()} | eof | {error, integer()}.
 pread(_H, _Offset, _Len) -> ?NOT_LOADED.
+
+%% Only a library built with `-DWASM_NIF_FAULTS' has it: the next `pread'
+%% that reads less than it asked for then fails to shrink its binary, which
+%% nothing else can make happen (`wasi_nif_SUITE').
+-doc false.
+-spec fail_next_shrink() -> ok.
+fail_next_shrink() -> ?NOT_LOADED.
 
 -spec pwrite(term(), integer(), binary()) -> {ok, non_neg_integer()} | {error, integer()}.
 pwrite(_H, _Offset, _Data) -> ?NOT_LOADED.

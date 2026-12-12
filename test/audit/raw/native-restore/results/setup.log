@@ -1,0 +1,44 @@
+built change
+built base
+change NIF has the engine
+a4dcd239d8262c9f074d9dc22d99bee8c1c89f52b543043dab41cad5a3003564  change/test/fixtures/lang/py_reactor.wasm
+7813fe2025c33b9e72645e696bfc8f14ecbc4a660a5d642b90af542473dbbabb  change/test/fixtures/lang/qjs_reactor.wasm
+functions=1000 bytes=19529462 build_us=164938128 ok=1
+functions=313 bytes=7272878 build_us=52261814 ok=1
+functions=1000 bytes=6878538 build_us=48606918 ok=1
+functions=313 bytes=2530290 build_us=15966591 ok=1
+start_us=30818844 files=1 answer_is_map=true ok=1
+start_us=30803141 files=2 answer_is_map=true ok=1
+start_us=30841523 files=1 answer_is_map=true ok=1
+functions=264 ok=1
+functions=264 bytes=11127470 build_us=83111487 ok=1
+img:
+total 10696
+drwxr-xr-x   4 benoitc  staff      128 Dec 12 11:47 .
+drwxr-xr-x  17 benoitc  staff      544 Dec 12 11:44 ..
+-rw-------   1 benoitc  staff  2744358 Dec 12 11:47 3B2E00FB4A114253B62EAA651F7366BCCEF50263DCBDE98FA580C76E3119F088.img
+-rw-------   1 benoitc  staff  2725727 Dec 12 11:47 98F054552F16AEC09F1CFBEA53F5A6362A15FDBE08286791F13ACBCC6D20F470.img
+
+img-base:
+total 5360
+drwxr-xr-x   3 benoitc  staff       96 Dec 12 11:48 .
+drwxr-xr-x  17 benoitc  staff      544 Dec 12 11:44 ..
+-rw-------   1 benoitc  staff  2743842 Dec 12 11:48 98F054552F16AEC09F1CFBEA53F5A6362A15FDBE08286791F13ACBCC6D20F470.img
+
+qimg:
+total 200
+drwxr-xr-x   3 benoitc  staff      96 Dec 12 11:48 .
+drwxr-xr-x  17 benoitc  staff     544 Dec 12 11:44 ..
+-rw-------   1 benoitc  staff  101626 Dec 12 11:48 90695BCE2C2969893A328800183997C20A3BB76C52E71D6F152F262540763965.img
+
+units:
+total 92480
+drwxr-xr-x   8 benoitc  staff       256 Dec 12 11:49 .
+drwxr-xr-x  17 benoitc  staff       544 Dec 12 11:44 ..
+-rw-r--r--   1 benoitc  staff   2530290 Dec 12 11:46 entry-n.unit
+-rw-r--r--   1 benoitc  staff   7272878 Dec 12 11:45 entry-w.unit
+-rw-r--r--   1 benoitc  staff   6878538 Dec 12 11:46 handle-n.unit
+-rw-r--r--   1 benoitc  staff  19529462 Dec 12 11:44 handle-w.unit
+-rw-r--r--   1 benoitc  staff  11127470 Dec 12 11:49 qjs-w.unit
+-rw-r--r--   1 benoitc  staff      1071 Dec 12 11:48 qjs.hot
+setup done Sat Dec 12 11:49:36 CET 2026

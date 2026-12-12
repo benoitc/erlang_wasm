@@ -33,6 +33,7 @@ replayed the link answers 42.
          a_handle_dropped_at_init_is_never_given_again/1,
          a_resource_the_host_holds_refuses_the_capture/1,
          a_wasi_command_restores_with_the_requests_stdio/1,
+         a_component_restores_into_a_native_instance/1,
          stdout_and_stderr_restore_onto_their_own_sinks/1,
          a_preopen_held_at_init_opens_the_requests_directory/1,
          a_missing_preopen_fails_the_restore/1,
@@ -63,6 +64,7 @@ all() ->
      a_handle_dropped_at_init_is_never_given_again,
      a_resource_the_host_holds_refuses_the_capture,
      a_wasi_command_restores_with_the_requests_stdio,
+     a_component_restores_into_a_native_instance,
      stdout_and_stderr_restore_onto_their_own_sinks,
      a_preopen_held_at_init_opens_the_requests_directory,
      a_missing_preopen_fails_the_restore,
@@ -345,6 +347,41 @@ a_wasi_command_restores_with_the_requests_stdio(_Config) ->
     ?assertEqual(<<"HELLO">>, receive {o2, Out} -> Out after 5000 -> none end),
     ok = wasm_component:destroy(R).
 
+%% An image the interpreter captured restores with `execution => native':
+%% each core's memory is made native from its part of the image, and the
+%% engine runs the command. Fail-first: a core's restore dropped the kind it
+%% was asked for, and the native memory could not be made over the image.
+a_component_restores_into_a_native_instance(_Config) ->
+    case wasm_vm:available() of
+        false ->
+            {skip, "the native engine is not built on this node"};
+        true ->
+            O1 = wasi(o1, e1, <<"init">>),
+            {ok, I} = wasm_component:instantiate(
+                        fixture("realupper"), wasi_preview2:command(O1),
+                        ?SNAP),
+            {ok, Image} = wasm_component:snapshot(I, wasi_hooks()),
+            ok = wasm_component:destroy(I),
+            O2 = wasi(o2, e2, <<"hello">>),
+            {Answer, Runs} =
+                engine_runs(
+                  fun() ->
+                          {ok, R} = wasm_component:restore(
+                                      Image, wasi_preview2:command(O2),
+                                      (remake(O2))#{execution => native}),
+                          A = wasm_component:call(
+                                R, ~"wasi:cli/run@0.2.0#run",
+                                {[], {result, none, none}}, []),
+                          ok = wasm_component:destroy(R),
+                          A
+                  end),
+            ?assertEqual({ok, {ok, undefined}}, Answer),
+            ?assert(Runs >= 1, no_engine_entry),
+            ?assertEqual(<<"HELLO">>,
+                         receive {o2, Out} -> Out after 5000 -> none end),
+            ok = wasm_component:release(Image)
+    end.
+
 %% Both streams were captured over the same sink, so only their origin tells
 %% them apart: each comes back over its own.
 stdout_and_stderr_restore_onto_their_own_sinks(_Config) ->
@@ -503,6 +540,17 @@ wait_until(Fun, N) ->
     end.
 
 bump(I) -> wasm_component:call(I, ~"bump", {[], u32}, []).
+
+%% How many runs the engine started while `Fun' ran.
+engine_runs(Fun) ->
+    {module, _} = code:ensure_loaded(wasm_mem_nif),
+    MFA = {wasm_mem_nif, vm_start, 8},
+    1 = erlang:trace_pattern(MFA, true, [call_count]),
+    _ = erlang:trace_pattern(MFA, restart, [call_count]),
+    R = Fun(),
+    {call_count, N} = erlang:trace_info(MFA, call_count),
+    _ = erlang:trace_pattern(MFA, false, [call_count]),
+    {R, N}.
 run(I) -> wasm_component:call(I, ~"run", {[], u32}, []).
 
 fixture(Name) ->

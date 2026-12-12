@@ -55,13 +55,15 @@ again once there is room.
 
 `execution => erlang`, the default, runs the instance as before.
 
-The WASI runners and the instance worker take the same option and pass it
-on: `wasi_preview2:run_command/3` and `run_serve/3`, their
-`wasi_preview3` forms, `wasi_http_listener` in its `serve_opts`, and
-`wasm_instance_worker:start_link/2`. A component's core modules each run
-natively, one that imports its memory on the memory another made native.
-See [WASI 0.2](wasi-0-2.md#run-a-command-component) and
-[Using workers](worker.md#run-the-guest-in-the-native-engine).
+The WASI runners and the workers take the same option and pass it on:
+`wasi_preview2:run_command/3` and `run_serve/3`, their `wasi_preview3`
+forms, `wasi_http_listener` in its `serve_opts`,
+`wasm_instance_worker:start_link/2` and `wasm_script_worker:start_link/2`.
+A component's core modules each run natively, one that imports its memory
+on the memory another made native. See
+[WASI 0.2](wasi-0-2.md#run-a-command-component),
+[Using workers](worker.md#run-the-guest-in-the-native-engine) and
+[Run requests in the native engine](scripting.md#run-requests-in-the-native-engine).
 
 ## What changes for the instance
 
@@ -87,9 +89,36 @@ See [WASI 0.2](wasi-0-2.md#run-a-command-component) and
   instructions on numbers and an integer part of SIMD; a function with
   references, exceptions, GC types or other SIMD runs interpreted.
 
+## Restore an image into it
+
+An image restores into an instance the engine runs, whichever execution
+captured it. Ask for the engine when you restore:
+
+```erlang
+{ok, Fresh} = wasm:restore(Image, FreshBindings, #{execution => native}),
+{ok, Result} = wasm:call(Fresh, ~"handle", [Arg]),
+ok = wasm:destroy(Fresh).
+```
+
+Memory 0 is then a native memory made from the image: a copy of the
+image's 4 KiB pages that hold data, where a default restore shares them. So
+the restore costs more, and each live instance holds memory of its own:
+
+| a started CPython | default restore | native restore |
+| --- | ---: | ---: |
+| `wasm:restore/3` | 0.23 ms | 0.84 ms |
+| pages charged to the node budget, per live instance | 2 | 640, the whole 40 MiB |
+| memory of its own, per live instance | none until the guest writes | 4.5 to 8.5 MB from the start |
+
+The requests that follow are still faster: a CPython worker answered in
+about half the time of the compiled tier, restore included. The numbers are
+in `test/audit/PERF.md`, "Native restore and script workers on the engine".
+A `wasm_script_worker` does this for you; see
+[Run requests in the native engine](scripting.md#run-requests-in-the-native-engine).
+
 ## When it is refused
 
-`wasm:instantiate/3` answers `{error, Error}`:
+`wasm:instantiate/3` and `wasm:restore/3` answer `{error, Error}`:
 
 | you see | why | what to do |
 | --- | --- | --- |
@@ -98,7 +127,6 @@ See [WASI 0.2](wasi-0-2.md#run-a-command-component) and
 | reason `imported_memory` | memory 0 is imported and is not a `native` memory | create the memory with `kind => native` |
 | reason `memory_kind` | another kind was asked for memory 0, such as `memory => words64` | leave the kind out, or ask for `native` |
 | reason `shared_memory` or `memory64` | the engine reads only an unshared 32-bit memory 0 | run the instance as `erlang` |
-| reason `snapshot_restore` | an image cannot be restored into a native instance yet | restore it without `execution => native` |
 
 ## Short notes
 

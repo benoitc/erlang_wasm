@@ -29,7 +29,7 @@ practical at all.
 | how large a chunk is | `chunk_shift/1`, `single_chunk_shift/2` |
 | releasing a memory, and adding a holder | `free/1`, `acquire/3`, `release/2` |
 | `memory.grow` | `grow/2`, `extend/3`, `grow_native/4` |
-| a memory whose bytes the memory library holds | `kind/1`, `create_native/3`, `native_read/3`, `native_bytes/3` |
+| a memory whose bytes the memory library holds | `kind/1`, `create_native/4`, `native_read/3`, `native_bytes/3` |
 | scalar loads and stores | `load/3`, `store/4` |
 | atomic access and `cmpxchg` | `atomic_load/3`, `atomic_store/4`, `atomic_rmw/5`, `atomic_cmpxchg/5` |
 | byte ranges, as `wasm:read_memory/3` uses them | `load_bytes/3`, `store_bytes/3`, `to_binary/1` |
@@ -73,7 +73,8 @@ who holds the memory and releases it when they are all gone.
 **Kinds.** Everything above is the default kind, `words64`. A `native` memory
 keeps its bytes in a region `wasm_mem_nif` owns instead: it has no chunks, no
 image and no size in its handle, and every function here that reads or writes
-reaches the library after the same bounds check. The keeper names the region
+reaches the library after the same bounds check. One made from an image is a
+copy of it, holding none of the image's pages. The keeper names the region
 in the memory's row, makes a growth reachable when it commits it, and retires
 the region with the last holder. `docs/memory.md` has the two sequences.
 """.
@@ -273,24 +274,25 @@ process, or to nobody at all if it is thread-shared.
 -spec create(#limits{}, map()) -> {ok, mem()} | {error, term()}.
 create(#limits{min = Min, shared = Shared} = Limits, Opts) ->
     Image = image_opt(Opts),
-    case kind_opt(Opts, Shared, Image) of
+    Pages = case Image of
+                undefined -> Min;
+                _ -> max(Min, tuple_size(Image))
+            end,
+    case kind_opt(Opts, Shared) of
         {error, _} = E -> E;
-        native -> create_native(Limits, Opts, Min);
-        words64 when Image =:= undefined -> create(Limits, Opts, Min, undefined);
-        words64 -> create(Limits, Opts, max(Min, tuple_size(Image)), Image)
+        native -> create_native(Limits, Opts, Pages, Image);
+        words64 -> create(Limits, Opts, Pages, Image)
     end.
 
-%% A kind other than `words64' is for a memory one agent writes at a time and
-%% that is not laid over an image: a 64-bit atomic operation needs one word,
-%% and an image's pages are shared as they are.
-kind_opt(Opts, Shared, Image) ->
+%% A kind other than `words64' is for a memory one agent writes at a time: a
+%% 64-bit atomic operation needs one word.
+kind_opt(Opts, Shared) ->
     case maps:get(kind, Opts, words64) of
         words64 -> words64;
         Kind ->
             case lists:member(Kind, kinds()) of
                 false -> {error, {memory_kind, Kind}};
                 true when Shared -> {error, {memory_kind, Kind, shared}};
-                true when Image =/= undefined -> {error, {memory_kind, Kind, image}};
                 true ->
                     case wasm_mem_nif:available() of
                         true -> native;
@@ -305,31 +307,108 @@ kind_opt(Opts, Shared, Image) ->
 %% the registry row names it from the start: the keeper is what publishes its
 %% growth and what retires it. A reservation the keeper refuses leaves a
 %% region nothing names and nothing wrote, unmapped when it is collected.
-create_native(#limits{index_type = i64}, _Opts, _Pages) ->
+%%
+%% Made from an image, it is a copy: the image's pages are written into the
+%% region once it is reserved, and the memory holds no claim on them, so it is
+%% charged every page as any native memory is. An image the keeper no longer
+%% holds is refused as it is for the default kind, before anything is made.
+create_native(#limits{index_type = i64}, _Opts, _Pages, _Image) ->
     {error, {memory_kind, native, memory64}};
-create_native(#limits{max = Max, index_type = IdxType}, Opts, Pages) ->
-    {Token, Owner} = maps:get(holder, Opts, default_holder(false)),
-    Held = case maps:is_key(holder, Opts) of true -> none; false -> Token end,
-    Declared = case Max of undefined -> ?MAX_PAGES_32; _ -> Max end,
-    Reserve = max(Pages, min(Declared, ?MAX_PAGES_32)),
-    case wasm_mem_nif:new(Pages * ?PAGE_SIZE, Reserve * ?PAGE_SIZE) of
-        {error, Why} ->
-            {error, {memory_kind, native, Why}};
-        {ok, Nif} ->
-            PagesRef = atomics:new(1, [{signed, false}]),
-            ok = atomics:put(PagesRef, 1, Pages),
-            Meta = {memory, {native, Nif}, PagesRef, undefined, undefined,
-                    {0, 1}},
-            case wasm_keeper:reserve(Pages, Meta, Token, Owner) of
+create_native(#limits{max = Max, index_type = IdxType}, Opts, Pages, Image) ->
+    case image_live(Opts) of
+        false ->
+            {error, gone};
+        true ->
+            {Token, Owner} = maps:get(holder, Opts, default_holder(false)),
+            Held = case maps:is_key(holder, Opts) of
+                       true -> none;
+                       false -> Token
+                   end,
+            Declared = case Max of undefined -> ?MAX_PAGES_32; _ -> Max end,
+            Reserve = max(Pages, min(Declared, ?MAX_PAGES_32)),
+            case wasm_mem_nif:new(Pages * ?PAGE_SIZE, Reserve * ?PAGE_SIZE) of
                 {error, Why} ->
-                    {error, page_error(Why)};
-                {ok, Res} ->
-                    {ok, #mem{id = Res, chunks = {}, max = Max,
-                              index_type = IdxType, shift = ?PAGE_SIZE_SHIFT,
-                              token = Held, pages_ref = PagesRef,
-                              kind = native, nif = Nif}}
+                    {error, {memory_kind, native, Why}};
+                {ok, Nif} ->
+                    PagesRef = atomics:new(1, [{signed, false}]),
+                    ok = atomics:put(PagesRef, 1, Pages),
+                    Meta = {memory, {native, Nif}, PagesRef, undefined,
+                            undefined, {0, 1}},
+                    case wasm_keeper:reserve(Pages, Meta, Token, Owner) of
+                        {error, Why} ->
+                            {error, page_error(Why)};
+                        {ok, Res} ->
+                            M = #mem{id = Res, chunks = {}, max = Max,
+                                     index_type = IdxType,
+                                     shift = ?PAGE_SIZE_SHIFT, token = Held,
+                                     pages_ref = PagesRef, kind = native,
+                                     nif = Nif},
+                            copied(M, Res, Token, Image)
+                    end
             end
     end.
+
+%% The image's record, when there is one, is what says it may still be read:
+%% the default kind's reservation asks the keeper the same question.
+image_live(#{image := Image} = Opts) when Image =/= undefined ->
+    case maps:get(image_res, Opts, undefined) of
+        undefined -> true;
+        Res -> wasm_keeper:image_live(Res)
+    end;
+image_live(_Opts) ->
+    true.
+
+%% The reservation is already recorded, and the caller may well catch what a
+%% failed write raises, so it is given back here rather than left to the
+%% holder's death.
+copied(M, _Res, _Token, undefined) ->
+    {ok, M};
+copied(#mem{nif = Nif} = M, Res, Token, Image) ->
+    try copy_image(Nif, Image) of
+        ok -> {ok, M}
+    catch
+        Class:Reason:Stack ->
+            ok = wasm_keeper:release(Res, Token),
+            erlang:raise(Class, Reason, Stack)
+    end.
+
+%% Only the 4 KiB slots that hold something are written, each run of them in
+%% one write of at most a page, which the library makes where it is called.
+%% The region is zero until written, so a slot of zeros costs neither a write
+%% nor, until the guest writes it, any memory: for CPython that leaves about
+%% nine pages in ten of its image untouched.
+copy_image(Nif, Image) ->
+    copy_pages(Nif, Image, 1, tuple_size(Image)).
+
+copy_pages(_Nif, _Image, P, N) when P > N ->
+    ok;
+copy_pages(Nif, Image, P, N) ->
+    ok = case element(P, Image) of
+             zero -> ok;
+             Page -> copy_slots(Nif, (P - 1) * ?PAGE_SIZE, Page, 0, none)
+         end,
+    copy_pages(Nif, Image, P + 1, N).
+
+%% `From' is the first slot of the run being gathered, or `none'.
+copy_slots(Nif, At, Page, ?PAGE_SIZE div ?SLOT_BYTES = End, From) ->
+    write_run(Nif, At, Page, From, End);
+copy_slots(Nif, At, Page, S, From) ->
+    case binary:part(Page, S * ?SLOT_BYTES, ?SLOT_BYTES) =:= ?ZERO_SLOT of
+        true ->
+            ok = write_run(Nif, At, Page, From, S),
+            copy_slots(Nif, At, Page, S + 1, none);
+        false when From =:= none ->
+            copy_slots(Nif, At, Page, S + 1, S);
+        false ->
+            copy_slots(Nif, At, Page, S + 1, From)
+    end.
+
+write_run(_Nif, _At, _Page, none, _To) ->
+    ok;
+write_run(Nif, At, Page, From, To) ->
+    Off = From * ?SLOT_BYTES,
+    ok = wasm_mem_nif:write(Nif, At + Off,
+                            binary:part(Page, Off, (To - From) * ?SLOT_BYTES)).
 
 image_opt(Opts) -> maps:get(image, Opts, undefined).
 

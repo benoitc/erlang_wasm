@@ -93,6 +93,24 @@ restore takes about 0.8 ms. The cost moves to memory access: compiled code
 finds each page through a lookup, so the guest time of a compiled request is
 12% to 49% higher than on a memory of its own.
 
+**Restoring into a native memory.** Ask for one with `memory_opts`, or run
+the instance in the [native engine](native-engine.md), which makes memory 0
+native for you:
+
+```erlang
+{ok, Fresh} = wasm:restore(Image, FreshBindings,
+                           #{memory_opts => #{0 => #{kind => native}}}),
+{ok, Native} = wasm:restore(Image, FreshBindings, #{execution => native}).
+```
+
+A native memory is a copy, not a page table: the restore writes the image's
+4 KiB pages that hold data into a region of the instance's own, and shares
+nothing. A CPython restore then takes 0.84 ms instead of 0.23, and each live
+instance is charged all 640 of its pages and holds 4.5 to 8.5 MB of its own;
+[Restore an image into it](native-engine.md#restore-an-image-into-it) has
+the comparison. The image is the same either way: an image of an instance on
+a native memory restores into a default one, and the other way round.
+
 **Sending an image to another process copies almost nothing.** Its pages are
 binaries, and a send shares binaries by reference. A function table that holds
 only `null` and the module's own functions is packed into one binary, one
@@ -474,6 +492,7 @@ only the non-zero runs of those pages, compressed.
   fresh instance; its memory is a page table over the image
     untouched page   read from the image, shared by every restore
     written page     copied once into the instance's own arena
+  or, for a native memory, a copy of the image's pages that hold data
         |
         | wasm:destroy/1
         v
@@ -515,12 +534,14 @@ takes effect when the capture finishes.
 A restore is refused with `snapshot_incompatible` when its
 `compatibility_key` differs from the image's, and with
 `snapshot_invalidated` when the image's last holder is gone. A restored
-memory is laid over the image and is always of the default kind: a capture
-of an instance on a `native` memory restores into a default one, and a
-restore that asks for another kind is refused with `snapshot_memory_kind`.
-A restore that asks for `execution => native` is refused too, with kind
-`native_execution` and reason `snapshot_restore`: the native engine reads
-only a native memory 0.
+memory is of the kind `memory_opts` asks for, the default unless you ask,
+whichever kind the image was captured from. A kind that cannot be had is
+refused with `snapshot_memory_kind` before anything is built: a kind the
+runtime does not have, `native` for a 64-bit memory (reason `memory64`),
+and `native` where the memory library is not built (reason
+`unavailable`). A restore with `execution => native` is refused as
+`wasm:instantiate/3` refuses it; see [The native
+engine](native-engine.md#when-it-is-refused).
 
 ### What a component capture refuses
 

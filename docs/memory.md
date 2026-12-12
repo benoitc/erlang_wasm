@@ -164,8 +164,15 @@ the native engine reads the guest's memory directly; see
 - The whole range up to the maximum is reserved when the memory is made, so
   the region never moves. Pages are mapped as the memory grows.
 - It is refused, with `{error, {memory_kind, native, Why}}`, for a shared
-  memory (`shared`), for a memory laid over an image (`image`), for a 64-bit
-  memory (`memory64`) and where the library is not built (`unavailable`).
+  memory (`shared`), for a 64-bit memory (`memory64`) and where the library
+  is not built (`unavailable`).
+- Made from a snapshot image, it is a copy: the region starts as zeros, and
+  only the image's 4 KiB pages that hold data are written into it. It holds
+  none of the image's pages, so the keeper charges all its pages as for any
+  native memory, where a default memory laid over the image shares them. A
+  started CPython is 640 pages charged and 4.5 to 8.5 MB of memory of its
+  own per live instance; see [Restore an image into
+  it](native-engine.md#restore-an-image-into-it).
 - `wasm_memory` checks the bounds of each access against the published size
   before it calls the library, so a trap carries the same `addr`, `size` and
   `limit` as on a default memory. The library checks again. An access that
@@ -504,6 +511,10 @@ For a memory restored from an image of `I` pages, the charge is:
 
 The image's own pages are not charged to the node budget. They are counted
 in bytes against `max_snapshot_bytes` instead.
+
+A `native` memory restored from the same image is charged its logical pages,
+all `I` of them and its growth, because it holds a copy rather than reading
+the image's pages.
 
 ## The snapshot byte budget
 

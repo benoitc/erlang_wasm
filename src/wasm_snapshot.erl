@@ -553,33 +553,26 @@ construction, because there is no argument left to forge.
 -spec restore(snapshot(), #module{}, map(), map()) ->
           {ok, #inst{}} | {error, wasm_error:error()}
         | {error, wasm_error:error(), #inst{}}.
-restore(_S, _M, _Bindings, #{execution := native}) ->
-    %% The engine reads only a native memory 0, and an image cannot be laid
-    %% into one (`asked_kind/1'), so in this stage an image is restored into an
-    %% instance that runs as `erlang' or not at all: refused, never ignored.
-    refuse(native_execution,
-           ~"an image cannot be restored into an instance that runs natively",
-           #{reason => snapshot_restore});
 restore(#snapshot{handle = Handle, key = Key} = S, M, Bindings, Opts) ->
-    case {maps:get(compatibility_key, Opts, undefined), asked_kind(Opts)} of
-        {Key, {I, Kind}} ->
-            refuse_kind(I, Kind);
-        {Key, none} ->
+    case {maps:get(compatibility_key, Opts, undefined),
+          image_mems(S, M, 0, Opts)} of
+        {Key, {error, _} = Refused} ->
+            Refused;
+        {Key, {ok, MemOpts}} ->
             %% `wasm_instance:new/3' and **not** `wasm:instantiate/3`: the
             %% latter runs the start function, which is arbitrary guest code
             %% with arbitrary host effects, and the image already contains
             %% whatever it did.
             %% `segments => false`: every byte an active segment would write
             %% is overwritten by the image below, and the memory underneath is
-            %% zero from `atomics:new/2`. Applying them would cost this restore
-            %% twice, once to write and once to fill back to zero, which was
-            %% 54% of a CPython restore. `wasm_instance` still makes their
-            %% bounds decision, so a module that could not be instantiated is
-            %% refused here exactly as it was.
-            MemOpts = maps:from_list(
-                        [{I, #{image => Image, image_res => S#snapshot.img_res}}
-                         || {I, #{image := Image}}
-                                <- lists:enumerate(0, S#snapshot.mems)]),
+            %% zero, from `atomics:new/2` or, for a native one, from the fresh
+            %% region the image is copied into. Applying them would cost this
+            %% restore twice, once to write and once to fill back to zero,
+            %% which was 54% of a CPython restore. `wasm_instance` still makes
+            %% their bounds decision, so a module that could not be
+            %% instantiated is refused here exactly as it was.
+            %% `execution => native' makes memory 0 native from its image as
+            %% `wasm_instance' makes any memory 0 native for it.
             case wasm_instance:new(M, Bindings,
                                    maps:without([compatibility_key],
                                                 Opts#{module_handle => Handle,
@@ -595,24 +588,63 @@ restore(#snapshot{handle = Handle, key = Key} = S, M, Bindings, Opts) ->
                    #{expected => Key, got => Other})
     end.
 
-%% A restored memory is laid over the image, and only the default kind can be
-%% (`wasm_memory:create/2'). The image replaces the caller's `memory_opts', so
-%% a kind asked there is refused by name here, before anything is built, and
-%% not dropped.
-asked_kind(Opts) ->
-    case maps:get(memory_opts, Opts, #{}) of
-        MemOpts when is_map(MemOpts) ->
-            case [{I, K} || I := #{kind := K} <- MemOpts, K =/= words64] of
-                [] -> none;
-                [First | _] -> First
-            end;
-        _ -> none
+%% Each memory the image holds is made from it, of the kind the caller asked
+%% in `memory_opts' (`wasm_memory:create/2'): the default kind is laid over
+%% the image's pages, which it shares, and a `native' one is a copy of them.
+%% Nothing else asked of a restored memory applies to it, since the image is
+%% what says what is in it. A kind that cannot be had is refused by name
+%% here, before anything is built, never dropped: one the runtime does not
+%% have, a 64-bit memory asked to be native, and a native one where the
+%% memory library is not built, in that order, so a contradiction is
+%% refused alike on every node. `First' is the index of the image's first
+%% memory in the instance, which follows the memories a component's core
+%% imports.
+image_mems(#snapshot{mems = Mems, img_res = Res}, #module{mems = Types},
+           First, Opts) ->
+    Asked = case maps:get(memory_opts, Opts, #{}) of
+                MemOpts when is_map(MemOpts) -> MemOpts;
+                _ -> #{}
+            end,
+    Each = [{First + I, maps:get(First + I, Asked, #{}), memtype(Types, I),
+             Image}
+            || {I, #{image := Image}} <- lists:enumerate(0, Mems)],
+    case [R || {N, A, T, _} <- Each, {error, _} = R <- [kind_ok(N, A, T)]] of
+        [Refused | _] ->
+            Refused;
+        [] ->
+            {ok, maps:from_list(
+                   [{N, (maps:with([kind], A))#{image => Image,
+                                                image_res => Res}}
+                    || {N, A, _, Image} <- Each])}
     end.
 
-refuse_kind(I, Kind) ->
+memtype(Types, I) when I < length(Types) -> lists:nth(I + 1, Types);
+memtype(_Types, _I) -> undefined.
+
+kind_ok(N, #{kind := Kind}, Type) ->
+    case lists:member(Kind, wasm_memory:kinds()) of
+        false ->
+            refuse_kind(N, Kind, #{});
+        true when Kind =:= words64 ->
+            ok;
+        true ->
+            case Type of
+                #memtype{limits = #limits{index_type = i64}} ->
+                    refuse_kind(N, Kind, #{reason => memory64});
+                _ ->
+                    case wasm_mem_nif:available() of
+                        true -> ok;
+                        false -> refuse_kind(N, Kind, #{reason => unavailable})
+                    end
+            end
+    end;
+kind_ok(_N, _Asked, _Type) ->
+    ok.
+
+refuse_kind(I, Kind, Why) ->
     refuse(snapshot_memory_kind,
            ~"an image cannot be restored into a memory of this kind",
-           #{memory => I, kind => Kind}).
+           Why#{memory => I, kind => Kind}).
 
 lay_over(#snapshot{} = S, Inst) ->
     case wasm_error:capture(fun() -> do_lay_over(S, Inst) end) of
@@ -844,17 +876,21 @@ one may name a core restored after this one.
           {ok, #inst{}, list()} | {error, wasm_error:error()}
         | {error, wasm_error:error(), #inst{}}.
 restore_part(#snapshot{imported = {NM, _, _}} = S, M, Bindings, Opts) ->
-    MemOpts = maps:from_list(
-                [{NM + I, #{image => Image, image_res => S#snapshot.img_res}}
-                 || {I, #{image := Image}} <- lists:enumerate(0, S#snapshot.mems)]),
-    case wasm_instance:new(M, Bindings,
-                           Opts#{module_handle => S#snapshot.handle,
-                                 segments => false, memory_opts => MemOpts}) of
-        {error, _} = E -> E;
-        {ok, Inst} ->
-            case wasm_error:capture(fun() -> {laid, lay_part(S, Inst)} end) of
-                {laid, Pending} -> {ok, Inst, Pending};
-                {error, E} -> {error, E, Inst}
+    case image_mems(S, M, NM, Opts) of
+        {error, _} = Refused ->
+            Refused;
+        {ok, MemOpts} ->
+            case wasm_instance:new(M, Bindings,
+                                   Opts#{module_handle => S#snapshot.handle,
+                                         segments => false,
+                                         memory_opts => MemOpts}) of
+                {error, _} = E -> E;
+                {ok, Inst} ->
+                    case wasm_error:capture(
+                           fun() -> {laid, lay_part(S, Inst)} end) of
+                        {laid, Pending} -> {ok, Inst, Pending};
+                        {error, E} -> {error, E, Inst}
+                    end
             end
     end.
 

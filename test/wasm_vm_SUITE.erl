@@ -28,6 +28,9 @@
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("wasm/include/wasm_memory.hrl").
+-include_lib("wasm/include/wasm_exec.hrl").
+
+-define(PAGE, 65536).
 
 -export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          init_per_group/2, end_per_group/2]).
@@ -35,7 +38,9 @@
          the_default_never_enters_the_engine/1,
          execution_is_refused_where_it_cannot_run/1,
          the_engine_replaces_the_compiled_tier/1,
-         an_image_is_not_restored_into_a_native_instance/1,
+         an_image_restores_into_a_native_instance/1,
+         a_native_capture_restores_into_either_execution/1,
+         a_native_restore_refuses_what_it_cannot_have/1,
          arithmetic_matches_the_interpreter/1,
          traps_match_the_interpreter/1,
          globals_match_the_interpreter/1,
@@ -81,7 +86,9 @@ groups() ->
        the_default_never_enters_the_engine,
        execution_is_refused_where_it_cannot_run,
        the_engine_replaces_the_compiled_tier,
-       an_image_is_not_restored_into_a_native_instance,
+       an_image_restores_into_a_native_instance,
+       a_native_capture_restores_into_either_execution,
+       a_native_restore_refuses_what_it_cannot_have,
        arithmetic_matches_the_interpreter,
        traps_match_the_interpreter,
        globals_match_the_interpreter,
@@ -279,20 +286,108 @@ the_engine_replaces_the_compiled_tier(_Config) ->
     ?assertEqual(Before, maps:get(compiled, wasm_jit:counts())),
     ok = wasm:destroy(I).
 
-%% Capture works as it always did; a restore that asks to run natively is
-%% refused by name in this stage, and the same image restores without it.
-an_image_is_not_restored_into_a_native_instance(_Config) ->
-    M = load(arith_wat()),
+%% An image captured by the interpreter restores into an instance the engine
+%% runs, on a native memory holding the image's bytes: the engine answers what
+%% the interpreter answers from the same image, and growth after the restore
+%% works. Fail-first: a native restore was refused by name.
+an_image_restores_into_a_native_instance(_Config) ->
+    M = load(state_wat()),
     {ok, Init} = wasm:instantiate(M, #{}, #{snapshotable => true}),
-    {ok, [3]} = wasm:call(Init, ~"add", [1, 2]),
+    {ok, []} = wasm:call(Init, ~"init", []),
     {ok, Image} = wasm:snapshot(Init),
     ok = wasm:destroy(Init),
+    {ok, E} = wasm:restore(Image, #{}, #{}),
+    {Native, Runs} = engine_runs(
+                       fun() ->
+                               {ok, N} = wasm:restore(Image, #{},
+                                                      #{execution => native}),
+                               {N, [wasm:call(N, ~"bump", []),
+                                    wasm:call(N, ~"bump", [])]}
+                       end),
+    {N, Answers} = Native,
+    ?assert(Runs >= 2, no_engine_entry),
+    ?assertEqual([wasm:call(E, ~"bump", []), wasm:call(E, ~"bump", [])],
+                 Answers),
+    ?assertEqual([{ok, [1042]}, {ok, [1043]}], Answers),
+    ?assertEqual(native, wasm_memory:kind(mem(N))),
+    ?assert(wasm:read_memory(E, 0, 2 * ?PAGE)
+            =:= wasm:read_memory(N, 0, 2 * ?PAGE)),
+    ?assertEqual({ok, [2]}, wasm:call(N, ~"grow", [1])),
+    ?assertEqual({ok, [3]}, wasm:call(N, ~"size", [])),
+    ?assertEqual({ok, [0]}, wasm:call(N, ~"ld", [3 * ?PAGE - 4])),
+    ok = wasm:destroy(N),
+    ok = wasm:destroy(E),
+    ok = wasm:release(Image).
+
+%% An instance the engine runs is captured as any other, and its image
+%% restores into either execution with the same answers.
+a_native_capture_restores_into_either_execution(_Config) ->
+    M = load(state_wat()),
+    {ok, Init} = wasm:instantiate(M, #{}, #{snapshotable => true,
+                                            execution => native}),
+    {ok, []} = wasm:call(Init, ~"init", []),
+    {ok, [1042]} = wasm:call(Init, ~"bump", []),
+    ?assertEqual(native, wasm_memory:kind(mem(Init))),
+    {ok, Image} = wasm:snapshot(Init),
+    ok = wasm:destroy(Init),
+    [begin
+         {ok, R} = wasm:restore(Image, #{}, Opts),
+         ?assertEqual({Opts, {ok, [1043]}}, {Opts, wasm:call(R, ~"bump", [])}),
+         ?assertEqual({Opts, Kind}, {Opts, wasm_memory:kind(mem(R))}),
+         ok = wasm:destroy(R)
+     end || {Opts, Kind} <- [{#{}, words64},
+                             {#{execution => native}, native}]],
+    ok = wasm:release(Image).
+
+%% What a native restore cannot have is refused by name before anything is
+%% built: a memory 0 of another kind, and the engine on a node without it.
+a_native_restore_refuses_what_it_cannot_have(_Config) ->
+    M = load(state_wat()),
+    {ok, Init} = wasm:instantiate(M, #{}, #{snapshotable => true}),
+    {ok, []} = wasm:call(Init, ~"init", []),
+    {ok, Image} = wasm:snapshot(Init),
+    ok = wasm:destroy(Init),
+    Pages = wasm_engine:pages_in_use(),
     ?assertMatch({error, #{class := invalid, kind := native_execution,
-                           ctx := #{reason := snapshot_restore}}},
-                 wasm:restore(Image, #{}, #{execution => native})),
-    {ok, R} = wasm:restore(Image, #{}, #{}),
-    ?assertEqual({ok, [5]}, wasm:call(R, ~"add", [2, 3])),
-    ok = wasm:destroy(R).
+                           ctx := #{reason := memory_kind,
+                                    memory := words64}}},
+                 wasm:restore(Image, #{},
+                              #{execution => native,
+                                memory_opts => #{0 => #{kind => words64}}})),
+    Key = {wasm_mem_nif, vm},
+    persistent_term:put(Key, false),
+    try
+        ?assertMatch({error, #{class := invalid,
+                               kind := native_unavailable}},
+                     wasm:restore(Image, #{}, #{execution => native}))
+    after
+        persistent_term:put(Key, true)
+    end,
+    ?assertEqual(Pages, wasm_engine:pages_in_use()),
+    ok = wasm:release(Image).
+
+%% `init' grows the memory to two pages and leaves a counter in the first and
+%% a constant in the second; `bump' adds one to the counter and answers the
+%% sum, so a restore that lost either page answers something else.
+state_wat() ->
+    ~"(module (memory (export \"memory\") 1 4)
+      (func (export \"init\")
+        (drop (memory.grow (i32.const 1)))
+        (i32.store (i32.const 100) (i32.const 41))
+        (i32.store (i32.const 70000) (i32.const 1000)))
+      (func (export \"bump\") (result i32)
+        (i32.store (i32.const 100)
+                   (i32.add (i32.load (i32.const 100)) (i32.const 1)))
+        (i32.add (i32.load (i32.const 100)) (i32.load (i32.const 70000))))
+      (func (export \"grow\") (param i32) (result i32)
+        (memory.grow (local.get 0)))
+      (func (export \"size\") (result i32) (memory.size))
+      (func (export \"ld\") (param i32) (result i32)
+        (i32.load (local.get 0))))".
+
+mem(I) ->
+    #mut{mems = {Mem}} = wasm_instance:mut(I),
+    Mem.
 
 arith_wat() ->
     ~"(module (memory 1)

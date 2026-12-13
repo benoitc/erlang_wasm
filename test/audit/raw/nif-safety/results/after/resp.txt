@@ -1,0 +1,100 @@
+== 1 parent { 3.55 2.14 1.61 }
+   comment: {calls_out,p99_gap_us,9663}
+Failed 1 tests. Passed 2 tests. 
+idle: ticker gap max 9565 us, p99 12 us; exit to DOWN p50 5 us, p99 26 us; woke late p50 991 us, p99 1284 us; load { 2.68 2.04 1.59 }
+engine: ticker gap max 2218 us, p99 271 us; exit to DOWN p50 4 us, p99 37 us; woke late p50 821 us, p99 865 us; load { 2.68 2.04 1.59 }
+erlang_loop: ticker gap max 377 us, p99 19 us; exit to DOWN p50 1 us, p99 18 us; woke late p50 983 us, p99 998 us; load { 2.68 2.04 1.59 }
+  205: %% Under ThreadSanitizer, one call in ten. It looks for races, which these
+ 1187:         _ = [ct:pal(&quot;~p: ticker gap max ~b us, p99 ~b us; &quot;
+ 1222: %% long run of SIMD shuffles, and a long run of 64 KiB fills, each one call
+ 1233:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us; &quot;
+ 1400:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us&quot;,
+ 1411: %% Runs in the peer: each module loaded and instantiated once, one call
+shuffles: one call 251310 us; ticker gap max 520 us, p99 475 us; exit to DOWN p50 2 us, p99 18 us; killer woke late p50 627 us, p99 890 us
+fills: one call 5849 us; ticker gap max 509 us, p99 441 us; exit to DOWN p50 4 us, p99 30 us; killer woke late p50 737 us, p99 1308 us
+calls_out: one call 20662 us; ticker gap max 9786 us, p99 9663 us
+zeroing: one call 17339 us; ticker gap max 2753 us, p99 2666 us
+growth: one call 5669 us; ticker gap max 224322 us, p99 208772 us
+== 1 change { 2.62 2.04 1.59 }
+All 3 tests passed.
+idle: ticker gap max 9707 us, p99 12 us; exit to DOWN p50 5 us, p99 25 us; woke late p50 992 us, p99 1292 us; load { 2.44 2.04 1.60 }
+engine: ticker gap max 2306 us, p99 271 us; exit to DOWN p50 6 us, p99 29 us; woke late p50 824 us, p99 874 us; load { 2.44 2.04 1.60 }
+erlang_loop: ticker gap max 649 us, p99 19 us; exit to DOWN p50 2 us, p99 15 us; woke late p50 985 us, p99 999 us; load { 2.44 2.04 1.60 }
+  205: %% Under ThreadSanitizer, one call in ten. It looks for races, which these
+ 1187:         _ = [ct:pal(&quot;~p: ticker gap max ~b us, p99 ~b us; &quot;
+ 1222: %% long run of SIMD shuffles, and a long run of 64 KiB fills, each one call
+ 1233:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us; &quot;
+ 1400:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us&quot;,
+ 1411: %% Runs in the peer: each module loaded and instantiated once, one call
+fills: one call 9104 us; ticker gap max 495 us, p99 402 us; exit to DOWN p50 7 us, p99 26 us; killer woke late p50 758 us, p99 1126 us
+shuffles: one call 228576 us; ticker gap max 515 us, p99 475 us; exit to DOWN p50 2 us, p99 18 us; killer woke late p50 633 us, p99 880 us
+growth: one call 11918 us; ticker gap max 12414 us, p99 13 us
+calls_out: one call 18401 us; ticker gap max 1123 us, p99 1085 us
+zeroing: one call 7106 us; ticker gap max 516 us, p99 463 us
+== 2 parent { 2.30 2.02 1.60 }
+   comment: {growth,p99_gap_us,197382}
+Failed 1 tests. Passed 2 tests. 
+idle: ticker gap max 9746 us, p99 12 us; exit to DOWN p50 5 us, p99 24 us; woke late p50 992 us, p99 1292 us; load { 2.04 1.99 1.60 }
+engine: ticker gap max 2826 us, p99 271 us; exit to DOWN p50 7 us, p99 30 us; woke late p50 821 us, p99 864 us; load { 2.04 1.99 1.60 }
+erlang_loop: ticker gap max 508 us, p99 19 us; exit to DOWN p50 1 us, p99 14 us; woke late p50 985 us, p99 1001 us; load { 2.04 1.99 1.60 }
+  205: %% Under ThreadSanitizer, one call in ten. It looks for races, which these
+ 1187:         _ = [ct:pal(&quot;~p: ticker gap max ~b us, p99 ~b us; &quot;
+ 1222: %% long run of SIMD shuffles, and a long run of 64 KiB fills, each one call
+ 1233:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us; &quot;
+ 1400:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us&quot;,
+ 1411: %% Runs in the peer: each module loaded and instantiated once, one call
+fills: one call 11106 us; ticker gap max 502 us, p99 433 us; exit to DOWN p50 5 us, p99 32 us; killer woke late p50 594 us, p99 1095 us
+shuffles: one call 225233 us; ticker gap max 512 us, p99 469 us; exit to DOWN p50 2 us, p99 21 us; killer woke late p50 633 us, p99 882 us
+growth: one call 11407 us; ticker gap max 198595 us, p99 197382 us
+calls_out: one call 16656 us; ticker gap max 9781 us, p99 9592 us
+zeroing: one call 8830 us; ticker gap max 2738 us, p99 2649 us
+== 2 change { 2.03 1.99 1.60 }
+All 3 tests passed.
+idle: ticker gap max 8594 us, p99 12 us; exit to DOWN p50 5 us, p99 18 us; woke late p50 993 us, p99 1249 us; load { 1.83 1.94 1.59 }
+engine: ticker gap max 2740 us, p99 271 us; exit to DOWN p50 4 us, p99 39 us; woke late p50 813 us, p99 854 us; load { 1.83 1.94 1.59 }
+erlang_loop: ticker gap max 553 us, p99 19 us; exit to DOWN p50 1 us, p99 14 us; woke late p50 984 us, p99 999 us; load { 1.83 1.94 1.59 }
+  205: %% Under ThreadSanitizer, one call in ten. It looks for races, which these
+ 1187:         _ = [ct:pal(&quot;~p: ticker gap max ~b us, p99 ~b us; &quot;
+ 1222: %% long run of SIMD shuffles, and a long run of 64 KiB fills, each one call
+ 1233:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us; &quot;
+ 1400:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us&quot;,
+ 1411: %% Runs in the peer: each module loaded and instantiated once, one call
+fills: one call 9375 us; ticker gap max 505 us, p99 403 us; exit to DOWN p50 7 us, p99 30 us; killer woke late p50 755 us, p99 1041 us
+shuffles: one call 220877 us; ticker gap max 519 us, p99 482 us; exit to DOWN p50 2 us, p99 18 us; killer woke late p50 625 us, p99 885 us
+growth: one call 11912 us; ticker gap max 10377 us, p99 13 us
+calls_out: one call 16750 us; ticker gap max 1096 us, p99 1066 us
+zeroing: one call 7257 us; ticker gap max 527 us, p99 457 us
+== 3 parent { 1.76 1.92 1.59 }
+   comment: {growth,p99_gap_us,200357}
+Failed 1 tests. Passed 2 tests. 
+idle: ticker gap max 9816 us, p99 12 us; exit to DOWN p50 5 us, p99 25 us; woke late p50 992 us, p99 1325 us; load { 1.56 1.86 1.57 }
+engine: ticker gap max 2733 us, p99 271 us; exit to DOWN p50 5 us, p99 29 us; woke late p50 824 us, p99 850 us; load { 1.56 1.86 1.57 }
+erlang_loop: ticker gap max 502 us, p99 19 us; exit to DOWN p50 1 us, p99 14 us; woke late p50 985 us, p99 998 us; load { 1.56 1.86 1.57 }
+  205: %% Under ThreadSanitizer, one call in ten. It looks for races, which these
+ 1187:         _ = [ct:pal(&quot;~p: ticker gap max ~b us, p99 ~b us; &quot;
+ 1222: %% long run of SIMD shuffles, and a long run of 64 KiB fills, each one call
+ 1233:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us; &quot;
+ 1400:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us&quot;,
+ 1411: %% Runs in the peer: each module loaded and instantiated once, one call
+fills: one call 11039 us; ticker gap max 519 us, p99 437 us; exit to DOWN p50 6 us, p99 40 us; killer woke late p50 588 us, p99 1413 us
+shuffles: one call 217920 us; ticker gap max 515 us, p99 463 us; exit to DOWN p50 2 us, p99 18 us; killer woke late p50 627 us, p99 890 us
+growth: one call 11410 us; ticker gap max 206794 us, p99 200357 us
+calls_out: one call 16871 us; ticker gap max 9760 us, p99 9649 us
+zeroing: one call 8755 us; ticker gap max 2780 us, p99 2646 us
+== 3 change { 1.51 1.85 1.57 }
+All 3 tests passed.
+idle: ticker gap max 8832 us, p99 12 us; exit to DOWN p50 5 us, p99 19 us; woke late p50 992 us, p99 1278 us; load { 1.44 1.81 1.56 }
+engine: ticker gap max 3074 us, p99 271 us; exit to DOWN p50 4 us, p99 33 us; woke late p50 818 us, p99 852 us; load { 1.44 1.81 1.56 }
+erlang_loop: ticker gap max 412 us, p99 19 us; exit to DOWN p50 1 us, p99 14 us; woke late p50 985 us, p99 1001 us; load { 1.44 1.81 1.56 }
+  205: %% Under ThreadSanitizer, one call in ten. It looks for races, which these
+ 1187:         _ = [ct:pal(&quot;~p: ticker gap max ~b us, p99 ~b us; &quot;
+ 1222: %% long run of SIMD shuffles, and a long run of 64 KiB fills, each one call
+ 1233:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us; &quot;
+ 1400:         _ = [ct:pal(&quot;~p: one call ~b us; ticker gap max ~b us, p99 ~b us&quot;,
+ 1411: %% Runs in the peer: each module loaded and instantiated once, one call
+fills: one call 9026 us; ticker gap max 501 us, p99 404 us; exit to DOWN p50 5 us, p99 33 us; killer woke late p50 759 us, p99 1041 us
+shuffles: one call 217715 us; ticker gap max 516 us, p99 481 us; exit to DOWN p50 2 us, p99 24 us; killer woke late p50 635 us, p99 883 us
+growth: one call 11780 us; ticker gap max 12085 us, p99 13 us
+calls_out: one call 16569 us; ticker gap max 1111 us, p99 1072 us
+zeroing: one call 7368 us; ticker gap max 514 us, p99 459 us
+after done Sun Dec 13 02:47:43 CET 2026

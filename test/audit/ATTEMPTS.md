@@ -1862,3 +1862,74 @@ answer the type pass knows; or the RSS shift found and gone, with a gate
 on compile time that the helper design then passes. Every pair, the
 patches, the pass times and the `core_lint` profile:
 `raw/native-load-range/c3b/`.
+
+## NIF safety: what was tried on the way
+
+2026-12-13, branch `nif-safety`. Fixes to the two NIFs and the engine for
+races, unbounded work on a normal scheduler and portability. Six
+approaches were tried and replaced; the measurements that kept the rest
+are in `PERF.md`, "NIF safety".
+
+- **A signed shift spelled with XOR.** Shifting a negative value right is
+  implementation-defined in C11 before C23, so the first portable `sar`
+  flipped the sign bit, shifted, and flipped back. It cost 3 to 5
+  instructions where the engine had one, under both Clang and GCC. The
+  kept form converts to signed and shifts, behind a `_Static_assert` that
+  the compiler shifts the sign in, which every compiler this builds with
+  does: no instruction changed under Clang on arm64, and GCC's total is the
+  same. A sign extension through the 64-bit helper and back cost 3
+  instructions for a 32-bit result; `sext32` takes one.
+- **A path walk's state on the heap.** The walk that checks `..` against
+  the directories it came down through first kept them in 64 KiB allocated
+  for each resolution: opening `f.txt` went from 13 to 19 µs. It keeps 64
+  inline now and allocates only past that depth.
+- **Globals in the responsiveness case.** A guest of a million globals,
+  meant to hold the parent's scheduler as it read them in, did not load in
+  15 minutes: loading and instantiating a module are quadratic in its
+  globals (on a busy machine, 10,000 took 1.7 s and 100,000 four
+  minutes). At 20,000, and at 10,000 with 200 calls out, the parent kept
+  the ticker under 30 µs at p99, because each call into Erlang between
+  them gave the scheduler up.
+  The case does not have it; `many_globals_match_the_interpreter` covers
+  the dirty path instead.
+- **Atomic bulk accesses, a word at a time.** Moving a guest's bytes with
+  relaxed atomic accesses in place of `memset` and `memmove` first used a
+  plain loop of eight-byte words, and a buffer on the stack for a copy
+  between ranges aligned differently. No compiler vectorises atomic
+  accesses or unrolls a loop of them, so fills and copies of 4 KiB and
+  more took 3 to 4 times as long as the C library's, and copies between
+  ranges aligned differently 5 to 7 times. Keeping the C library's copies
+  for bulk, with only scalar accesses atomic, was weighed and turned down:
+  a bulk copy can then race only when an embedder uses one memory from two
+  processes at once, but that happens often enough. The kept version moves
+  64 bytes per iteration, joins two aligned source words with shifts for a
+  copy between ranges aligned differently, in one pass, and moves 16 bytes
+  or fewer with at most two loads and two stores: 1.5 to 3 times the C
+  library's time at 4 KiB and more, against 3 to 7.
+- **The engine's call accounting, first version.** The scheduler fix
+  first read the clock at the start and end of every run to tell the
+  scheduler its time, charged each call the longest path its callee runs
+  between checkpoints as well as the locals it zeroes, charged each return
+  the caller's, and freed a call's stacks when it ended. CPython's median
+  request went from 1,767 to 1,935 µs on the mini. Taken out one at a time
+  (`raw/nif-safety/diag/`): the two clock reads cost 6.7%, because each of
+  CPython's thousands of exits to Erlang is a run of its own; the longest
+  path charged at calls and returns 3%, because it made the engine look at
+  its clock at almost every call into CPython's large interpreter function;
+  and freeing the stacks at every call 1.5% of the median. Without all
+  three it was 1,763 µs, the time before the commit. The kept version
+  reports the time to the run's last look at the clock, which the loop
+  reads anyway; charges a call only for the locals it zeroes, which cost
+  nothing measurable; and frees at the end only stacks grown past 4 MiB.
+  The longest-path charge was for a callee running thousands of words
+  straight in a loop, which no failing case showed, and is a remaining
+  risk in `PERF.md`.
+- **Zeroing 200,000 locals.** The zeroing guest of the responsiveness case
+  first had 200,000 locals, which is past the 65,535 registers a frame can
+  have, so the function was interpreted and the case tested nothing of the
+  engine's. It has 65,000.
+
+**What would reopen the globals case**: loading and instantiation made
+linear in the number of globals, so a module of a million loads in
+seconds; on the parent such a guest would then hold a scheduler about
+16 ms at each entry.

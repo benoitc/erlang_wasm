@@ -1,0 +1,60 @@
+== change 1
+release 26465 us; longest map beside it 1164 us
+ 1072:     ct:pal(&quot;release ~b us; longest map beside it ~b us&quot;, [Release, Worst]),
+ 1074:         false -&gt; ?assert(Worst * 4 &lt; Release, {held_up, Worst, Release});
+=result        ok
+=result        ok
+=result        ok
+=result        ok
+=result        ok
+== change 2
+release 25771 us; longest map beside it 5943 us
+ 1072:     ct:pal(&quot;release ~b us; longest map beside it ~b us&quot;, [Release, Worst]),
+ 1074:         false -&gt; ?assert(Worst * 4 &lt; Release, {held_up, Worst, Release});
+=result        ok
+=result        ok
+=result        ok
+=result        ok
+=result        ok
+== change 3
+release 25488 us; longest map beside it 5850 us
+ 1072:     ct:pal(&quot;release ~b us; longest map beside it ~b us&quot;, [Release, Worst]),
+ 1074:         false -&gt; ?assert(Worst * 4 &lt; Release, {held_up, Worst, Release});
+=result        ok
+=result        ok
+=result        ok
+=result        ok
+=result        ok
+== parent 1
+release 26267 us; longest map beside it 24737 us
+                          {comment,{held_up,24737,26267}},
+ 1072:     ct:pal(&quot;release ~b us; longest map beside it ~b us&quot;, [Release, Worst]),
+ 1074:         false -&gt; ?assert(Worst * 4 &lt; Release, {held_up, Worst, Release});
+=result        ok
+=result        ok
+=result        failed: {{assert,
+                             {comment,{held_up,24737,26267}},
+=result        ok
+=result        ok
+== parent 2
+release 21222 us; longest map beside it 19948 us
+                          {comment,{held_up,19948,21222}},
+ 1072:     ct:pal(&quot;release ~b us; longest map beside it ~b us&quot;, [Release, Worst]),
+ 1074:         false -&gt; ?assert(Worst * 4 &lt; Release, {held_up, Worst, Release});
+=result        ok
+=result        ok
+=result        failed: {{assert,
+                             {comment,{held_up,19948,21222}},
+=result        ok
+=result        ok
+== parent 3
+release 26145 us; longest map beside it 25134 us
+                          {comment,{held_up,25134,26145}},
+ 1072:     ct:pal(&quot;release ~b us; longest map beside it ~b us&quot;, [Release, Worst]),
+ 1074:         false -&gt; ?assert(Worst * 4 &lt; Release, {held_up, Worst, Release});
+=result        ok
+=result        ok
+=result        failed: {{assert,
+                             {comment,{held_up,25134,26145}},
+=result        ok
+=result        ok

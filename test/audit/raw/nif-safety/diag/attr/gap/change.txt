@@ -1,0 +1,6 @@
+fib	engine	7.31 ns/unit	min_us=4645 units=635621 result=196418	load=1.90 1.87 1.62
+indirect	engine	9.88 ns/unit	min_us=9882 units=1000000 result=788810693	load=1.90 1.87 1.62
+fib	engine	7.17 ns/unit	min_us=4557 units=635621 result=196418	load=1.90 1.87 1.62
+indirect	engine	9.65 ns/unit	min_us=9652 units=1000000 result=788810693	load=1.90 1.87 1.62
+fib	engine	7.25 ns/unit	min_us=4606 units=635621 result=196418	load=1.91 1.88 1.63
+indirect	engine	10.09 ns/unit	min_us=10088 units=1000000 result=788810693	load=1.91 1.88 1.63

@@ -1,0 +1,15 @@
+== p (12 pairs, 0 runs redone)
+p                        base 1727..2111  change 1960..1999  base-first 1.122  change-first 1.140
+== p-null (12 pairs, 0 runs redone)
+p-null                   base 1721..1762  change 1718..1764  base-first 0.997  change-first 1.000
+== q (12 pairs, 0 runs redone)
+q                        base 19887..22317  change 20899..21931  base-first 1.048  change-first 1.021
+== q-null (12 pairs, 0 runs redone)
+q-null                   base 19955..21007  change 19760..20764  base-first 0.983  change-first 1.006
+== r-null (5 pairs, 0 runs redone)
+r-null                   base 1226.6..1339.9  change 1226.4..1243.1  base-first 0.995  change-first 0.959
+== s (12 pairs, 0 runs redone)
+s                        base 41.962..42.511  change 43.033..43.442  base-first 1.027  change-first 1.022
+== s-null (12 pairs, 0 runs redone)
+s-null                   base 42.05..42.402  change 42.115..42.576  base-first 1.002  change-first 1.001
+loads 1.58..2.02

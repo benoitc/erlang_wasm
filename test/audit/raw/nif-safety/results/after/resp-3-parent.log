@@ -1,0 +1,34 @@
+===> Verifying dependencies...
+===> Analyzing applications...
+===> Compiling wasm
+===> Running Common Test suites...
+%%% wasm_vm_SUITE: 
+
+----------------------------------------------------
+2026-12-13 02:45:48.333
+growth: one call 11410 us; ticker gap max 206794 us, p99 200357 us
+
+
+----------------------------------------------------
+2026-12-13 02:45:48.333
+calls_out: one call 16871 us; ticker gap max 9760 us, p99 9649 us
+
+
+----------------------------------------------------
+2026-12-13 02:45:48.333
+zeroing: one call 8755 us; ticker gap max 2780 us, p99 2646 us
+
+
+%%% wasm_vm_SUITE ==> engine.unclocked_work_yields_promptly: FAILED
+%%% wasm_vm_SUITE ==> 
+Failure/Error: ?assert(p ( 99 , Gs ) =< 2000)
+  expected: true
+       got: false
+      line: 1404
+   comment: {growth,p99_gap_us,200357}
+..
+EXPERIMENTAL: Writing retry specification at /Users/benoitc/rct/ns-parent/_build/test/logs/retry.spec
+              call rebar3 ct with '--retry' to re-run failing cases.
+Failed 1 tests. Passed 2 tests. 
+Results written to "/Users/benoitc/rct/ns-parent/_build/test/logs/index.html".
+===> Failures occurred running tests: 1

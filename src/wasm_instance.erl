@@ -2406,9 +2406,13 @@ elem_values(#elem{init = Inits}, _Globals, _Inst, false) ->
 %% point after a restore, and the image carries only which ones were dropped.
 init_segments(#module{elems = Elems, datas = Datas}, _Inst, Mut0, ElemVals,
               Write) ->
+    %% An offset reads only immutable globals, which writing a segment does
+    %% not change, so their values are read once here, not once a segment:
+    %% that made a module of n globals and n segments cost n squared.
+    Values = deref(Mut0#mut.globals),
     Mut1 = lists:foldl(
              fun({#elem{mode = {active, TableIdx, Offset}}, Vals}, M) ->
-                     Base = eval_const_addr(Offset, deref(M#mut.globals)),
+                     Base = eval_const_addr(Offset, Values),
                      init_table(M, TableIdx, Base, Vals, Write);
                 ({#elem{}, _}, M) -> M
              end, Mut0, lists:zip(Elems, ElemVals)),
@@ -2421,7 +2425,7 @@ init_segments(#module{elems = Elems, datas = Datas}, _Inst, Mut0, ElemVals,
                 true),
     Mut2 = lists:foldl(
              fun(#data{mode = {active, MemIdx, Offset}, init = Bytes}, M) ->
-                     Base = eval_const_addr(Offset, deref(M#mut.globals)),
+                     Base = eval_const_addr(Offset, Values),
                      Mem = element(MemIdx + 1, M#mut.mems),
                      init_mem(Mem, Base, Bytes, Write),
                      M;

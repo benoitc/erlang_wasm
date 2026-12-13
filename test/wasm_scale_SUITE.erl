@@ -33,7 +33,8 @@ groups() ->
        an_initialiser_cannot_read_a_mutable_global,
        a_table_initialiser_reads_only_imports,
        validating_is_linear_in_globals,
-       instantiating_is_linear_in_globals]}].
+       instantiating_is_linear_in_globals,
+       instantiating_is_linear_in_segments]}].
 
 %% A memory is charged to the page keeper, which the application runs.
 init_per_group(globals, Config) ->
@@ -284,6 +285,13 @@ validating_is_linear_in_globals(_Config) ->
 %% four.
 instantiating_is_linear_in_globals(_Config) ->
     linear(instantiate, 2000, fun(N) -> instantiation(N, 0) end).
+
+%% And in its segments: each active segment's offset was read from every
+%% global dereferenced again, n globals for each of n segments. Doubling both
+%% at most doubles the work now. Fail-first: on the parent the ratio was
+%% about four.
+instantiating_is_linear_in_segments(_Config) ->
+    linear(segments, 1000, fun(N) -> instantiation(N, N) end).
 
 %% A module of `N' globals and `Segments' data segments, instantiated and
 %% destroyed.

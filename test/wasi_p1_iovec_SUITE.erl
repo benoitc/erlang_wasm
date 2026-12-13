@@ -34,7 +34,8 @@ all() ->
      a_bad_iovec_array_is_refused,
      an_append_is_one_call_on_the_native_backend,
      appends_through_two_descriptors_land_in_order,
-     concurrent_appends_to_one_handle_lose_nothing].
+     concurrent_appends_to_one_handle_lose_nothing,
+     a_large_single_buffer_is_written_without_a_copy].
 
 init_per_testcase(_Case, Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -244,6 +245,48 @@ record(W, K) ->
 %%% ------------------------------------------------------------- helpers ---
 
 %% A fresh instance with `dir' preopened at descriptor 3, on each backend.
+%% A single buffer of 512 bytes or more is read from memory in one piece, at
+%% most a few words larger than asked, and written as it is: copying all of it
+%% again on every write was a copy of every byte for nothing. Fails on the
+%% parent, which copied every single-buffer write.
+%%
+%% The write runs on a node of their own, as
+%% `wasm_paged_memory_SUITE:a_read_grows_its_binary_without_copying_it' does:
+%% cover compiles `wasm_memory' here with line coverage, and its binary
+%% comprehensions then return binaries with room to grow, which a read never
+%% does where the module is as built.
+a_large_single_buffer_is_written_without_a_copy(Config) ->
+    {ok, Peer, _} = peer:start_link(#{connection => standard_io,
+                                      args => ["-pa" | code:get_path()]}),
+    try
+        Writes = peer:call(Peer, ?MODULE, large_write, [?config(dir, Config)],
+                           60000),
+        ?assertNotEqual([], Writes),
+        [?assertEqual({Backend, {?ESUCCESS, ?PAGE - 4096}, 0, true}, W)
+         || {Backend, _, _, _} = W <- Writes]
+    after
+        peer:stop(Peer)
+    end.
+
+%% Run on the peer: on each backend, one write of a 60 KiB buffer, what it
+%% answered, how many copies it made and whether the file holds the bytes.
+large_write(Dir) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    {module, wasm_memory} = code:ensure_loaded(wasm_memory),
+    Backends = [native || wasi_file_nif:available()] ++ [fallback],
+    Config = [{dir, Dir}],
+    [begin
+         persistent_term:put({wasi_file_nif, available}, Backend =:= native),
+         I = instance(Config),
+         Bytes = noise(?PAGE - 4096),
+         ok = wasm:write_memory(I, 4096, Bytes),
+         Fd = open(I, ~"big.bin", ?OFLAGS_CREAT, 0),
+         ok = iovecs(I, [{4096, ?PAGE - 4096}]),
+         {Written, Copies} =
+             counted({binary, copy, 1}, fun() -> call(I, ~"write", Fd, 1) end),
+         {Backend, Written, Copies, contents(Config, "big.bin") =:= Bytes}
+     end || Backend <- Backends].
+
 on_each_backend(Config, Fun) ->
     Available = wasi_file_nif:available(),
     try

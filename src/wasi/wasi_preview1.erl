@@ -2107,11 +2107,19 @@ read_iovecs(Ctx, Ptr, Len) ->
             {ok, compact([gather_run(Ctx, Run) || Run <- runs(Specs)])}
     end.
 
-%% One binary of what was read. A read straight from memory is a binary still
-%% open for appending, with room past its end, and handed to the file library
-%% as it is, a 4 KiB write took about 3 µs longer, so it is copied into one of
-%% its own size, as joining several reads already makes one.
-compact([B]) when is_binary(B) -> binary:copy(B);
+%% One binary of what was read, about its own size. A short read from the
+%% default memory can be a binary still open for appending, with room past its
+%% end, and handed to the file library as it is, a 4 KiB write took about 3 µs
+%% longer, so a read with more than 64 bytes past its end is copied into one of
+%% its own size, as joining several reads already makes one. A read of 512
+%% bytes or more is built in one piece and refers to at most a few words more
+%% (`wasm_memory'), and a native memory's is exact: those go as they are, where
+%% copying them again cost a copy of every byte written.
+compact([B]) when is_binary(B) ->
+    case binary:referenced_byte_size(B) > byte_size(B) + 64 of
+        true -> binary:copy(B);
+        false -> B
+    end;
 compact(Parts) -> iolist_to_binary(Parts).
 
 gather_run(Ctx, {Ptr, Len, Specs}) ->

@@ -23,7 +23,25 @@ all() ->
      a_large_module_defers_its_lowering,
      a_deferred_body_runs_the_same,
      a_caller_that_never_instantiates_is_still_swept,
-     fuse_is_part_of_the_function_cache].
+     fuse_is_part_of_the_function_cache,
+     {group, globals}].
+
+groups() ->
+    [{globals, [],
+      [an_initialiser_reads_earlier_globals_and_imports,
+       an_initialiser_cannot_read_a_later_global,
+       an_initialiser_cannot_read_a_mutable_global,
+       a_table_initialiser_reads_only_imports,
+       validating_is_linear_in_globals]}].
+
+%% A memory is charged to the page keeper, which the application runs.
+init_per_group(globals, Config) ->
+    {ok, Started} = application:ensure_all_started(wasm),
+    [{started, Started} | Config].
+
+end_per_group(globals, Config) ->
+    _ = [application:stop(A) || A <- lists:reverse(?config(started, Config))],
+    ok.
 
 %%% --------------------------------------------------------------- fixtures ---
 
@@ -189,3 +207,112 @@ fuse_is_part_of_the_function_cache(_Config) ->
                  Fresh(fun() -> {Body(#{fuse => false}), Body(#{})} end)),
     ?assertEqual({Fused, Unfused},
                  Fresh(fun() -> {Body(#{}), Body(#{fuse => false})} end)).
+
+%%% ---------------------------------------------------------------- globals ---
+
+%% A global's initialiser reads the imports and the globals declared before
+%% it, a segment's offset any immutable global, and the values are the ones
+%% those initialisers made: `b' is (20 + 1) * 2 and the byte goes to 42.
+an_initialiser_reads_earlier_globals_and_imports(_Config) ->
+    {ok, Mod} = load(~"(module
+      (import \"env\" \"base\" (global $base i32))
+      (global $a i32 (i32.add (global.get $base) (i32.const 1)))
+      (global $b i32 (i32.mul (global.get $a) (i32.const 2)))
+      (memory 1)
+      (data (global.get $b) \"!\")
+      (func (export \"b\") (result i32) (global.get $b))
+      (func (export \"at\") (param i32) (result i32)
+        (i32.load8_u (local.get 0))))"),
+    {ok, I} = wasm:instantiate(Mod, #{{~"env", ~"base"} => 20}),
+    ?assertEqual({ok, [42]}, wasm:call(I, ~"b", [])),
+    ?assertEqual({ok, [$!]}, wasm:call(I, ~"at", [42])),
+    ok = wasm:destroy(I).
+
+%% Nor a global declared after it, or itself.
+an_initialiser_cannot_read_a_later_global(_Config) ->
+    ?assertMatch({error, #{kind := unknown_global}},
+                 load(~"(module
+                   (global $a i32 (global.get $b))
+                   (global $b i32 (i32.const 1)))")),
+    ?assertMatch({error, #{kind := unknown_global}},
+                 load(~"(module
+                   (global $a i32 (global.get $a)))")).
+
+%% Nor a mutable one, declared or imported: what it read would depend on
+%% when.
+an_initialiser_cannot_read_a_mutable_global(_Config) ->
+    ?assertMatch({error, #{kind := constant_expression_required}},
+                 load(~"(module
+                   (global $m (mut i32) (i32.const 1))
+                   (global $b i32 (global.get $m)))")),
+    ?assertMatch({error, #{kind := constant_expression_required}},
+                 load(~"(module
+                   (import \"env\" \"m\" (global $m (mut i32)))
+                   (global $b i32 (global.get $m)))")).
+
+%% A table's initialiser sees the imports only: the module's own globals
+%% come after the tables.
+a_table_initialiser_reads_only_imports(_Config) ->
+    {ok, _} = load(~"(module
+      (import \"env\" \"f\" (global $f funcref))
+      (table 1 funcref (global.get $f)))"),
+    ?assertMatch({error, #{kind := unknown_global}},
+                 load(~"(module
+                   (global $g funcref (ref.null func))
+                   (table 1 funcref (global.get $g)))")).
+
+%% Validating a module of n globals is linear in n: each initialiser is
+%% checked against a bound on the globals it may read, where it was given a
+%% copy of them. Counted in reductions, which a busy machine does not move:
+%% doubling n at most doubles them, with room for what does not grow, where a
+%% quadratic step makes it four times. Fail-first: on the parent the ratio was
+%% about four.
+validating_is_linear_in_globals(_Config) ->
+    linear(validate, 2000, fun(N) ->
+                                   {ok, Parsed} =
+                                       wasm_wat:module(globals_source(N, 0)),
+                                   fun() ->
+                                           {ok, _} =
+                                               wasm_validate:module(Parsed)
+                                   end
+                           end).
+
+%% A module from its text, validated, without the module cache.
+load(Text) ->
+    {ok, Parsed} = wasm_wat:module(Text),
+    wasm_validate:module(Parsed).
+
+%% A module of `N' i32 globals, each but the first read from the one before,
+%% and `Segments' one-byte data segments.
+globals_source(N, Segments) ->
+    iolist_to_binary(
+      ["(module (memory 1) (global $g0 i32 (i32.const 1))",
+       [io_lib:format("(global $g~b i32 (global.get $g~b))", [I, I - 1])
+        || I <- lists:seq(1, N - 1)],
+       [io_lib:format("(data (i32.const ~b) \"x\")", [K rem 65536])
+        || K <- lists:seq(1, Segments)],
+       "(func (export \"last\") (result i32) (global.get $g",
+       integer_to_list(N - 1), ")))"]).
+
+%% The reductions of `Prepare(N)'s answer and of `Prepare(2 * N)'s, each in a
+%% process of its own so nothing else is counted, and the second at most two
+%% and a half times the first.
+linear(What, N, Prepare) ->
+    R1 = reductions(Prepare(N)),
+    R2 = reductions(Prepare(2 * N)),
+    ct:pal("~p: ~b at ~b, ~b at ~b, x~.2f", [What, R1, N, R2, 2 * N, R2 / R1]),
+    ?assert(R2 < 2.5 * R1, {not_linear, What, N, R1, R2}).
+
+reductions(Fun) ->
+    Self = self(),
+    {Pid, Ref} = spawn_monitor(
+                   fun() ->
+                           {reductions, R0} = process_info(self(), reductions),
+                           _ = Fun(),
+                           {reductions, R1} = process_info(self(), reductions),
+                           Self ! {self(), R1 - R0}
+                   end),
+    receive
+        {Pid, R} -> erlang:demonitor(Ref, [flush]), R;
+        {'DOWN', Ref, process, Pid, Why} -> error({not_measured, Why})
+    end.

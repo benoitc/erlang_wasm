@@ -39,6 +39,11 @@
     %% Globals importable by a constant expression: only imported ones are in
     %% scope for `global.get' in an initialiser.
     n_imported_globals = 0 :: non_neg_integer(),
+    %% How many of `globals', from the first, a constant expression may read:
+    %% a global's initialiser sees the imports and the globals before it, a
+    %% table's the imports. A bound rather than a shorter tuple, so checking n
+    %% initialisers does not build n tuples.
+    visible_globals = infinity :: non_neg_integer() | infinity,
     %% Memories that come from the host, the first of `mems'. Generated code
     %% needs to know whether memory 0 is one, because the host chooses how an
     %% imported memory is laid out: see `wasm_core:forms/10'.

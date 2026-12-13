@@ -1080,10 +1080,10 @@ unobservable and the result deterministic. And `ref.func` may only name a
 declared function, so a module cannot fabricate a reference to a function
 the embedder never exposed.
 
-The caller controls which globals are in scope by passing a context whose
-global space is truncated to the visible prefix, so the same code serves
-global initialisers (which see only earlier globals) and segment offsets
-(which see all of them).
+The caller controls which globals are in scope by the context's
+`visible_globals`, the length of the prefix it may read, so the same code
+serves global initialisers (which see only earlier globals) and segment
+offsets (which see all of them).
 """.
 -spec const_expr([instr()], valtype(), #ctx{}) -> ok.
 const_expr(Instrs, Expected, Ctx) ->
@@ -1143,8 +1143,8 @@ const_step({ref_func, F}, S, #ctx{funcs = Fs, refs = Refs}) ->
                               <<"undeclared function reference">>, #{index => F})
             end
     end;
-const_step({global_get, I}, S, #ctx{globals = Gs}) ->
-    case I < tuple_size(Gs) of
+const_step({global_get, I}, S, #ctx{globals = Gs, visible_globals = V}) ->
+    case I < min(tuple_size(Gs), V) of
         false ->
             fail(unknown_global, <<"unknown global">>,
                  #{index => I, reason => not_yet_defined});

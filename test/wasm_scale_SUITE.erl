@@ -32,7 +32,8 @@ groups() ->
        an_initialiser_cannot_read_a_later_global,
        an_initialiser_cannot_read_a_mutable_global,
        a_table_initialiser_reads_only_imports,
-       validating_is_linear_in_globals]}].
+       validating_is_linear_in_globals,
+       instantiating_is_linear_in_globals]}].
 
 %% A memory is charged to the page keeper, which the application runs.
 init_per_group(globals, Config) ->
@@ -276,6 +277,23 @@ validating_is_linear_in_globals(_Config) ->
                                                wasm_validate:module(Parsed)
                                    end
                            end).
+
+%% Instantiating one is linear in n too: each initialiser reads the values
+%% before it from a map that grows by one, where every global before it was
+%% read again into a new tuple. Fail-first: on the parent the ratio was about
+%% four.
+instantiating_is_linear_in_globals(_Config) ->
+    linear(instantiate, 2000, fun(N) -> instantiation(N, 0) end).
+
+%% A module of `N' globals and `Segments' data segments, instantiated and
+%% destroyed.
+instantiation(N, Segments) ->
+    {ok, Mod} = load(globals_source(N, Segments)),
+    fun() ->
+            {ok, I} = wasm:instantiate(Mod, #{}),
+            {ok, [1]} = wasm:call(I, ~"last", []),
+            ok = wasm:destroy(I)
+    end.
 
 %% A module from its text, validated, without the module cache.
 load(Text) ->

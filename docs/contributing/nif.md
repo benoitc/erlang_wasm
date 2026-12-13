@@ -216,7 +216,9 @@ Each setting is there for a reason:
 A resource's destructor runs after the last call that used it, ordered by a
 reference count in those same atomics. So each destructor takes the
 resource's lock once, or loads its state with acquire as the engine's does,
-and the sanitizer sees that order too.
+and the sanitizer sees that order too. The engine also stores a call's state
+with release whenever it hands the call to another scheduler, a dirty one or
+back, since ERTS orders those two halves the same invisible way.
 
 Expect noise even then. ERTS's atomics are inline assembly, so its deliberate
 lock-free code is reported by the thousand. `scripts/tsan-nif-reports.sh`

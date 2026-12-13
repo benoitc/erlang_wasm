@@ -1056,6 +1056,15 @@ static ERL_NIF_TERM vm_run(ErlNifEnv *env, int argc,
 static ERL_NIF_TERM vm_grow(ErlNifEnv *env, int argc,
                             const ERL_NIF_TERM argv[]);
 
+/* Hands the held continuation to the next call of this run, which ERTS may
+ * start on another thread, a dirty one or back, ordered by atomics
+ * ThreadSanitizer cannot see. The release here, which that call's `state'
+ * and the destructor load with acquire, makes the order visible to it. */
+static void hand_off(cont_t *c)
+{
+    __atomic_store_n(&c->state, S_BUSY, __ATOMIC_RELEASE);
+}
+
 /* Run from the continuation's state until the call is done, traps, needs
  * Erlang, or uses its timeslice. Everything the loop keeps in locals is
  * written back before any of those. */
@@ -2064,6 +2073,7 @@ grow_call:
     c->pend_base = base;
     SAVE();
     c->yielded = 1;
+    hand_off(c);
     return enif_schedule_nif(env, "wasm_vm_grow", ERL_NIF_DIRTY_JOB_CPU_BOUND,
                              vm_grow, 1, &self);
 yield:
@@ -2077,6 +2087,7 @@ yield:
          * slice keeps the engine as polite as Erlang code. */
         (void)enif_consume_timeslice(env, 100);
         c->yielded = 1;
+        hand_off(c);
         return enif_schedule_nif(env, "wasm_vm_run", 0, vm_run, 1, &self);
     }
 #undef SAVE
@@ -2187,6 +2198,7 @@ static ERL_NIF_TERM vm_grow(ErlNifEnv *env, int argc,
     }
     c->grow_values = 0;
     c->grow_frames = 0;
+    hand_off(c);
     return enif_schedule_nif(env, "wasm_vm_run", 0, vm_run, 1, argv);
 }
 
@@ -2271,8 +2283,10 @@ static ERL_NIF_TERM start(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[],
         return enif_make_tuple2(env, A_ERROR, A_BADARG);
     }
     c->pc = 0;
-    if (dirty)
+    if (dirty) {
+        hand_off(c);
         return enif_schedule_nif(env, "wasm_vm_run", 0, vm_run, 1, &self);
+    }
     return finish(c, run_timed(env, c, self));
 }
 
@@ -2364,6 +2378,7 @@ static ERL_NIF_TERM resume_dirty(ErlNifEnv *env, int argc,
         || state(c) != S_BUSY)
         return enif_make_tuple2(env, A_ERROR, A_RELEASED);
     if (!resume_read(env, c, argv, &err)) return err;
+    hand_off(c);
     return enif_schedule_nif(env, "wasm_vm_run", 0, vm_run, 1, argv);
 }
 

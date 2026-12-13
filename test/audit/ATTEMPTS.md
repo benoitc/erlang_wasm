@@ -1985,3 +1985,38 @@ the file and memory NIFs at their smallest. Compiling a guest ahead of time
 from WebAssembly to C and on to a NIF, for guests bundled and fixed at build
 time, belongs in a companion repository of its own, where it can be judged
 against that code and not against an interpreter.
+
+## The warm cost of calls between units, and what did not remove it
+
+**What it was.** `wasm:precompile/2` now builds a large request in up to
+eight units compiled at once, which call each other directly in each
+function's own convention. SQLite's point selects and CPython's `handle()`
+ran about 4% slower on eight units than on one, against a gate of 1.03
+(`PERF.md`, "Building ahead of time in parallel units"). Each of these was
+tried to bring it under, on top of that tree, three runs a setting
+(`raw/parallel-shards/diagnosis/`), and none did:
+
+- **Not exporting what other units call.** One unit with every function
+  exported ran as fast as the ordinary one, so the exports, and the
+  argument types the compiler gives up for them, are not the cost. Routing
+  table calls through one entry per signature was therefore not built.
+- **Placing callers beside their callees.** Laying functions out in the order
+  a depth-first walk of the direct calls meets them and cutting that line by
+  size, then moving each to the unit holding most of its neighbours, cut the
+  static calls between units from 269 to 132 of 319 on SQLite and from 3,133
+  to 1,156 of 3,642 on CPython. Calls between units at run time moved by 1%
+  or less (236 to 234 a select, 66,609 to 65,329 a request), and the warm
+  cost stayed between 2.5% and 5%.
+- **Telling the compiler what a peer returns.** Guards stating that an i32
+  result is `u32`, and a pattern stating the exact `#mut{}` shape of the
+  state a stateful peer hands back, changed nothing measurable.
+
+A remote call costs what a local one does in BeamAsm, in a tight loop and
+across 1,000 targets, so the call is not the cost either; about 10 ns a
+crossing is unexplained.
+
+**What would reopen it**: a profile of the JIT's code on Linux, `perf` with
+the emulator's perf maps, on one unit against eight, showing where those
+nanoseconds go; or a placement from run-time call counts between functions,
+which nothing records today, once such a profile says the crossings
+themselves are the cost.

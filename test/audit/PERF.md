@@ -68,6 +68,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [What a code load holds up, and `preload => async`](#what-a-code-load-holds-up-and-preload--async)
 - [The preload loads on the last scheduler](#the-preload-loads-on-the-last-scheduler)
 - [What pdp11_beam measured (2026-11-30)](#what-pdp11_beam-measured-2026-11-30)
+- [Building ahead of time in parallel units (2026-12-13)](#building-ahead-of-time-in-parallel-units-2026-12-13)
 
 **The native engine**
 
@@ -14536,3 +14537,61 @@ Raw files: `raw/linear-globals/` (`gates.md`; `jobs/` with `lgk.escript`
 for one run, `setup.sh`, `drive.sh`, `checks.sh` and `report.py`;
 `results/` with every run and `report.txt`; `probes/` for the runs that
 explain QuickJS's validation).
+
+## Building ahead of time in parallel units (2026-12-13)
+
+**The question.** `wasm:precompile/2` built one unit on one scheduler, so a
+large request took minutes: 164 s for CPython's `handle()` set. Split into
+units compiled at once, which call each other directly in each function's
+own convention rather than through `wasm_exec:shard_call/8`, how much faster
+and leaner is the build, and do requests on the units run as fast as on one?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. The base is `main` at
+35c78f14, one unit always; the change is the `parallel-sharded-compile`
+branch at 1c602859, which splits a request past 100,000 IR words into up to
+eight units, one for each scheduler at most. Gates were written before any
+timed run (`raw/parallel-shards/gates.md`). A fresh emulator per run; 216
+runs started under a 5-minute load of 4.5 and ended under 8 (1.27 to 2.61),
+and none was redone. The sets are CPython's `handle()` since a mark (1,000
+functions), QuickJS realbench's hot set (223) and SQLite's point-select set
+(116); each became eight units.
+
+| gate | measure | null | first / second ordering | base | change | pass |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| P1-BT | `precompile/2`, CPython, two pairs an ordering | | 0.153 / 0.155 | 162.6 to 167.4 s | 24.6 to 26.4 s | **at most 0.40, passes** |
+| P1-BT | the same, QuickJS | | 0.149 / 0.150 | 85.0 to 87.2 s | 12.7 to 13.4 s | **at most 0.40, passes** |
+| P1-BT | the same, SQLite | | 0.214 / 0.217 | 106.0 to 107.3 s | 22.6 to 23.4 s | **at most 0.50, passes** |
+| P1-RSS | peak resident size of CPython's build | | 0.550 / 0.573 | 10.05 to 10.15 GB | 5.40 to 5.79 GB | **at most 1.15, passes** |
+| P1-W | QuickJS `_start` on the preloaded unit, eight units over one, minimum of 20 | 0.999 / 1.002 | 1.019 / 1.012 | 42.9 to 43.7 ms | 43.5 to 44.9 ms | **at most 1.03, passes** |
+| P1-W | SQLite point select, fastest of five rounds of 5,000 | 1.005 / 1.000 | 1.046 / 1.039 | 75.2 to 76.5 us | 78.6 to 79.8 us | **at most 1.03, misses** |
+| P1-W | CPython `handle()`, median of 50 | 0.996 / 0.998 | 1.044 / 1.041 | 14.58 to 15.01 ms | 15.27 to 15.49 ms | **at most 1.03, misses** |
+| P1-A | heap words of a call-heavy run, four units over one, three runs | | 1.000 each | 902,833 to 902,835 | 902,853 to 902,859 | **at most 1.02, passes** |
+| P1-R | realbench `qjs`, default options, change over base | 0.993 / 1.000 | 0.994 / 0.997 | 1,236 to 1,268 ms | 1,240 to 1,266 ms | **at most 1.02, passes** |
+| | unit bytes, CPython, QuickJS, SQLite | | 0.990, 1.002, 0.989 | 19.5, 11.1, 11.6 MB | 19.3, 11.1, 11.4 MB | |
+
+On the base the same call-heavy run allocated 4.66 times as much in four
+units as in one (`wasm_jit_lifetime_SUITE`), each call between units building
+an argument list, a result list and two tuples.
+
+**Why P1-W misses, as far as it was found** (`raw/parallel-shards/
+diagnosis/notes.txt`; three runs a setting, not under the gate protocol).
+Exporting every function of one unit cost nothing. A remote call cost what a
+local one does, in a tight loop (about 2 ns) and across 1,000 targets called
+from 1,000 sites (6.2 to 6.8 ns against 6.8 to 7.9). Calls between units at
+run time, counted on each unit's exports: about 235 a SQLite select and
+66,000 a CPython request, the 25 most called taking 53 to 58% of them.
+Placing callers beside their callees cut the static calls between units
+from 269 to 132 of 319 on SQLite and from 3,133 to 1,156 of 3,642 on CPython,
+and moved the run-time count by 1% or less. Stating that a peer returns a
+`u32`, or that the state it hands back is a `#mut{}`, changed nothing. About
+10 ns a crossing is left, and where it goes is not known; a profile of the
+JIT's code on Linux is what would find it.
+
+**What it says.** A large unit built ahead of time builds five to seven times
+faster with about half the peak memory, and SQLite's and CPython's requests run
+about 4% slower on it; QuickJS's 1 to 2%. The trade was kept by the
+maintainer's decision, with P1-W recorded as missed.
+
+Raw files: `raw/parallel-shards/` (`gates.md`, `results.txt`, `runs.tgz`
+with every run, `jobs/` with the setup, driver, build script and report,
+and `diagnosis/` with the scripts and runs above).

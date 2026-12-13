@@ -3389,13 +3389,13 @@ sees.
   are new and opt-in, nothing is removed, and the ABI stays 33; #257
   refuses two path shapes it used to accept, which the upgrade guide names.
 
-**CI.** Every run on `main` since 0.23.0 passed but two. `15dad4f`, #254's
-merge, where macOS shard 2 ran past its 1,320 s in
-`wasm_worker_lang_SUITE` and the log was lost (C13); and `6657213`, #257's
-merge, where one case missed its bound on macOS (T4). #258's run failed the
-NIF check build once, on #257's Linux release case, which #258 made sturdier
-before it merged. The run on `426c025` was still going when this was
-written. #252 failed CI twice and
+**CI.** Every run on `main` since 0.23.0 passed but three. `15dad4f`,
+#254's merge, where macOS shard 2 ran past its 1,320 s in
+`wasm_worker_lang_SUITE` and the log was lost (C13); and `6657213` and
+`426c025`, #257's and #258's merges, where one case missed its bound on
+macOS shard 3 (T4); `426c025`'s shard, run again, passed. #258's own run
+failed the NIF check build once, on #257's Linux release case, which #258
+made sturdier before it merged. #252 failed CI twice and
 ThreadSanitizer four times before it went green, and #257 failed
 ThreadSanitizer twice, each a destructor or a hand-over between threads
 ordered by atomics the sanitizer cannot see, fixed before the merge. T1 and
@@ -3404,12 +3404,17 @@ T2 have not failed again.
 - **T1, T2 (still open).**
 - **T3. The macOS shard that ran out of time.** Unexplained, since its log
   is gone; it has not recurred.
-- **T4. A kill beside 64 KiB fills, late on macOS.** On `6657213`,
-  `wasm_vm_SUITE`'s `straight_line_code_yields_and_dies_promptly` saw a
-  kill come 1,196 µs after it was sent, at the 99th percentile, against a
-  bound of 1,000. #257 made a 64 KiB fill about twice as long; on the mini
-  such a kill came in 26 to 40 µs. Found after the decision below; watch
-  whether it recurs.
+- **T4. A kill and a killer late on macOS.** `wasm_vm_SUITE`'s
+  `straight_line_code_yields_and_dies_promptly` missed a bound on macOS
+  shard 3 in both merges after #257: on `6657213` a kill beside 64 KiB
+  fills came 1,196 µs after it was sent, at the 99th percentile, against a
+  bound of 1,000, and on `426c025` the killer beside SIMD shuffles woke
+  6,111 µs late against 5,000. The shard run again on `426c025` passed, and
+  the case passed in every pull request run. On the mini a kill beside the
+  fills came in 26 to 40 µs; a kill really held up was 44 to 175 ms late.
+  The engine checks its clock after every 64 KiB fill, and #257 did not
+  change how shuffles are counted, so this reads as the runner's jitter
+  near tight bounds. Found after the decision below; watch it.
 
 **Suggested order.** P86 to P92 in one documentation pull request before
 the release; P93 on the release branch; C7 to C13 and T1 to T3 as notes.

@@ -22,6 +22,10 @@ all() ->
      nan_lanes_survive_a_round_trip,
      swizzle_out_of_range_yields_zero,
      bitmask_gathers_sign_bits_lane_zero_first,
+     bitmask_reads_every_sign_bit,
+     all_true_looks_at_every_byte_of_every_lane,
+     a_scan_with_bitmask_and_all_true_allocates_only_its_match,
+     splat_fills_every_lane,
      f32x4_lanes_round_once].
 
 %%% ------------------------------------------------------------------ rule ---
@@ -142,6 +146,94 @@ bitmask_gathers_sign_bits_lane_zero_first(_Config) ->
     All = binary:copy(<<16#FF>>, 16),
     ?assertEqual(16#FFFF, wasm_simd:unary(i8x16_bitmask, All)).
 
+%% Every mask a vector can give: a lane's top bit is set exactly where the mask
+%% has a 1, and the rest of the lane is drawn at random. All 65,536 for i8x16,
+%% and every mask of the other shapes.
+bitmask_reads_every_sign_bit(_Config) ->
+    _ = rand:seed(exsss, {7, 11, 13}),
+    [begin
+         Lanes = 128 div Bits,
+         [?assertEqual({Op, M},
+                       {Op, wasm_simd:unary(Op, signed_lanes(Bits, Lanes, M))})
+          || M <- lists:seq(0, (1 bsl Lanes) - 1)]
+     end || {Op, Bits} <- [{i8x16_bitmask, 8}, {i16x8_bitmask, 16},
+                           {i32x4_bitmask, 32}, {i64x2_bitmask, 64}]],
+    ok.
+
+%% A lane is zero only when every byte of it is, so `all_true' looks at each
+%% byte of each lane: a lane whose only set bit is in its top byte is not zero,
+%% and one zero lane anywhere makes the answer 0.
+all_true_looks_at_every_byte_of_every_lane(_Config) ->
+    [begin
+         Bytes = Bits div 8,
+         Lanes = 128 div Bits,
+         %% Every lane has exactly one byte set, the same one in each.
+         [?assertEqual({Op, B, 1},
+                       {Op, B, wasm_simd:unary(Op, binary:copy(
+                                                     one_byte(Bytes, B),
+                                                     Lanes))})
+          || B <- lists:seq(0, Bytes - 1)],
+         %% One lane zero, wherever it is.
+         [?assertEqual({Op, K, 0},
+                       {Op, K, wasm_simd:unary(
+                                 Op, << <<(case J of K -> 0; _ -> 1 end):Bits>>
+                                        || J <- lists:seq(0, Lanes - 1) >>)})
+          || K <- lists:seq(0, Lanes - 1)],
+         ?assertEqual(0, wasm_simd:unary(Op, <<0:128>>))
+     end || {Op, Bits} <- [{i8x16_all_true, 8}, {i16x8_all_true, 16},
+                           {i32x4_all_true, 32}, {i64x2_all_true, 64}]],
+    ok.
+
+%% Scanning 64 KiB with `i8x16.bitmask' and `i8x16.all_true', as a string
+%% search does, allocates only the match of each vector, five words a call:
+%% neither builds its lanes as a list, and neither goes through the match of
+%% the vector as two 64-bit words that most other operations share. Building
+%% the lanes cost 86 and 54 words a call. Fails on the parent.
+%%
+%% Measured on a node of its own: cover compiles `wasm_simd' here, and the
+%% module must be the one built (`wasm_paged_memory_SUITE' says why).
+a_scan_with_bitmask_and_all_true_allocates_only_its_match(_Config) ->
+    {ok, Peer, _} = peer:start_link(#{connection => standard_io,
+                                      args => ["-pa" | code:get_path()]}),
+    try
+        {Calls, Words} = peer:call(Peer, ?MODULE, scan_words, [], 60000),
+        ct:log("~b words for ~b calls", [Words, Calls]),
+        ?assert(Words =< 8 * Calls, {words, Words, calls, Calls})
+    after
+        peer:stop(Peer)
+    end.
+
+%% Run on the peer: what one scan of 64 KiB allocates, vector by vector.
+scan_words() ->
+    {module, wasm_simd} = code:ensure_loaded(wasm_simd),
+    Vs = [binary:copy(V) || <<V:16/binary>> <= crypto:strong_rand_bytes(65536)],
+    {2 * length(Vs), allocated(fun() -> scan(Vs, 0) end)}.
+
+scan([], Acc) ->
+    Acc;
+scan([V | Vs], Acc) ->
+    scan(Vs, Acc + wasm_simd:unary(i8x16_bitmask, V)
+             + wasm_simd:unary(i8x16_all_true, V)).
+
+%% A splat puts its value in every lane, wrapped to the lane: as one value
+%% repeated, whatever its sign and width.
+splat_fills_every_lane(_Config) ->
+    [?assertEqual({Op, X, binary:copy(<<X:Bits/little>>, 128 div Bits)},
+                  {Op, X, wasm_simd:splat(Op, X)})
+     || {Op, Bits} <- [{i8x16_splat, 8}, {i16x8_splat, 16},
+                       {i32x4_splat, 32}, {i64x2_splat, 64}],
+        X <- [0, 1, -1, 255, 256, -129, 16#7FFFFFFF, -16#80000000,
+              16#123456789ABCDEF0]],
+    [begin
+         V = wasm_simd:splat(Op, F),
+         <<Lane:Bytes/binary, Rest/binary>> = V,
+         ?assertEqual({Op, binary:copy(Lane, 16 div Bytes - 1)}, {Op, Rest}),
+         ?assertEqual({Op, F}, {Op, wasm_simd:extract(Extract, 0, V)})
+     end || {Op, Extract, Bytes} <- [{f32x4_splat, f32x4_extract_lane, 4},
+                                     {f64x2_splat, f64x2_extract_lane, 8}],
+            F <- [0.0, 1.5, -2.25]],
+    ok.
+
 %% Converting to an f32 lane rounds once, from the integer, rather than going
 %% through f64. The single-rounding theorem does not cover integer conversion,
 %% which is the same rule `wasm_num_SUITE` pins for the scalar instruction.
@@ -162,3 +254,46 @@ f32x4_lanes_round_once(_Config) ->
 %%% ---------------------------------------------------------------- helpers ---
 
 splat32(X) -> binary:copy(<<X:32/little>>, 4).
+
+%% `Lanes' lanes of `Bits', each with its top bit set where `Mask' has a 1 and
+%% the bits below drawn at random.
+signed_lanes(Bits, Lanes, Mask) ->
+    << <<(rand:uniform(1 bsl (Bits - 1)) - 1
+          + case Mask band (1 bsl K) of 0 -> 0; _ -> 1 bsl (Bits - 1) end)
+        :Bits/little>> || K <- lists:seq(0, Lanes - 1) >>.
+
+%% A lane of `Bytes' whose only set byte is the `B'th, in memory order.
+one_byte(Bytes, B) ->
+    <<0:(B * 8), 1:8, 0:((Bytes - 1 - B) * 8)>>.
+
+%% The heap words `F' allocates in a process of its own, from its collection
+%% trace (`bench/paths/allocwords.erl' says why, and validates the method).
+allocated(F) ->
+    Parent = self(),
+    Pid = spawn(fun() ->
+                        receive go -> ok end,
+                        erlang:garbage_collect(),
+                        R = F(),
+                        erlang:garbage_collect(),
+                        Parent ! {done, self(), R}
+                end),
+    erlang:trace(Pid, true, [garbage_collection]),
+    Pid ! go,
+    receive {done, Pid, _} -> ok after 60000 -> error(no_answer) end,
+    Ref = erlang:trace_delivered(Pid),
+    receive {trace_delivered, Pid, Ref} -> ok end,
+    [Open | Rest] = gc_ends([]),
+    Live = fun(I) -> proplists:get_value(heap_size, I, 0)
+                         + proplists:get_value(old_heap_size, I, 0)
+           end,
+    Last = case Rest of [] -> Open; _ -> lists:last(Rest) end,
+    lists:sum([proplists:get_value(wordsize, I, 0) || I <- Rest])
+        + Live(Last) - Live(Open).
+
+gc_ends(Acc) ->
+    receive
+        {trace, _, K, I} when K =:= gc_minor_end; K =:= gc_major_end ->
+            gc_ends([I | Acc]);
+        {trace, _, _, _} -> gc_ends(Acc)
+    after 0 -> lists:reverse(Acc)
+    end.

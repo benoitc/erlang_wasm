@@ -411,6 +411,21 @@ which is why the result type is not `v128()`.
 """.
 -spec unary(atom(), v128()) -> v128() | integer().
 
+%% `all_true' and `bitmask' match every lane where it is and build nothing: a
+%% guest that scans a buffer with them, as a string search does, calls them once
+%% for every 16 bytes, and building the lanes as a list made each call allocate.
+%% They come first, and each is a function of its own: the clauses after these
+%% match the vector as two 64-bit words, and the compiler starts that match
+%% before it looks at the operation, so a call that reached a clause below
+%% allocated a match and often two bignums before it began.
+unary(i8x16_all_true, A) -> all_true8(A);
+unary(i16x8_all_true, A) -> all_true16(A);
+unary(i32x4_all_true, A) -> all_true32(A);
+unary(i64x2_all_true, A) -> all_true64(A);
+unary(i8x16_bitmask, A) -> bitmask8(A);
+unary(i16x8_bitmask, A) -> bitmask16(A);
+unary(i32x4_bitmask, A) -> bitmask32(A);
+unary(i64x2_bitmask, A) -> bitmask64(A);
 unary(v128_not, <<A0:64,A1:64>>) ->
     <<(bnot A0):64, (bnot A1):64>>;
 
@@ -426,14 +441,6 @@ unary(i8x16_popcnt, A) -> map16(fun popcount/1, A);
 
 unary(v128_any_true, <<A0:64, A1:64>>) ->
     case A0 =/= 0 orelse A1 =/= 0 of true -> 1; false -> 0 end;
-unary(i8x16_all_true, A) -> all_true(A, 8);
-unary(i16x8_all_true, A) -> all_true(A, 16);
-unary(i32x4_all_true, A) -> all_true(A, 32);
-unary(i64x2_all_true, A) -> all_true(A, 64);
-unary(i8x16_bitmask, A) -> bitmask(A, 8);
-unary(i16x8_bitmask, A) -> bitmask(A, 16);
-unary(i32x4_bitmask, A) -> bitmask(A, 32);
-unary(i64x2_bitmask, A) -> bitmask(A, 64);
 
 %% - widening --------------------------------------------------------------
 unary(Op, A) when Op =:= i16x8_extend_low_i8x16_s;
@@ -542,12 +549,22 @@ shift(i64x2_shr_s, A, N) -> map2s(fun(X) -> X bsr (N band 63) end, A).
 
 -doc "Broadcast a scalar into every lane.".
 -spec splat(atom(), term()) -> v128().
-splat(i8x16_splat, X) -> binary:copy(<<X:8>>, 16);
-splat(i16x8_splat, X) -> binary:copy(<<X:16/little>>, 8);
-splat(i32x4_splat, X) -> binary:copy(<<X:32/little>>, 4);
-splat(i64x2_splat, X) -> binary:copy(<<X:64/little>>, 2);
-splat(f32x4_splat, F) -> binary:copy(<<(f32b(F)):32/little>>, 4);
-splat(f64x2_splat, F) -> binary:copy(<<(f64b(F)):64/little>>, 2).
+splat(i8x16_splat, X) ->
+    <<X:8, X:8, X:8, X:8, X:8, X:8, X:8, X:8,
+      X:8, X:8, X:8, X:8, X:8, X:8, X:8, X:8>>;
+splat(i16x8_splat, X) ->
+    <<X:16/little, X:16/little, X:16/little, X:16/little,
+      X:16/little, X:16/little, X:16/little, X:16/little>>;
+splat(i32x4_splat, X) ->
+    <<X:32/little, X:32/little, X:32/little, X:32/little>>;
+splat(i64x2_splat, X) ->
+    <<X:64/little, X:64/little>>;
+splat(f32x4_splat, F) ->
+    B = f32b(F),
+    <<B:32/little, B:32/little, B:32/little, B:32/little>>;
+splat(f64x2_splat, F) ->
+    B = f64b(F),
+    <<B:64/little, B:64/little>>.
 
 -doc "Read one lane out as a scalar.".
 -spec extract(atom(), non_neg_integer(), v128()) -> term().
@@ -762,21 +779,64 @@ ext_shape(Name) ->
            end,
     {From, Half, Sign}.
 
+%% Whether every lane is not zero, and the sign bit of each lane gathered into
+%% an i32 with lane 0 in bit 0: see `unary/2'.
+all_true8(<<A0:8, A1:8, A2:8, A3:8, A4:8, A5:8, A6:8, A7:8,
+            A8:8, A9:8, A10:8, A11:8, A12:8, A13:8, A14:8, A15:8>>)
+  when A0 =/= 0, A1 =/= 0, A2 =/= 0, A3 =/= 0, A4 =/= 0, A5 =/= 0,
+       A6 =/= 0, A7 =/= 0, A8 =/= 0, A9 =/= 0, A10 =/= 0, A11 =/= 0,
+       A12 =/= 0, A13 =/= 0, A14 =/= 0, A15 =/= 0 ->
+    1;
+all_true8(_) ->
+    0.
+
+all_true16(<<A0:16, A1:16, A2:16, A3:16, A4:16, A5:16, A6:16, A7:16>>)
+  when A0 =/= 0, A1 =/= 0, A2 =/= 0, A3 =/= 0, A4 =/= 0, A5 =/= 0,
+       A6 =/= 0, A7 =/= 0 ->
+    1;
+all_true16(_) ->
+    0.
+
+all_true32(<<A0:32, A1:32, A2:32, A3:32>>)
+  when A0 =/= 0, A1 =/= 0, A2 =/= 0, A3 =/= 0 ->
+    1;
+all_true32(_) ->
+    0.
+
+%% A 64-bit lane is read as two halves of 32: one field of 64 is a bignum
+%% when its top bits are set, which is an allocation, and the test needs only
+%% whether some bit is.
+all_true64(<<A0:32, B0:32, A1:32, B1:32>>)
+  when (A0 =/= 0 orelse B0 =/= 0), (A1 =/= 0 orelse B1 =/= 0) ->
+    1;
+all_true64(_) ->
+    0.
+
+bitmask8(<<S0:1, _:7, S1:1, _:7, S2:1, _:7, S3:1, _:7,
+           S4:1, _:7, S5:1, _:7, S6:1, _:7, S7:1, _:7,
+           S8:1, _:7, S9:1, _:7, S10:1, _:7, S11:1, _:7,
+           S12:1, _:7, S13:1, _:7, S14:1, _:7, S15:1, _:7>>) ->
+    S0 bor (S1 bsl 1) bor (S2 bsl 2) bor (S3 bsl 3) bor (S4 bsl 4)
+        bor (S5 bsl 5) bor (S6 bsl 6) bor (S7 bsl 7) bor (S8 bsl 8)
+        bor (S9 bsl 9) bor (S10 bsl 10) bor (S11 bsl 11) bor (S12 bsl 12)
+        bor (S13 bsl 13) bor (S14 bsl 14) bor (S15 bsl 15).
+
+bitmask16(<<_:8, S0:1, _:7, _:8, S1:1, _:7, _:8, S2:1, _:7,
+            _:8, S3:1, _:7, _:8, S4:1, _:7, _:8, S5:1, _:7,
+            _:8, S6:1, _:7, _:8, S7:1, _:7>>) ->
+    S0 bor (S1 bsl 1) bor (S2 bsl 2) bor (S3 bsl 3) bor (S4 bsl 4)
+        bor (S5 bsl 5) bor (S6 bsl 6) bor (S7 bsl 7).
+
+bitmask32(<<_:24, S0:1, _:7, _:24, S1:1, _:7,
+            _:24, S2:1, _:7, _:24, S3:1, _:7>>) ->
+    S0 bor (S1 bsl 1) bor (S2 bsl 2) bor (S3 bsl 3).
+
+bitmask64(<<_:56, S0:1, _:7, _:56, S1:1, _:7>>) ->
+    S0 bor (S1 bsl 1).
+
 popcount(X) -> popcount(X, 0).
 popcount(0, N) -> N;
 popcount(X, N) -> popcount(X bsr 1, N + (X band 1)).
-
-all_true(V, Bits) ->
-    case lists:all(fun(X) -> X =/= 0 end, lanes(V, Bits, unsigned)) of
-        true -> 1;
-        false -> 0
-    end.
-
-%% The sign bit of each lane, gathered into an i32 with lane 0 in bit 0.
-bitmask(V, Bits) ->
-    Signs = [case X < 0 of true -> 1; false -> 0 end
-             || X <- lanes(V, Bits, signed)],
-    lists:foldr(fun(B, Acc) -> (Acc bsl 1) bor B end, 0, Signs).
 
 %% Saturation. `sat_s(X, 7)' clamps into a signed byte.
 sat_s(X, Bits) ->

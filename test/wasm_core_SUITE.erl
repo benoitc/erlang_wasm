@@ -36,7 +36,8 @@ qjs() ->
     filename:join([wasm_spec_runner:fixtures_dir(), "lang", "qjs.wasm"]).
 
 all() ->
-    [the_pools_are_bounded_by_what_the_source_says,
+    [units_of_a_group_call_each_other_directly,
+     the_pools_are_bounded_by_what_the_source_says,
      every_name_is_distinct,
      a_name_past_the_bound_is_refused_rather_than_created,
      naming_every_slot_of_every_pool_creates_no_further_atoms,
@@ -1176,6 +1177,95 @@ everything_that_can_fail_falls_back_to_the_interpreter(_) ->
 %% construction rather than by convention. This is what stops that being undone
 %% later by somebody adding a step to one path and not the other: build a unit,
 %% compile it both ways, and require the same bytes.
+%% A module split by hand into a group of three units, so that every kind of
+%% call crosses from one unit into another: a pure callee, a mutually
+%% recursive pair split across two units, a stateful callee, a table call to
+%% each, and a trap raised two units away. Each answers what the interpreter
+%% does, and a recursion that runs through two units is bounded at the same
+%% depth.
+%%
+%% The calls are direct, in the callee's own convention: the head's Core names
+%% its peers' functions and never `wasm_exec:shard_call/8', and each unit
+%% exports what another calls. Fails on the parent, which had neither
+%% `wasm_core:group/4' nor a way to call a peer but through `shard_call/8'.
+units_of_a_group_call_each_other_directly(_) ->
+    {I, Unit, Sigs, _} = unit_of(group_wat()),
+    TSigs = wasm_jit:tsigs(I),
+    Of = fun(Ixs) ->
+             [{P, Idx, F, IR} || {P, {_, Idx, F, IR}}
+                  <- lists:enumerate(0, [U || {_, Idx, _, _} = U <- Unit,
+                                              lists:member(Idx, Ixs)])]
+         end,
+    %% Entries in the head, the pair split between the other two.
+    Parts = [Of([5, 6, 7, 8]), Of([0, 1, 3]), Of([2, 4])],
+    Mods = [wasm_code_0, wasm_code_1, wasm_code_2],
+    Groups = wasm_core:group(Parts, Mods, Sigs, TSigs),
+    Nexts = [wasm_code_1, wasm_code_2, undefined],
+    Cores = [begin
+                 {ok, C} = wasm_core:forms(M, P, Sigs, TSigs, 0, N, wasm_code_0,
+                                           #{}, full, undefined, G),
+                 C
+             end || {{P, M}, {N, G}} <- lists:zip(lists:zip(Parts, Mods),
+                                                  lists:zip(Nexts, Groups))],
+    Text = lists:flatten(core_pp:format(hd(Cores))),
+    ?assertEqual(nomatch, string:find(Text, "shard_call")),
+    ?assertNotEqual(nomatch, string:find(Text, "'wasm_code_1':'wasm_f_")),
+    %% $even (1) is in unit 1 and $odd (2) in unit 2, and each calls the other.
+    ?assert(lists:member(1, maps:get(exported, lists:nth(2, Groups)))),
+    ?assert(lists:member(2, maps:get(exported, lists:nth(3, Groups)))),
+    [begin
+         {ok, M, B} = compile:forms(C, [from_core, binary, return_errors]),
+         {module, M} = code:load_binary(M, "generated", B)
+     end || C <- Cores],
+    try
+        Calls = [{5, ~"direct", [N]} || N <- [0, 1, 6, 7]]
+            ++ [{6, ~"deep", [N]} || N <- [10, 11, 100000]]
+            ++ [{7, ~"table", [Ix, 9]} || Ix <- [0, 1, 2, 3, 4]]
+            ++ [{8, ~"boom", [N]} || N <- [0, 2]],
+        [begin
+             Want = case wasm:call(I, Name, Args) of
+                        {ok, Rs} -> {ok, Rs};
+                        {error, #{kind := K}} -> {trap, K}
+                    end,
+             Got = try wasm_code_0:invoke(I, wasm_instance:mut(I), Idx, Args,
+                                          0, 0) of
+                       {ok, Rs1, _} -> {ok, Rs1}
+                   catch throw:{wasm_error, #{kind := K1}} -> {trap, K1}
+                   end,
+             ?assertEqual({Name, Args, Want}, {Name, Args, Got})
+         end || {Idx, Name, Args} <- Calls]
+    after
+        [begin _ = code:purge(M), _ = code:delete(M), _ = code:purge(M) end
+         || M <- Mods],
+        ok = wasm:destroy(I)
+    end.
+
+group_wat() ->
+    ~"(module
+        (memory 1)
+        (type $t (func (param i32) (result i32)))
+        (table 4 funcref)
+        (elem (i32.const 0) $sq $even $store $boom)
+        (func $sq (param i32) (result i32) local.get 0 local.get 0 i32.mul)
+        (func $even (param i32) (result i32)
+          local.get 0 i32.eqz if (result i32) i32.const 1
+          else local.get 0 i32.const 1 i32.sub call $odd end)
+        (func $odd (param i32) (result i32)
+          local.get 0 i32.eqz if (result i32) i32.const 0
+          else local.get 0 i32.const 1 i32.sub call $even end)
+        (func $store (param i32) (result i32)
+          i32.const 16 local.get 0 i32.store i32.const 16 i32.load)
+        (func $boom (param i32) (result i32) i32.const 1 local.get 0 i32.div_u)
+        (func (export \"direct\") (param i32) (result i32)
+          local.get 0 call $sq local.get 0 call $even i32.add
+          local.get 0 call $store i32.add)
+        (func (export \"deep\") (param i32) (result i32)
+          local.get 0 call $even)
+        (func (export \"table\") (param i32 i32) (result i32)
+          local.get 1 local.get 0 call_indirect (type $t))
+        (func (export \"boom\") (param i32) (result i32)
+          local.get 0 call $boom))".
+
 the_core_you_can_read_is_the_core_that_is_compiled(_) ->
     {I, Unit, Sigs, TSigs} = unit_of(~"(module
         (memory 1)

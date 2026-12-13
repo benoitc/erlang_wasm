@@ -90,7 +90,8 @@ every other refusal here: interpret it.
 -export([fun_name/1, frame_name/1, limits/0, atoms/0]).
 -export([supported/1, can_compile/2, ops/0, module/4, module/6]).
 -export([module/7, module/8, module/9, module/10]).
--export([forms/5, forms/6, forms/7, forms/8, forms/9, forms/10]).
+-export([forms/5, forms/6, forms/7, forms/8, forms/9, forms/10, forms/11]).
+-export([analyze/1, group/4]).
 
 -include("wasm_exec.hrl").
 -include("wasm_memory.hrl").
@@ -115,6 +116,8 @@ every other refusal here: interpret it.
 %% can put in the on-disk cache, because only a unit that ends the chain is
 %% cacheable; split in two it is recompiled on every node for ever.
 -define(MAX_FUNS, 4096).
+%% The most results a `call_indirect' dispatcher answers; see `dispatchers/5'.
+-define(MAX_DISPATCH_RESULTS, 7).
 -define(MAX_FRAMES, 512).     % qjs nests 257 deep at worst
 -define(MAX_ARITY, 128).      % qjs would generate 71 at worst; the BEAM allows 255
 
@@ -556,7 +559,8 @@ which `forms/10` describes.
           {ok, binary()} | {error, term()}.
 module(Name, Unit, Sigs, TSigs, Mode, Stamp, Next, Head, Elsewhere, Opts) ->
     case forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Mode,
-               maps:get(single_chunk, Opts, undefined)) of
+               maps:get(single_chunk, Opts, undefined),
+               maps:with([analysis, peers, exported], Opts)) of
         {ok, Core} -> run_compiler(Name, Core, copts(Mode), Opts);
         {error, _} = E -> E
     end.
@@ -741,9 +745,52 @@ ever chooses the faster of two correct paths.
           {ok, cerl:c_module()} | {error, term()}.
 forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
       Single) ->
+    forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
+          Single, #{}).
+
+-doc """
+As `forms/10`, for one unit of a group: the units one module was split into,
+compiled together and published together.
+
+`Group` is what `group/4` gives for this unit:
+
+- `analysis`: the calling convention and the cycle of every function of the
+  whole group, from `analyze/1`. A unit decides neither from its own
+  functions alone, because a call into another unit has to agree with the
+  callee on both.
+- `peers`: the functions of the other units, by index, as
+  `{Module, Position, Shape, Cycle, {ParamFlags, ResultFlags}, Canon}`. A
+  call to one of them, direct or through a table, is a call into that module
+  in the callee's own convention, as a call inside the unit is a local one.
+- `exported`: the indexes of this unit's functions that another unit calls,
+  which are exported beside `invoke/6`.
+
+An empty map is a unit on its own, which is what `forms/10` builds.
+
+A call into a peer does not go through `invoke/6`, so the stamp is not
+checked on the way in. What keeps the peer's code the code this unit was
+built against is `wasm_code_slots`: the units of a group are claimed,
+published and reclaimed together, and only when no call is inside any of
+them.
+""".
+-spec forms(module(), [term()], map(), map(), binary() | non_neg_integer(),
+            undefined | module(), module(), #{non_neg_integer() => module()},
+            baseline | full, undefined | fixed | imported | native,
+            #{analysis => map(), peers => map(),
+              exported => [non_neg_integer()]}) ->
+          {ok, cerl:c_module()} | {error, term()}.
+forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
+      Single, Group) ->
     try
-        Shapes = classify(Unit),
-        Cycles = cycles(Unit),
+        {Shapes, Cycles} =
+            case maps:find(analysis, Group) of
+                {ok, #{shapes := SM, cycles := CM}} ->
+                    {[{Pos, maps:get(Idx, SM)} || {Pos, Idx, _, _} <- Unit],
+                     CM};
+                error ->
+                    {classify(Unit), cycles(Unit)}
+            end,
+        Peers = maps:get(peers, Group, #{}),
         %% What every function needs to know about its siblings, so that a call
         %% to one of them is a local `apply' and a call to anything else is a
         %% crossing back into the interpreter, and whether such a call can
@@ -752,16 +799,23 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
         Known = maps:from_list([{Idx, {Pos, maps:get(Pos, ShapeOf),
                                        maps:get(Idx, Cycles), i32_flags(F)}}
                                 || {Pos, Idx, F, _} <- Unit]),
-        Disp = dispatchers(Unit, Known, Sigs, TSigs),
+        Disp = dispatchers(Unit, Known, Peers, Sigs, TSigs),
         Env = {Known, Sigs, TSigs, Head, Elsewhere, Stamp, Disp, Quality,
-               Single},
+               Single, Peers},
         {Defs, Conts} = lift(lists:append(
             [function_defs(Pos, F, IR, S, Env)
              || {{Pos, _, F, IR}, {Pos, S}} <- lists:zip(Unit, Shapes)])),
         Dispatch = [dispatch_fn(Sh, Info, Head, Stamp)
                     || {Sh, Info} <- lists:sort(maps:to_list(Disp))],
         Invoke = invoke_fn(Unit, maps:from_list(Shapes), Stamp, Next),
-        Exports = [cerl:c_fname(invoke, 6)],
+        %% `invoke/6' for the interpreter, and whatever another unit of the
+        %% group calls straight into.
+        Wanted = maps:from_keys(maps:get(exported, Group, []), true),
+        Exports = [cerl:c_fname(invoke, 6)
+                   | [cerl:c_fname(fun_name(Pos), arity_of(F#fn.nparams, S))
+                      || {{Pos, Idx, F, _}, {Pos, S}}
+                             <- lists:zip(Unit, Shapes),
+                         is_map_key(Idx, Wanted)]],
         %% The out-of-line half of every memory-0 access the unit makes: see
         %% `cached/8'.
         Misses = case Single of
@@ -783,6 +837,67 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Quality,
         error:{limit, _} = L -> {error, L};
         throw:{unsupported, _} = U -> {error, U}
     end.
+
+-doc """
+The calling convention and the cycle of every function of a whole unit,
+before it is split into a group of units.
+
+Both are decided over the whole, so the units agree on them: a function's
+convention depends on what it calls (see `classify/1`), and a call between
+units is a call in the callee's convention, which the caller has to know.
+The cycles are the components of the call graph over all of it, so a
+recursion that runs through two units counts its depth as one inside a unit
+does.
+
+Answers `#{shapes => #{Idx => pure | calls_only | stateful},
+cycles => #{Idx => Component}}`, for `forms/11`'s `analysis`.
+""".
+-spec analyze([term()]) ->
+          #{shapes := #{non_neg_integer() => pure | calls_only | stateful},
+            cycles := #{non_neg_integer() => non_neg_integer()}}.
+analyze(Unit) ->
+    Shapes = [{Idx, S} || {{_, Idx, _, _}, {_, S}}
+                              <- lists:zip(Unit, classify(Unit))],
+    #{shapes => maps:from_list(Shapes), cycles => cycles(Unit)}.
+
+-doc """
+What each unit of a group needs to be generated: `forms/11`'s `Group`, one
+map per unit, in the order of `Parts`.
+
+`Parts` are the units, each numbered from position 0 as `forms/10` takes
+one, and `Mods` the module each is generated as. A function of one unit
+that a call in another can reach, directly or through a table of a matching
+signature, is exported from its own unit and is a peer of the others.
+""".
+-spec group([[term()]], [module()], map(), map()) -> [map()].
+group(Parts, Mods, Sigs, TSigs) ->
+    Analysis = analyze(lists:append(Parts)),
+    #{shapes := SM, cycles := CM} = Analysis,
+    Peer = maps:from_list(
+             [{Idx, {M, Pos, maps:get(Idx, SM), maps:get(Idx, CM),
+                     i32_flags(F), canon_of(F)}}
+              || {P, M} <- lists:zip(Parts, Mods), {Pos, Idx, F, _} <- P]),
+    Own = [[Idx || {_, Idx, _, _} <- P] || P <- Parts],
+    Reach = [reaches(P, Peer, Sigs, TSigs) || P <- Parts],
+    [begin
+         Others = lists:append([R || {J, R} <- lists:enumerate(Reach),
+                                     J =/= K]),
+         #{analysis => Analysis,
+           peers => maps:without(Mine, Peer),
+           exported => lists:usort([I || I <- Others,
+                                         lists:member(I, Mine)])}
+     end || {K, Mine} <- lists:enumerate(Own)].
+
+%% The functions of the group a unit can call: its direct callees, and every
+%% function whose signature one of its `call_indirect's uses, which is what
+%% `dispatchers/5' makes a candidate.
+reaches(Part, Peer, Sigs, TSigs) ->
+    Direct = lists:append([callees(IR) || {_, _, _, IR} <- Part]),
+    Used = [Sh || {_, NR} = Sh <- indirect_sigs(Part, TSigs),
+                  NR =< ?MAX_DISPATCH_RESULTS],
+    Indirect = [Idx || Idx <- maps:keys(Peer),
+                       lists:member(maps:get(Idx, Sigs), Used)],
+    lists:usort([I || I <- Direct, is_map_key(I, Peer)] ++ Indirect).
 
 %% Only the SSA optimiser is dropped. The three other passes worth turning off
 %% (`no_type_opt`, `no_bsm_opt`, `no_postopt`) were measured together and bought
@@ -1092,7 +1207,7 @@ list_pat([V | Vs]) -> cerl:c_cons(V, list_pat(Vs)).
             nlocals = 0, nres = 0, inst, mut, d, cycle, unit = #{}, sigs = #{},
             u32 = #{}, i32l = #{}, rflags = [], disp = #{}, bounds = #{},
             tsigs = #{}, mod, elsewhere = #{}, gen = 0, tlb, tag, nif,
-            quality = full}).
+            quality = full, peers = #{}}).
 
 has_tail(IR) ->
     fold(IR, fun({return_call_indirect, _, _}, _) -> true;
@@ -1139,7 +1254,8 @@ function_defs(Pos, F, IR, Shape, Env) ->
 function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
              idx = Self} = F,
          IR, Shape,
-         {Unit, Sigs, TSigs, Mod, Elsewhere, Stamp, Disp, Quality, Single}) ->
+         {Unit, Sigs, TSigs, Mod, Elsewhere, Stamp, Disp, Quality, Single,
+          Peers}) ->
     NLocals = NP + length(Defaults),
     {Extra, Inst, Mut, D, N0} =
         case Shape of
@@ -1199,7 +1315,7 @@ function(#fn{nparams = NP, nresults = NRes, defaults = Defaults,
             tsigs = TSigs, mod = Mod, elsewhere = Elsewhere,
             gen = Stamp, tlb = Tlb, tag = Tag, nif = Nif, i32l = I32L,
             rflags = RFlags,
-            disp = Disp, quality = Quality},
+            disp = Disp, quality = Quality, peers = Peers},
     %% An i32 parameter arrives `u32': every caller in the unit converts, and
     %% `invoke/6' converts what the interpreter hands in.
     G = lists:foldl(fun({P, true}, Acc) -> mark(P, Acc);
@@ -2553,33 +2669,34 @@ instr({global_set_slot, Ix}, Rest, G0, Exit) ->
 %% own 43.5 to 44.7 for the same call.
 
 
-instr({call, F}, Rest, #g{unit = Unit, sigs = Sigs} = G0, Exit) ->
+instr({call, F}, Rest, #g{sigs = Sigs} = G0, Exit) ->
     {NP, NR} = maps:get(F, Sigs),
     {Raw, G1} = take_raw(NP, G0),
     {Rs, G1a} = vars(NR, G1),
-    %% A function of the unit takes its i32 arguments `u32' and gives its i32
-    %% results `u32'; anything outside the unit takes and gives `canon'.
+    Callee = callee(F, G0),
+    %% A function of the unit or of a peer takes its i32 arguments `u32' and
+    %% gives its i32 results `u32'; anything else takes and gives `canon'.
     {Args, G2} =
-        case maps:find(F, Unit) of
-            {ok, {_, _, _, {PFlags, RFlags}}} ->
+        case Callee of
+            {_, _, _, _, {PFlags, RFlags}} ->
                 {as_slots(Raw, PFlags, G0), mark_flagged(Rs, RFlags, G1a)};
-            error ->
+            none ->
                 {[canon(V, G0) || V <- Raw], G1a}
         end,
     Stack = lists:reverse(Rs) ++ G1#g.stack,
     Call =
-        case maps:find(F, Unit) of
-            {ok, {Pos, stateful, Cycle, _}} ->
+        case Callee of
+            {Where, Pos, stateful, Cycle, _} ->
                 %% Only a stateful caller reaches here: `classify/1' never
                 %% lets a calls-only function call a stateful one.
                 {M1, G3} = var(G2),
                 cerl:c_case(
-                  local_call(Pos, NP + 3, [G0#g.inst, G0#g.mut,
-                                           left(G0, Cycle) | Args]),
+                  call_to(Where, Pos, NP + 3, [G0#g.inst, G0#g.mut,
+                                               left(G0, Cycle) | Args]),
                   [cerl:c_clause([cerl:c_tuple([results_pat(Rs), M1])],
                                  seq(Rest, G3#g{mut = M1, stack = Stack},
                                      Exit))]);
-            {ok, {Pos, Shape, Cycle, _}} ->
+            {Where, Pos, Shape, Cycle, _} ->
                 %% A pure or calls-only callee returns its results and no
                 %% state, so the caller's own state, if it has any, passes
                 %% straight through.
@@ -2587,11 +2704,12 @@ instr({call, F}, Rest, #g{unit = Unit, sigs = Sigs} = G0, Exit) ->
                             pure -> [];
                             calls_only -> [left(G0, Cycle)]
                         end,
-                cerl:c_case(local_call(Pos, NP + length(Extra), Extra ++ Args),
+                cerl:c_case(call_to(Where, Pos, NP + length(Extra),
+                                    Extra ++ Args),
                             [cerl:c_clause([results_pat(Rs)],
                                            seq(Rest, G2#g{stack = Stack},
                                                Exit))]);
-            error ->
+            none ->
                 %% Another shard or the interpreter, through `wasm_exec',
                 %% which answers `{Results, Mut}' with the results a list.
                 {M1, G3} = var(G2),
@@ -2603,11 +2721,12 @@ instr({call, F}, Rest, #g{unit = Unit, sigs = Sigs} = G0, Exit) ->
         end,
     %% A call that can close a cycle checks the depth, so a runaway recursion
     %% raises what `enter/5' raises instead of growing the Erlang stack until
-    %% the process runs out of heap. A call that leaves the unit is checked
-    %% too: it is a crossing, and one comparison is nothing beside it.
-    case maps:find(F, Unit) of
-        {ok, {_, _, Other, _}} when Other =/= G0#g.cycle -> Call;
-        {ok, {_, pure, _, _}} -> Call;
+    %% the process runs out of heap. A call that leaves the group is checked
+    %% too: it is a crossing, and one comparison is nothing beside it. The
+    %% cycles are the group's, so a recursion through two units counts.
+    case Callee of
+        {_, _, _, Other, _} when Other =/= G0#g.cycle -> Call;
+        {_, _, pure, _, _} -> Call;
         _ -> depth_checked(G0, Call)
     end;
 
@@ -2675,7 +2794,8 @@ static_slots(TypeIdx, TableIdx, Cands, TSigs) ->
           maps:find({canon, TypeIdx}, TSigs)} of
         {{ok, Contents}, {ok, Want}} ->
             Ok = maps:from_list([{Idx, true}
-                                 || {Idx, _, _, _, _, C} <- Cands, C =:= Want]),
+                                 || {Idx, _, _, _, _, C, _} <- Cands,
+                                    C =:= Want]),
             Slots = [case is_map_key(F, Ok) of true -> F; false -> none end
                      || F <- tuple_to_list(Contents)],
             case lists:all(fun(X) -> X =:= none end, Slots) of
@@ -2749,8 +2869,6 @@ indirect_local(TypeIdx, TableIdx, {NP, NR}, {Name, AF, RF, Cands}, Rest,
                            seq(Rest, G8#g{mut = M1, stack = Stack}, Exit)),
     depth_checked(G0, cerl:c_case(Call, [Clause])).
 
--define(MAX_DISPATCH_RESULTS, 7).
-
 %% The dispatchers a unit needs: one per signature `{NParams, NResults}' that
 %% some `call_indirect' of the unit uses and some function of the unit has.
 %% Out of line and shared by every site of that signature, as the memory miss
@@ -2760,21 +2878,34 @@ indirect_local(TypeIdx, TableIdx, {NP, NR}, {Name, AF, RF, Cands}, Rest,
 %% Each maps the signature to `{Name, ArgForms, ResultForms, Candidates}'. A
 %% value travels `u32' through the dispatcher where every candidate holds it
 %% so (it is an i32 for all of them) and `canon' otherwise.
-dispatchers(Unit, Known, Sigs, TSigs) ->
-    Used = lists:usort(
-             fold([IR || {_, _, _, IR} <- Unit],
-                  fun({call_indirect, T, _}, Acc) -> [maps:get(T, TSigs) | Acc];
-                     (_, Acc) -> Acc
-                  end, [])),
+%%
+%% A peer's function, one of another unit of the group, is a candidate as
+%% well, reached by a remote call in its own convention: `Where' is `local'
+%% or the peer's module.
+dispatchers(Unit, Known, Peers, Sigs, TSigs) ->
+    Used = indirect_sigs(Unit, TSigs),
+    Mine = [{Idx, Pos, Shape, PF, RF, canon_of(F), local}
+            || {Pos, Idx, F, _} <- Unit,
+               {_, Shape, _, {PF, RF}} <- [maps:get(Idx, Known)]],
+    Theirs = [{Idx, Pos, Shape, PF, RF, Canon, Mod}
+              || {Idx, {Mod, Pos, Shape, _, {PF, RF}, Canon}}
+                     <- lists:sort(maps:to_list(Peers))],
     maps:from_list(
       [{Sh, {dispatch_name(NR), all_true(PFs), all_true(RFs), Cands}}
        || {_NP, NR} = Sh <- Used, NR =< ?MAX_DISPATCH_RESULTS,
-          Cands <- [[{Idx, Pos, Shape, PF, RF, canon_of(F)}
-                     || {Pos, Idx, F, _} <- Unit, maps:get(Idx, Sigs) =:= Sh,
-                        {_, Shape, _, {PF, RF}} <- [maps:get(Idx, Known)]]],
+          Cands <- [[C || {Idx, _, _, _, _, _, _} = C <- Mine ++ Theirs,
+                          maps:get(Idx, Sigs) =:= Sh]],
           Cands =/= [],
-          PFs <- [[PF || {_, _, _, PF, _, _} <- Cands]],
-          RFs <- [[RF || {_, _, _, _, RF, _} <- Cands]]]).
+          PFs <- [[PF || {_, _, _, PF, _, _, _} <- Cands]],
+          RFs <- [[RF || {_, _, _, _, RF, _, _} <- Cands]]]).
+
+%% The signatures a unit's `call_indirect's use.
+indirect_sigs(Unit, TSigs) ->
+    lists:usort(
+      fold([IR || {_, _, _, IR} <- Unit],
+           fun({call_indirect, T, _}, Acc) -> [maps:get(T, TSigs) | Acc];
+              (_, Acc) -> Acc
+           end, [])).
 
 %% A function's canonical type, or `undefined' for a hand-made `#fn{}'.
 canon_of(#fn{type = {Canon, _, _}}) -> Canon;
@@ -2814,23 +2945,24 @@ dispatch_fn({NP, NR}, {Name, AF, RF, Cands}, Mod, Stamp) ->
           end,
     Pat = results_pat(Rs),
     Clause =
-        fun({Idx, Pos, Shape, PF, CRF, _Canon}) ->
-                Fn = cerl:c_fname(fun_name(Pos), arity_of(NP, Shape)),
+        fun({Idx, Pos, Shape, PF, CRF, _Canon, Where}) ->
+                Apply = fun(As) ->
+                                call_to(Where, Pos, arity_of(NP, Shape), As)
+                        end,
                 Body =
                     case Shape of
                         pure ->
-                            cerl:c_case(cerl:c_apply(Fn, In(PF)),
+                            cerl:c_case(Apply(In(PF)),
                                         [cerl:c_clause(
                                            [Pat],
                                            cerl:c_tuple(Out(CRF) ++ [Mut]))]);
                         calls_only ->
-                            cerl:c_case(cerl:c_apply(Fn, [L | In(PF)]),
+                            cerl:c_case(Apply([L | In(PF)]),
                                         [cerl:c_clause(
                                            [Pat],
                                            cerl:c_tuple(Out(CRF) ++ [Mut]))]);
                         stateful ->
-                            cerl:c_case(cerl:c_apply(Fn, [Inst, Mut, L
-                                                          | In(PF)]),
+                            cerl:c_case(Apply([Inst, Mut, L | In(PF)]),
                                         [cerl:c_clause(
                                            [cerl:c_tuple([Pat, M1])],
                                            cerl:c_tuple(Out(CRF) ++ [M1]))])
@@ -3481,6 +3613,26 @@ results_pat(Rs) -> list_pat(Rs).
 
 local_call(Pos, Arity, Args) ->
     cerl:c_apply(cerl:c_fname(fun_name(Pos), Arity), Args).
+
+%% Where a direct call lands: `{local | Module, Position, Shape, Cycle, Flags}'
+%% for a function of this unit or of a peer, `none' for anything else.
+callee(F, #g{unit = Unit, peers = Peers}) ->
+    case maps:find(F, Unit) of
+        {ok, {Pos, Shape, Cycle, Flags}} -> {local, Pos, Shape, Cycle, Flags};
+        error ->
+            case maps:find(F, Peers) of
+                {ok, {Mod, Pos, Shape, Cycle, Flags, _Canon}} ->
+                    {Mod, Pos, Shape, Cycle, Flags};
+                error -> none
+            end
+    end.
+
+%% A local apply into this unit, or a remote call into a peer, in the same
+%% convention either way.
+call_to(local, Pos, Arity, Args) ->
+    local_call(Pos, Arity, Args);
+call_to(Mod, Pos, _Arity, Args) ->
+    cerl:c_call(cerl:c_atom(Mod), cerl:c_atom(fun_name(Pos)), Args).
 
 vars(0, G) -> {[], G};
 vars(N, G0) ->

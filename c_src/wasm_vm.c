@@ -45,10 +45,21 @@
 #define STEPS 4096
 #define SLICE_US 250
 #define CALL_WEIGHT 8
+/* Globals read into the continuation on a normal scheduler at an entry; a
+ * module with more has them read on a dirty one, which then hands the run
+ * back to a normal scheduler. */
+#define GLOBALS_INLINE 4096
+/* A stack grown to more than this many bytes in one step is grown on a dirty
+ * scheduler: copying and zeroing it there, the run resumes where it was. */
+#define GROW_INLINE ((size_t)4 << 20)
 
 typedef struct {
     uint32_t kind, nparams, nresults, nlocals, frame, off, len;
     uint32_t canon;             /* the function's type, as a type's `canon' */
+    /* Set by the loader, not read from the bytecode: the registers an entry
+     * zeroes, a quarter of a step each, which a call into it is counted as
+     * on top of its own tick. */
+    uint32_t weight;
 } vfunc_t;
 
 /* A type an indirect call names: its arity, and a number equal to a
@@ -95,6 +106,8 @@ typedef struct {
     uint64_t *globals;
     uint8_t *gcell;             /* 1: a shared cell, reached through Erlang */
     uint8_t *gdirty;            /* written since the last exit */
+    uint32_t *gwritten;         /* those, in the order first written */
+    uint32_t nwritten;
     uint32_t func, pc;
     size_t fp;
     uint32_t depth, max_depth;
@@ -107,6 +120,9 @@ typedef struct {
     uint32_t pend_func, pend_base;
     int state;                  /* atomic: S_IDLE, S_BUSY or S_RELEASED */
     int yielded;                /* the last run rescheduled itself */
+    ErlNifTime ran;             /* microseconds to its last look at the clock */
+    size_t grow_values;         /* the registers a dirty growth is for */
+    uint32_t grow_frames;       /* and the frames */
 } cont_t;
 
 /* A continuation is idle, run by one NIF call, or released for good. Every
@@ -151,8 +167,9 @@ static void cont_free(cont_t *c)
     free(c->globals);
     free(c->gcell);
     free(c->gdirty);
+    free(c->gwritten);
     c->vs = NULL; c->fs = NULL; c->globals = NULL;
-    c->gcell = NULL; c->gdirty = NULL;
+    c->gcell = NULL; c->gdirty = NULL; c->gwritten = NULL;
     if (c->mem) enif_release_resource(c->mem);
     if (c->code) enif_release_resource(c->code);
     c->mem = NULL;
@@ -564,8 +581,10 @@ ERL_NIF_TERM wasm_vm_load(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
     for (uint32_t i = 0; i < m->nfuncs; i++) {
         uint32_t at = 0;
         const char *why;
-        if (m->funcs[i].kind != VM_FN_NATIVE) continue;
-        why = verify_func(m, &m->funcs[i], starts, dist, &at);
+        vfunc_t *f = &m->funcs[i];
+        if (f->kind != VM_FN_NATIVE) continue;
+        why = verify_func(m, f, starts, dist, &at);
+        f->weight = (f->nlocals - f->nparams) / 4;
         if (why) {
             free(starts);
             free(dist);
@@ -612,19 +631,22 @@ static ERL_NIF_TERM fuel_term(ErlNifEnv *env, const cont_t *c)
 }
 
 /* Every global written since the last exit, as [{Index, Bits}], and none
- * marked written after. */
+ * marked written after. Only those written are visited: a scan of all of
+ * them, a million at most, at every exit was work on a normal scheduler that
+ * no clock counted. */
 static ERL_NIF_TERM dirty_term(ErlNifEnv *env, cont_t *c)
 {
     ERL_NIF_TERM l = enif_make_list(env, 0);
-    for (uint32_t i = c->code->nglobals; i-- > 0;)
-        if (c->gdirty[i]) {
-            c->gdirty[i] = 0;
-            l = enif_make_list_cell(
-                env,
-                enif_make_tuple2(env, enif_make_uint(env, i),
-                                 enif_make_uint64(env, c->globals[i])),
-                l);
-        }
+    for (uint32_t k = c->nwritten; k-- > 0;) {
+        uint32_t i = c->gwritten[k];
+        c->gdirty[i] = 0;
+        l = enif_make_list_cell(
+            env,
+            enif_make_tuple2(env, enif_make_uint(env, i),
+                             enif_make_uint64(env, c->globals[i])),
+            l);
+    }
+    c->nwritten = 0;
     return l;
 }
 
@@ -643,7 +665,6 @@ static int load_globals(ErlNifEnv *env, ERL_NIF_TERM l, cont_t *c)
             c->gcell[i] = 0;
             if (!get_bits(env, h, &c->globals[i])) return 0;
         }
-        c->gdirty[i] = 0;
     }
     return enif_is_empty_list(env, l);
 }
@@ -652,15 +673,20 @@ static int load_globals(ErlNifEnv *env, ERL_NIF_TERM l, cont_t *c)
  * New registers are zeroed. 0 when the stack would pass VM_MAX_VALUES. The
  * stack exists after the first call even for a frame of no registers, so a
  * frame's pointer is never null, and a copy of no values never reads one. */
-static int reserve(cont_t *c, size_t need)
+static size_t values_cap(const cont_t *c, size_t want)
 {
-    size_t want = c->fp + need, cap = c->vcap;
-    uint64_t *v;
-    if (c->vs && want <= cap) return 1;
-    if (want > VM_MAX_VALUES) return 0;
-    if (cap == 0) cap = 1024;
+    size_t cap = c->vcap ? c->vcap : 1024;
     while (cap < want) cap *= 2;
-    if (cap > VM_MAX_VALUES) cap = VM_MAX_VALUES;
+    return cap > VM_MAX_VALUES ? VM_MAX_VALUES : cap;
+}
+
+/* Room for `want' registers, whatever it costs: 1, or 0 when out of memory. */
+static int grow_values(cont_t *c, size_t want)
+{
+    size_t cap;
+    uint64_t *v;
+    if (c->vs && want <= c->vcap) return 1;
+    cap = values_cap(c, want);
     v = realloc(c->vs, cap * sizeof *v);
     if (!v) return 0;
     memset(v + c->vcap, 0, (cap - c->vcap) * sizeof *v);
@@ -669,17 +695,46 @@ static int reserve(cont_t *c, size_t need)
     return 1;
 }
 
+static int grow_frames(cont_t *c, uint32_t want)
+{
+    size_t cap = c->fcap ? c->fcap : 64;
+    frame_t *f;
+    if (want <= c->fcap) return 1;
+    while (cap < want) cap *= 2;
+    if (cap > VM_MAX_FRAMES) cap = VM_MAX_FRAMES;
+    f = realloc(c->fs, cap * sizeof *f);
+    if (!f) return 0;
+    c->fs = f;
+    c->fcap = (uint32_t)cap;
+    return 1;
+}
+
+/* Answers 1 when the stack has the room, 0 when it never can (past
+ * VM_MAX_VALUES, or out of memory), and 2 when it needs a growth too large to
+ * make on a normal scheduler, which `grow_values' then makes on a dirty one. */
+static int reserve(cont_t *c, size_t need)
+{
+    size_t want = c->fp + need;
+    if (c->vs && want <= c->vcap) return 1;
+    if (want > VM_MAX_VALUES) return 0;
+    if (values_cap(c, want) * sizeof *c->vs > GROW_INLINE) {
+        c->grow_values = want;
+        return 2;
+    }
+    return grow_values(c, want);
+}
+
+/* The same answers, for one more frame. */
 static int push_frame(cont_t *c, uint32_t ret_pc)
 {
     if (c->nframes == c->fcap) {
         size_t cap = c->fcap ? (size_t)c->fcap * 2 : 64;
-        frame_t *f;
         if (c->nframes >= VM_MAX_FRAMES) return 0;
-        if (cap > VM_MAX_FRAMES) cap = VM_MAX_FRAMES;
-        f = realloc(c->fs, cap * sizeof *f);
-        if (!f) return 0;
-        c->fs = f;
-        c->fcap = (uint32_t)cap;
+        if (cap * sizeof *c->fs > GROW_INLINE) {
+            c->grow_frames = c->nframes + 1;
+            return 2;
+        }
+        if (!grow_frames(c, c->nframes + 1)) return 0;
     }
     c->fs[c->nframes].func = c->func;
     c->fs[c->nframes].ret_pc = ret_pc;
@@ -998,6 +1053,17 @@ static inline uint64_t sat_u64(double d)
 
 static ERL_NIF_TERM vm_run(ErlNifEnv *env, int argc,
                            const ERL_NIF_TERM argv[]);
+static ERL_NIF_TERM vm_grow(ErlNifEnv *env, int argc,
+                            const ERL_NIF_TERM argv[]);
+
+/* Hands the held continuation to the next call of this run, which ERTS may
+ * start on another thread, a dirty one or back, ordered by atomics
+ * ThreadSanitizer cannot see. The release here, which that call's `state'
+ * and the destructor load with acquire, makes the order visible to it. */
+static void hand_off(cont_t *c)
+{
+    __atomic_store_n(&c->state, S_BUSY, __ATOMIC_RELEASE);
+}
 
 /* Run from the continuation's state until the call is done, traps, needs
  * Erlang, or uses its timeslice. Everything the loop keeps in locals is
@@ -1013,6 +1079,7 @@ static ERL_NIF_TERM run(ErlNifEnv *env, cont_t *c, ERL_NIF_TERM self)
     int64_t steps = STEPS;
     ErlNifTime start = enif_monotonic_time(ERL_NIF_USEC);
     mem_t *mem = c->mem;
+    c->ran = 0;
     uint64_t ea = 0;
     unsigned nb = 0;
     uint32_t callee = 0, base = 0;
@@ -1032,13 +1099,14 @@ static ERL_NIF_TERM run(ErlNifEnv *env, cont_t *c, ERL_NIF_TERM self)
         steps -= (n);                                                        \
         if (steps <= 0) {                                                    \
             ErlNifTime now_ = enif_monotonic_time(ERL_NIF_USEC);             \
-            if (now_ - start >= SLICE_US) { SAVE(); goto yield; }            \
+            c->ran = now_ - start;                                           \
+            if (c->ran >= SLICE_US) { SAVE(); goto yield; }                  \
             steps = STEPS;                                                   \
         }                                                                    \
     } while (0)
 #define U32(x) ((uint32_t)(x))
-#define S32(x) ((int32_t)(uint32_t)(x))
-#define S64(x) ((int64_t)(x))
+#define S32(x) s32((uint32_t)(x))
+#define S64(x) s64((uint64_t)(x))
 #define A1 w[pc + 1]
 #define A2 w[pc + 2]
 #define A3 w[pc + 3]
@@ -1194,7 +1262,7 @@ top:
     BIN32(I32_OR, a | b)
     BIN32(I32_XOR, a ^ b)
     BIN32(I32_SHL, a << (b & 31))
-    BIN32(I32_SHR_S, (uint32_t)(S32(a) >> (b & 31)))
+    BIN32(I32_SHR_S, sar32(a, b & 31))
     BIN32(I32_SHR_U, a >> (b & 31))
     BIN32(I32_ROTL, (a << (b & 31)) | (a >> ((32 - (b & 31)) & 31)))
     BIN32(I32_ROTR, (a >> (b & 31)) | (a << ((32 - (b & 31)) & 31)))
@@ -1244,7 +1312,7 @@ top:
     BIN64(I64_OR, a | b)
     BIN64(I64_XOR, a ^ b)
     BIN64(I64_SHL, a << (b & 63))
-    BIN64(I64_SHR_S, (uint64_t)(S64(a) >> (b & 63)))
+    BIN64(I64_SHR_S, sar64(a, (unsigned)(b & 63)))
     BIN64(I64_SHR_U, a >> (b & 63))
     BIN64(I64_ROTL, (a << (b & 63)) | (a >> ((64 - (b & 63)) & 63)))
     BIN64(I64_ROTR, (a >> (b & 63)) | (a << ((64 - (b & 63)) & 63)))
@@ -1272,11 +1340,11 @@ top:
     UN(I32_WRAP_I64, U32(a))
     UN(I64_EXTEND_I32_S, (uint64_t)(int64_t)S32(a))
     UN(I64_EXTEND_I32_U, (uint64_t)U32(a))
-    UN(I32_EXTEND8_S, (uint32_t)(int32_t)(int8_t)(uint8_t)a)
-    UN(I32_EXTEND16_S, (uint32_t)(int32_t)(int16_t)(uint16_t)a)
-    UN(I64_EXTEND8_S, (uint64_t)(int64_t)(int8_t)(uint8_t)a)
-    UN(I64_EXTEND16_S, (uint64_t)(int64_t)(int16_t)(uint16_t)a)
-    UN(I64_EXTEND32_S, (uint64_t)(int64_t)(int32_t)(uint32_t)a)
+    UN(I32_EXTEND8_S, sext32(a, 8))
+    UN(I32_EXTEND16_S, sext32(a, 16))
+    UN(I64_EXTEND8_S, sext(a, 8))
+    UN(I64_EXTEND16_S, sext(a, 16))
+    UN(I64_EXTEND32_S, sext(a, 32))
 
     CASE(SELECT) { r[A1] = U32(r[A2]) ? r[A3] : r[A4]; NEXT(5); }
 
@@ -1303,7 +1371,10 @@ top:
                                     fuel_term(env, c), dirty_term(env, c));
         }
         c->globals[A1] = r[A2];
-        c->gdirty[A1] = 1;
+        if (!c->gdirty[A1]) {
+            c->gdirty[A1] = 1;
+            c->gwritten[c->nwritten++] = A1;
+        }
         NEXT(3);
     }
 
@@ -1325,15 +1396,15 @@ top:
     }
     LOAD(I32_LOAD, 4, U32(v))
     LOAD(I64_LOAD, 8, v)
-    LOAD(I32_LOAD8_S, 1, (uint32_t)(int32_t)(int8_t)(uint8_t)v)
+    LOAD(I32_LOAD8_S, 1, sext32((uint32_t)v, 8))
     LOAD(I32_LOAD8_U, 1, (uint8_t)v)
-    LOAD(I32_LOAD16_S, 2, (uint32_t)(int32_t)(int16_t)(uint16_t)v)
+    LOAD(I32_LOAD16_S, 2, sext32((uint32_t)v, 16))
     LOAD(I32_LOAD16_U, 2, (uint16_t)v)
-    LOAD(I64_LOAD8_S, 1, (uint64_t)(int64_t)(int8_t)(uint8_t)v)
+    LOAD(I64_LOAD8_S, 1, sext(v, 8))
     LOAD(I64_LOAD8_U, 1, (uint8_t)v)
-    LOAD(I64_LOAD16_S, 2, (uint64_t)(int64_t)(int16_t)(uint16_t)v)
+    LOAD(I64_LOAD16_S, 2, sext(v, 16))
     LOAD(I64_LOAD16_U, 2, (uint16_t)v)
-    LOAD(I64_LOAD32_S, 4, (uint64_t)(int64_t)(int32_t)(uint32_t)v)
+    LOAD(I64_LOAD32_S, 4, sext(v, 32))
     LOAD(I64_LOAD32_U, 4, (uint32_t)v)
 /* A store names the address in its first register and the value in its
  * second, so the address register is A1 here. */
@@ -1480,7 +1551,7 @@ top:
         NEXT(4);                                                             \
     }
     VSHIFT32(I32X4_SHL, a << s)
-    VSHIFT32(I32X4_SHR_S, (uint32_t)(S32(a) >> s))
+    VSHIFT32(I32X4_SHR_S, sar32(a, s))
     VSHIFT32(I32X4_SHR_U, a >> s)
 #define V64(name, lo_, hi_)                                                  \
     CASE(name) {                                                             \
@@ -1713,7 +1784,7 @@ top:
              * that takes far longer than its words. A yield here runs the
              * fill when it resumes. */
             TICK(1 + (n >> 2));
-            if (n) GUEST_BYTES(memset(mem->base + d, (int)(r[A2] & 0xFF), n));
+            if (n) guest_fill(mem->base + d, (uint8_t)(r[A2] & 0xFF), n);
             NEXT(4);
         }
         WAIT(W_RESULTS, 0, 0, 0);
@@ -1731,7 +1802,7 @@ top:
         uint64_t d = U32(r[A1]), sa = U32(r[A2]), n = U32(r[A3]);
         if (mem && n <= BULK_MAX && inb(mem, d, n) && inb(mem, sa, n)) {
             TICK(1 + (n >> 2));
-            if (n) GUEST_BYTES(memmove(mem->base + d, mem->base + sa, n));
+            if (n) guest_move(mem->base + d, mem->base + sa, n);
             NEXT(4);
         }
         WAIT(W_RESULTS, 0, 0, 0);
@@ -1909,12 +1980,17 @@ call_out:
 do_call:
     {
         const vfunc_t *g = &m->funcs[callee];
+        int room;
         if (c->depth >= c->max_depth) { SAVE(); goto stack; }
-        if (!push_frame(c, pc)) { SAVE(); goto stack; }
+        room = push_frame(c, pc);
+        if (room == 2) { tail = 0; goto grow_call; }
+        if (!room) { SAVE(); goto stack; }
         c->fp += base;
-        if (!reserve(c, g->frame)) {
+        room = reserve(c, g->frame);
+        if (room != 1) {
             c->fp -= base;
             c->nframes--;
+            if (room == 2) { tail = 0; goto grow_call; }
             SAVE();
             goto stack;
         }
@@ -1925,6 +2001,11 @@ do_call:
         r = c->vs + c->fp;
         memset(r + fn->nparams, 0,
                (size_t)(fn->nlocals - fn->nparams) * sizeof *r);
+        /* Counted by the registers it zeroed too: the call's own tick is a
+         * constant, and a callee that zeroes half a megabyte of registers
+         * would otherwise run hundreds of times between two looks at the
+         * clock. The next tick looks. */
+        steps -= (int64_t)fn->weight;
         pc = 0;
         NEXT(0);
     }
@@ -1934,14 +2015,23 @@ do_call:
 do_tail:
     {
         const vfunc_t *g = &m->funcs[callee];
+        int room;
         memmove(r, r + base, (size_t)g->nparams * sizeof *r);
-        if (!reserve(c, g->frame)) { SAVE(); goto stack; }
+        room = reserve(c, g->frame);
+        if (room == 2) {
+            /* The arguments are at the frame's start now. */
+            base = 0;
+            tail = 1;
+            goto grow_call;
+        }
+        if (!room) { SAVE(); goto stack; }
         c->func = callee;
         fn = g;
         w = code + fn->off;
         r = c->vs + c->fp;
         memset(r + fn->nparams, 0,
                (size_t)(fn->nlocals - fn->nparams) * sizeof *r);
+        steps -= (int64_t)fn->weight;
         pc = 0;
         NEXT(0);
     }
@@ -1975,6 +2065,17 @@ stack:
     return trap(env, c, A_STACK, enif_make_uint(env, c->depth));
 out_of_fuel:
     return trap(env, c, A_FUEL, A_OK);
+/* The call is made again from the top, by the run a dirty scheduler hands
+ * back once the stack has grown (`vm_grow'). */
+grow_call:
+    c->pending = tail ? P_TAIL : P_CALL;
+    c->pend_func = callee;
+    c->pend_base = base;
+    SAVE();
+    c->yielded = 1;
+    hand_off(c);
+    return enif_schedule_nif(env, "wasm_vm_grow", ERL_NIF_DIRTY_JOB_CPU_BOUND,
+                             vm_grow, 1, &self);
 yield:
     {
         /* A slice is a whole turn. Reporting only the share of a nominal
@@ -1986,6 +2087,7 @@ yield:
          * slice keeps the engine as polite as Erlang code. */
         (void)enif_consume_timeslice(env, 100);
         c->yielded = 1;
+        hand_off(c);
         return enif_schedule_nif(env, "wasm_vm_run", 0, vm_run, 1, &self);
     }
 #undef SAVE
@@ -2020,15 +2122,43 @@ static void release_held(cont_t *c)
     __atomic_store_n(&c->state, S_RELEASED, __ATOMIC_RELEASE);
 }
 
-/* After a run returns anything but a yield, the continuation is free again;
- * after a yield the rescheduled run still holds it. */
+/* After a run returns anything but a yield, the continuation is free again:
+ * idle while it waits for Erlang's answer, and when it is done or trapped,
+ * released if its stacks grew past GROW_INLINE. Nothing can resume it then,
+ * and the collector, which sees a resource as its few hundred bytes, had no
+ * reason to hurry over up to 64 MiB of registers and frames. Smaller stacks
+ * wait for the collector as before: freeing them at every call cost CPython
+ * a call's worth of time. After a yield, or a hop to a dirty scheduler and
+ * back, the rescheduled run still holds it. */
 static ERL_NIF_TERM finish(cont_t *c, ERL_NIF_TERM t)
 {
     if (c->yielded) {
         c->yielded = 0;
         return t;
     }
-    give(c);
+    if (c->wait == W_NONE
+        && (c->vcap * sizeof *c->vs > GROW_INLINE
+            || (size_t)c->fcap * sizeof *c->fs > GROW_INLINE))
+        release_held(c);
+    else
+        give(c);
+    return t;
+}
+
+/* A run, and the time it took told to the scheduler when it leaves without
+ * yielding: for Erlang's answer, done or trapped. A NIF call is otherwise
+ * worth one reduction, so a guest that ran for 200 us between calls out held
+ * its scheduler through a hundred of those before the process was due to
+ * give it up. The time is the run's to its last look at the clock: reading
+ * the clock again at every exit cost CPython 7% of its speed, and what ran
+ * after that look is less than one budget of steps. A yield has told the
+ * scheduler already. */
+static ERL_NIF_TERM run_timed(ErlNifEnv *env, cont_t *c, ERL_NIF_TERM self)
+{
+    ERL_NIF_TERM t = run(env, c, self);
+    if (!c->yielded && c->ran >= 10)
+        (void)enif_consume_timeslice(env, c->ran >= 1000 ? 100
+                                                         : (int)(c->ran / 10));
     return t;
 }
 
@@ -2041,15 +2171,45 @@ static ERL_NIF_TERM vm_run(ErlNifEnv *env, int argc,
     if (!enif_get_resource(env, argv[0], VM_CONT, (void **)&c)
         || state(c) != S_BUSY)
         return enif_make_tuple2(env, A_ERROR, A_RELEASED);
-    return finish(c, run(env, c, argv[0]));
+    return finish(c, run_timed(env, c, argv[0]));
+}
+
+/* On a dirty scheduler, for a run that stopped at a call whose stack needs
+ * more than a normal scheduler should copy and zero: grow it, then hand the
+ * run back to a normal scheduler, which makes the call again. Refused room is
+ * the stack trap the call would have met. */
+static ERL_NIF_TERM vm_grow(ErlNifEnv *env, int argc,
+                            const ERL_NIF_TERM argv[])
+{
+    cont_t *c;
+    (void)argc;
+    if (!enif_get_resource(env, argv[0], VM_CONT, (void **)&c)
+        || state(c) != S_BUSY)
+        return enif_make_tuple2(env, A_ERROR, A_RELEASED);
+    if ((c->grow_values && !grow_values(c, c->grow_values))
+        || (c->grow_frames && !grow_frames(c, c->grow_frames))) {
+        ERL_NIF_TERM t;
+        c->pending = P_NONE;
+        c->grow_values = 0;
+        c->grow_frames = 0;
+        c->yielded = 0;
+        t = trap(env, c, A_STACK, enif_make_uint(env, c->depth));
+        return finish(c, t);
+    }
+    c->grow_values = 0;
+    c->grow_frames = 0;
+    hand_off(c);
+    return enif_schedule_nif(env, "wasm_vm_run", 0, vm_run, 1, argv);
 }
 
 /* vm_start(Code, Mem | none, Func, ArgBits, Globals, Fuel, Depth, MaxDepth)
  *
  * Runs `Func' from `Depth', the depth already reached, as `enter_top/3' does:
- * refused at `MaxDepth' or past it, and the function runs one deeper. */
-ERL_NIF_TERM wasm_vm_start(ErlNifEnv *env, int argc,
-                           const ERL_NIF_TERM argv[])
+ * refused at `MaxDepth' or past it, and the function runs one deeper. A
+ * module of more than GLOBALS_INLINE globals is set up on a dirty scheduler,
+ * which reads them, and run on a normal one. */
+static ERL_NIF_TERM start(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[],
+                          int dirty)
 {
     code_t *m;
     mem_t *mem = NULL;
@@ -2075,6 +2235,7 @@ ERL_NIF_TERM wasm_vm_start(ErlNifEnv *env, int argc,
     c->globals = calloc(m->nglobals ? m->nglobals : 1, sizeof *c->globals);
     c->gcell = calloc(m->nglobals ? m->nglobals : 1, 1);
     c->gdirty = calloc(m->nglobals ? m->nglobals : 1, 1);
+    c->gwritten = calloc(m->nglobals ? m->nglobals : 1, sizeof *c->gwritten);
     enif_keep_resource(m);
     c->code = m;
     if (mem) {
@@ -2083,7 +2244,7 @@ ERL_NIF_TERM wasm_vm_start(ErlNifEnv *env, int argc,
     }
     self = enif_make_resource(env, c);
     enif_release_resource(c);
-    if (!c->globals || !c->gcell || !c->gdirty) {
+    if (!c->globals || !c->gcell || !c->gdirty || !c->gwritten) {
         release_held(c);
         return enif_make_tuple2(env, A_ERROR, A_ENOMEM);
     }
@@ -2096,14 +2257,16 @@ ERL_NIF_TERM wasm_vm_start(ErlNifEnv *env, int argc,
     c->depth = depth;
     if (depth >= max_depth) {
         ERL_NIF_TERM t = trap(env, c, A_STACK, enif_make_uint(env, depth));
-        give(c);
+        release_held(c);
         return t;
     }
     c->depth = depth + 1;
     c->fp = 0;
-    if (!reserve(c, f->frame)) {
+    /* A frame is VM_MAX_FRAME registers at most, 512 KiB: always room to
+     * make here, never the dirty growth's. */
+    if (reserve(c, f->frame) != 1) {
         ERL_NIF_TERM t = trap(env, c, A_STACK, enif_make_uint(env, depth));
-        give(c);
+        release_held(c);
         return t;
     }
     l = argv[3];
@@ -2120,31 +2283,45 @@ ERL_NIF_TERM wasm_vm_start(ErlNifEnv *env, int argc,
         return enif_make_tuple2(env, A_ERROR, A_BADARG);
     }
     c->pc = 0;
-    return finish(c, run(env, c, self));
+    if (dirty) {
+        hand_off(c);
+        return enif_schedule_nif(env, "wasm_vm_run", 0, vm_run, 1, &self);
+    }
+    return finish(c, run_timed(env, c, self));
 }
 
-/* vm_resume(Cont, Reply, Globals, Fuel): carry on after Erlang answered what
- * the last exit asked. `Reply' is a list of the values the exit waits for
- * (a call's results, a cell global's value, memory.grow's old size, or none),
- * or after an indirect call `{enter, F}': run F, a function of this module
- * the engine holds, as the call. */
-ERL_NIF_TERM wasm_vm_resume(ErlNifEnv *env, int argc,
-                            const ERL_NIF_TERM argv[])
+static ERL_NIF_TERM start_dirty(ErlNifEnv *env, int argc,
+                                const ERL_NIF_TERM argv[])
 {
-    cont_t *c;
+    return start(env, argc, argv, 1);
+}
+
+ERL_NIF_TERM wasm_vm_start(ErlNifEnv *env, int argc,
+                           const ERL_NIF_TERM argv[])
+{
+    code_t *m;
+    if (enif_get_resource(env, argv[0], VM_CODE, (void **)&m)
+        && m->nglobals > GLOBALS_INLINE)
+        return enif_schedule_nif(env, "wasm_vm_start",
+                                 ERL_NIF_DIRTY_JOB_CPU_BOUND, start_dirty,
+                                 argc, argv);
+    return start(env, argc, argv, 0);
+}
+
+/* What a resume reads before the run: the globals as Erlang has them, the
+ * fuel, and the reply. 1, or 0 with the continuation given back and `*err'
+ * the answer. */
+static int resume_read(ErlNifEnv *env, cont_t *c, const ERL_NIF_TERM argv[],
+                       ERL_NIF_TERM *err)
+{
     ERL_NIF_TERM l = argv[1], h;
     const ERL_NIF_TERM *tup;
     int arity;
-    (void)argc;
-    if (!enif_get_resource(env, argv[0], VM_CONT, (void **)&c))
-        return enif_make_tuple2(env, A_ERROR, A_BADARG);
-    if (!take(c))
-        return enif_make_tuple2(env, A_ERROR, state(c) == S_RELEASED
-                                                  ? A_RELEASED : A_BUSY);
     if (c->wait == W_NONE || !load_globals(env, argv[2], c)
         || !get_fuel(env, argv[3], c)) {
         give(c);
-        return enif_make_tuple2(env, A_ERROR, A_BADARG);
+        *err = enif_make_tuple2(env, A_ERROR, A_BADARG);
+        return 0;
     }
     if (c->wait == W_INDIRECT && enif_get_tuple(env, l, &arity, &tup)) {
         /* Erlang resolved the slot to a function the engine runs. Its type
@@ -2158,7 +2335,8 @@ ERL_NIF_TERM wasm_vm_resume(ErlNifEnv *env, int argc,
             || c->code->funcs[f].nparams != t->nparams
             || c->code->funcs[f].nresults != t->nresults) {
             give(c);
-            return enif_make_tuple2(env, A_ERROR, A_BADARG);
+            *err = enif_make_tuple2(env, A_ERROR, A_BADARG);
+            return 0;
         }
         c->pending = c->wait_tail ? P_TAIL : P_CALL;
         c->pend_func = f;
@@ -2174,16 +2352,58 @@ ERL_NIF_TERM wasm_vm_resume(ErlNifEnv *env, int argc,
             if (!enif_get_list_cell(env, l, &h, &l)
                 || !get_bits(env, h, &r[c->wait_reg + i])) {
                 give(c);
-                return enif_make_tuple2(env, A_ERROR, A_BADARG);
+                *err = enif_make_tuple2(env, A_ERROR, A_BADARG);
+                return 0;
             }
         if (!enif_is_empty_list(env, l)) {
             give(c);
-            return enif_make_tuple2(env, A_ERROR, A_BADARG);
+            *err = enif_make_tuple2(env, A_ERROR, A_BADARG);
+            return 0;
         }
         if (c->wait_tail) c->pending = P_RETURN;
     }
     c->wait = W_NONE;
-    return finish(c, run(env, c, argv[0]));
+    return 1;
+}
+
+/* On a dirty scheduler, for a continuation already taken: read, then run on
+ * a normal one. */
+static ERL_NIF_TERM resume_dirty(ErlNifEnv *env, int argc,
+                                 const ERL_NIF_TERM argv[])
+{
+    cont_t *c;
+    ERL_NIF_TERM err;
+    (void)argc;
+    if (!enif_get_resource(env, argv[0], VM_CONT, (void **)&c)
+        || state(c) != S_BUSY)
+        return enif_make_tuple2(env, A_ERROR, A_RELEASED);
+    if (!resume_read(env, c, argv, &err)) return err;
+    hand_off(c);
+    return enif_schedule_nif(env, "wasm_vm_run", 0, vm_run, 1, argv);
+}
+
+/* vm_resume(Cont, Reply, Globals, Fuel): carry on after Erlang answered what
+ * the last exit asked. `Reply' is a list of the values the exit waits for
+ * (a call's results, a cell global's value, memory.grow's old size, or none),
+ * or after an indirect call `{enter, F}': run F, a function of this module
+ * the engine holds, as the call. A module of more than GLOBALS_INLINE globals
+ * has them read on a dirty scheduler, and the run handed back. */
+ERL_NIF_TERM wasm_vm_resume(ErlNifEnv *env, int argc,
+                            const ERL_NIF_TERM argv[])
+{
+    cont_t *c;
+    ERL_NIF_TERM err;
+    if (!enif_get_resource(env, argv[0], VM_CONT, (void **)&c))
+        return enif_make_tuple2(env, A_ERROR, A_BADARG);
+    if (!take(c))
+        return enif_make_tuple2(env, A_ERROR, state(c) == S_RELEASED
+                                                  ? A_RELEASED : A_BUSY);
+    if (c->code->nglobals > GLOBALS_INLINE)
+        return enif_schedule_nif(env, "wasm_vm_resume",
+                                 ERL_NIF_DIRTY_JOB_CPU_BOUND, resume_dirty,
+                                 argc, argv);
+    if (!resume_read(env, c, argv, &err)) return err;
+    return finish(c, run_timed(env, c, argv[0]));
 }
 
 /* vm_release(Cont) -> ok: the stacks and the pins go now rather than when the

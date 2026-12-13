@@ -1,0 +1,10 @@
+load start 2.02
+side engine
+load start { 2.52 2.02 1.65 }
+load end { 2.52 2.02 1.65 }
+runs [21156,20917,20265]
+min 20265
+engine entered 4 code loaded
+counts #{failed => 0,refused => 0,crashed => 0,cached => 0,compiled => 0,
+         entered => 0,reentered => 0}
+load end 2.02

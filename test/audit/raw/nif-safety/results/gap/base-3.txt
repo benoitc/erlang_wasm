@@ -1,0 +1,9 @@
+loop	engine	3.46 ns/unit	min_us=13847 units=4000000 result=231064491	load=2.80 1.94 1.53
+fib	engine	6.42 ns/unit	min_us=4080 units=635621 result=196418	load=2.80 1.94 1.53
+sieve	engine	11.22 ns/unit	min_us=11221 units=1000000 result=78498	load=2.80 1.94 1.53
+rmw	engine	5.00 ns/unit	min_us=10493 units=2097152 result=32505856	load=2.80 1.94 1.53
+mandel	engine	24.65 ns/unit	min_us=20710 units=840281 result=840281	load=3.86 2.17 1.62
+fnv	engine	3.68 ns/unit	min_us=3683 units=1000000 result=10746000629566489829	load=3.86 2.17 1.62
+xorshift	engine	5.82 ns/unit	min_us=5817 units=1000000 result=7290476056423008982	load=3.86 2.17 1.62
+indirect	engine	9.28 ns/unit	min_us=9281 units=1000000 result=788810693	load=3.86 2.17 1.62
+brtable	engine	3.96 ns/unit	min_us=3962 units=1000000 result=788810693	load=3.86 2.17 1.62

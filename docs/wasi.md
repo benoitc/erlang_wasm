@@ -157,8 +157,12 @@ the last component of a path only when the guest passes
 link gives `ELOOP`, and `readlink`, stat on a link and unlink of a link act on
 the link itself. Links in the other components are always followed. A
 followed link is walked under the same rules as a literal path, at most eight
-links deep, so a cycle is an error and not a hang. A link that leaves the
-preopen is refused, like a `..` that climbs above the root.
+links in one path however they nest, so a cycle is an error and not a hang,
+and a link whose text names other links many times over cannot multiply the
+walk. A link that leaves the preopen is refused, like a `..` that climbs
+above the root. On the native backend a `..` is also refused when it does not
+land on the directory the walk came down from, which is what another agent on
+the same preopen renaming a directory above the walk would cause.
 
 The NIF is built by `rebar3 compile` on Linux, macOS and the BSDs when a C
 compiler is there, with the memory NIF beside it. On Windows neither is

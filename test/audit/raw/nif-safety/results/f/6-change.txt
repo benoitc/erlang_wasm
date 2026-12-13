@@ -1,0 +1,7 @@
+load start 1.88
+open:f.txt 9.90
+open:a/b/c/g.txt 39.43
+open:a/b/c/../c/g.txt 49.80
+list 5492
+list_types 5473
+load end 1.88

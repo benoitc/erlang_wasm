@@ -140,11 +140,18 @@ resolution has just returned from, before the name is used. It is built
 unoptimised and not inlined, so each function keeps its own frame:
 
 ```sh
-export WASM_NIF_CFLAGS="-DWASM_NIF_STACK_CHECK -O0 -fno-inline"
+export WASM_NIF_CFLAGS="-DWASM_NIF_STACK_CHECK -DWASM_NIF_FAULTS"
+WASM_NIF_CFLAGS="$WASM_NIF_CFLAGS -O0 -fno-inline"
+export WASM_NIF_FAULTS=1
 rebar3 compile
 S=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasi_file_stream_SUITE
 rebar3 ct --suite=$S,test/wasi_dir_entries_SUITE,test/wasi_p1_iovec_SUITE
 ```
+
+`-DWASM_NIF_FAULTS` adds what no other build has: a way for a case to make
+an allocation fail that nothing else can, such as the shrink of a short
+read's binary. A case that needs it skips on any other build, unless
+`WASM_NIF_FAULTS=1` is set, which makes it fail instead.
 
 CI runs it in the job "NIF checks", with the suites under AddressSanitizer
 and UndefinedBehaviorSanitizer and the engine's on the `switch` build.
@@ -157,9 +164,11 @@ error: the read succeeds, against whatever file the kernel handed that number
 to next. ThreadSanitizer is what sees that one, because the race is on the
 descriptor field itself. It is also what watches the memory NIF's own state,
 the size and the lock around growth and release, while several processes use
-one memory. The guest's bytes are left out on purpose: two processes may race
-on them, WebAssembly lets such an access tear, and `GUEST_BYTES` in
-`c_src/wasm_mem_nif.c` tells ThreadSanitizer so.
+one memory, and the guest's bytes themselves. Two processes may race on
+those, and WebAssembly lets such an access tear, but C11 does not let a plain
+load or store race anything: every access to a guest's bytes is therefore a
+relaxed atomic one, in `c_src/wasm_mem.h`, and a plain `memcpy` on them is a
+race the sanitizer reports.
 
 **ThreadSanitizer cannot be preloaded.** Unlike AddressSanitizer it needs the
 whole program instrumented, and preloading it into a stock emulator segfaults
@@ -203,6 +212,13 @@ Each setting is there for a reason:
 - `+Mea min`: ERTS's own allocators hand a freed block to another thread
   with atomics ThreadSanitizer cannot see. Without this, a new file handle in
   a recycled block is reported as racing the old handle's destructor.
+
+A resource's destructor runs after the last call that used it, ordered by a
+reference count in those same atomics. So each destructor takes the
+resource's lock once, or loads its state with acquire as the engine's does,
+and the sanitizer sees that order too. The engine also stores a call's state
+with release whenever it hands the call to another scheduler, a dirty one or
+back, since ERTS orders those two halves the same invisible way.
 
 Expect noise even then. ERTS's atomics are inline assembly, so its deliberate
 lock-free code is reported by the thousand. `scripts/tsan-nif-reports.sh`

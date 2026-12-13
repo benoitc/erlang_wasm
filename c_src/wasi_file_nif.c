@@ -90,19 +90,29 @@ typedef struct {
      * every call. The cookie a guest passes back is a `telldir' offset on this
      * same stream. */
     DIR *dirp;
+    /* The cookie `readdir_batch' left the stream at, so the batch after it
+     * reads on without a seek; 0 when the stream is anywhere else. */
+    uint64_t batch_at;
 } file_handle;
 
 static void file_dtor(ErlNifEnv *env, void *obj) {
     file_handle *h = (file_handle *)obj;
     (void)env;
-    /* No lock. The destructor runs when the last reference is gone, so nothing
-     * can be inside a NIF holding this handle: a NIF's pointer comes from a
-     * term in its own environment, which keeps the resource alive for the
-     * whole call. Destroying a mutex somebody holds is undefined, and taking
-     * one nobody can contend for would only hide that.
+    /* The destructor runs when the last reference is gone, so nothing can be
+     * inside a NIF holding this handle: a NIF's pointer comes from a term in
+     * its own environment, which keeps the resource alive for the whole call.
+     * ERTS orders this after every such call by its own reference count, in
+     * atomics ThreadSanitizer cannot see. Each call left through an unlock of
+     * `lock', so taking it once here, which nobody can be holding, makes the
+     * same order visible to the sanitizer, as the memory NIF's destructor
+     * does.
      *
      * The garbage collector is the last line of defence: an Erlang process
      * that drops a handle without closing it must not leak a descriptor. */
+    if (h->lock) {
+        enif_mutex_lock(h->lock);
+        enif_mutex_unlock(h->lock);
+    }
     if (h->dirp) { closedir(h->dirp); h->dirp = NULL; }
     if (h->fd >= 0) { close(h->fd); h->fd = -1; }
     if (h->lock) { enif_mutex_destroy(h->lock); h->lock = NULL; }
@@ -117,6 +127,7 @@ static file_handle *new_handle(int fd, int is_dir) {
     h->fd = fd;
     h->is_dir = is_dir;
     h->dirp = NULL;
+    h->batch_at = 0;
     h->lock = enif_mutex_create("wasi_file");
     if (!h->lock) {
         /* The descriptor stays the caller's. Both failures return NULL and
@@ -237,54 +248,140 @@ static ERL_NIF_TERM mk_ok(ErlNifEnv *env, ERL_NIF_TERM v) {
  *
  * ".." used to be refused outright. Preview 1 allows it as long as it stays
  * inside the preopen, and ordinary programs produce it, so it is permitted
- * while `depth' is above zero and refused at zero. A path can go up and back
- * down and can never reach the root, which is true by construction: depth
- * counts components consumed below the preopen, and a symlink's text is walked
- * from the directory it sits in with that same counter.
+ * while the depth is above zero and refused at zero. A path can go up and back
+ * down and can never reach the root's parent: depth counts components consumed
+ * below the preopen, and a symlink's text is walked from the directory it sits
+ * in with that same counter.
+ *
+ * The counter alone trusted the tree not to move while it was walked. Another
+ * agent on the same preopen renaming an ancestor of the directory a walk was
+ * in moved that directory up, and the ".." the counter still allowed then
+ * left the preopen. So the walk records the identity (device and inode) of
+ * each directory it enters, and a ".." is followed only when it lands on the
+ * directory the walk came down from; any other answer is a tree that moved
+ * under the walk, and is refused.
  *
  * Refusals by this walk are E_REFUSED, not an errno. Borrowing EACCES for them
  * meant a real EACCES from the host and "the sandbox said no" arrived at the
  * guest as the same code.
  */
-/* Eight, which is what Linux allows per path. It has to be a constant a cycle
- * cannot outrun; a self-referential link is otherwise not an error but a hang. */
+/* Eight links in one resolution, counted across all of it. Counted per level
+ * of nesting, as it was, a link whose text names other links many times over
+ * multiplied: 2,048 components that each name a link to ".", named 2,048
+ * times by another, is four million hops within a budget of two. Eight in
+ * all also bounds the recursion, which holds a path and a link's text on the
+ * stack at each level. */
 #define MAX_SYMLINKS 8
+/* And at most this many components in one resolution, links' text included:
+ * eight links of up to 2,048 components each is still a long walk. */
+#define MAX_STEPS 4096
 
-static int walk_from(int dirfd, const char *path, int flags, mode_t mode,
-                     int depth, int budget, int follow_final, int *out_fd,
-                     int *out_depth);
+typedef struct {
+    dev_t dev;
+    ino_t ino;
+} ident_t;
+
+/* Room for this many levels in the walk itself; a deeper walk moves them to
+ * the heap. */
+#define WALK_INLINE 64
+
+/* One resolution, from its first component to its last: the links and
+ * components it may still take, how far below its root it is, and the
+ * identity of the directory it entered at each depth, `up[0]' the root. */
+typedef struct {
+    int links;
+    int steps;
+    int depth;
+    int cap;
+    ident_t *up;
+    ident_t inl[WALK_INLINE];
+} walk_t;
+
+static int walk_from(walk_t *w, int dirfd, const char *path, int flags,
+                     mode_t mode, int follow_final, int *out_fd);
+
+/* A resolution beneath `root': 0, or an errno. */
+static int walk_init(walk_t *w, int root) {
+    struct stat st;
+    if (fstat(root, &st) != 0) return errno;
+    w->links = MAX_SYMLINKS;
+    w->steps = MAX_STEPS;
+    w->depth = 0;
+    w->cap = WALK_INLINE;
+    w->up = w->inl;
+    w->up[0].dev = st.st_dev;
+    w->up[0].ino = st.st_ino;
+    return 0;
+}
+
+static void walk_done(walk_t *w) {
+    if (w->up != w->inl) enif_free(w->up);
+}
+
+/* `fd' is the directory one level down: remember what it is. The depth
+ * cannot pass MAX_STEPS, since each step goes down one level at most. */
+static int descend(walk_t *w, int fd) {
+    struct stat st;
+    if (fstat(fd, &st) != 0) return errno;
+    if (w->depth + 1 >= w->cap) {
+        int cap = w->cap * 2;
+        ident_t *up = enif_alloc((size_t)cap * sizeof *up);
+        if (!up) return ENOMEM;
+        memcpy(up, w->up, (size_t)w->cap * sizeof *up);
+        walk_done(w);
+        w->up = up;
+        w->cap = cap;
+    }
+    w->depth++;
+    w->up[w->depth].dev = st.st_dev;
+    w->up[w->depth].ino = st.st_ino;
+    return 0;
+}
 
 /* Open one component, following it if it turns out to be a symlink.
  *
- * `depth' is how far below the preopen `cur' sits, and is what "." and ".."
- * are counted against. On success the caller owns *out_fd and *out_depth holds
- * the new depth.
+ * `cur' sits at the walk's depth, which is what "." and ".." are counted
+ * against. On success the caller owns *out_fd and the walk's depth is where
+ * *out_fd is.
  */
 /* `may_follow' is what `LOOKUPFLAGS_SYMLINK_FOLLOW' decides for the final
  * component. Intermediate components are always followed, which is what a path
  * means; only the thing at the end is a choice, and Preview 1 gives it to the
  * caller. Refusing to follow answers ELOOP, which is what the guest is looking
  * for: `nofollow_errors' and `dangling_symlink' both assert it. */
-static int step(int cur, const char *comp, int oflags, mode_t mode,
-                int depth, int budget, int may_follow,
-                int *out_fd, int *out_depth) {
+static int step(walk_t *w, int cur, const char *comp, int oflags, mode_t mode,
+                int may_follow, int *out_fd) {
+    if (w->steps-- <= 0) return ELOOP;
     if (strcmp(comp, ".") == 0) {
         int fd = openat(cur, ".", O_RDONLY | O_DIRECTORY);
         if (fd < 0) return errno;
-        *out_fd = fd; *out_depth = depth;
+        *out_fd = fd;
         return 0;
     }
     if (strcmp(comp, "..") == 0) {
         /* At the root there is no parent inside the capability. */
-        if (depth == 0) return E_REFUSED;
+        if (w->depth == 0) return E_REFUSED;
         int fd = openat(cur, "..", O_RDONLY | O_DIRECTORY);
         if (fd < 0) return errno;
-        *out_fd = fd; *out_depth = depth - 1;
+        struct stat st;
+        if (fstat(fd, &st) != 0) { int e = errno; close(fd); return e; }
+        const ident_t *was = &w->up[w->depth - 1];
+        if (st.st_dev != was->dev || st.st_ino != was->ino) {
+            close(fd);
+            return E_REFUSED;
+        }
+        w->depth--;
+        *out_fd = fd;
         return 0;
     }
 
     int fd = openat(cur, comp, oflags, mode);
-    if (fd >= 0) { *out_fd = fd; *out_depth = depth + 1; return 0; }
+    if (fd >= 0) {
+        int e = descend(w, fd);
+        if (e != 0) { close(fd); return e; }
+        *out_fd = fd;
+        return 0;
+    }
 
     /* ELOOP is O_NOFOLLOW's way of saying "that is a symlink". ENOTDIR is the
      * same answer when the caller also asked for O_DIRECTORY, and ENXIO on
@@ -292,7 +389,7 @@ static int step(int cur, const char *comp, int oflags, mode_t mode,
     int e = errno;
     if (e != ELOOP && e != ENOTDIR && e != ENXIO) return e;
     if (!may_follow) return ELOOP;
-    if (budget <= 0) return ELOOP;
+    if (w->links <= 0) return ELOOP;
 
     char target[MAX_PATH_LEN];
     ssize_t len = readlinkat(cur, comp, target, sizeof(target) - 1);
@@ -300,6 +397,7 @@ static int step(int cur, const char *comp, int oflags, mode_t mode,
         /* Not a symlink after all, so the original error stands. */
         return e;
     }
+    w->links--;
     target[len] = '\0';
     /* An absolute link target is refused for the same reason an absolute guest
      * path is: resolving it against the preopen would silently mean something
@@ -308,23 +406,15 @@ static int step(int cur, const char *comp, int oflags, mode_t mode,
 
     /* The link's text, from the directory the link sits in, at the same depth.
      * The last component of the target is what the caller asked for, so it
-     * carries the caller's flags. */
-    int nd;
-    int rc = walk_from(cur, target, oflags, mode, depth, budget - 1, 1, out_fd,
-                       &nd);
-    if (rc != 0) return rc;
-    /* The real depth the recursion reached, not `depth + 1'. A link that
-     * resolves to the same directory or higher leaves the walk at `depth' or
-     * below; crediting `depth + 1' overcounted it, and each overcount bought
-     * one extra ".." past the preopen. */
-    *out_depth = nd;
-    return 0;
+     * carries the caller's flags. The depth it leaves is the real one: a link
+     * that resolves to the same directory or higher leaves the walk at its
+     * depth or above. */
+    return walk_from(w, cur, target, oflags, mode, 1, out_fd);
 }
 
-/* `path' relative to `dirfd', which sits `depth' components below the preopen. */
-static int walk_from(int dirfd, const char *path, int flags, mode_t mode,
-                     int depth, int budget, int follow_final, int *out_fd,
-                     int *out_depth) {
+/* `path' relative to `dirfd', which sits at the walk's depth. */
+static int walk_from(walk_t *w, int dirfd, const char *path, int flags,
+                     mode_t mode, int follow_final, int *out_fd) {
     char buf[MAX_PATH_LEN];
     size_t n = strlen(path);
     if (n == 0) return EINVAL;
@@ -338,7 +428,6 @@ static int walk_from(int dirfd, const char *path, int flags, mode_t mode,
 
     int cur = dirfd;
     int cur_owned = 0;
-    int d = depth;
     char *save = NULL;
     char *comp = strtok_r(buf, "/", &save);
 
@@ -347,27 +436,28 @@ static int walk_from(int dirfd, const char *path, int flags, mode_t mode,
         int last = (next == NULL);
         int oflags = last ? (flags | O_NOFOLLOW)
                           : (O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-        int fd, nd;
-        int rc = step(cur, comp, oflags, mode, d, budget,
-                      last ? follow_final : 1, &fd, &nd);
+        int fd;
+        int rc = step(w, cur, comp, oflags, mode, last ? follow_final : 1,
+                      &fd);
         if (cur_owned) close(cur);
         if (rc != 0) return rc;
         cur = fd;
         cur_owned = 1;
-        d = nd;
         comp = next;
     }
     if (!cur_owned) return EINVAL;               /* path was "." or empty */
     *out_fd = cur;
-    *out_depth = d;
     return 0;
 }
 
 static int walk_open(int dirfd, const char *path, int flags, mode_t mode,
                      int follow_final, int *out_fd) {
-    int nd;
-    return walk_from(dirfd, path, flags, mode, 0, MAX_SYMLINKS, follow_final,
-                     out_fd, &nd);
+    walk_t w;
+    int e = walk_init(&w, dirfd);
+    if (e != 0) return e;
+    e = walk_from(&w, dirfd, path, flags, mode, follow_final, out_fd);
+    walk_done(&w);
+    return e;
 }
 
 /* Walk to the *parent* of the last component, leaving that component unopened.
@@ -382,30 +472,33 @@ static int walk_open(int dirfd, const char *path, int flags, mode_t mode,
  * The last component is never followed here even if it is a symlink, and that
  * is right: unlink, rmdir and rename act on the link itself, not on what it
  * points at.
+ *
+ * With no component before the last, the parent is `dirfd' itself, handed
+ * back with `*out_owned' 0.
  */
-static int walk_parent(int dirfd, const char *path, char *buf, size_t buflen,
-                       int *out_fd, int *out_owned, char **out_name) {
+static int walk_parent_in(walk_t *w, int dirfd, const char *path, char *buf,
+                          size_t buflen, int *out_fd, int *out_owned,
+                          char **out_name) {
     size_t n = strlen(path);
     if (n == 0) return EINVAL;
     if (n >= buflen) return ENAMETOOLONG;
     if (path[0] == '/') return E_REFUSED;
     memcpy(buf, path, n + 1);
 
-    int cur = dirfd, owned = 0, d = 0;
+    int cur = dirfd, owned = 0;
     char *save = NULL, *last = NULL;
     char *comp = strtok_r(buf, "/", &save);
 
     while (comp) {
         char *next = strtok_r(NULL, "/", &save);
         if (next == NULL) { last = comp; break; }
-        int fd, nd;
-        int rc = step(cur, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW, 0,
-                      d, MAX_SYMLINKS, 1, &fd, &nd);
+        int fd;
+        int rc = step(w, cur, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW, 0, 1,
+                      &fd);
         if (owned) close(cur);
         if (rc != 0) return rc;
         cur = fd;
         owned = 1;
-        d = nd;
         comp = next;
     }
     /* A path naming no component, "." or "/./", is the directory itself, and
@@ -430,15 +523,27 @@ static int walk_parent(int dirfd, const char *path, char *buf, size_t buflen,
     return 0;
 }
 
+static int walk_parent(int dirfd, const char *path, char *buf, size_t buflen,
+                       int *out_fd, int *out_owned, char **out_name) {
+    walk_t w;
+    int e = walk_init(&w, dirfd);
+    if (e != 0) return e;
+    e = walk_parent_in(&w, dirfd, path, buf, buflen, out_fd, out_owned,
+                       out_name);
+    walk_done(&w);
+    return e;
+}
+
 /* Resolve to the anchored parent and final name a FOLLOW operation should act
- * on, following the final component's symlink chain under the depth and symlink
- * budget rather than handing it to the kernel.
+ * on, following the final component's symlink chain under the walk's own
+ * budget and depth rather than handing it to the kernel.
  *
  * `path_filestat_get`/`set_times` with the follow flag would otherwise pass the
  * final name to `fstatat`/`utimensat` with `flags == 0`, and the kernel would
  * follow a relative final symlink out of the preopen. This walks the chain the
- * same way `step` walks the rest of a path: an absolute target is refused, and
- * a target that steps up out of its directory is refused by the depth counter.
+ * same way `step` walks the rest of a path, in the same resolution: an
+ * absolute target is refused, a target that steps up out of the preopen is
+ * refused by the depth counter, and every link counts against the one budget.
  * The caller then acts with `AT_SYMLINK_NOFOLLOW`, so a name swapped for a
  * symlink after this returns is operated on as the link itself.
  *
@@ -452,34 +557,49 @@ static int resolve_final(int base, const char *path, char *buf, char *nbuf,
                          char **out_name) {
     int pfd, owned;
     char *name;
-    int e = walk_parent(base, path, buf, buflen, &pfd, &owned, &name);
+    walk_t ws, *w = &ws;
+    int e = walk_init(w, base);
     if (e != 0) return e;
+    e = walk_parent_in(w, base, path, buf, buflen, &pfd, &owned, &name);
+    if (e != 0) { walk_done(w); return e; }
 
     char link[MAX_PATH_LEN];
-    for (int budget = MAX_SYMLINKS; budget > 0; budget--) {
+    for (;;) {
         ssize_t n = readlinkat(pfd, name, link, sizeof(link) - 1);
         if (n < 0) {
             /* Not a symlink (EINVAL), or does not exist yet: this is the name
              * to act on. The caller's NOFOLLOW `*at' call reports any real
              * error. */
             *out_fd = pfd; *out_owned = owned; *out_name = name;
+            walk_done(w);
             return 0;
         }
+        if (w->links-- <= 0) { e = ELOOP; break; }
         link[n] = '\0';
-        if (link[0] == '/') { if (owned) close(pfd); return E_REFUSED; }
-        /* The target is relative to the directory the link sits in. `readlinkat'
-         * above has already read `name', so reusing `nbuf' for the new parent
-         * name is safe. `walk_parent' resolves intermediate links and refuses a
-         * `..' that would leave the preopen. */
+        if (link[0] == '/') { e = E_REFUSED; break; }
+        /* The target is relative to the directory the link sits in.
+         * `readlinkat' above has already read `name', so reusing `nbuf' for
+         * the new parent name is safe. `walk_parent_in' resolves intermediate
+         * links and refuses a `..' that would leave the preopen. */
         int npfd, nowned;
         char *nname;
-        e = walk_parent(pfd, link, nbuf, buflen, &npfd, &nowned, &nname);
-        if (owned) close(pfd);
-        if (e != 0) return e;
-        pfd = npfd; owned = nowned; name = nname;
+        e = walk_parent_in(w, pfd, link, nbuf, buflen, &npfd, &nowned, &nname);
+        if (e != 0) break;
+        /* A target with no directory in it names a sibling of the link, and
+         * its parent is `pfd' itself, handed back unowned: still ours to close
+         * if it was. Closing it there and then using it was an operation on
+         * a closed descriptor, or on whatever another thread had opened in
+         * its place. */
+        if (nowned) {
+            if (owned) close(pfd);
+            pfd = npfd;
+            owned = 1;
+        }
+        name = nname;
     }
     if (owned) close(pfd);
-    return ELOOP;
+    walk_done(w);
+    return e;
 }
 
 /* A check build (`-DWASM_NIF_STACK_CHECK -O0 -fno-inline`, the CI job "NIF
@@ -863,6 +983,29 @@ static ERL_NIF_TERM open_dir_nif(ErlNifEnv *env, int argc,
     return mk_ok(env, term);
 }
 
+/* `enif_realloc_binary' can fail, and a test cannot make it fail. A build
+ * with `-DWASM_NIF_FAULTS' has `fail_next_shrink/0', which makes the next
+ * shrink fail; no other build has the function or the flag. */
+#ifdef WASM_NIF_FAULTS
+static int fail_shrink;
+
+static ERL_NIF_TERM fail_next_shrink_nif(ErlNifEnv *env, int argc,
+                                         const ERL_NIF_TERM argv[]) {
+    (void)argc; (void)argv;
+    __atomic_store_n(&fail_shrink, 1, __ATOMIC_SEQ_CST);
+    return enif_make_atom(env, "ok");
+}
+
+static int shrink_binary(ErlNifBinary *bin, size_t n) {
+    if (__atomic_exchange_n(&fail_shrink, 0, __ATOMIC_SEQ_CST)) return 0;
+    return enif_realloc_binary(bin, n);
+}
+#else
+static int shrink_binary(ErlNifBinary *bin, size_t n) {
+    return enif_realloc_binary(bin, n);
+}
+#endif
+
 static ERL_NIF_TERM pread_nif(ErlNifEnv *env, int argc,
                               const ERL_NIF_TERM argv[]) {
     file_handle *h;
@@ -884,7 +1027,12 @@ static ERL_NIF_TERM pread_nif(ErlNifEnv *env, int argc,
     enif_mutex_unlock(h->lock);
     if (n < 0) { enif_release_binary(&bin); return mk_errno(env, perr); }
     if (n == 0) { enif_release_binary(&bin); return enif_make_atom(env, "eof"); }
-    if ((unsigned long)n < len) enif_realloc_binary(&bin, n);
+    /* A shrink that fails leaves the binary its full length, with bytes past
+     * `n' that no read wrote: refused rather than handed to the guest. */
+    if ((unsigned long)n < len && !shrink_binary(&bin, (size_t)n)) {
+        enif_release_binary(&bin);
+        return mk_errno(env, ENOMEM);
+    }
     return mk_ok(env, enif_make_binary(env, &bin));
 }
 
@@ -981,39 +1129,6 @@ static ERL_NIF_TERM fstat_nif(ErlNifEnv *env, int argc,
     return mk_ok(env, stat_map(env, &st));
 }
 
-/* The whole of a directory as a list of name binaries, unbounded. Kept for the
- * name-listing helpers (`wasi_fs:list/1`, `list_dir/2`); `fd_readdir' uses the
- * bounded `readdir/3' below. */
-static ERL_NIF_TERM readdir_names_nif(ErlNifEnv *env, int argc,
-                                      const ERL_NIF_TERM argv[]) {
-    file_handle *h;
-    (void)argc;
-    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h))
-        return enif_make_badarg(env);
-    int lerr = handle_lock(h);
-    if (lerr != 0) return mk_errno(env, lerr);
-    if (!h->is_dir) { enif_mutex_unlock(h->lock); return mk_errno(env, ENOTDIR); }
-    int dup_fd = dup(h->fd);
-    int derr = (dup_fd < 0) ? errno : 0;
-    enif_mutex_unlock(h->lock);
-    if (dup_fd < 0) return mk_errno(env, derr);
-    DIR *d = fdopendir(dup_fd);
-    if (!d) { int e = errno; close(dup_fd); return mk_errno(env, e); }
-    rewinddir(d);
-
-    ERL_NIF_TERM list = enif_make_list(env, 0);
-    struct dirent *de;
-    while ((de = readdir(d)) != NULL) {
-        size_t nlen = strlen(de->d_name);
-        ERL_NIF_TERM nb;
-        unsigned char *p = enif_make_new_binary(env, nlen, &nb);
-        memcpy(p, de->d_name, nlen);
-        list = enif_make_list_cell(env, nb, list);
-    }
-    closedir(d);
-    return mk_ok(env, list);
-}
-
 /* An entry's type as `stat_map' names it, without following a symlink: the
  * type the directory records for it, or, where it records none, an lstat of
  * the name relative to the directory being read (`dfd', the listing's own
@@ -1035,16 +1150,48 @@ static const char *type_of_entry(int dfd, const struct dirent *de) {
     return type_of_mode(st.st_mode);
 }
 
-/* Every entry of a directory but `.' and `..', as {Name, Type} with the type
- * `stat' would give it, so a listing needs no stat per entry. Read through a
- * duplicate of the descriptor, as `readdir_names' is, so the lock is held only
- * for the dup. A read error ends the listing as that error rather than as a
- * short list. */
-static ERL_NIF_TERM readdir_types_nif(ErlNifEnv *env, int argc,
+/* The handle's directory stream, opened on the first listing and kept: under
+ * `h->lock', 0 or an errno. `fdopendir' takes ownership of the descriptor it
+ * is given, so it gets a duplicate; the handle's own `fd' stays usable for
+ * stat and close. */
+static int dir_stream(file_handle *h) {
+    if (h->dirp != NULL) return 0;
+    int dup_fd = dup(h->fd);
+    if (dup_fd < 0) return errno;
+    h->dirp = fdopendir(dup_fd);
+    if (h->dirp == NULL) { int e = errno; close(dup_fd); return e; }
+    return 0;
+}
+
+/* At most this many entries in one `readdir_batch'. */
+#define MAX_BATCH 1024
+
+/* readdir_batch(H, Cookie, Max, Typed) -> {ok, Entries, Next | eof}
+ *
+ * At most `Max' entries of the handle's directory from `Cookie' (0 to start),
+ * read from the stream the handle keeps and under its lock, so a listing and
+ * an `fd_readdir' on the same handle each seek to their own place. Names alone,
+ * `.' and `..' included, or with `Typed' {Name, Type}, without them, the type
+ * as `stat' without following a symlink gives it: what the directory records
+ * for the entry, or an lstat where it records none.
+ *
+ * A whole directory read in one call held a dirty I/O scheduler for as long as
+ * the directory took and built every entry at once; `readdir_names/1' and
+ * `readdir_types/1' in `wasi_file_nif' now ask batch by batch. `Next' is one
+ * past a `telldir' offset, so it is never 0: the first `telldir' on a stream
+ * answers 0 on some systems, and 0 would start the listing over. A read error
+ * is answered as that error rather than as a short batch. */
+static ERL_NIF_TERM readdir_batch_nif(ErlNifEnv *env, int argc,
                                       const ERL_NIF_TERM argv[]) {
     file_handle *h;
+    ErlNifUInt64 cookie;
+    unsigned max;
+    int typed;
     (void)argc;
-    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h))
+    if (!enif_get_resource(env, argv[0], FILE_RES, (void **)&h) ||
+        !enif_get_uint64(env, argv[1], &cookie) ||
+        !enif_get_uint(env, argv[2], &max) || max == 0 || max > MAX_BATCH ||
+        !enif_get_int(env, argv[3], &typed))
         return enif_make_badarg(env);
     int lerr = handle_lock(h);
     if (lerr != 0) return mk_errno(env, lerr);
@@ -1052,34 +1199,47 @@ static ERL_NIF_TERM readdir_types_nif(ErlNifEnv *env, int argc,
         enif_mutex_unlock(h->lock);
         return mk_errno(env, ENOTDIR);
     }
-    int dup_fd = dup(h->fd);
-    int derr = (dup_fd < 0) ? errno : 0;
-    enif_mutex_unlock(h->lock);
-    if (dup_fd < 0) return mk_errno(env, derr);
-    DIR *d = fdopendir(dup_fd);
-    if (!d) { int e = errno; close(dup_fd); return mk_errno(env, e); }
-    rewinddir(d);
-    int dfd = dirfd(d);
+    int e = dir_stream(h);
+    if (e != 0) { enif_mutex_unlock(h->lock); return mk_errno(env, e); }
+    if (cookie == 0)
+        rewinddir(h->dirp);
+    else if (cookie != h->batch_at)
+        seekdir(h->dirp, (long)(cookie - 1));
+    h->batch_at = 0;
+    int dfd = dirfd(h->dirp);
 
     ERL_NIF_TERM list = enif_make_list(env, 0);
-    int rerr = 0;
-    for (;;) {
+    unsigned n = 0;
+    int end = 0;
+    while (n < max) {
         errno = 0;
-        struct dirent *de = readdir(d);
-        if (de == NULL) { rerr = errno; break; }
-        const char *n = de->d_name;
-        if (n[0] == '.' && (n[1] == '\0' || (n[1] == '.' && n[2] == '\0')))
-            continue;
-        size_t nlen = strlen(n);
+        struct dirent *de = readdir(h->dirp);
+        if (de == NULL) { e = errno; end = 1; break; }
+        const char *d = de->d_name;
+        int dots = d[0] == '.'
+                   && (d[1] == '\0' || (d[1] == '.' && d[2] == '\0'));
+        if (typed && dots) continue;
+        size_t nlen = strlen(d);
         ERL_NIF_TERM nb;
         unsigned char *p = enif_make_new_binary(env, nlen, &nb);
-        memcpy(p, n, nlen);
-        ERL_NIF_TERM type = enif_make_atom(env, type_of_entry(dfd, de));
-        list = enif_make_list_cell(env, enif_make_tuple2(env, nb, type), list);
+        memcpy(p, d, nlen);
+        ERL_NIF_TERM entry = typed
+            ? enif_make_tuple2(env, nb,
+                               enif_make_atom(env, type_of_entry(dfd, de)))
+            : nb;
+        list = enif_make_list_cell(env, entry, list);
+        n++;
     }
-    closedir(d);
-    if (rerr != 0) return mk_errno(env, rerr);
-    return mk_ok(env, list);
+    if (e != 0) { enif_mutex_unlock(h->lock); return mk_errno(env, e); }
+    ERL_NIF_TERM next;
+    if (end) {
+        next = enif_make_atom(env, "eof");
+    } else {
+        h->batch_at = (uint64_t)telldir(h->dirp) + 1;
+        next = enif_make_uint64(env, h->batch_at);
+    }
+    enif_mutex_unlock(h->lock);
+    return enif_make_tuple3(env, enif_make_atom(env, "ok"), list, next);
 }
 
 static int wt_of_mode(mode_t m) {
@@ -1123,18 +1283,10 @@ static ERL_NIF_TERM readdir_nif(ErlNifEnv *env, int argc,
     if (lerr != 0) return mk_errno(env, lerr);
     if (!h->is_dir) { enif_mutex_unlock(h->lock); return mk_errno(env, ENOTDIR); }
 
-    /* Open the stream once and keep it on the handle. `fdopendir' takes
-     * ownership of the descriptor it is given, so it gets a duplicate; the
-     * handle's own `fd' stays usable for stat and close. */
-    if (h->dirp == NULL) {
-        int dup_fd = dup(h->fd);
-        if (dup_fd < 0) { int e = errno; enif_mutex_unlock(h->lock);
-                          return mk_errno(env, e); }
-        h->dirp = fdopendir(dup_fd);
-        if (h->dirp == NULL) { int e = errno; close(dup_fd);
-                               enif_mutex_unlock(h->lock);
-                               return mk_errno(env, e); }
-    }
+    /* Open the stream once and keep it on the handle. */
+    int serr = dir_stream(h);
+    if (serr != 0) { enif_mutex_unlock(h->lock); return mk_errno(env, serr); }
+    h->batch_at = 0;
 
     if (cookie == 0)
         rewinddir(h->dirp);
@@ -1399,6 +1551,7 @@ static ERL_NIF_TERM close_nif(ErlNifEnv *env, int argc,
         return enif_make_badarg(env);
     enif_mutex_lock(h->lock);
     if (h->dirp) { closedir(h->dirp); h->dirp = NULL; }
+    h->batch_at = 0;
     if (h->fd >= 0) { close(h->fd); h->fd = -1; }
     enif_mutex_unlock(h->lock);
     return enif_make_atom(env, "ok");
@@ -1447,15 +1600,17 @@ static ErlNifFunc funcs[] = {
     {"fstat",    1, fstat_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"futimes",  2, futimes_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"readdir",  3, readdir_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
-    {"readdir_names", 1, readdir_names_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
-    {"readdir_types", 1, readdir_types_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"readdir_batch", 4, readdir_batch_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"pwrite_append", 2, pwrite_append_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"close",    1, close_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"ftruncate", 2, ftruncate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"fsync",    2, fsync_nif,   ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"allocate", 3, allocate_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"path_op",  4, path_op_nif,  ERL_NIF_DIRTY_JOB_IO_BOUND},
-    {"path_op2", 5, path_op2_nif, ERL_NIF_DIRTY_JOB_IO_BOUND}
+    {"path_op2", 5, path_op2_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
+#ifdef WASM_NIF_FAULTS
+    {"fail_next_shrink", 0, fail_next_shrink_nif, 0},
+#endif
 };
 
 ERL_NIF_INIT(wasi_file_nif, funcs, load, NULL, NULL, NULL)

@@ -221,8 +221,11 @@ gives it back when it is not.
 ```
 
 Giving the pages of a large region back takes time, so it never runs in the
-keeper. A handle you kept past the release reads a size of 0, and every access
-through it is an out-of-bounds trap.
+keeper. It gives them back 16 MiB at a time: on Linux the operating system
+holds the node's memory-map lock while it frees pages, and every thread that
+maps memory or touches a new page waits for it, schedulers included. A handle
+you kept past the release reads a size of 0, and every access through it is
+an out-of-bounds trap.
 
 `wasm_native_kind_SUITE` checks all of this through `wasm_memory` and through
 an interpreted instance. `wasm_native_memory_SUITE` checks the library alone.

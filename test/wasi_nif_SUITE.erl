@@ -32,7 +32,13 @@ all() ->
      requiring_the_native_backend_grants_nothing_on_the_fallback,
      the_nif_refuses_a_nul_in_a_path,
      zeros_in_a_timestamp_buffer_are_data,
-     a_sync_the_filesystem_cannot_make_is_reported].
+     a_sync_the_filesystem_cannot_make_is_reported,
+     a_short_read_whose_shrink_fails_hands_over_nothing,
+     a_followed_link_names_its_sibling_in_a_subdirectory,
+     links_are_counted_across_the_whole_resolution,
+     a_dot_dot_never_leaves_the_preopen_while_the_tree_moves,
+     a_walk_deeper_than_its_own_room_comes_back_up,
+     a_listing_lets_other_file_work_through].
 
 init_per_testcase(_Case, Config) ->
     Priv = ?config(priv_dir, Config),
@@ -579,4 +585,213 @@ a_sync_the_filesystem_cannot_make_is_reported(Config) ->
             ok = wasi_fs:forget(Root);
         _ ->
             {skip, "needs Linux procfs and the native backend"}
+    end.
+
+%% A read shorter than it asked for shrinks its binary to the bytes read. A
+%% shrink that fails leaves the binary its full length, the bytes past the
+%% read never written, and the parent handed that binary over: 64 bytes for
+%% a file of 5. Only a library built with `-DWASM_NIF_FAULTS' can make a
+%% shrink fail, so the case skips on any other, unless WASM_NIF_FAULTS is
+%% set, as it is in the CI job "NIF checks", where it fails instead.
+a_short_read_whose_shrink_fails_hands_over_nothing(Config) ->
+    case {wasi_fs:backend(), fault_build()} of
+        {native, true} ->
+            Root = unicode:characters_to_list(?config(data, Config)),
+            {ok, H} = wasi_file_nif:open_at(Root, ~"note.txt", 0, 0),
+            ok = wasi_file_nif:fail_next_shrink(),
+            ?assertEqual({error, enomem}, wasi_file_nif:pread(H, 0, 64)),
+            ?assertEqual({ok, ~"hello"}, wasi_file_nif:pread(H, 0, 64)),
+            ok = wasi_file_nif:close(H);
+        {native, false} ->
+            case os:getenv("WASM_NIF_FAULTS") of
+                "1" -> ct:fail("the file NIF has no -DWASM_NIF_FAULTS");
+                _ -> {skip, "needs a build with -DWASM_NIF_FAULTS"}
+            end;
+        _ ->
+            {skip, "no native backend built"}
+    end.
+
+%% Whether the library has the hook, which arms it: the case arms it again
+%% right before the read it is for.
+fault_build() ->
+    try wasi_file_nif:fail_next_shrink() of
+        ok -> true
+    catch
+        error:{nif_not_loaded, _} -> false
+    end.
+
+%% A followed link whose target names a sibling, below the preopen:
+%% `sub/lnk' pointing at `f'. The second step of the chain handed back the
+%% directory it was given, unowned, and the walk closed that directory and
+%% then stated `f' through the closed number: EBADF, or, had another thread
+%% opened something under that number in between, `f' in whatever directory
+%% it was. Fail-first: on the parent both calls answered `{error, ?EBADF}'.
+a_followed_link_names_its_sibling_in_a_subdirectory(Config) ->
+    case wasi_fs:backend() of
+        fallback ->
+            {skip, "no native backend built"};
+        native ->
+            Data = ?config(data, Config),
+            Sub = filename:join(Data, "sub"),
+            ok = file:write_file(filename:join(Sub, "f"), <<"hello">>),
+            ok = file:make_symlink("f", filename:join(Sub, "lnk")),
+            Root = root(Data),
+            ?assertMatch({ok, #{size := 5, type := regular}},
+                         wasi_fs:stat(Root, ~"sub/lnk", follow)),
+            ?assertEqual(ok, wasi_fs:set_times(Root, ~"sub/lnk",
+                                               1_000_000_000, 2_000_000_000,
+                                               follow)),
+            {ok, Info} = file:read_file_info(filename:join(Sub, "f"),
+                                             [{time, posix}]),
+            ?assertEqual(2, Info#file_info.mtime)
+    end.
+
+%% Links are counted across a whole resolution. Counted per level of nesting,
+%% a link whose text names other links many times over multiplied: `e',
+%% naming `d' (a link to ".") eight times, is nine links in `e/note.txt', and
+%% stayed within a budget of eight per level, and three levels of such links
+%% of 2,048 components each are billions of hops. Eight in all is the budget
+%% now, so seven `d's still resolve. Fail-first: on the parent the open of
+%% `e/note.txt' succeeded.
+links_are_counted_across_the_whole_resolution(Config) ->
+    case wasi_fs:backend() of
+        fallback ->
+            {skip, "no native backend built"};
+        native ->
+            Data = ?config(data, Config),
+            ok = file:make_symlink(".", filename:join(Data, "d")),
+            Eight = string:join(lists:duplicate(8, "d"), "/"),
+            Seven = string:join(lists:duplicate(7, "d"), "/"),
+            ok = file:make_symlink(Eight, filename:join(Data, "e")),
+            ok = file:make_symlink(Seven, filename:join(Data, "e7")),
+            Root = root(Data),
+            ?assertEqual({error, ?ELOOP},
+                         wasi_fs:open(Root, ~"e/note.txt", [read])),
+            {ok, H} = wasi_fs:open(Root, ~"e7/note.txt", [read]),
+            ?assertEqual({ok, ~"hello"}, wasi_fs:pread(H, 0, 5)),
+            ok = wasi_fs:close(H)
+    end.
+
+%% A ".." lands on the directory the walk came down from, or is refused. The
+%% depth counter alone trusted the tree to stay still: another agent on the
+%% same preopen renaming an ancestor while a walk was below it moved the
+%% walk's directory up, and the ".." the counter still allowed left the
+%% preopen. One process moves `x/y' up to the preopen and back while another
+%% stats `x/y/z/' and three `..' to `secret/key.txt', which names nothing
+%% inside the preopen; the `.' components between widen the window.
+%% Fail-first: on the parent the stat found the secret file above the
+%% preopen.
+a_dot_dot_never_leaves_the_preopen_while_the_tree_moves(Config) ->
+    case wasi_fs:backend() of
+        fallback ->
+            {skip, "no native backend built"};
+        native ->
+            Data = ?config(data, Config),
+            ok = filelib:ensure_path(filename:join([Data, "x", "y", "z"])),
+            Root = root(Data),
+            Path = <<"x/y/z/", (binary:copy(<<"./">>, 200))/binary,
+                     "../../../secret/key.txt">>,
+            Mover = spawn_link(fun() -> move(Data) end),
+            Escaped = lists:sum([escaped(wasi_fs:stat(Root, Path, nofollow))
+                                 || _ <- lists:seq(1, 3000)]),
+            unlink(Mover),
+            exit(Mover, kill),
+            ?assertEqual(0, Escaped)
+    end.
+
+escaped({ok, _}) -> 1;
+escaped({error, _}) -> 0.
+
+move(Data) ->
+    In = filename:join([Data, "x", "y"]),
+    Up = filename:join(Data, "y"),
+    _ = file:rename(In, Up),
+    _ = file:rename(Up, In),
+    move(Data).
+
+%% A walk keeps the identity of each directory it enters, and has room for
+%% 64 levels before it moves them to the heap: a path 80 levels down and 80
+%% back up checks every ".." against an identity recorded after the move.
+a_walk_deeper_than_its_own_room_comes_back_up(Config) ->
+    case wasi_fs:backend() of
+        fallback ->
+            {skip, "no native backend built"};
+        native ->
+            Data = ?config(data, Config),
+            Down = lists:duplicate(80, "d"),
+            ok = filelib:ensure_path(filename:join([Data | Down])),
+            Root = root(Data),
+            Path = iolist_to_binary([lists:join("/", Down),
+                                     lists:duplicate(80, "/.."),
+                                     "/note.txt"]),
+            {ok, H} = wasi_fs:open(Root, Path, [read]),
+            ?assertEqual({ok, ~"hello"}, wasi_fs:pread(H, 0, 5)),
+            ok = wasi_fs:close(H),
+            Out = iolist_to_binary([lists:join("/", Down),
+                                    lists:duplicate(81, "/.."), "/x"]),
+            ?assertEqual({error, ?ENOTCAPABLE}, wasi_fs:open(Root, Out, [read]))
+    end.
+
+%% A listing is read in batches, so it never holds a dirty I/O scheduler for
+%% the whole of a directory. On a node with one, a `stat' made while 20,000
+%% entries are listed with their types waits for one batch at most, not for
+%% the listing. Fail-first: on the parent the stat waited about as long as
+%% the whole listing took.
+a_listing_lets_other_file_work_through(Config) ->
+    case wasi_fs:backend() of
+        fallback ->
+            {skip, "no native backend built"};
+        native ->
+            Dir = filename:join(?config(data, Config), "many"),
+            ok = filelib:ensure_path(Dir),
+            _ = [ok = file:write_file(filename:join(Dir, integer_to_list(I)),
+                                      <<>>)
+                 || I <- lists:seq(1, 20000)],
+            {ok, Peer, _} =
+                peer:start_link(#{connection => standard_io,
+                                  args => ["+SDio", "1"
+                                           | ["-pa" | code:get_path()]]}),
+            try
+                {Listed, ListUs, WaitUs} =
+                    peer:call(Peer, ?MODULE, list_while_stating, [Dir],
+                              120000),
+                ct:pal("listed ~b entries in ~b us; the longest stat waited "
+                       "~b us", [Listed, ListUs, WaitUs]),
+                ?assertEqual(20000, Listed),
+                %% Under a sanitizer the emulator is several times slower
+                %% throughout, so the times are reported, not asserted.
+                case os:getenv("WASM_NIF_SANITIZE") of
+                    false ->
+                        ?assert(WaitUs * 4 < ListUs, {waited, WaitUs, ListUs});
+                    _ ->
+                        ok
+                end
+            after
+                peer:stop(Peer)
+            end
+    end.
+
+%% On the peer: list `Dir' in one process while another stats a name in it
+%% over and over, and answer how long the listing took and the longest any
+%% stat took.
+list_while_stating(Dir) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    {ok, Root} = wasi_fs:preopen(Dir),
+    Self = self(),
+    _ = spawn_link(fun() ->
+                       T0 = erlang:monotonic_time(microsecond),
+                       {ok, Es} = wasi_fs:list_types(Root),
+                       T1 = erlang:monotonic_time(microsecond),
+                       Self ! {listed, length(Es), T1 - T0}
+                   end),
+    stat_until_listed(Root, 0).
+
+stat_until_listed(Root, Max) ->
+    receive
+        {listed, N, Us} -> {N, Us, Max}
+    after 0 ->
+        T0 = erlang:monotonic_time(microsecond),
+        {ok, _} = wasi_fs:stat(Root, ~"1", nofollow),
+        T1 = erlang:monotonic_time(microsecond),
+        stat_until_listed(Root, max(Max, T1 - T0))
     end.

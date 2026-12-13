@@ -59,6 +59,41 @@
   garbage, and a table decodes in two thirds of the time. On OTP 29.1 tables
   decode a tenth faster and most reads are as fast as before; reads under
   512 bytes can be a few percent slower, and reads over 64 KiB about 3%.
+- **A WASI path cannot leave its preopen while the directory tree moves.**
+  On the native file backend, a `..` resolved while another process renamed
+  a directory above it could reach a directory outside the preopen: in a
+  test, 762 of 3,000 lookups did. A `..` is now refused unless it leads back
+  to the directory the path came down through. Symbolic links are counted
+  across the whole path, at most eight however they nest, where each nested
+  link used to get eight more.
+- **A short file read no longer hands the guest stray bytes.** On the
+  native file backend, when a read came back short and its buffer could not
+  be trimmed, the whole buffer was returned, bytes no read wrote included.
+  It now fails with `ENOMEM`.
+- **Listing a large directory no longer holds up other file work.** The
+  native backend reads a listing 256 entries at a time, so another file
+  operation waits for one batch rather than the whole listing: with 20,000
+  entries and one I/O thread, a stat beside a listing waited 0.4 ms instead
+  of 7.5 ms. What a listing returns is unchanged.
+- **The native engine shares its scheduler in more cases.** A guest could
+  keep a scheduler for milliseconds without the engine giving it back:
+  while its stack grew deep, while it called functions of tens of thousands
+  of locals, or while it ran between frequent calls to the host. On one
+  scheduler, a process beside such a guest waited up to 160 ms at the 99th
+  percentile; it now waits about 1 ms at most. Stacks grown past 4 MiB are
+  freed when the call ends.
+- **Releasing a large native memory no longer stalls the node on Linux.**
+  Giving back a gigabyte of pages at once held Linux's memory-map lock for
+  about 25 ms, and every scheduler that needed new memory waited for it.
+  The pages now go back 16 MiB at a time.
+- **Two processes using one native memory is now defined behaviour.** The
+  memory library and the engine moved a guest's bytes with plain C copies,
+  which C leaves undefined when another process reads or writes the same
+  bytes at the same time. Every access is now atomic, and still tears only
+  as WebAssembly allows. No compiler turns atomic accesses into vector
+  instructions, so fills and copies of 4 KiB and more take 1.4 to 3.2 times
+  as long: on the native engine QuickJS runs about 4% slower and CPython
+  about 3%, and SQLite as before.
 
 ## 0.23.0
 

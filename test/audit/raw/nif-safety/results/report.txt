@@ -1,0 +1,109 @@
+== f (12 pairs, 0 runs redone)
+list                     base 4539..4869  change 5390..5612  base-first 1.185  change-first 1.188
+list_types               base 4780..4896  change 5473..5714  base-first 1.151  change-first 1.138
+open:a/b/c/../c/g.txt    base 48.44..50.08  change 49.73..50.34  base-first 1.009  change-first 1.005
+open:a/b/c/g.txt         base 35.62..38.42  change 37.63..40.75  base-first 1.072  change-first 1.078
+open:f.txt               base 9.25..9.63  change 9.82..10.06  base-first 1.056  change-first 1.054
+== m (12 pairs, 0 runs redone)
+copy/1048576             base 199..202  change 501..533  base-first 2.535  change-first 2.584
+copy/16777216            base 229..259  change 357..365  base-first 1.505  change-first 1.499
+copy/4096                base 167..187  change 256..259  base-first 1.440  change-first 1.411
+copy/64                  base 193..234  change 208..249  base-first 1.116  change-first 1.074
+copy/65536               base 144..201  change 246..259  base-first 1.737  change-first 1.629
+copy_mis/1048576         base 201..210  change 477..522  base-first 2.451  change-first 2.483
+copy_mis/16777216        base 235..260  change 357..372  base-first 1.473  change-first 1.485
+copy_mis/4096            base 171..200  change 307..310  base-first 1.668  change-first 1.681
+copy_mis/64              base 193..221  change 398..411  base-first 1.936  change-first 1.873
+copy_mis/65536           base 150..202  change 282..288  base-first 1.878  change-first 1.868
+fill/1048576             base 140..142  change 435..465  base-first 3.191  change-first 3.202
+fill/16777216            base 124..174  change 298..317  base-first 2.159  change-first 1.775
+fill/4096                base 149..175  change 257..283  base-first 1.619  change-first 1.635
+fill/64                  base 210..237  change 210..241  base-first 1.040  change-first 1.000
+fill/65536               base 124..129  change 234..236  base-first 1.887  change-first 1.887
+ld32+0                   base 16643..17316  change 16772..17323  base-first 0.992  change-first 0.998
+ld32+1                   base 16511..17441  change 17293..17874  base-first 1.039  change-first 1.044
+ld64+0                   base 16527..17364  change 16593..16967  base-first 0.994  change-first 0.998
+ld64+3                   base 16549..17398  change 17235..17813  base-first 1.023  change-first 1.031
+nif_copy/1048576         base 198..200  change 475..512  base-first 2.464  change-first 2.481
+nif_copy/16777216        base 225..241  change 354..370  base-first 1.553  change-first 1.553
+nif_copy/4096            base 180..191  change 272..286  base-first 1.507  change-first 1.505
+nif_copy/64              base 745..845  change 787..1076  base-first 1.072  change-first 0.999
+nif_copy/65536           base 121..124  change 245..251  base-first 2.053  change-first 2.041
+nif_copy_mis/1048576     base 200..209  change 428..501  base-first 2.415  change-first 2.264
+nif_copy_mis/16777216    base 231..238  change 355..367  base-first 1.538  change-first 1.533
+nif_copy_mis/4096        base 182..192  change 318..352  base-first 1.730  change-first 1.716
+nif_copy_mis/64          base 745..910  change 973..1267  base-first 1.322  change-first 1.297
+nif_copy_mis/65536       base 127..127  change 269..290  base-first 2.161  change-first 2.157
+nif_fill/1048576         base 139..140  change 413..445  base-first 3.118  change-first 2.996
+nif_fill/16777216        base 121..127  change 293..302  base-first 2.402  change-first 2.432
+nif_fill/4096            base 148..179  change 259..276  base-first 1.673  change-first 1.653
+nif_fill/64              base 702..803  change 689..773  base-first 0.960  change-first 1.005
+nif_fill/65536           base 116..116  change 230..230  base-first 1.983  change-first 1.983
+release                  base 6446..6897  change 7906..8569  base-first 1.237  change-first 1.231
+shared/1                 base 296..329  change 479..485  base-first 1.556  change-first 1.571
+shared/2                 base 588..662  change 959..994  base-first 1.561  change-first 1.598
+shared/4                 base 1198..1302  change 1933..2054  base-first 1.576  change-first 1.565
+st32+0                   base 14238..14867  change 14522..15024  base-first 1.033  change-first 1.028
+st32+1                   base 14243..14944  change 15546..16408  base-first 1.090  change-first 1.097
+st64+0                   base 16185..17200  change 16178..17084  base-first 0.990  change-first 0.986
+st64+3                   base 16072..17208  change 17595..18492  base-first 1.058  change-first 1.085
+== m-null (12 pairs, 0 runs redone)
+copy/1048576             base 199..201  change 199..203  base-first 0.998  change-first 1.000
+copy/16777216            base 232..249  change 230..336  base-first 0.994  change-first 1.023
+copy/4096                base 166..197  change 168..185  base-first 1.012  change-first 1.035
+copy/64                  base 206..234  change 193..235  base-first 1.000  change-first 1.000
+copy/65536               base 141..203  change 142..205  base-first 0.993  change-first 1.199
+copy_mis/1048576         base 202..211  change 201..210  base-first 1.012  change-first 0.995
+copy_mis/16777216        base 238..250  change 235..321  base-first 0.986  change-first 1.000
+copy_mis/4096            base 170..201  change 171..201  base-first 1.099  change-first 1.046
+copy_mis/64              base 209..220  change 194..222  base-first 1.009  change-first 0.998
+copy_mis/65536           base 150..204  change 149..203  base-first 0.987  change-first 1.295
+fill/1048576             base 141..142  change 141..142  base-first 1.004  change-first 0.996
+fill/16777216            base 124..172  change 123..171  base-first 1.003  change-first 0.973
+fill/4096                base 155..175  change 148..175  base-first 0.965  change-first 0.957
+fill/64                  base 198..238  change 198..237  base-first 0.991  change-first 0.985
+fill/65536               base 124..125  change 124..137  base-first 1.000  change-first 1.000
+ld32+0                   base 16356..17388  change 16503..17436  base-first 0.997  change-first 0.999
+ld32+1                   base 16348..17426  change 16623..17320  base-first 1.000  change-first 0.995
+ld64+0                   base 16454..17325  change 16455..17333  base-first 1.010  change-first 0.980
+ld64+3                   base 16375..17352  change 16425..17299  base-first 0.994  change-first 0.974
+nif_copy/1048576         base 198..203  change 198..200  base-first 0.995  change-first 1.000
+nif_copy/16777216        base 226..246  change 226..249  base-first 1.033  change-first 1.002
+nif_copy/4096            base 180..192  change 181..202  base-first 1.008  change-first 1.000
+nif_copy/64              base 749..909  change 759..940  base-first 1.008  change-first 0.950
+nif_copy/65536           base 121..125  change 121..124  base-first 0.992  change-first 1.004
+nif_copy_mis/1048576     base 200..204  change 200..206  base-first 1.002  change-first 1.000
+nif_copy_mis/16777216    base 231..245  change 227..252  base-first 1.004  change-first 0.992
+nif_copy_mis/4096        base 182..194  change 181..193  base-first 1.003  change-first 0.987
+nif_copy_mis/64          base 759..888  change 745..944  base-first 1.058  change-first 0.945
+nif_copy_mis/65536       base 127..127  change 127..141  base-first 1.000  change-first 1.000
+nif_fill/1048576         base 139..140  change 139..140  base-first 1.004  change-first 1.000
+nif_fill/16777216        base 121..125  change 121..133  base-first 1.000  change-first 0.996
+nif_fill/4096            base 149..161  change 149..179  base-first 0.997  change-first 0.994
+nif_fill/64              base 702..787  change 688..773  base-first 1.001  change-first 0.971
+nif_fill/65536           base 116..116  change 116..116  base-first 1.000  change-first 1.000
+release                  base 6406..6915  change 6493..6884  base-first 0.989  change-first 1.009
+shared/1                 base 297..325  change 289..319  base-first 0.997  change-first 1.012
+shared/2                 base 591..622  change 591..645  base-first 0.998  change-first 1.014
+shared/4                 base 1193..1298  change 1182..1271  base-first 0.988  change-first 1.028
+st32+0                   base 14013..14785  change 14117..14912  base-first 0.991  change-first 1.009
+st32+1                   base 14103..14840  change 14169..14881  base-first 0.994  change-first 1.006
+st64+0                   base 15979..17225  change 15835..17211  base-first 0.997  change-first 0.988
+st64+3                   base 15914..17209  change 15878..17134  base-first 0.975  change-first 0.980
+== p (12 pairs, 0 runs redone)
+p                        base 1687..2139  change 1731..2179  base-first 1.025  change-first 1.032
+== p-null (12 pairs, 0 runs redone)
+p-null                   base 1695..2145  change 1690..1724  base-first 1.001  change-first 0.989
+== q (12 pairs, 0 runs redone)
+q                        base 19523..20511  change 20442..21555  base-first 1.035  change-first 1.056
+== q-null (12 pairs, 0 runs redone)
+q-null                   base 19541..20705  change 19558..21590  base-first 1.005  change-first 0.994
+== r (12 pairs, 0 runs redone)
+r                        base 1218..1259.5  change 1227.7..1339.6  base-first 1.002  change-first 0.993
+== r-null (12 pairs, 0 runs redone)
+r-null                   base 1233.7..1343.2  change 1222.4..1383.1  base-first 0.995  change-first 0.995
+== s (12 pairs, 0 runs redone)
+s                        base 42.071..42.426  change 42.145..42.689  base-first 1.004  change-first 0.997
+== s-null (12 pairs, 0 runs redone)
+s-null                   base 41.984..42.699  change 42.058..42.329  base-first 0.999  change-first 0.997
+loads 1.13..1.94

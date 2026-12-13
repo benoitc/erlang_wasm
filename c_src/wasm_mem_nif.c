@@ -23,9 +23,10 @@
  *    never a fault, and every access through it answers `oob'. The destructor
  *    only unmaps the reservation.
  *
- * Aligned accesses of eight bytes or less are relaxed atomic loads and stores,
- * so two processes racing on one memory is defined behaviour in C. Unaligned
- * and bulk accesses may tear, which WebAssembly allows.
+ * Every access to a guest's bytes is atomic, relaxed, aligned or not, bulk or
+ * not (`wasm_mem.h'), so two processes racing on one memory is defined
+ * behaviour in C. An unaligned or bulk access may still tear, which
+ * WebAssembly allows.
  */
 #include <erl_nif.h>
 #include <stdint.h>
@@ -342,23 +343,35 @@ static ERL_NIF_TERM retire(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 /* Outside the lock. Nothing else maps inside the region once it is retired,
  * so the remap has the range to itself. An access that passed its bounds test
  * before the size went to zero lands on the old pages or on the new ones, and
- * either way on mapped memory. */
+ * either way on mapped memory.
+ *
+ * A slice at a time: Linux holds the process's mapping lock for writing while
+ * a remap frees the old pages, and every thread that maps memory or faults a
+ * page in waits behind it, schedulers included. A gigabyte at once held them
+ * for the whole of it, tens of milliseconds. */
+#define REMAP_SLICE ((size_t)16 << 20)
+
 static ERL_NIF_TERM remap_now(ErlNifEnv *env, int argc,
                               const ERL_NIF_TERM argv[])
 {
     mem_t *m;
-    size_t n;
+    size_t n, at, k;
     (void)argc;
     GETMEM(m, 0);
     enif_mutex_lock(m->lock);
     n = m->remap;
     enif_mutex_unlock(m->lock);
-    if (mmap(m->base, n, PROT_READ | PROT_WRITE,
-             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1, 0)
-        == MAP_FAILED)
-        /* The mapping stays as it was. Advising the kernel is the next best
-         * way to give the pages back; a failure here is not reportable. */
-        (void)madvise(m->base, n, MADV_DONTNEED);
+    for (at = 0; at < n; at += k) {
+        k = n - at < REMAP_SLICE ? n - at : REMAP_SLICE;
+        if (mmap(m->base + at, k, PROT_READ | PROT_WRITE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE,
+                 -1, 0)
+            == MAP_FAILED)
+            /* The mapping stays as it was. Advising the kernel is the next
+             * best way to give the pages back; a failure here is not
+             * reportable. */
+            (void)madvise(m->base + at, k, MADV_DONTNEED);
+    }
     enif_mutex_lock(m->lock);
     m->released = RELEASED;
     enif_mutex_unlock(m->lock);
@@ -405,18 +418,19 @@ static ERL_NIF_TERM name(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) \
     if (!inb(m, o, N)) return A_OOB;                                         \
     return enif_make_uint64(env, (T)load_n(m->base + o, N));                 \
 }
-#define LOADS(name, N, T)                                                    \
+#define LOADS(name, N)                                                       \
 static ERL_NIF_TERM name(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) \
 {                                                                            \
-    mem_t *m; ErlNifUInt64 o; (void)argc;                                    \
+    mem_t *m; ErlNifUInt64 o; uint64_t v; (void)argc;                        \
     ACCESS(m, o);                                                            \
     if (!inb(m, o, N)) return A_OOB;                                         \
-    return enif_make_int64(env, (T)load_n(m->base + o, N));                  \
+    v = load_n(m->base + o, N);                                              \
+    return enif_make_int64(env, s64((N) == 8 ? v : sext(v, 8 * (N))));       \
 }
 LOADU(ld8, 1, uint8_t) LOADU(ld16, 2, uint16_t)
 LOADU(ld32, 4, uint32_t) LOADU(ld64, 8, uint64_t)
-LOADS(ld8s, 1, int8_t) LOADS(ld16s, 2, int16_t)
-LOADS(ld32s, 4, int32_t) LOADS(ld64s, 8, int64_t)
+LOADS(ld8s, 1) LOADS(ld16s, 2)
+LOADS(ld32s, 4) LOADS(ld64s, 8)
 
 /* ld64s_2(Mem, A1, A2) -> [V1 | V2] | oob: two signed i64 loads in one call,
  * for generated code that makes two with nothing between them that orders
@@ -433,8 +447,8 @@ static ERL_NIF_TERM ld64s_2(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
     if (!enif_get_uint64(env, argv[2], &a2)) return A_OOB;
     sz = msize(m);
     if (sz < 8 || a1 > sz - 8 || a2 > sz - 8) return A_OOB;
-    v1 = enif_make_int64(env, (int64_t)load_n(m->base + a1, 8));
-    v2 = enif_make_int64(env, (int64_t)load_n(m->base + a2, 8));
+    v1 = enif_make_int64(env, s64(load_n(m->base + a1, 8)));
+    v2 = enif_make_int64(env, s64(load_n(m->base + a2, 8)));
     return enif_make_list_cell(env, v1, v2);
 }
 
@@ -588,8 +602,9 @@ static ERL_NIF_TERM rmw(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 /* ------------------------------------------------------------------- bulk */
 
 /* Each of these answers as soon as its bounds are checked when there is
- * nothing to move: a memory that reserved nothing has a NULL base, and a NULL
- * pointer is not one `memcpy' may be given, whatever the length. */
+ * nothing to move: a memory that reserved nothing has a NULL base, and no
+ * arithmetic is done on a NULL pointer. The bytes move through the atomic
+ * accesses of `wasm_mem.h', never `memcpy'. */
 
 /* fill(Mem, Addr, Byte, Len) -> ok | oob */
 static ERL_NIF_TERM fill_now(ErlNifEnv *env, int argc,
@@ -603,7 +618,7 @@ static ERL_NIF_TERM fill_now(ErlNifEnv *env, int argc,
     if (!get_word(env, argv[2], &b)) return enif_make_badarg(env);
     if (!enif_get_uint64(env, argv[3], &len) || !inb(m, o, len)) return A_OOB;
     if (len == 0) return A_OK;
-    GUEST_BYTES(memset(m->base + o, (int)(b & 0xff), len));
+    guest_fill(m->base + o, (uint8_t)(b & 0xff), len);
     return A_OK;
 }
 
@@ -622,7 +637,7 @@ static ERL_NIF_TERM copy_now(ErlNifEnv *env, int argc,
         || !inb(dm, d, len) || !inb(sm, s, len))
         return A_OOB;
     if (len == 0) return A_OK;
-    GUEST_BYTES(memmove(dm->base + d, sm->base + s, len));
+    guest_move(dm->base + d, sm->base + s, len);
     return A_OK;
 }
 
@@ -650,11 +665,11 @@ static ERL_NIF_TERM read_now(ErlNifEnv *env, int argc,
     if (len <= BULK_DIRTY) {
         if (!(p = enif_make_new_binary(env, len, &t)))
             return mk_error(env, A_ENOMEM);
-        GUEST_BYTES(memcpy(p, m->base + o, len));
+        guest_read(p, m->base + o, len);
         return t;
     }
     if (!enif_alloc_binary(len, &b)) return mk_error(env, A_ENOMEM);
-    GUEST_BYTES(memcpy(b.data, m->base + o, len));
+    guest_read(b.data, m->base + o, len);
     return enif_make_binary(env, &b);
 }
 
@@ -670,7 +685,7 @@ static ERL_NIF_TERM write_now(ErlNifEnv *env, int argc,
     if (!enif_inspect_binary(env, argv[2], &b)) return enif_make_badarg(env);
     if (!inb(m, o, b.size)) return A_OOB;
     if (b.size == 0) return A_OK;
-    GUEST_BYTES(memcpy(m->base + o, b.data, b.size));
+    guest_write(m->base + o, b.data, b.size);
     return A_OK;
 }
 

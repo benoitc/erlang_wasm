@@ -27,7 +27,8 @@ all() -> [{group, loading}, {group, native}].
 
 groups() ->
     [{loading, [], [available_says_what_a_call_finds,
-                    the_native_cases_skip_without_the_library]},
+                    the_native_cases_skip_without_the_library,
+                    no_guest_byte_is_moved_by_a_plain_copy]},
      {native, [],
       [every_width_is_bounded_at_the_size,
        an_address_that_wraps_is_out_of_bounds,
@@ -51,13 +52,16 @@ groups() ->
        a_fill_matches_a_binary_on_either_scheduler,
        a_copy_between_overlapping_ranges_matches_a_binary,
        a_copy_between_two_memories_matches_a_binary,
+       every_alignment_of_a_copy_or_fill_matches_a_binary,
        reads_and_writes_match_a_binary_on_either_scheduler,
        atomic_operations_answer_the_old_value,
        atomic_operations_check_bounds_then_alignment,
        two_processes_share_one_memory,
+       an_aligned_word_never_tears_in_a_bulk_access,
        only_a_retired_memory_is_released,
        an_access_racing_a_release_answers_a_value_or_oob,
-       a_release_gives_the_pages_back]}].
+       a_release_gives_the_pages_back,
+       a_release_does_not_hold_up_mapping]}].
 
 init_per_group(native, Config) ->
     case wasm_mem_nif:available() of
@@ -707,6 +711,41 @@ a_copy_between_two_memories_matches_a_binary(_Config) ->
      end || Len <- lengths(), {D, S} <- [{0, 0}, {5, ?PAGE + 1}, {?PAGE, 7}]],
     ?assert(SeedS =:= wasm_mem_nif:read(Src, 0, Size)).
 
+%% A copy moves words when its two ends share an alignment and joins two
+%% source words into each destination word when they do not, with short
+%% copies, blocks of 64 bytes and tails each moved their own way. Every
+%% pairing of the eight offsets of each end, the four ways two ranges can lie
+%% (clear of each other either way, overlapping either way), and lengths
+%% around each of those boundaries; and fills at every offset.
+every_alignment_of_a_copy_or_fill_matches_a_binary(_Config) ->
+    M = mem(1, 1),
+    Seed = crypto:strong_rand_bytes(4096),
+    Lens = [1, 2, 3, 5, 7, 8, 9, 15, 16, 17, 24, 63, 64, 65, 100, 127, 128,
+            129, 300],
+    Bad = [{copy, D, S, Len}
+           || DO <- lists:seq(0, 7), SO <- lists:seq(0, 7),
+              {DB, SB} <- [{1024, 2048}, {2048, 1024}, {1024, 1030},
+                           {1030, 1024}],
+              Len <- Lens,
+              D <- [DB + DO], S <- [SB + SO],
+              not copies_as_a_binary(M, Seed, D, S, Len)]
+        ++ [{fill, At, Len}
+            || At <- lists:seq(1000, 1007), Len <- Lens,
+               not fills_as_a_binary(M, Seed, At, Len)],
+    ?assertEqual([], Bad).
+
+copies_as_a_binary(M, Seed, D, S, Len) ->
+    ok = wasm_mem_nif:write(M, 0, Seed),
+    ok = wasm_mem_nif:copy(M, D, M, S, Len),
+    splice(Seed, D, binary:part(Seed, S, Len))
+        =:= wasm_mem_nif:read(M, 0, 4096).
+
+fills_as_a_binary(M, Seed, At, Len) ->
+    ok = wasm_mem_nif:write(M, 0, Seed),
+    ok = wasm_mem_nif:fill(M, At, 16#A5, Len),
+    splice(Seed, At, binary:copy(<<16#A5>>, Len))
+        =:= wasm_mem_nif:read(M, 0, 4096).
+
 %% A read answers a binary that is the caller's own: writing over the range
 %% afterwards does not change it. 64 and 65 bytes are either side of where a
 %% binary leaves the process heap.
@@ -851,6 +890,33 @@ strays(Bin) when is_binary(Bin) ->
 strays(Other) ->
     Other.
 
+%% A bulk read, fill or copy moves a guest's aligned words with one atomic
+%% access each, so a word another process stores whole is read whole, and
+%% copied whole, never half one value and half another. One process stores
+%% words of all zeros or all ones over the first page while another reads
+%% it, on the normal scheduler and on a dirty one, and copies it to the
+%% second page, and every aligned word it sees is one or the other.
+an_aligned_word_never_tears_in_a_bulk_access(_Config) ->
+    M = mem(4, 4),
+    Writer = spawn_link(fun() -> store_words(M, 0) end),
+    Torn = lists:sum([torn_words(M, I) || I <- lists:seq(1, 400)]),
+    unlink(Writer),
+    exit(Writer, kill),
+    ?assertEqual(0, Torn).
+
+store_words(M, I) ->
+    ok = wasm_mem_nif:st64(M, (I rem 8192) * 8,
+                           case I band 1 of 0 -> 0; 1 -> ?MAX64 end),
+    store_words(M, I + 1).
+
+torn_words(M, I) ->
+    Small = wasm_mem_nif:read(M, 0, 4096),
+    Large = wasm_mem_nif:read(M, 0, ?PAGE),
+    ok = wasm_mem_nif:copy(M, ?PAGE + (I rem 2) * ?PAGE, M, 0, ?PAGE),
+    Copied = wasm_mem_nif:read(M, ?PAGE + (I rem 2) * ?PAGE, ?PAGE),
+    lists:sum([length([W || <<W:64>> <= B, W =/= 0, W =/= ?MAX64])
+               || B <- [Small, Large, Copied]]).
+
 %%% -------------------------------------------------------------- release ---
 
 %% Giving pages back is for a memory that was retired. Before that it changes
@@ -980,6 +1046,48 @@ pages_go_back(Bytes) ->
     ?assert(Full - After > Bytes div 2, {not_given_back, Full, After}),
     ?assertEqual(0, wasm_mem_nif:size(M)).
 
+%% Giving a large region back holds up nothing else. Linux holds the
+%% process's mapping lock for writing while a remap frees the old pages, and
+%% every thread mapping memory or faulting a page in waits behind it,
+%% schedulers included: a gigabyte given back at once held them for the
+%% whole of it. Another process maps and touches memory throughout, and
+%% never waits a quarter of the time the release takes. Only Linux: macOS
+%% takes no such lock. Under a sanitizer the times are reported only.
+a_release_does_not_hold_up_mapping(_Config) ->
+    case os:type() of
+        {unix, linux} -> release_beside_mapping(1 bsl 30);
+        _ -> {skip, "only Linux holds its mapping lock across a remap"}
+    end.
+
+release_beside_mapping(Bytes) ->
+    {ok, M} = wasm_mem_nif:new(Bytes, Bytes),
+    ok = wasm_mem_nif:fill(M, 0, 1, Bytes),
+    Self = self(),
+    Mapper = spawn_link(fun() -> map_until_told(Self, 0) end),
+    timer:sleep(20),
+    ?assertEqual(remap, wasm_mem_nif:retire(M)),
+    {Release, ok} = timer:tc(wasm_mem_nif, finish_release, [M]),
+    Mapper ! {stop, Self},
+    Worst = receive {worst, Mapper, W} -> W end,
+    ct:pal("release ~b us; longest map beside it ~b us", [Release, Worst]),
+    case os:getenv("WASM_NIF_SANITIZE") of
+        false -> ?assert(Worst * 4 < Release, {held_up, Worst, Release});
+        _ -> ok
+    end.
+
+%% A memory of one page mapped and its first page faulted in, again and
+%% again, the longest of them kept.
+map_until_told(Parent, Worst) ->
+    receive
+        {stop, Parent} -> Parent ! {worst, self(), Worst}
+    after 0 ->
+            T0 = erlang:monotonic_time(microsecond),
+            {ok, M} = wasm_mem_nif:new(?PAGE, ?PAGE),
+            ok = wasm_mem_nif:st8(M, 0, 1),
+            T = erlang:monotonic_time(microsecond) - T0,
+            map_until_told(Parent, max(Worst, T))
+    end.
+
 %%% -------------------------------------------------------------- helpers ---
 
 %% A memory of `Init' pages that can grow to `Max'.
@@ -1015,3 +1123,37 @@ rss() ->
         {KiB, []} when is_integer(KiB) -> KiB * 1024;
         _ -> unknown
     end.
+
+%% Every access to a guest's bytes is atomic: a plain `memcpy', `memmove' or
+%% `memset' racing another process on the same bytes is undefined in C11,
+%% whatever WebAssembly lets the access do. None of the C may give one a
+%% guest's memory, which is `base' plus an offset, and nothing may tell
+%% ThreadSanitizer to look away. Fail-first: on the parent every bulk access
+%% was such a copy, under `GUEST_BYTES'.
+no_guest_byte_is_moved_by_a_plain_copy(_Config) ->
+    Dir = filename:join(source_root(), "c_src"),
+    Files = filelib:wildcard(filename:join(Dir, "*.[ch]")),
+    ?assertNotEqual([], Files),
+    Plain = [{filename:basename(F), N, string:trim(L)}
+             || F <- Files,
+                {N, L} <- numbered(F),
+                is_plain_guest_copy(L)],
+    ?assertEqual([], Plain).
+
+is_plain_guest_copy(Line) ->
+    re:run(Line, "GUEST_BYTES") =/= nomatch
+        orelse re:run(Line, "\\bmem(cpy|move|set)\\s*\\([^;]*->base")
+               =/= nomatch.
+
+numbered(F) ->
+    {ok, Bin} = file:read_file(F),
+    Ls = binary:split(Bin, <<"\n">>, [global]),
+    lists:zip(lists:seq(1, length(Ls)), Ls).
+
+%% The checkout the suite runs from: Common Test runs in its log directory,
+%% so nothing relative is assumed.
+source_root() ->
+    Root = filename:absname(filename:join([code:lib_dir(wasm),
+                                           "..", "..", "..", ".."])),
+    true = filelib:is_regular(filename:join(Root, "rebar.config")),
+    Root.

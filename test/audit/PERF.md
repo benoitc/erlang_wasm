@@ -14278,3 +14278,188 @@ Raw files: `raw/otp-29.2-private-append/` (`README.md`, `gates.md`,
 `otp292.escript` for one run, `check.escript`, `setup.sh`, `drive.sh` and
 `report.py`, and `results/` with every pair of the gate run and of the
 diagnostic run).
+
+## NIF safety (2026-12-13)
+
+**The question.** Seven fixes to the two NIFs and the engine. A short read
+handed the guest bytes no read wrote when its binary could not be shrunk;
+signed values were read through conversions C11 leaves to the
+implementation; a path walk could leave its preopen through a `..` while the
+tree moved; a directory listing held a dirty I/O thread for the whole
+directory; guest bytes were moved with plain `memcpy`, `memmove` and
+`memset`, a data race in C11 when another process uses the same memory; the
+engine kept a normal scheduler through work it never timed; and the release
+of a large memory held Linux's mapping lock for all of it. Does each fix do
+what it claims, and what does it cost?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, `main` at ee340c20
+against the branch at 83071f95. Linux numbers come from an `erlang:29`
+container on the same machine (aarch64). The gates were written before any
+timed run (`raw/nif-safety/gates.md`). Every run is a fresh emulator,
+started at a 5-minute load under 4.5 and ended under 8; the load stayed
+between 1.13 and 1.94 and no run was redone. Six pairs per ordering, a
+ratio is the median of the paired ratios, change over base. Every null,
+base against base, ran first and passed on its first attempt, except four
+memory kernels named below.
+
+| gate | measure | base | change | ratio, base first / change first | pass |
+| --- | --- | ---: | ---: | --- | --- |
+| N-SQ | SQLite point select on the engine | 42.1 to 42.4 µs | 42.1 to 42.7 µs | 1.004 / 0.997 | **at most 1.03, passes** |
+| N-QJ | QuickJS on the engine | 19.5 to 20.5 ms | 20.4 to 21.6 ms | 1.035 / 1.056 | **at most 1.03, missed** |
+| N-PY | CPython request on the engine | 1.69 to 2.14 ms | 1.73 to 2.18 ms | 1.025 / 1.032 | **at most 1.03, missed** |
+| N-R | realbench `qjs`, the interpreter | 1.22 to 1.26 s | 1.23 to 1.34 s | 1.002 / 0.993 | **at most 1.02, passes** |
+| K-AL | aligned `ld32`, `ld64`, `st32`, `st64` in the engine | | | 0.986 to 1.033 | **at most 1.05, passes** |
+| K-UN | the same one byte or three off | | | 1.023 to 1.097 | **at most 1.50, passes** |
+| K-FC | fill and copy, 4 KiB to 16 MiB, engine and NIF | | | 1.41 to 3.20 | **at most 1.25, missed** |
+| K-MS | copy between ranges aligned differently, 4 KiB to 16 MiB | | | 1.47 to 2.48 | **at most 1.50, missed** but at 16 MiB in the engine |
+| K-SH | two and four processes copying in one memory | | | 1.561 to 1.598 | **at most 1.10, missed** |
+| K-RL | a gigabyte given back | 6.4 to 6.9 ms | 7.9 to 8.6 ms | 1.237 / 1.231 | **at most 1.10, missed** |
+
+Inconclusive, their nulls missed [0.95, 1.05]: the engine's `copy` at
+64 KiB (null 1.199 changing first), `copy_mis` at 4 KiB (1.099) and 64 KiB
+(1.295), and the NIF's `copy_mis` at 64 bytes (1.058 / 0.945).
+
+Per size, change over base, base first / change first:
+
+| kernel | 4 KiB | 64 KiB | 1 MiB | 16 MiB |
+| --- | --- | --- | --- | --- |
+| engine `fill` | 1.62 / 1.64 | 1.89 / 1.89 | 3.19 / 3.20 | 2.16 / 1.78 |
+| engine `copy` | 1.44 / 1.41 | inconclusive | 2.54 / 2.58 | 1.51 / 1.50 |
+| engine `copy_mis` | inconclusive | inconclusive | 2.45 / 2.48 | 1.47 / 1.49 |
+| NIF `fill` | 1.67 / 1.65 | 1.98 / 1.98 | 3.12 / 3.00 | 2.40 / 2.43 |
+| NIF `copy` | 1.51 / 1.51 | 2.05 / 2.04 | 2.46 / 2.48 | 1.55 / 1.55 |
+| NIF `copy_mis` | 1.73 / 1.72 | 2.16 / 2.16 | 2.42 / 2.26 | 1.54 / 1.53 |
+
+Reported, no gate: at 64 bytes a fill costs 1.00 to 1.04, a copy 1.07 to
+1.12 and a copy between ranges aligned differently 1.87 to 1.94 in the
+engine; one process copying in a memory costs 1.56 / 1.57.
+
+**Why the bulk gates missed.** A relaxed atomic access is the plain load or
+store instruction, but no compiler vectorises atomic accesses, or merges two
+into a pair: the C library moves 32 bytes a store, the engine now 8. The
+first version, a word per iteration with a buffer on the stack for ranges
+aligned differently, took 3 to 4 times the C library's time at 4 KiB and
+more, and 5 to 7 times between ranges aligned differently. The kept version
+moves 64 bytes per iteration, and joins two aligned source words with
+shifts for ranges aligned differently, in one pass. It is worst at 1 MiB,
+which stays in the core's second-level cache, where 8-byte stores reach
+about 37 GB/s against the library's 120. Keeping the C library's copies for
+bulk, with only scalar accesses atomic, was weighed and turned down: a bulk
+copy can then race only when an embedder uses one memory from two processes
+at once, but that happens often enough to need defining. The release missed
+by its slices: 64 calls to `mmap` for a gigabyte cost macOS 1.5 ms more,
+against tens of milliseconds every faulting thread waited on Linux
+(below).
+
+**Why N-QJ and N-PY missed.** The cost is in the atomic accesses. Six runs
+of each, rotated, medians: QuickJS took 20.55 ms on the base and 21.53 on
+the branch, 20.53 on the branch with unaligned scalar accesses made by
+`memcpy` again, and 21.09 with bulk ones made by the C library again.
+QuickJS reads its bytecode's operands at every alignment, and an unaligned
+load is now one or two aligned loads, a test on the address and shifts,
+where `memcpy` was one unaligned load. CPython's 2% (1,777 against
+1,812 µs) splits between the two (1,815 and 1,803), within the runs'
+spread. A branch-free load, with
+unaligned stores made a byte at a time, measured 3% faster on QuickJS and
+1% slower on CPython in one A/B before the gates, and was not kept. The
+scheduler fix costs nothing on the three guests, but a guest that is only
+calls pays for its new branches in a call: `gap.erl`'s `fib` took 6.36 to
+6.51 ns a call on the base, 6.74 to 6.99 on the atomic accesses and 7.17 to
+7.31 on the branch, and `indirect` 9.3 to 9.4 against 9.7 to 9.9
+(`raw/nif-safety/diag/attr/`).
+
+**The first drive.** It ran on a8ecf90f and was stopped after its guest
+sets (`raw/nif-safety/results-a8ecf90f/`): SQLite 1.027 / 1.022, QuickJS
+1.048 / 1.021, CPython 1.122 / 1.140. CPython's median request, six runs of
+each tree, rotated (`raw/nif-safety/diag/`):
+
+| tree | median request |
+| --- | --- |
+| base | 1,709 to 1,752 µs |
+| the signed reads, e5ff8bde | 1,722 to 1,780 µs |
+| the directory listing, 9cd39fbe | 1,704 to 1,734 µs, one 2,092 |
+| the atomic accesses, 3ce73885 | 1,767 to 1,791 µs |
+| the scheduler fix, ddadc8dd | 1,927 to 1,954 µs |
+| a8ecf90f | 1,934 to 1,966 µs |
+
+Taken out of the scheduler fix one at a time, against 3ce73885 at 1,764 to
+1,774 µs: the clock read twice at every run cost 6.7% (1,786 to 1,839 µs
+without it), the longest path charged at calls and returns 3% (1,855 to
+1,903 with only the locals charged), freeing the stacks at every call 1.5%
+of the median (1,896 to 1,919 without it), and all three out 1,749 to
+1,782. The kept fix reports the time to the run's last look at the clock,
+charges a call only for the locals it zeroes and frees only stacks grown
+past 4 MiB at the end; `ATTEMPTS.md` has why.
+
+**The scheduler.** `unclocked_work_yields_promptly` on a `+S 1:1` peer,
+three rounds, parent and branch interleaved; the ticker's p99 gap:
+
+| guest | parent | branch |
+| --- | --- | --- |
+| a guest calling the host 100 times a call, about 170 µs between | 9,592 to 9,663 µs | 1,066 to 1,085 µs |
+| a function of 65,000 locals calling itself in tail position | 2,646 to 2,666 µs | 457 to 463 µs |
+| a recursion whose stack grows to about 48 MB | 197,382 to 208,772 µs | 13 µs |
+
+The largest gap beside the growth guest stayed 10 to 12 ms on the branch.
+A `long_schedule` monitor of 2 ms, on the same guest in a node of its own,
+saw nothing on the branch in 3 s and 33 schedules of 120 to 200 ms on the
+parent, so that gap is the peer's, not the engine's. The runaway loop and
+the straight-line cases passed on both, the engine's ticker p99 271 µs.
+
+**Files.** On the parent a `..` raced past the preopen in 762 of 3,000
+lookups while another process renamed the directory above, and a path
+whose links nested past eight was not refused as a loop. With `+SDio 1`
+and 20,000 files, on the development machine, a stat beside a listing
+waited 7,462 µs for an 8,312 µs listing; it waits 393 µs beside a
+10,818 µs one. A short read whose shrink failed
+answered 64 bytes, 59 of them never read; it answers `{error, enomem}`. The
+cost, from `fsk.escript`, same pairs: an open of `f.txt` 1.056 / 1.054
+(9.3 to 9.6 µs before), four components 1.072 / 1.078, through `..`
+1.009 / 1.005; listing 20,000 names 1.185 / 1.188 (4.5 to 4.9 ms before)
+and with types 1.151 / 1.138, the batches of 256 that let other file work
+through.
+
+**Releases on Linux.** `a_release_does_not_hold_up_mapping`, three runs:
+on the parent a gigabyte took 21.2 to 26.3 ms to give back and a process
+mapping memory beside it waited 19.9 to 25.1 ms at once; on the branch the
+release took 25.5 to 26.5 ms and the longest wait was 1.2 to 5.9 ms. In C
+(`remapt.c`), two gigabytes remapped at once kept a thread faulting pages
+in waiting 40 to 51 ms, the whole remap; in slices of 4 to 64 MiB it waited
+5 to 7 ms, and in slices of 256 MiB 12 to 18 ms, for the same total. macOS
+showed no wait at any size.
+
+**Measured, not changed.**
+
+- `grow_stage` and `grow_unstage` run on a normal scheduler and map or
+  unmap up to 4 GiB in one call. They map pages no guest touched: at most
+  7 µs at 4 GiB on macOS and 1.6 µs on Linux, from 64 KiB up (`growt.erl`,
+  `mmapt.c`).
+- Freeing a 64 MiB stack: at most 7 µs on macOS (`freet.c`).
+- A module's globals read in on the normal scheduler cost about 16 ns each
+  at entry: 0.66 ms at 40,000. The engine reads them on a dirty scheduler
+  past 4,096 now, but no ticker case could fail on the parent: at 100,000
+  globals an entry stayed under 2 ms (no `long_schedule` report), and
+  loading such a module is quadratic in its globals, minutes at 100,000.
+- `enif_make_new_binary` cannot answer NULL: ERTS aborts on an allocation
+  failure (`erts_alloc_enomem`). Every other allocation is checked.
+- Every `errno` the file NIF reads is the first thing after the failing
+  call, before any unlock, close or `enif` call.
+
+**What it says.** Every fix does what it claims, and the tests written for
+them fail on the parent, but for the signed reads, whose answers no compiler
+this builds with got wrong. The engine's scheduler fix costs the three
+guests nothing and keeps a ticker's p99 near 1 ms where the parent let it
+reach milliseconds to 200 ms. The path walk costs an open 1 to 8%, and a
+listing 14 to 19% for not starving other file work. Atomic accesses to guest
+bytes cost QuickJS 3.5 to 5.6% and CPython 2.5 to 3.2%, SQLite nothing, and
+bulk fills and copies 1.4 to 3.2 times the C library's time; that is what
+defined behaviour for two processes on one memory costs without vectorised
+atomic accesses.
+
+Raw files: `raw/nif-safety/` (`gates.md`; `jobs/` with `setup.sh`,
+`drive.sh`, `after.sh`, `checks.sh`, `report.py`, `memk.escript`,
+`fsk.escript` and the Track 2 guest jobs; `results/` for 83071f95, with
+`report.txt` and the scheduler and Linux runs in `after/`, and
+`results-a8ecf90f/` for the first drive; `diag/` for the variants and their
+runs; `probes/` for the C programs and scripts behind the release, growth
+and scheduler numbers).

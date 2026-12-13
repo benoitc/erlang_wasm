@@ -1,0 +1,5 @@
+load start 1.68
+qjs-30k-js-iterations run 1	1268.4 ms
+qjs-30k-js-iterations run 2	1226.4 ms
+qjs-30k-js-iterations run 3	1330.8 ms
+load end 1.69

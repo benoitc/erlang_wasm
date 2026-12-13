@@ -461,6 +461,9 @@ jobs:
   #   the plain suites nor AddressSanitizer see that one: the stale pointer is
   #   only read by the system call it is passed to, and whether its bytes
   #   survive depends on the machine.
+  #   The same build has -DWASM_NIF_FAULTS, which lets a case make an
+  #   allocation fail that nothing else can, and WASM_NIF_FAULTS=1 makes
+  #   that case fail rather than skip when the build lacks it.
   # - AddressSanitizer, preloaded as `scripts/sanitize.sh' does in a
   #   container, for the memory errors it does watch. WASM_NIF_SANITIZE stays
   #   set for the test run: `rebar3 ct' recompiles, and without it the NIFs
@@ -492,7 +495,9 @@ jobs:
           # Unoptimised and not inlined, so each function keeps its own
           # frame: inlined into its caller, a buffer is the caller's, and a
           # name pointing into it does not go stale in that build.
-          WASM_NIF_CFLAGS: -DWASM_NIF_STACK_CHECK -O0 -fno-inline
+          WASM_NIF_CFLAGS: >-
+            -DWASM_NIF_STACK_CHECK -DWASM_NIF_FAULTS -O0 -fno-inline
+          WASM_NIF_FAULTS: "1"
         run: |
           rebar3 compile
           test -f priv/wasi_file_nif.so && test -f priv/wasm_mem_nif.so

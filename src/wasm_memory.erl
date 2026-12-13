@@ -1204,10 +1204,10 @@ bytes(M, Addr, Len) ->
 %% its array and index are resolved once for the run.
 %%
 %% A read of 512 bytes or more builds each run with a binary comprehension
-%% (`run_bytes/3'), which every OTP compiles to an append in place into a
-%% binary of exactly the run's size, with no term built on the heap for each
-%% step (`private_append', in the Efficiency Guide's "Constructing and
-%% Matching Binaries"). A plain `<<Acc/binary, ...>>' loop is appended in
+%% (`run_bytes/3'), which OTP 29.1 and 29.2 both compile to an append in
+%% place, four words at a time, with no term built on the heap for each step
+%% (`private_append', in the Efficiency Guide's "Constructing and Matching
+%% Binaries"). A plain `<<Acc/binary, ...>>' loop is appended in
 %% place only by a compiler pass that OTP 29.2 removed, and there it builds
 %% a binary term at each append: 653 heap words for a 4 KiB read, against 30
 %% here. Several runs are joined into one binary, and a lone part from the

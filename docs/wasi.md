@@ -228,8 +228,8 @@ on both backends.
 
 `fd_write`, `fd_pwrite`, `fd_read` and `fd_pread` take an array of buffers,
 iovecs. Buffers next to each other in the guest's memory are read or written
-as one, so a guest that splits 4 KiB across 16 touching buffers pays for
-about one. A buffer that runs past the end of memory is still empty for a
+as one, which saved 4 to 10% of a 4 KiB write split across 4 or 16 touching
+buffers. A buffer that runs past the end of memory is still empty for a
 write and left unfilled for a read, while the others are done. A pointer to
 the array itself out of bounds is `EFAULT`, and more than 1,024 buffers is
 `EINVAL`.

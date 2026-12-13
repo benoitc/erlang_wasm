@@ -34,7 +34,9 @@ module's business.
 | reserving space in a file | `allocate/3` |
 | making a file or a directory durable | `sync/2`, `sync_dir/2`; `sync/1` is a stream flush |
 | the stat shapes, by path and by descriptor | `stat/2`, `stat/3`, `stat_fd/1` |
-| reading a directory | `list_dir/2` |
+| opening a directory below a preopen, and sharing a handle | `open_dir_at/2`, `dup/1` |
+| appending | `append/2` |
+| reading a directory | `list_dir/2`, `list/1`, `list_types/1`, `readdir/3` |
 | the other path operations | `mkdir/2`, `unlink/2`, `rmdir/2`, `symlink/3`, `rename/4`, `link/4` |
 | which backend a build got | `backend/0` |
 

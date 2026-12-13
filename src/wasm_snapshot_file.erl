@@ -545,8 +545,9 @@ untable(Bin, D, Budget, Atoms) ->
 %% sub-binary each. Up to three words wait in arguments (`packed/5' to
 %% `packed/7') and go into the binary four at a time: up to OTP 29.1 the
 %% compiler appends in place, and from 29.2, where each append builds a
-%% binary term, a quarter of the appends leave a quarter of the garbage and
-%% take three quarters of the time.
+%% binary term, a quarter of the appends leave a quarter of the garbage: a
+%% table of 20,000 slots decodes in 0.68 of the time (`PERF.md', "Reads built
+%% by a comprehension", D-20).
 -define(NULL_ENTRY(R), <<3, 4:16, "null", R/binary>>).
 -define(SELF_ENTRY(U, R),
         <<5, 3:32, 3, 7:16, "funcref", 3, 4:16, "self", 0, U:64, R/binary>>).

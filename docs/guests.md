@@ -166,6 +166,7 @@ The component holds Go's whole runtime, about 1.9 MB for two functions.
 its output imports a Go module from the network, and this project does not
 check it.
 
+## Give the guest a memory that cannot grow
 
 Compiled code reaches a guest's memory faster when that memory can never
 grow. Compiled code remembers the last two blocks of 64 KiB it used, and an

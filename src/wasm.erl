@@ -367,6 +367,9 @@ here, so the limits inside it are not applied; that nested form is what
 The limits default to permissive values, so a trusted embedder does not have
 to opt out of them. Set them yourself when the module is untrusted.
 
+`memory_opts => #{0 => #{kind => native}}` holds the instance's memory 0
+in the optional memory library; `docs/configuration.md` lists every option.
+
 **To link modules that exchange garbage-collected references**, name the
 instance to share an object store with:
 
@@ -1160,7 +1163,8 @@ It does **not** run the module's start function. Ordinary instantiation always
 does, and repeating arbitrary guest code against fresh imports would redo work
 the image already contains.
 
-`profile` in `Opts` expands exactly as it does for `instantiate/3`.
+`profile` in `Opts` expands exactly as it does for `instantiate/3`, and
+`memory_opts` is read as it is there.
 """.
 -spec restore(snapshot(), map(), map()) ->
           {ok, instance()} | {error, wasm_error:error()}.

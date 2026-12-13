@@ -60,7 +60,8 @@ groups() ->
        an_aligned_word_never_tears_in_a_bulk_access,
        only_a_retired_memory_is_released,
        an_access_racing_a_release_answers_a_value_or_oob,
-       a_release_gives_the_pages_back]}].
+       a_release_gives_the_pages_back,
+       a_release_does_not_hold_up_mapping]}].
 
 init_per_group(native, Config) ->
     case wasm_mem_nif:available() of
@@ -1044,6 +1045,48 @@ pages_go_back(Bytes) ->
     After = rss(),
     ?assert(Full - After > Bytes div 2, {not_given_back, Full, After}),
     ?assertEqual(0, wasm_mem_nif:size(M)).
+
+%% Giving a large region back holds up nothing else. Linux holds the
+%% process's mapping lock for writing while a remap frees the old pages, and
+%% every thread mapping memory or faulting a page in waits behind it,
+%% schedulers included: a gigabyte given back at once held them for the
+%% whole of it. Another process maps and touches memory throughout, and
+%% never waits a quarter of the time the release takes. Only Linux: macOS
+%% takes no such lock. Under a sanitizer the times are reported only.
+a_release_does_not_hold_up_mapping(_Config) ->
+    case os:type() of
+        {unix, linux} -> release_beside_mapping(1 bsl 30);
+        _ -> {skip, "only Linux holds its mapping lock across a remap"}
+    end.
+
+release_beside_mapping(Bytes) ->
+    {ok, M} = wasm_mem_nif:new(Bytes, Bytes),
+    ok = wasm_mem_nif:fill(M, 0, 1, Bytes),
+    Self = self(),
+    Mapper = spawn_link(fun() -> map_until_told(Self, 0) end),
+    timer:sleep(20),
+    ?assertEqual(remap, wasm_mem_nif:retire(M)),
+    {Release, ok} = timer:tc(wasm_mem_nif, finish_release, [M]),
+    Mapper ! {stop, Self},
+    Worst = receive {worst, Mapper, W} -> W end,
+    ct:pal("release ~b us; longest map beside it ~b us", [Release, Worst]),
+    case os:getenv("WASM_NIF_SANITIZE") of
+        false -> ?assert(Worst * 4 < Release, {held_up, Worst, Release});
+        _ -> ok
+    end.
+
+%% A memory of one page mapped and its first page faulted in, again and
+%% again, the longest of them kept.
+map_until_told(Parent, Worst) ->
+    receive
+        {stop, Parent} -> Parent ! {worst, self(), Worst}
+    after 0 ->
+            T0 = erlang:monotonic_time(microsecond),
+            {ok, M} = wasm_mem_nif:new(?PAGE, ?PAGE),
+            ok = wasm_mem_nif:st8(M, 0, 1),
+            T = erlang:monotonic_time(microsecond) - T0,
+            map_until_told(Parent, max(Worst, T))
+    end.
 
 %%% -------------------------------------------------------------- helpers ---
 

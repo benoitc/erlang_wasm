@@ -343,23 +343,35 @@ static ERL_NIF_TERM retire(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 /* Outside the lock. Nothing else maps inside the region once it is retired,
  * so the remap has the range to itself. An access that passed its bounds test
  * before the size went to zero lands on the old pages or on the new ones, and
- * either way on mapped memory. */
+ * either way on mapped memory.
+ *
+ * A slice at a time: Linux holds the process's mapping lock for writing while
+ * a remap frees the old pages, and every thread that maps memory or faults a
+ * page in waits behind it, schedulers included. A gigabyte at once held them
+ * for the whole of it, tens of milliseconds. */
+#define REMAP_SLICE ((size_t)16 << 20)
+
 static ERL_NIF_TERM remap_now(ErlNifEnv *env, int argc,
                               const ERL_NIF_TERM argv[])
 {
     mem_t *m;
-    size_t n;
+    size_t n, at, k;
     (void)argc;
     GETMEM(m, 0);
     enif_mutex_lock(m->lock);
     n = m->remap;
     enif_mutex_unlock(m->lock);
-    if (mmap(m->base, n, PROT_READ | PROT_WRITE,
-             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1, 0)
-        == MAP_FAILED)
-        /* The mapping stays as it was. Advising the kernel is the next best
-         * way to give the pages back; a failure here is not reportable. */
-        (void)madvise(m->base, n, MADV_DONTNEED);
+    for (at = 0; at < n; at += k) {
+        k = n - at < REMAP_SLICE ? n - at : REMAP_SLICE;
+        if (mmap(m->base + at, k, PROT_READ | PROT_WRITE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE,
+                 -1, 0)
+            == MAP_FAILED)
+            /* The mapping stays as it was. Advising the kernel is the next
+             * best way to give the pages back; a failure here is not
+             * reportable. */
+            (void)madvise(m->base + at, k, MADV_DONTNEED);
+    }
     enif_mutex_lock(m->lock);
     m->released = RELEASED;
     enif_mutex_unlock(m->lock);

@@ -6,7 +6,7 @@ ends with the list of modules you may call and rely on; everything else is
 internal.
 
 erlang_wasm runs WebAssembly inside your Erlang application. It is written in
-Erlang itself, so you have no native engine to build or ship. An optional
+Erlang itself, so nothing native has to be built or shipped. An optional
 engine in C runs an instance faster when you ask for it; see
 [The native engine](native-engine.md).
 
@@ -28,9 +28,11 @@ Choose erlang_wasm when these points matter to your application:
 - a release that is mostly Erlang is easier for you to operate;
 - the measured speed is already enough for you.
 
-If you need the fastest possible guest execution above all, a native engine
-such as Wasmtime, embedded through a NIF (native code loaded into the Erlang
-VM), is a better fit.
+If you need speed first, try the optional [native engine](native-engine.md)
+before anything else: it ran QuickJS about 65 times faster than the
+interpreter. If you need the fastest guest execution there is, with a
+just-in-time compiler, a runtime such as Wasmtime, embedded through a NIF
+(native code loaded into the Erlang VM), is a better fit.
 
 ## What do you have
 

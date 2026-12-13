@@ -1,6 +1,7 @@
 -module(wasm_store).
 -moduledoc """
-Owns every long-lived ETS table, and does nothing else.
+Owns every long-lived ETS table, and reads and writes the one that holds the
+native engine's code objects (`vm_code/1` and the functions beside it).
 
 The tables outlive the processes that use them. `wasm_keeper`'s registry decides
 whether pages ever come back, `wasm_engine`'s store holds every table's

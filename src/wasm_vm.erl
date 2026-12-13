@@ -11,9 +11,9 @@ interpreted code that calls a function the engine can run comes back in
 through `invoke/6`, the protocol the compiled tier uses. So the engine is one
 more tier behind the same entry points, not a second runtime.
 
-You do not call this. `wasm_jit:entry/3` hands an outermost call here for an
-instance that asked for it, and `available/0` says whether this node has the
-engine at all.
+You do not call this, but for `available/0`, which says whether this node
+has the engine at all. `wasm_jit:entry/4` hands a call here, at any depth,
+for an instance that asked for it.
 
 ## What crosses the boundary
 

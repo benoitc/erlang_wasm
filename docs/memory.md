@@ -44,8 +44,9 @@ one `atomics` call for each 8-byte word they read and one for each word they
 write. A word that the range covers only in part, at either end, is read
 once, changed and written once. A read of 512 bytes or more reads four
 words at a time, so it may read up to three words more at each end, six at
-most; it builds its binary with a binary comprehension, which every OTP
-release appends to in place, into a binary of exactly the read's size.
+most; it builds its binary with a binary comprehension, which OTP 29.1 and
+29.2 both append to in place, four words at a time, and answers the part of
+it the read asked for.
 When the source and the destination of a copy are not aligned alike,
 which means their addresses differ by a number of bytes that is not a
 multiple of 8, the copy reads up to 4 KiB of the source into a binary, then

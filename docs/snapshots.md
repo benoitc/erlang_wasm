@@ -89,7 +89,7 @@ reads the image's pages where they are, shared with every other instance
 restored from the same image. The first write to a 4 KiB page copies that page
 into the instance's own memory. So a restore costs a page table (one 8-byte
 entry per 4 KiB of image), and a request costs the pages it writes. A CPython
-restore takes about 0.8 ms. The cost moves to memory access: compiled code
+restore takes about 0.23 ms. The cost moves to memory access: compiled code
 finds each page through a lookup, so the guest time of a compiled request is
 12% to 49% higher than on a memory of its own.
 

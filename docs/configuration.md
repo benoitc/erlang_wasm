@@ -39,7 +39,7 @@ module cache and the page budget read theirs when the application starts.
 | `max_module_bytes` | 64 MiB | the size of one module's input, checked before it is decoded | [Security](security.md#what-limits-bound) |
 | `max_module_loads_per_second` | 50 | new modules the module cache decodes in one second. Past it: `{error, {load_rate_exceeded, 50}}` | [Design principles](design-principles.md#modules-are-loaded-once) |
 | `max_resident_modules` | 256 | modules the cache holds at once, counting those being decoded. Past it: `{error, {too_many_modules, 256}}` | [Design principles](design-principles.md#modules-are-loaded-once) |
-| `max_resident_module_bytes` | 2 GiB, and at most half the literal area: 512 MiB unless you start the node with `+MIscs` | the memory the cached modules hold together, as stored; function bodies that processes share come on top. Never more than half the node's literal area, which is 1 GiB unless you start the node with `+MIscs <MB>`. Past it: `{error, {module_cache_full, Bytes}}` | [Security](security.md#what-limits-bound) |
+| `max_resident_module_bytes` | 2 GiB, and at most half the literal area: 512 MiB unless you start the node with `+MIscs` | the memory the cached modules hold together, as stored, the native engine's code objects for them included; function bodies that processes share come on top. Never more than half the node's literal area, which is 1 GiB unless you start the node with `+MIscs <MB>`. Past it: `{error, {module_cache_full, Bytes}}` | [Security](security.md#what-limits-bound) |
 
 ### Files and WASI
 
@@ -180,6 +180,7 @@ adds its own output limits; see
 | `compile_after` | 32 | how many calls of the module before its hot functions compile, calls from another instance included for a module of 256 functions or fewer; `0` compiles a module of 256 functions or fewer when it is instantiated | [The compiled tier](compiled-tier.md#turn-it-on) |
 | `compile_quality` | `full` | `baseline` compiles about twice as fast and ran about 14% slower before 0.16.0, which made `full` faster still | [The compiled tier](compiled-tier.md#short-notes) |
 | `execution` | `erlang` | `native` runs the instance in the optional native engine; its module must come from `wasm:load/1`. `wasm:restore/3`, the WASI runners, `wasm_instance_worker` and `wasm_script_worker` take it too | [The native engine](native-engine.md) |
+| `memory_opts` | `#{}` | options for each memory the module defines, by its index: `#{0 => #{kind => native}}` holds memory 0 in the optional memory library. `wasm:restore/3` takes it too | [A native memory](memory.md#a-native-memory) |
 | `link` | none | an instance to share a garbage-collected object store with | `wasm:instantiate/3` |
 | `snapshotable` | `false` | `true` makes the instance capturable with `wasm:snapshot/1` | [Snapshots](snapshots.md#capture-one) |
 | `snapshot_hooks` | `#{}` | what your imports hold, so a capture can check it | [Snapshots](snapshots.md#declare-what-your-imports-hold) |

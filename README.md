@@ -10,7 +10,9 @@ at a time, each in its own processes with a deadline, and actors keep a
 component's state across the typed messages it handles, under your
 supervisor. The only native code is
 two optional NIFs, one for WASI file access and one that holds a linear
-memory's bytes when you ask for it, and the runtime works without either.
+memory's bytes and can run an instance's code, both when you ask for them;
+the runtime works without either. See [The native
+engine](docs/native-engine.md).
 
 **New here? Read [Start here](docs/start-here.md).** It tells you which
 module and which page fit what you have.

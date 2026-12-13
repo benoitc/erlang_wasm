@@ -20,8 +20,9 @@ WebAssembly runs in C unless an instance was made with `execution => native`;
 
 ## Optional by construction
 
-If the shared object is missing or fails to load, `available/0` returns
-`false` and every other function raises `{nif_not_loaded, wasm_mem_nif}`.
+If the shared object is missing or fails to load, `available/0` and
+`vm_available/0` return `false` and every other function raises
+`{nif_not_loaded, wasm_mem_nif}`.
 Building this project never requires a C compiler.
 
 ## What an access answers

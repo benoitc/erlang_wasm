@@ -37,7 +37,7 @@
   when the stream was made, so a guest that read the start of a large file
   paid for all of it. Now a stream reads a chunk each time the guest finds it
   empty: a 4 MiB file streamed to its end took half the time, and its first
-  chunk arrived in 15 to 30 µs instead of over a millisecond. The stream
+  chunk arrived in 14 to 31 µs instead of over a millisecond. The stream
   keeps working after the guest drops the descriptor it came from, and
   closes the file at its end or when the guest drops it.
 - **Listing a directory no longer stats each entry on the native backend.**
@@ -45,9 +45,10 @@
   itself: 500 entries took a twelfth of the time at 0.2, and an eighth at
   0.3. The types are the ones a stat gives, as before.
 - **Preview 1 appends and single-buffer writes are faster.** An append took
-  about half the time on both backends, and on the native backend it is one
-  step, so appends through one descriptor never land on each other. A 4 KiB
-  write from one buffer took two thirds of the time. Buffers next to each
+  half the time on the native backend and three fifths on the fallback, and
+  on the native backend it is one step, so appends through one descriptor
+  never land on each other. On the native backend a 4 KiB write from one
+  buffer took two thirds of the time. Buffers next to each
   other are read or written as one, which saved 4 to 10% for a write split
   across 4 or 16 of them.
 - **OTP 29.2 no longer slows down memory reads and snapshot tables.** The
@@ -55,10 +56,12 @@
   fifth to a quarter slower, and decoding a snapshot's function tables about
   a quarter slower, no longer holds: neither depends any more on the
   compiler optimisation OTP 29.2 turned off. There, a read of 4 KiB or more
-  takes about three quarters of the time it did and leaves almost no
-  garbage, and a table decodes in two thirds of the time. On OTP 29.1 tables
-  decode a tenth faster and most reads are as fast as before; reads under
-  512 bytes can be a few percent slower, and reads over 64 KiB about 3%.
+  from a guest's memory takes about three quarters of the time it did and
+  leaves almost no garbage, a 4 KiB read of a snapshot image's page about a
+  twentieth less, and a table decodes in two thirds of the time; reads under
+  512 bytes are 2 to 4% slower. On OTP 29.1 tables decode a tenth faster and
+  reads are as fast as before, but for one of 192 KiB across a chunk
+  boundary, about 3% slower.
 - **A WASI path cannot leave its preopen while the directory tree moves.**
   On the native file backend, a `..` resolved while another process renamed
   a directory above it could reach a directory outside the preopen: in a
@@ -79,7 +82,7 @@
   keep a scheduler for milliseconds without the engine giving it back:
   while its stack grew deep, while it called functions of tens of thousands
   of locals, or while it ran between frequent calls to the host. On one
-  scheduler, a process beside such a guest waited up to 160 ms at the 99th
+  scheduler, a process beside such a guest waited up to 200 ms at the 99th
   percentile; it now waits about 1 ms at most. Stacks grown past 4 MiB are
   freed when the call ends.
 - **Releasing a large native memory no longer stalls the node on Linux.**
@@ -89,10 +92,11 @@
 - **A module with many globals loads in time linear in their number.**
   Validating and instantiating a module took time proportional to the
   square of its globals, and instantiating also to its globals times its
-  segments: a module of 40,000 globals took 12.5 s, and one of 100,000,
-  which any guest can send, minutes. Now 40,000 take 15 ms and a million
-  about 1.2 s. Instantiating CPython or QuickJS is a tenth faster too, from
-  their thousands of data segments.
+  segments, so a guest could send a module that took minutes to load: one
+  of 40,000 globals took 12.5 s, about four times what 20,000 took. Now
+  40,000 take 15 ms, and a million about 1.2 s with decoding. Instantiating
+  CPython or QuickJS is a tenth faster too, from their thousands of data
+  segments.
 - **Two processes using one native memory is now defined behaviour.** The
   memory library and the engine moved a guest's bytes with plain C copies,
   which C leaves undefined when another process reads or writes the same

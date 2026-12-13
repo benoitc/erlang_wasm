@@ -10,10 +10,11 @@ trust, and what the engine refuses. To change the engine itself, read
 native code on your node. On the guests this repository measures, the engine
 ran QuickJS about 65 times faster than the interpreter and SQLite 10 times
 faster, and it beat the compiled tier on QuickJS, SQLite and CPython without
-a compile step: CPython answered its first request after 1.5 s, against about
-24 s for the compiled tier. No if the guest is small or does little per call,
-or if every line of code that runs your guests must be Erlang. The numbers
-are in `test/audit/PERF.md`, "The native engine, ahead of the compiled tier".
+a compile step: CPython answered its first request after 1.5 s, against
+16.2 s to build the compiled tier's unit and 7.4 s more to answer with it.
+No if the guest is small or does little per call, or if every line of code
+that runs your guests must be Erlang. The numbers are in `test/audit/PERF.md`,
+"The native engine, ahead of the compiled tier".
 
 ## The words on this page
 
@@ -30,9 +31,11 @@ are in `test/audit/PERF.md`, "The native engine, ahead of the compiled tier".
 true = wasm_vm:available().
 ```
 
-It answers `false` when the memory library was not built: on a node without
-a C compiler, or one built with `WASM_NIF=off`. Everything else still works;
-only `execution => native` is refused.
+It answers `false` when the memory library was not built, on a node without
+a C compiler or one built with `WASM_NIF=off`, and when the library loaded
+is not the one this version of the application expects. Without the library
+`kind => native` and `memory => native` are refused too, not only
+`execution => native`; everything else still works.
 
 ## Turn it on
 
@@ -46,12 +49,11 @@ instantiate:
 ```
 
 The first call lowers the module and loads its code object. That took 0.55 s
-and 221 MB for CPython, about 10,600 functions; a small module takes
-milliseconds. Every later call, from this instance or another of the same
-module, reuses it. The code object counts in the module cache's byte budget
-and goes when the module leaves the cache. When the budget has no room for
-it, the call runs interpreted, with the same answer, and a later call tries
-again once there is room.
+and 221 MB for CPython, about 10,600 functions. Every later call, from this
+instance or another of the same module, reuses it. The code object counts in
+the module cache's byte budget and goes when the module leaves the cache.
+When the budget has no room for it, the call runs interpreted, with the same
+answer, and a later call tries again once there is room.
 
 `execution => erlang`, the default, runs the instance as before.
 
@@ -59,7 +61,8 @@ The WASI runners and the workers take the same option and pass it on:
 `wasi_preview2:run_command/3` and `run_serve/3`, their `wasi_preview3`
 forms, `wasi_http_listener` in its `serve_opts`,
 `wasm_instance_worker:start_link/2` and `wasm_script_worker:start_link/2`.
-A component's core modules each run natively, one that imports its memory
+Preview 1's `wasi:run/2` does not take it. A component's core modules each
+run natively, one that imports its memory
 on the memory another made native. See
 [WASI 0.2](wasi-0-2.md#run-a-command-component),
 [Using workers](worker.md#run-the-guest-in-the-native-engine) and
@@ -131,7 +134,7 @@ A `wasm_script_worker` does this for you; see
 | kind `native_unavailable` | the engine is not built on this node | build the memory library, or leave `execution` out |
 | kind `native_execution`, reason `uncached_module` | the module did not come from `wasm:load/1` or `wasm:load_file/1` | load it through the cache |
 | reason `imported_memory` | memory 0 is imported and is not a `native` memory | create the memory with `kind => native` |
-| reason `memory_kind` | another kind was asked for memory 0, such as `memory => words64` | leave the kind out, or ask for `native` |
+| reason `memory_kind` | another kind was asked for memory 0, in `memory_opts` (`#{0 => #{kind => words64}}`) or a script worker's `memory` | leave the kind out, or ask for `native` |
 | reason `shared_memory` or `memory64` | the engine reads only an unshared 32-bit memory 0 | run the instance as `erlang` |
 
 ## Short notes

@@ -29,7 +29,9 @@ The validation context and the module's own function table are published with
 the module in one term. Its size, including the table, counts against the
 resident byte budget. The table contains the default fused bodies for small
 modules and deferred bodies for larger ones. Keeping it in the module's
-entry also shares the source instructions the functions refer back to.
+entry also shares the source instructions the functions refer back to. The
+native engine's code object for a module, made by its first native call,
+counts against the same budget (`vm_code_publish/2`).
 
 And the bodies requests actually lower, under `{wasm_ir_shared, Hash, Fuse}`.
 Those are not known at load, so the first instance destroyed publishes them,

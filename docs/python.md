@@ -460,6 +460,11 @@ the previous section:
 | from loading the module to the first answer, no image filed | 31.5 s | 1.8 s |
 | the capture alone, in that | 30.6 s | 1.65 s |
 
+The compiled tier's capture runs interpreted, since a capture always runs
+without the tier, with the 2,000,000-word floor. The 4.5 to 5.0 s in the
+notes above came from another setup, with the standard library precompiled,
+and the two have not been measured side by side.
+
 What it costs, and what to know:
 
 - **Each live instance has memory of its own.** The engine reads a native

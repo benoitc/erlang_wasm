@@ -32,6 +32,7 @@ Instantiation is only the first part. The banners are the map:
 | you want | look at |
 | --- | --- |
 | the whole of instantiation, in order | `new/3`, and `%%% instantiation` |
+| whether an instance can run in the native engine | `check_execution/2`, `execution/3`, in `%%% instantiation` |
 | resolving an import to what the embedder supplied | `resolve_import/3`, in `%%% funcs` |
 | active data and element segments, and their bounds | `init_segments/5`, in `%%% segments` |
 | the start function | not here: `wasm` runs it, after `new/3` returns |

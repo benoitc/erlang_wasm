@@ -3413,3 +3413,24 @@ T2 have not failed again.
 
 **Suggested order.** P86 to P92 in one documentation pull request before
 the release; P93 on the release branch; C7 to C13 and T1 to T3 as notes.
+
+**Decision.** The maintainer confirmed the version 0.24.0 (Q65) and asked
+first for a pull request fixing C9, which #258 is: one commit for each of
+the three steps, and cases that count reductions as the globals double.
+Then P86 to P92 in one pull request before the release, P93 on the release
+branch, and C7, C8, C10 to C13 and T1 to T3 left as notes.
+
+This pull request does P86 to P92. The changelog's figures say what the
+records say, #258's included. `native-engine.md` says when
+`wasm_vm:available/0` answers `false` and what else is refused without the
+library, gives the compiled tier's 16.2 s and 7.4 s, drops the small
+module's time it had no number for, names preview 1's runner and shows
+`memory_opts` in its table of refusals. `snapshots.md` gives a restore's
+0.23 ms, `python.md` says where its two capture times come from, and
+`worker.md` says which refusals come after `{ok, Pid}`. The README,
+`AGENTS.md`, `start-here.md` and `security.md` describe the engine.
+`configuration.md` has `memory_opts`, and `wasm:instantiate/3` and
+`wasm:restore/3` name it and `execution`. Eight module docs say what their
+modules do now; `wasi.md`, `memory.md`, `wasm_memory` and
+`wasm_snapshot_file` say only what was measured. `guests.md` has its
+heading back, and every link resolves.

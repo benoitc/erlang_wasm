@@ -127,10 +127,12 @@ since the engine needs a module from the cache:
 ```
 
 The deadline and fuel work as before: the engine gives the scheduler back
-often, so a call past its deadline is killed as promptly. What cannot run
-natively is `start_link/2`'s answer, `{error, Error}`: a value other than
-`erlang` or `native`, a node without the engine, or a module that did not
-come from the cache.
+often, so a call past its deadline is killed as promptly. `start_link/2`
+answers `{error, Error}` for a value other than `erlang` or `native`, a node
+without the engine, or a module that did not come from the cache. A memory
+the engine cannot read, shared, 64-bit, or imported and not `native`, is
+found when the worker makes its instance, after `start_link/2` answered
+`{ok, Pid}`: the worker then stops with `{instantiate_failed, Error}`.
 
 ## Run requests in parallel with more workers
 

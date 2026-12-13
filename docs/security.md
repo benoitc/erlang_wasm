@@ -306,6 +306,16 @@ security boundary.
     [A native memory](memory.md#a-native-memory) before you use it for a
     guest you do not trust.
 
+11. **The native engine is C code running the guest.** An instance made
+    with `execution => native` runs in the optional memory library's
+    interpreter, not in Erlang. Its bytecode is checked before it runs and
+    every memory access is bounded, and CI runs it under AddressSanitizer,
+    UndefinedBehaviorSanitizer and ThreadSanitizer, but a defect in it could
+    crash the node, where a defect in the Erlang interpreter raises in one
+    process. Nothing runs in it unless you ask. See
+    [The native engine](native-engine.md#short-notes) before you use it for
+    a guest you do not trust.
+
 ## What a network grant does not cover
 
 A `net` grant says which addresses an instance may reach. It says nothing

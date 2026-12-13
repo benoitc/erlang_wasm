@@ -574,7 +574,7 @@ pin](fixtures.md#bump-an-upstream-pin) has the steps for each script.
    | wasmtime programs | the commands under "One 0.3 program is slow" in [What CI runs](../../CONTRIBUTING.md#what-ci-runs) |
    | Lint, Xref, Dialyzer | `rebar3 lint`, `rebar3 xref`, `rebar3 dialyzer` |
    | Docs | `rebar3 ex_doc`, reading its output as below |
-   | NIF checks | [Run the check build](nif.md#run-the-check-build) and [Run the NIF under a sanitizer](nif.md#run-the-nif-under-a-sanitizer) |
+   | NIF checks | [Run the check build](nif.md#run-the-check-build) and [Run the NIFs under a sanitizer](nif.md#run-the-nifs-under-a-sanitizer) |
    | NIF under ThreadSanitizer | the emulator build in [What each sanitizer will and will not find](nif.md#what-each-sanitizer-will-and-will-not-find) |
    | Locked dependencies | `scripts/audit-deps.sh` |
 

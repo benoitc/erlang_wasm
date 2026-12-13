@@ -484,9 +484,9 @@ read. `Pull()` is called in the owner when a read finds nothing buffered and
 the stream not ended, by a guest `stream.read`, by `host_read/3` and by a
 host sink, and answers `{data, Elements}` (a binary for `stream<u8>`, never
 empty), which is buffered, or `close`, which ends the stream. Nothing is
-pulled before the first read, and nothing more than the reader takes, so a
-host can stream a file it reads one chunk at a time. Give it an `on_end/2`
-hook to let go of what it reads from.
+pulled before the first read, and nothing again until what was pulled has
+been read, so a host can stream a file it reads one chunk at a time. Give it
+an `on_end/2` hook to let go of what it reads from.
 """.
 -spec new_stream_pull(wasm_canon:desc(),
                       fun(() -> {data, binary() | [term()]} | close)) ->

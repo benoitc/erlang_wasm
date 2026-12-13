@@ -13,7 +13,8 @@ and static symlink escape, but Erlang exposes neither `openat` nor
 
 This module walks a path one component at a time with `openat(..., O_NOFOLLOW)`
 relative to the previously opened directory, so each name is resolved exactly
-once, by the kernel, and no symlink is followed at any depth.
+once and the kernel follows no symlink at any depth. A link is followed by
+the walk itself, inside the preopen, eight at most in a whole path.
 
 ## Optional by construction
 

@@ -3386,3 +3386,11 @@ branch, and C7, C8, C10 to C13 and T1 to T3 left as notes. Before that
 pull request merged, the maintainer chose to drop the native engine before
 0.24.0 shipped it, which #260 did, and to go on with the release once it
 merged.
+
+This pull request does P86 to P92, as far as the engine's removal left
+them. The changelog's figures say what the records say, #258's included.
+`snapshots.md` gives a restore's 0.23 ms. `configuration.md` has
+`memory_opts`, and `wasm:instantiate/3` and `wasm:restore/3` name it. Three
+module docs say what their modules do now; `wasi.md`, `memory.md`,
+`wasm_memory` and `wasm_snapshot_file` say only what was measured.
+`guests.md` has its heading back, and every link resolves.

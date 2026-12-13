@@ -93,22 +93,19 @@ restore takes about 0.8 ms. The cost moves to memory access: compiled code
 finds each page through a lookup, so the guest time of a compiled request is
 12% to 49% higher than on a memory of its own.
 
-**Restoring into a native memory.** Ask for one with `memory_opts`, or run
-the instance in the [native engine](native-engine.md), which makes memory 0
-native for you:
+**Restoring into a native memory.** Ask for one with `memory_opts`:
 
 ```erlang
 {ok, Fresh} = wasm:restore(Image, FreshBindings,
-                           #{memory_opts => #{0 => #{kind => native}}}),
-{ok, Native} = wasm:restore(Image, FreshBindings, #{execution => native}).
+                           #{memory_opts => #{0 => #{kind => native}}}).
 ```
 
 A native memory is a copy, not a page table: the restore writes the image's
 4 KiB pages that hold data into a region of the instance's own, and shares
 nothing. A CPython restore then takes 0.84 ms instead of 0.23, and each live
-instance is charged all 640 of its pages and holds 4.5 to 8.5 MB of its own;
-[Restore an image into it](native-engine.md#restore-an-image-into-it) has
-the comparison. The image is the same either way: an image of an instance on
+instance is charged all 640 of its pages and holds 4.5 to 8.5 MB of its own
+(`test/audit/PERF.md`, "Native restore and script workers on the engine").
+The image is the same either way: an image of an instance on
 a native memory restores into a default one, and the other way round.
 
 **Sending an image to another process copies almost nothing.** Its pages are
@@ -539,9 +536,7 @@ whichever kind the image was captured from. A kind that cannot be had is
 refused with `snapshot_memory_kind` before anything is built: a kind the
 runtime does not have, `native` for a 64-bit memory (reason `memory64`),
 and `native` where the memory library is not built (reason
-`unavailable`). A restore with `execution => native` is refused as
-`wasm:instantiate/3` refuses it; see [The native
-engine](native-engine.md#when-it-is-refused).
+`unavailable`).
 
 ### What a component capture refuses
 

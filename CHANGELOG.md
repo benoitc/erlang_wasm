@@ -2,36 +2,19 @@
 
 ## Unreleased
 
-- **An optional native engine runs an instance's code in C.** Ask for it
-  with `execution => native` when you instantiate a module loaded with
-  `wasm:load/1`. It ran QuickJS, SQLite and CPython faster than the compiled
-  tier with no compile to wait for, and CPython answered its first request
-  in 1.5 s instead of about 24 s. Fuel and depth limits hold exactly as in
-  the interpreter. It is off unless you ask, needs the memory library
-  (`wasm_vm:available/0` says whether this node has it), and the runtime
-  still builds and works without a C compiler. Read the native engine page
-  before you use it for a guest you do not trust.
-- **WASI components and workers can run in the native engine.** The WASI
-  0.2 and 0.3 command and HTTP runners, the HTTP listener and
-  `wasm_instance_worker` take `execution => native` and pass it to every
-  core module. A worker refuses what it cannot run from `start_link/2`, and
-  asking for another kind of memory with it is refused instead of being
-  quietly replaced.
-- **A snapshot image can be restored into the native engine.** Restore it
-  with `execution => native`, or into a native memory with `memory_opts`,
-  whichever kind of memory it was captured from; image files do not change.
-  A native memory restored this way is a copy of the image's pages that
-  hold data rather than a view of them, so each live instance is charged
-  all of the image's pages to the node page budget and holds memory of its
-  own: 640 pages and 4.5 to 8.5 MB for a started CPython.
-- **Script workers can run in the native engine.** `wasm_script_worker`
-  takes `execution => native`, and `memory => native` for a native memory
-  alone, and uses them for the image it captures at start and for every
-  request. A CPython worker answered requests in about half the time of the
-  compiled tier and started in 1.8 s instead of 31.5 s; a QuickJS worker's
-  requests took half the time too. `compiled => true` with the engine is
-  refused, and a worker now refuses any option it cannot run before it
-  loads its guest.
+- **A snapshot image can be restored into a native memory.** Restore it
+  with `memory_opts`, whichever kind of memory it was captured from; image
+  files do not change. A native memory restored this way is a copy of the
+  image's pages that hold data rather than a view of them, so each live
+  instance is charged all of the image's pages to the node page budget and
+  holds memory of its own: 640 pages and 4.5 to 8.5 MB for a started
+  CPython.
+- **Script workers can run on a native memory.** `wasm_script_worker`
+  takes `memory => native` and uses it for the image it captures at start
+  and for every request. With the compiled tier, a CPython request took
+  8.5 ms through `handle()` instead of 14.4, and 4.1 ms with a fixed entry
+  instead of 6.4. A worker now refuses a kind of memory it does not have
+  before it loads its guest.
 - **A file read through a WASI stream is read as the guest reads it.** At
   0.3, and at 0.2 on the fallback backend, the whole file used to be read
   when the stream was made, so a guest that read the start of a large file
@@ -75,13 +58,6 @@
   operation waits for one batch rather than the whole listing: with 20,000
   entries and one I/O thread, a stat beside a listing waited 0.4 ms instead
   of 7.5 ms. What a listing returns is unchanged.
-- **The native engine shares its scheduler in more cases.** A guest could
-  keep a scheduler for milliseconds without the engine giving it back:
-  while its stack grew deep, while it called functions of tens of thousands
-  of locals, or while it ran between frequent calls to the host. On one
-  scheduler, a process beside such a guest waited up to 160 ms at the 99th
-  percentile; it now waits about 1 ms at most. Stacks grown past 4 MiB are
-  freed when the call ends.
 - **Releasing a large native memory no longer stalls the node on Linux.**
   Giving back a gigabyte of pages at once held Linux's memory-map lock for
   about 25 ms, and every scheduler that needed new memory waited for it.
@@ -94,13 +70,12 @@
   about 1.2 s. Instantiating CPython or QuickJS is a tenth faster too, from
   their thousands of data segments.
 - **Two processes using one native memory is now defined behaviour.** The
-  memory library and the engine moved a guest's bytes with plain C copies,
-  which C leaves undefined when another process reads or writes the same
-  bytes at the same time. Every access is now atomic, and still tears only
+  memory library moved a guest's bytes with plain C copies, which C leaves
+  undefined when another process reads or writes the same bytes at the same
+  time. Every access is now atomic, and still tears only
   as WebAssembly allows. No compiler turns atomic accesses into vector
   instructions, so fills and copies of 4 KiB and more take 1.4 to 3.2 times
-  as long: on the native engine QuickJS runs about 4% slower and CPython
-  about 3%, and SQLite as before.
+  as long.
 
 ## 0.23.0
 

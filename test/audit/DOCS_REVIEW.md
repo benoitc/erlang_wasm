@@ -3394,3 +3394,20 @@ them. The changelog's figures say what the records say, #258's included.
 module docs say what their modules do now; `wasi.md`, `memory.md`,
 `wasm_memory` and `wasm_snapshot_file` say only what was measured.
 `guests.md` has its heading back, and every link resolves.
+
+**Release.** Released as 0.24.0 from main at 8730a9b, a minor version: a
+snapshot image restores into a native memory and script workers take
+`memory => native`, nothing released is removed, and the generated-code ABI
+stays 33, so no file format changed. The changelog's section has its
+opening paragraph and points its upgrade link at the tag; the upgrade guide
+has a 0.24.0 section (P93). No locked dependency has a known vulnerability
+or is retired.
+
+Verified the upgrade in two fresh OTP 29 VMs on the Mac mini. The first, on
+0.23.0, wrote a compiled unit of a counter module, captured a core after
+its counters in a global and in memory were incremented once, and saved a
+component image after one bump. On 0.24.0 the 0.23.0 unit preloaded with
+`ok` and ran the first call (`entered` 1, `compiled` 0); the restored
+core's counters returned two on the next call, restored into the default
+memory and into a native memory alike, and the restored component's bump
+returned two. The maintainer will handle Hex publication.

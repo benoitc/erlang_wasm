@@ -6,6 +6,36 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
+## 0.24.0
+
+**Nothing has to be rebuilt when upgrading from 0.23.0.** The
+generated-code ABI is still 33: a unit file built by 0.23.0 loads and runs
+from the first call, and core and component images saved by 0.23.0
+restore. The defaults do not change.
+
+**A native memory can hold a restored image and a script worker's
+requests.** `wasm:restore/3` takes
+`memory_opts => #{0 => #{kind => native}}`, and `wasm_script_worker` takes
+`memory => native`. Nothing changes until you ask for it. A script worker
+now answers `{error, {bad_option, memory, Kind}}` for a kind of memory it
+does not have, before it loads its guest. [Run requests on a native
+memory](scripting.md#run-requests-on-a-native-memory).
+
+**The 0.23.0 note about OTP 29.2 no longer holds.** Reading a guest's
+memory and decoding a snapshot's function tables no longer depend on the
+compiler optimisation OTP 29.2 turned off.
+
+**Two WASI path shapes are refused on the native file backend.** A `..`
+that does not lead back to the directory the path came down through is
+refused with `ENOTCAPABLE`, as a path that leaves its preopen is. And a
+path may follow eight symbolic links in all, however they nest, where each
+nested link used to get eight more; past that a guest gets `ELOOP`.
+
+**Large fills and copies in a native memory take longer.** Every access to
+a native memory is atomic now, so two processes may use one memory at
+once. Fills and copies of 4 KiB and more take 1.4 to 3.2 times as long.
+Memories of the default kind are not affected.
+
 ## 0.23.0
 
 **Nothing has to be rebuilt when upgrading from 0.22.0.** The

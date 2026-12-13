@@ -758,7 +758,14 @@ a_listing_lets_other_file_work_through(Config) ->
                 ct:pal("listed ~b entries in ~b us; the longest stat waited "
                        "~b us", [Listed, ListUs, WaitUs]),
                 ?assertEqual(20000, Listed),
-                ?assert(WaitUs * 4 < ListUs, {waited, WaitUs, ListUs})
+                %% Under a sanitizer the emulator is several times slower
+                %% throughout, so the times are reported, not asserted.
+                case os:getenv("WASM_NIF_SANITIZE") of
+                    false ->
+                        ?assert(WaitUs * 4 < ListUs, {waited, WaitUs, ListUs});
+                    _ ->
+                        ok
+                end
             after
                 peer:stop(Peer)
             end

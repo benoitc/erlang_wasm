@@ -23,4 +23,7 @@ reset() ->
      end || {Ix, Name} <- lists:enumerate(wasm_code_slots:slots())],
     _ = ets:whereis(wasm_code_slot_keys) =:= undefined orelse
         ets:delete_all_objects(wasm_code_slot_keys),
+    %% And the groups, whose followers the rows above have just freed.
+    _ = ets:whereis(wasm_code_slot_groups) =:= undefined orelse
+        ets:delete_all_objects(wasm_code_slot_groups),
     ok.

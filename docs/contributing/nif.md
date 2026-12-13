@@ -213,6 +213,11 @@ Each setting is there for a reason:
   with atomics ThreadSanitizer cannot see. Without this, a new file handle in
   a recycled block is reported as racing the old handle's destructor.
 
+A resource's destructor runs after the last call that used it, ordered by a
+reference count in those same atomics. So each destructor takes the
+resource's lock once, or loads its state with acquire as the engine's does,
+and the sanitizer sees that order too.
+
 Expect noise even then. ERTS's atomics are inline assembly, so its deliberate
 lock-free code is reported by the thousand. `scripts/tsan-nif-reports.sh`
 prints the reports that are the NIFs' own, and the CI job fails on those and

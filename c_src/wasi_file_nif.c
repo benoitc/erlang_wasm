@@ -98,14 +98,21 @@ typedef struct {
 static void file_dtor(ErlNifEnv *env, void *obj) {
     file_handle *h = (file_handle *)obj;
     (void)env;
-    /* No lock. The destructor runs when the last reference is gone, so nothing
-     * can be inside a NIF holding this handle: a NIF's pointer comes from a
-     * term in its own environment, which keeps the resource alive for the
-     * whole call. Destroying a mutex somebody holds is undefined, and taking
-     * one nobody can contend for would only hide that.
+    /* The destructor runs when the last reference is gone, so nothing can be
+     * inside a NIF holding this handle: a NIF's pointer comes from a term in
+     * its own environment, which keeps the resource alive for the whole call.
+     * ERTS orders this after every such call by its own reference count, in
+     * atomics ThreadSanitizer cannot see. Each call left through an unlock of
+     * `lock', so taking it once here, which nobody can be holding, makes the
+     * same order visible to the sanitizer, as the memory NIF's destructor
+     * does.
      *
      * The garbage collector is the last line of defence: an Erlang process
      * that drops a handle without closing it must not leak a descriptor. */
+    if (h->lock) {
+        enif_mutex_lock(h->lock);
+        enif_mutex_unlock(h->lock);
+    }
     if (h->dirp) { closedir(h->dirp); h->dirp = NULL; }
     if (h->fd >= 0) { close(h->fd); h->fd = -1; }
     if (h->lock) { enif_mutex_destroy(h->lock); h->lock = NULL; }

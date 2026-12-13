@@ -338,9 +338,19 @@ Short notes:
 - **A unit file is code.** Name it as you name your `.beam` files: loading
   one runs what is in it. Its checksum catches a damaged file, not a planted
   one.
-- **It takes one of the 16 general slots** while its loader lives. Two
-  modules built separately can want the same slot; the second is
-  `{miss, slot_busy}` and compiles in the background.
+- **A large request is built in parts.** When the request's lowered code
+  passes about 100,000 words, about 20 s of compiling on one core,
+  `wasm:precompile/2` splits it into up to eight parts, no more than the node
+  has schedulers, and compiles them at once into one file. CPython's
+  1,000-function request set built in 25 s instead of 164 s, with a peak of
+  5.7 GB instead of 10.1 GB, and QuickJS's 223 functions in 13 s instead of
+  86 s. Requests then run up to 4% slower than on one unit, because the parts
+  call each other from module to module: SQLite's point selects and
+  CPython's `handle()` by about 4%, QuickJS by 1 to 2%.
+- **It takes a general slot for each part** while its loader lives, from the
+  module's home slot on. Two modules built separately can want the same slot;
+  the second is `{miss, slot_busy}` and compiles in the background. The build
+  script picks slots with room for a whole module's parts.
 - **Loading stalls other code loading** on the node for as long as it takes,
   about 0.1 s for Lua's unit and a few seconds for a large guest's.
 - **A function outside the set stays interpreted** for as long as the unit is
@@ -541,23 +551,25 @@ an instance destroyed while it compiles, and more modules than slots.
 
 A node has **256 slots** in two pools, and each loaded unit takes one:
 
-- **16 general slots** take any unit. Up to 16 large guest modules can have
-  compiled code loaded at the same time; a module split into two units counts
-  twice.
-- **240 small slots** take only a small unit: a module compiled whole, 256
+- **64 general slots** take any unit. A large module compiled in parts takes
+  one for each part, up to eight, so up to eight such modules have compiled
+  code loaded at once, and more of those compiled in one piece.
+- **192 small slots** take only a small unit: a module compiled whole, 256
   functions or fewer, whose lowered code is at most 40,000 words, about 1 MB
   of loaded code. A small unit fills these first and takes a general slot only
   when they are full. A guest that makes many small modules, such as a guest
   JIT's blocks, keeps them compiled without taking the large modules' slots.
-  Together the small slots hold about 270 MB of code at most, an estimate:
-  240 times the largest loaded code measured for a unit at that bound. A
+  Together the small slots hold about 220 MB of code at most, an estimate:
+  192 times the largest loaded code measured for a unit at that bound. A
   guest JIT's block is about 0.25 MB.
 - **Any number of instances** can use that code: all instances of one module
   share its unit and its slot.
 - A module that finds no slot is **not refused for good**: it runs
   interpreted, and is compiled on a later call once a slot is free.
 - **A slot is given to another module** only when no call is running in its
-  code and no process holds it, and a free slot is always taken first. A
+  code and no process holds it, and a free slot is always taken first. The
+  parts of one module go together, and only once no call is in any of them:
+  a part's slot is never given away alone. A
   compile in the background lets go of its slot when it finishes; a process
   that compiled or adopted the code holds it until the instance is destroyed
   or the process exits. An instance whose code was replaced notices on its

@@ -231,6 +231,13 @@ moved, because even with all three a refusal still interprets.
 %% functions, one bounds test per access. A memory the module keeps to itself
 %% and never grows counts now too. A 32 unit for such a memory would be right
 %% and slower.
+%%
+%% 34: a module compiled in several units is a group whose units call each
+%% other's functions directly, in each function's own convention, and export
+%% what another unit calls; units built ahead of time come in a group too, in
+%% a unit file of a new format. A 33 unit of a split compile reached its
+%% siblings through `wasm_exec:shard_call/8' and exported nothing else, so a 34
+%% group could not call into it.
 -define(ABI, 34).
 %% The most pages a memory can start with and still be created as one chunk.
 -define(ONE_CHUNK_PAGES, 16).
@@ -243,10 +250,11 @@ moved, because even with all three a refusal still interprets.
 %% handed, and that call is 99.3% of the cost, so several of them run at once
 %% where one cannot.
 %%
-%% A split is not free -- it takes a slot per unit out of the sixteen general
-%% ones the whole node shares, and a call between units is a crossing rather
-%% than a call -- so it happens only when one unit will not fit. See
-%% `shard_count/2`.
+%% A split is not free -- it takes a slot per unit out of the general ones the
+%% whole node shares, and a call between units is a remote call, which cost
+%% SQLite's and CPython's requests about 4% in eight units -- so at run time it
+%% happens only when one unit will not fit. See `shard_count/2`, and
+%% `precompile_shards/1` for the split ahead of time.
 -define(MAX_SHARDS, 4).
 %% The most units `precompile/3' splits a request into.
 -define(MAX_UNITS, 8).

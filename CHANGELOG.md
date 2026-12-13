@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Large modules build ahead of time several times faster, and with less
+  memory.** `wasm:precompile/2` splits a large request into up to eight
+  parts, compiled at the same time and kept in one unit file. CPython's
+  request set built in 25 s instead of 164 s, with a peak of 5.7 GB of
+  memory instead of 10.1 GB; QuickJS's in 13 s instead of 86 s, and
+  SQLite's in 23 s instead of 106 s. Requests run up to 4% slower on a unit
+  built in parts than on one built whole: about 4% for SQLite and CPython,
+  1 to 2% for QuickJS. Unit files must be built again. [Upgrade
+  instructions](docs/upgrading.md#unreleased).
+
 ## 0.24.0
 
 This release makes CPython requests faster when you choose native memory,

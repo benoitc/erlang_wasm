@@ -1,0 +1,22 @@
+21:58:30 start { 0.49 0.71 2.52 }
+21:59:03 null done
+21:59:35 == end { 2.05 1.15 2.55 }
+null w4d AB: median 0.987 of 6; b 7159-7361 ns, a 7108-7464 ns
+null w4d BA: median 1.007 of 6; b 7183-14538 ns, a 7137-7474 ns
+null w4n AB: median 0.992 of 6; b 3530-3614 ns, a 3532-3661 ns
+null w4n BA: median 1.009 of 6; b 3565-9539 ns, a 3500-3697 ns
+null w64d AB: median 0.996 of 6; b 67767-72028 ns, a 67746-68685 ns
+null w64d BA: median 1.013 of 6; b 68087-69388 ns, a 67595-68564 ns
+null w64n AB: median 1.001 of 6; b 8301-8601 ns, a 8234-11788 ns
+null w64n BA: median 0.992 of 6; b 8270-11770 ns, a 8300-11833 ns
+gate w4d AB: median 1.012 of 6; change 7277-7471 ns, base 7168-7737 ns
+gate w4d BA: median 0.996 of 6; change 7356-7530 ns, base 7278-7668 ns
+gate w4n AB: median 0.965 of 6; change 3370-3484 ns, base 3522-3575 ns
+gate w4n BA: median 0.964 of 6; change 3389-3493 ns, base 3521-3727 ns
+gate w64d AB: median 0.984 of 6; change 66710-67878 ns, base 67778-68959 ns
+gate w64d BA: median 0.992 of 6; change 67063-67897 ns, base 67704-68641 ns
+gate w64n AB: median 0.877 of 6; change 7323-7402 ns, base 8293-8969 ns
+gate w64n BA: median 0.882 of 6; change 7336-7466 ns, base 8351-8501 ns
+load start 0.71-1.14, end 0.71-1.15, runs 48, retries 0
+
+[exited with code 0]

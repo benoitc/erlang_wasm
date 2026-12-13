@@ -115,6 +115,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [The miss path out of line](#the-miss-path-out-of-line)
 - [Bulk copies between the host and linear memory (2026-11-30)](#bulk-copies-between-the-host-and-linear-memory-2026-11-30)
 - [Reads built by a comprehension (2026-12-12)](#reads-built-by-a-comprehension-2026-12-12)
+- [Writing a large single buffer without a copy (2026-12-13)](#writing-a-large-single-buffer-without-a-copy-2026-12-13)
 
 **Snapshots and restore**
 
@@ -14595,3 +14596,63 @@ maintainer's decision, with P1-W recorded as missed.
 Raw files: `raw/parallel-shards/` (`gates.md`, `results.txt`, `runs.tgz`
 with every run, `jobs/` with the setup, driver, build script and report,
 and `diagnosis/` with the scripts and runs above).
+
+## Writing a large single buffer without a copy (2026-12-13)
+
+**The question.** A preview 1 write of one buffer copied what it read from
+memory, because a read straight from memory used to be a binary still open
+for appending, and handed to the file library as it was, a 4 KiB write took
+about 3 us longer ("WASI file streams, typed listings and preview 1
+writes"). Since "Reads built by a comprehension", a read of 512 bytes or more
+from the default memory is built in one piece, and a native memory's read is
+exact. Is the copy still needed for them?
+
+**What a read is now.** On OTP 29.1.3 and 29.2 alike, a read of 512 bytes or
+more from the default memory refers to at most 33 bytes past its end
+(`binary:referenced_byte_size/1`), a 64-byte read to 192, and a native
+memory's read to none. Written as it is against copied first, on the mini,
+three runs: 4 KiB from the default memory 6.15 us against 6.27 (`prim_file`),
+and the same within 0.2 us on the native backend and on OTP 29.2; 64 KiB from
+a native memory 4.57 against 5.73 us. The 3 us is gone. So the write now
+copies only a read that refers to more than 64 bytes past its end.
+
+Under cover, which `rebar.config` turns on for `rebar3 ct`, a read of 60 KiB
+from the default memory referred to 81,856 bytes, against 61,440 as built:
+line coverage makes each step of the comprehension a binary of its own. The
+case that holds the change (`wasi_p1_iovec_SUITE`,
+`a_large_single_buffer_is_written_without_a_copy`) therefore writes on a
+peer node, as `wasm_paged_memory_SUITE` reads on one.
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. The base is `main` at
+ec3ccc0f, which copies every single-buffer write; the change is the
+`p1-compact-exact-reads` branch at 0b486422. Gates were written before any
+timed run (`raw/compact-exact-reads/gates.md`). A fresh emulator per run;
+each run times a guest calling `fd_write` 1,000 times with one buffer, on
+the native file backend, three untimed rounds and the median of ten. 48 runs
+started under a 5-minute load of 4.5 and ended under 8 (0.71 to 1.15), and
+none was redone. Six pairs per ordering; a ratio is the median of the paired
+ratios in one ordering, change over base.
+
+| gate | measure | null | first / second ordering | base | change | pass |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| P2-W64 | 64 KiB, native memory | 1.001 / 0.992 | 0.877 / 0.882 | 8.29 to 8.97 us | 7.32 to 7.47 us | **at most 0.95, passes** |
+| P2-W64-D | 64 KiB, default memory | 0.996 / 1.013 | 0.984 / 0.992 | 67.7 to 69.0 us | 66.7 to 67.9 us | **at most 1.00, passes** |
+| P2-W4 | 4 KiB, default memory | 0.987 / 1.007 | 1.012 / 0.996 | 7.17 to 7.74 us | 7.28 to 7.53 us | **at most 1.03, passes** |
+| P2-W4 | 4 KiB, native memory | 0.992 / 1.009 | 0.965 / 0.964 | 3.52 to 3.73 us | 3.37 to 3.49 us | **at most 1.03, passes** |
+
+Every null ran before its gate and passed on its first attempt. Single slow
+runs, none making a side bimodal: one base run in a null at 14.5 us on the
+default memory's 4 KiB and 9.5 us on the native one's, against about 7.2 and
+3.6, and three of the 24 base runs in the nulls at about 11.8 us on 64 KiB
+from a native memory, against 8.3 to 8.6; none in the gates' twelve base
+runs, and the change's twelve stayed between 7.3 and 7.5 us.
+
+**What it says.** Writing 64 KiB from a native memory takes about 12% less
+time, since the copy was a fifth of it; from the default memory about 1%,
+since reading the memory is nine tenths of it. A 4 KiB write is unchanged on
+the default memory and about 3.5% faster on a native one. A short read with
+room past its end is still copied.
+
+Raw files: `raw/compact-exact-reads/` (`gates.md`, `results.txt`, `runs.tgz`
+with every run, and `jobs/` with `p2.escript` for one run, `drive.sh` and
+`report.py`).

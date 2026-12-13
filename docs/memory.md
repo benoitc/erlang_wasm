@@ -163,11 +163,6 @@ the other still answers right, through the slower helper path. On a node
 without the library, `wasm:preload/1` answers `{miss, no_memory_library}` for
 a `native` unit.
 
-**An instance that runs natively.** An instance made with
-`execution => native` gets this kind for memory 0 without asking, because
-the native engine reads the guest's memory directly; see
-[The native engine](native-engine.md).
-
 - The whole range up to the maximum is reserved when the memory is made, so
   the region never moves. Pages are mapped as the memory grows.
 - It is refused, with `{error, {memory_kind, native, Why}}`, for a shared
@@ -178,8 +173,7 @@ the native engine reads the guest's memory directly; see
   none of the image's pages, so the keeper charges all its pages as for any
   native memory, where a default memory laid over the image shares them. A
   started CPython is 640 pages charged and 4.5 to 8.5 MB of memory of its
-  own per live instance; see [Restore an image into
-  it](native-engine.md#restore-an-image-into-it).
+  own per live instance; see [Snapshots](snapshots.md#restore-per-request).
 - `wasm_memory` checks the bounds of each access against the published size
   before it calls the library, so a trap carries the same `addr`, `size` and
   `limit` as on a default memory. The library checks again. An access that

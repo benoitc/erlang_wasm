@@ -39,8 +39,8 @@ These are covered by compatibility and the release notes:
 
 So are the option keys this module takes (`root`, `timeout`, `trusted`,
 `limits`, `artifact_timeout`, `capture_timeout`, `runner_min_heap_words`,
-`capture_min_heap_words`, `restore_ahead`, `compiled`, `execution`, `memory`,
-and the `limits` keys `docs/worker-reference.md` lists), the
+`capture_min_heap_words`, `restore_ahead`, `compiled`, `memory`, and the
+`limits` keys `docs/worker-reference.md` lists), the
 `wasm` application settings `scratch_roots` and `reaper_options`, and the
 error shapes: a running worker answers `{error, wasm_worker_error:worker_error()}`,
 and `start_link/2,3` fails with a `gen_server` start reason, one of
@@ -300,9 +300,8 @@ Start a worker for one adapter.
 
 `Opts` takes `root` (a root id the reaper was started with, `scratch` when
 left out), `timeout`, `trusted` and a `limits` map merged over the defaults.
-`execution` (`erlang` or `native`) and `memory` (`words64` or `native`, the
-kind of memory 0) say what runs the capture and every request; a top-level
-`execution` wins over one in `limits`. Everything in it is also handed to
+`memory` (`words64` or `native`, the kind of memory 0) says what memory the
+capture and every request run on. Everything in it is also handed to
 `Adapter:artifact/1`.
 """.
 -spec start_link(module(), map()) -> {ok, pid()} | {error, term()}.
@@ -666,65 +665,39 @@ floors(Adapter, Opts, Limits) ->
     maps:merge(adapter_defaults(Adapter, Limits), Opts).
 
 %% What the worker's own options add to the caller's `limits': `compiled'
-%% beneath them, and `execution' and `memory' above them, so a top-level
-%% `execution' wins over one in `limits' as it does for
-%% `wasm_instance_worker'. Both reach the capture, every request's restore or
-%% instance and `restore_ahead', so the guest's `init' runs where its requests
-%% do. What cannot be had is refused here, before anything is loaded: a value
-%% the runtime does not have, a combination that cannot mean what it says,
-%% then the engine on a node without it.
+%% beneath them, and `memory' above them. The kind reaches the capture, every
+%% request's restore or instance and `restore_ahead', so the guest's `init'
+%% runs on the memory its requests do. What cannot be had is refused here,
+%% before anything is loaded: a kind the runtime does not have, or a
+%% combination that cannot mean what it says.
 tier(Opts) ->
-    Limits = maps:get(limits, Opts, #{}),
-    Over = maps:with([execution, memory], Opts),
-    Execution = maps:get(execution, Over, maps:get(execution, Limits, erlang)),
-    case options_ok(Execution, Over) of
+    Over = maps:with([memory], Opts),
+    case options_ok(Over) of
         {error, _} = E ->
             E;
         ok ->
-            case compiled(Opts, Execution) of
-                {error, _} = E ->
-                    E;
-                {ok, Under} ->
-                    case wasm_instance:check_execution(
-                           none, with_tier(Limits, Over)) of
-                        ok -> {ok, Under, Over};
-                        {error, E} -> {error, wasm_worker_error:runtime(E)}
-                    end
+            case compiled(Opts) of
+                {error, _} = E -> E;
+                {ok, Under} -> {ok, Under, Over}
             end
     end.
 
-%% The engine reads only a native memory 0, so `memory => words64' under it is
-%% refused as `compiled => true' with a finite fuel is: not resolved.
-options_ok(Execution, _Over) when Execution =/= erlang,
-                                  Execution =/= native ->
-    {error, {bad_option, execution, Execution}};
-options_ok(Execution, #{memory := Kind}) ->
+options_ok(#{memory := Kind}) ->
     case lists:member(Kind, wasm_memory:kinds()) of
-        false ->
-            {error, {bad_option, memory, Kind}};
-        true when Execution =:= native, Kind =/= native ->
-            {error, {bad_option, memory, #{execution => native}}};
-        true ->
-            ok
+        false -> {error, {bad_option, memory, Kind}};
+        true -> ok
     end;
-options_ok(_Execution, _Over) ->
+options_ok(_Over) ->
     ok.
 
-%% The caller's limits with `execution' and the kind of memory 0 set over
-%% them, keeping anything else asked of that memory.
-with_tier(Limits, Over) ->
-    WithExec = case Over of
-                   #{execution := E} -> Limits#{execution => E};
-                   _ -> Limits
-               end,
-    case Over of
-        #{memory := Kind} ->
-            MemOpts = maps:get(memory_opts, WithExec, #{}),
-            Mem0 = maps:get(0, MemOpts, #{}),
-            WithExec#{memory_opts => MemOpts#{0 => Mem0#{kind => Kind}}};
-        _ ->
-            WithExec
-    end.
+%% The caller's limits with the kind of memory 0 set over them, keeping
+%% anything else asked of that memory.
+with_tier(Limits, #{memory := Kind}) ->
+    MemOpts = maps:get(memory_opts, Limits, #{}),
+    Mem0 = maps:get(0, MemOpts, #{}),
+    Limits#{memory_opts => MemOpts#{0 => Mem0#{kind => Kind}}};
+with_tier(Limits, _Over) ->
+    Limits.
 
 %% `compiled => true' is the compiled tier's four keys under one name, beneath
 %% whatever the caller set in `limits'. Four because the tier runs only with
@@ -732,18 +705,14 @@ with_tier(Limits, Over) ->
 %% `wasm_limits:untrusted/0', whose fuel is finite: asking for one without the
 %% other has always interpreted without a word.
 %%
-%% The combinations that cannot mean what they say are refused rather than
+%% The one combination that cannot mean what it says is refused rather than
 %% resolved: a finite `fuel' is a metering the caller asked for, and the tier
-%% gives it up by construction; the native engine takes the tier's place, so
-%% the two cannot both run a request. A `compile' set in `limits' under the
-%% engine is left to it to ignore, as it is for an instance.
-compiled(Opts, Execution) ->
+%% gives it up by construction.
+compiled(Opts) ->
     Limits = maps:get(limits, Opts, #{}),
     case maps:get(compiled, Opts, false) of
         false ->
             {ok, #{}};
-        true when Execution =:= native ->
-            {error, {bad_option, compiled, #{execution => native}}};
         true ->
             case maps:get(fuel, Limits, infinity) of
                 infinity ->
@@ -773,7 +742,7 @@ image(Adapter, Artifact, Opts, Limits) ->
                                         ?CAPTURE_TIMEOUT),
                     words => maps:get(max_heap_words, Limits),
                     floor => CapHeap,
-                    tier => maps:with([execution, memory_opts], Limits)}).
+                    tier => maps:with([memory_opts], Limits)}).
 
 %% The image is taken once, here, from a **trusted** initialisation context and
 %% before any tenant code has run. That is the whole security argument for
@@ -945,9 +914,9 @@ acquire_image(Image) -> wasm:acquire(Image).
 release_image(#{component_image := _} = Image) -> wasm_component:release(Image);
 release_image(Image) -> wasm:release(Image).
 
-%% `Tier' is the worker's `execution' and memory kinds, so the image is
-%% captured by what will run the requests; an image restores into either
-%% execution and either kind whichever took it.
+%% `Tier' is the worker's memory kinds, so the image is captured on the
+%% memory its requests run on; an image restores into either kind whichever
+%% took it.
 run_capture(#{module := M, imports := ImportSet, init := Invoke} = Cap, Tier) ->
     %% No fuel and no inner deadline: the wall clock is the parent's kill, and
     %% a work budget would be charging host code the host chose to run.

@@ -1,10 +1,5 @@
-/* The layout of a linear memory and the checks every access makes, shared by
- * the memory library (`wasm_mem_nif.c') and the engine (`wasm_vm.c'), which
- * are one shared library: a resource type belongs to the library that opened
- * it, so the engine can read a memory only from inside this one.
- *
- * Nothing here is new: it moved out of `wasm_mem_nif.c' unchanged, so both
- * files bounds-check, load and store exactly as the library always has. */
+/* The layout of a linear memory and the checks every access makes, for the
+ * memory library (`wasm_mem_nif.c'). */
 #ifndef WASM_MEM_H
 #define WASM_MEM_H
 
@@ -37,10 +32,10 @@
  * library's own state. */
 #define G_RELAXED __ATOMIC_RELAXED
 
-/* Two's-complement bit patterns read as signed values, in arithmetic C11
+/* A two's-complement bit pattern read as a signed value, in arithmetic C11
  * defines: converting an unsigned value past the signed type's maximum is
  * implementation-defined, so the top half is moved down by hand. Clang and
- * GCC compile each to the instructions the plain cast gave. */
+ * GCC compile it to the instructions the plain cast gave. */
 static inline int64_t s64(uint64_t x)
 {
     return x <= (uint64_t)INT64_MAX
@@ -48,44 +43,11 @@ static inline int64_t s64(uint64_t x)
                : (int64_t)(x - (uint64_t)INT64_MIN) + INT64_MIN;
 }
 
-static inline int32_t s32(uint32_t x)
-{
-    return x <= (uint32_t)INT32_MAX
-               ? (int32_t)x
-               : (int32_t)(x - (uint32_t)INT32_MIN) + INT32_MIN;
-}
-
 /* The low `bits' of `x' (8, 16 or 32) sign-extended to 64. */
 static inline uint64_t sext(uint64_t x, unsigned bits)
 {
     uint64_t m = (uint64_t)1 << (bits - 1);
     return ((x & ((m << 1) - 1)) ^ m) - m;
-}
-
-/* The same to 32, for an i32 result: computed in 32 bits, so it compiles to
- * the one sign-extending instruction the cast did. */
-static inline uint32_t sext32(uint32_t x, unsigned bits)
-{
-    uint32_t m = (uint32_t)1 << (bits - 1);
-    return ((x & ((m << 1) - 1)) ^ m) - m;
-}
-
-/* An arithmetic shift right: the sign copied into the bits shifted in. No
- * portable spelling compiles to one shift under GCC (three instructions at
- * best), so this is the signed shift, on a value `s32' or `s64' made without
- * an implementation-defined conversion, and the one assumption it makes is
- * checked when it is compiled: an implementation that shifts a negative
- * value otherwise does not build this. */
-_Static_assert((-8 >> 1) == -4, "signed >> must shift the sign in");
-
-static inline uint32_t sar32(uint32_t x, unsigned s)
-{
-    return (uint32_t)(s32(x) >> s);
-}
-
-static inline uint64_t sar64(uint64_t x, unsigned s)
-{
-    return (uint64_t)(s64(x) >> s);
 }
 
 typedef struct {

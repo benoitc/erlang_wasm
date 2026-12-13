@@ -32,7 +32,6 @@
 #include <stdint.h>
 #include <string.h>
 #include "wasm_mem.h"
-#include "wasm_vm.h"
 #include <unistd.h>
 #include <sys/mman.h>
 #include <sys/types.h>
@@ -119,9 +118,7 @@ static int on_load(ErlNifEnv *env, void **priv, ERL_NIF_TERM info)
     MEM = enif_open_resource_type(env, NULL, "wasm_mem", mem_dtor,
                                   ERL_NIF_RT_CREATE, NULL);
     if (!MEM) return -1;
-    /* The engine reads memories of this type, so it lives in this library;
-     * nothing of it runs unless an instance asks for it. */
-    return wasm_vm_on_load(env);
+    return 0;
 }
 
 /* What the runtime itself hands over: a term of the wrong type there is the
@@ -730,10 +727,6 @@ static ErlNifFunc funcs[] = {
     {"cmpxchg", 5, cmpxchg, 0}, {"rmw", 5, rmw, 0},
     {"fill", 4, fill, 0}, {"copy", 5, copy, 0},
     {"read", 3, read_, 0}, {"write", 3, write_, 0},
-    {"vm_abi", 0, wasm_vm_abi, 0}, {"vm_ops", 0, wasm_vm_ops, 0},
-    {"vm_load", 1, wasm_vm_load, ERL_NIF_DIRTY_JOB_CPU_BOUND},
-    {"vm_start", 8, wasm_vm_start, 0},
-    {"vm_resume", 4, wasm_vm_resume, 0}, {"vm_release", 1, wasm_vm_release, 0},
 };
 
 ERL_NIF_INIT(wasm_mem_nif, funcs, on_load, NULL, NULL, NULL)

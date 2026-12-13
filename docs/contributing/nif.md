@@ -1,17 +1,15 @@
 # The NIFs
 
-The C in the project is two optional NIFs in `c_src/`, one of which carries
-the optional native engine, and it is where a memory error would be
-invisible from Erlang. This page is for you if you are changing `c_src/`: it
-says which file holds what, how the C is built, how to run it under a
-sanitizer and what a sanitizer can and cannot find. The checks every change
-passes are in [Contributing](../../CONTRIBUTING.md).
+The C in the project is two optional NIFs in `c_src/`, and it is where a
+memory error would be invisible from Erlang. This page is for you if you are
+changing `c_src/`: it says which file holds what, how the C is built, how to
+run it under a sanitizer and what a sanitizer can and cannot find. The checks
+every change passes are in [Contributing](../../CONTRIBUTING.md).
 
 | library | what it is | its suite |
 | --- | --- | --- |
 | `wasi_file_nif` | file access that closes the time-of-check-to-time-of-use window in WASI path resolution described in [WASI preview 1](../wasi.md#check-which-backend-you-have), a directory listed with each entry's type, and an append in one call | `wasi_nif_SUITE`, `wasi_dir_entries_SUITE`, `wasi_p1_iovec_SUITE` and `wasi_file_stream_SUITE`, and `wasi_SUITE` on the native backend |
 | `wasm_mem_nif` | the bytes of a linear memory in one reserved mapping, bounds-checked in C. `wasm_memory` keeps a memory of the `native` kind in it, and `wasm_keeper` publishes its growth and retires it | `wasm_native_memory_SUITE`, and `wasm_native_kind_SUITE` through the runtime |
-| the engine, in `wasm_mem_nif` | runs an instance made with `execution => native`: loads the bytecode `wasm_vm_lower` writes, checks it, and interprets it against a native memory, as [The native engine](../native-engine.md) describes | `wasm_vm_SUITE`, `wasm_vm_prop_SUITE`, and the native phase of `wasm_spec_SUITE` |
 
 Each library is built on its own, and the runtime works without either.
 
@@ -20,38 +18,15 @@ Each library is built on its own, and the runtime works without either.
 | file | what is in it |
 | --- | --- |
 | `wasi_file_nif.c` | the file NIF, a library of its own |
-| `wasm_mem_nif.c` | the memory NIF and the library's table of functions, the engine's included |
-| `wasm_mem.h` | a memory as both halves of the library read it: its mapping, its size, the bounds check and the loads and stores |
-| `wasm_vm.h` | the bytecode: each operand kind the loader checks, the limits, and every opcode as one X-macro list, so its number, its operands and its place in the dispatch table cannot disagree |
-| `wasm_vm.c` | the engine: the loader and its verifier, the interpreter, and the continuation a call leaves when it stops for Erlang |
-
-To add an instruction to the engine, add it to `VM_OPS` in `wasm_vm.h`, its
-handler in `wasm_vm.c`, and the same name and operands to `ops/0` in
-`wasm_vm_lower`; `wasm_vm_SUITE` fails until the two tables agree. An
-instruction that can take long, as a bulk fill does, counts its work with
-`TICK` before it starts. The loader refuses a function in which some path
-runs more than `VM_POLL_WORDS` words between checkpoints (a call, a return,
-a taken back-edge, a `POLL`), and the lowering writes a `POLL` before one
-could, so straight-line code still reads the clock. A
-difference against the interpreter is what the engine's suites look for, so
-add a case to `wasm_vm_SUITE` that runs the instruction both ways. The
-mutation case (`WASM_VM_MUTANTS`, 10,000 by default) changes words of real
-bytecode at random, and the loader must refuse or run every one.
+| `wasm_mem_nif.c` | the memory NIF and its table of functions |
+| `wasm_mem.h` | a memory as the memory NIF reads it: its mapping, its size, the bounds check and the loads and stores |
 
 ## How the C is built
 
 Both libraries are strict C11 with every warning an error:
 `-std=c11 -Wall -Wextra -Werror`, plus the system's feature macro for the
-POSIX calls they make. The engine links `-lm`. Nothing else: no other
-library, no code generated at run time, no signal handler.
-
-The engine dispatches with computed goto where the compiler has it, and a
-plain `switch` everywhere else. Build the `switch` on purpose to test it:
-
-```sh
-WASM_NIF_CFLAGS=-DWASM_VM_SWITCH rebar3 compile
-rebar3 ct --suite=test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
-```
+POSIX calls they make. Nothing else: no other library, no code generated at
+run time, no signal handler.
 
 ## When a library is rebuilt
 
@@ -95,10 +70,9 @@ and always uses the fallback.
 ## Run the NIFs under a sanitizer
 
 ```sh
-./scripts/sanitize.sh                      # the NIF and engine suites
+./scripts/sanitize.sh                      # the NIF suites
 ./scripts/sanitize.sh test/wasi_SUITE      # any suite
 WASM_SANITIZER=undefined ./scripts/sanitize.sh
-WASM_VM_MUTANTS=100000 ./scripts/sanitize.sh
 ```
 
 That builds both NIFs with AddressSanitizer, or with the sanitizer
@@ -112,7 +86,7 @@ To do it by hand, or in an image of your own:
 ```sh
 export WASM_NIF_SANITIZE=address   # kept set: `rebar3 ct` recompiles
 rebar3 compile
-S=test/wasi_nif_SUITE,test/wasm_native_memory_SUITE,test/wasm_vm_SUITE
+S=test/wasi_nif_SUITE,test/wasm_native_memory_SUITE
 LD_PRELOAD=$(gcc -print-file-name=libasan.so) \
   ASAN_OPTIONS=detect_stack_use_after_return=1:detect_leaks=0:abort_on_error=1 \
   rebar3 ct --suite=$S
@@ -124,7 +98,7 @@ run:
 
 ```sh
 WASM_NIF_CFLAGS="-fsanitize=undefined -fno-sanitize-recover=undefined" \
-  rebar3 ct --suite=test/wasm_native_memory_SUITE,test/wasm_vm_SUITE
+  rebar3 ct --suite=test/wasm_native_memory_SUITE
 ```
 
 ## Run the check build
@@ -154,7 +128,7 @@ read's binary. A case that needs it skips on any other build, unless
 `WASM_NIF_FAULTS=1` is set, which makes it fail instead.
 
 CI runs it in the job "NIF checks", with the suites under AddressSanitizer
-and UndefinedBehaviorSanitizer and the engine's on the `switch` build.
+and UndefinedBehaviorSanitizer.
 
 ## What each sanitizer will and will not find
 
@@ -196,7 +170,6 @@ sudo sysctl -w vm.mmap_rnd_bits=28
 export ERL_FLAGS="+Mea min"
 export TSAN_OPTIONS="detect_deadlocks=0 halt_on_error=0 exitcode=0 log_path=/tmp/tsan/report"
 S=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
-S=$S,test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
 S=$S,test/wasi_file_stream_SUITE,test/wasi_dir_entries_SUITE
 S=$S,test/wasi_p1_iovec_SUITE
 WASM_NIF_SANITIZE=thread rebar3 ct --suite=$S
@@ -215,10 +188,7 @@ Each setting is there for a reason:
 
 A resource's destructor runs after the last call that used it, ordered by a
 reference count in those same atomics. So each destructor takes the
-resource's lock once, or loads its state with acquire as the engine's does,
-and the sanitizer sees that order too. The engine also stores a call's state
-with release whenever it hands the call to another scheduler, a dirty one or
-back, since ERTS orders those two halves the same invisible way.
+resource's lock once, and the sanitizer sees that order too.
 
 Expect noise even then. ERTS's atomics are inline assembly, so its deliberate
 lock-free code is reported by the thousand. `scripts/tsan-nif-reports.sh`
@@ -230,15 +200,15 @@ is one in `memcpy`, `free` or `munmap` called from it, since the
 sanitizer's own and libc's frames count as neither.
 
 What it leaves out is a race inside the emulator that a NIF only led to. When
-a NIF releases the last reference to a resource, as the native engine does
-when a continuation drops its hold on a memory, ERTS schedules the destructor
+a NIF releases the last reference to a resource, ERTS schedules the destructor
 with its own lock-free queues, and ThreadSanitizer reports those under
 `enif_release_resource` with the NIF's frame further down. The stacks that
 give only context, such as where a block was allocated, are not read.
 
 Before you change that rule, plant a race and watch it caught: a plain
-global counter written by every engine run is reported at the top of the
-NIF's stack, and the same run without it reports nothing as the NIFs'.
+global counter written by every call of a memory NIF function must be
+reported at the top of the NIF's stack, and the same run without it must
+report nothing as the NIFs'.
 
 **Neither of them replaces the test.** `wasi_nif_SUITE` reproduces the
 close-against-read race with no sanitizer at all, by asserting that no read

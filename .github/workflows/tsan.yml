@@ -1,9 +1,8 @@
 name: ThreadSanitizer
 
 # The NIFs' locking (`handle_lock' and `dir_dup' in the file NIF, the size and
-# the lock around growth and release in the memory NIF, and the native engine's
-# continuations, rescheduled across schedulers while a memory grows or is
-# released under them) under ThreadSanitizer.
+# the lock around growth and release in the memory NIF, and a guest's bytes
+# that several processes may use at once) under ThreadSanitizer.
 # Unlike AddressSanitizer it cannot be preloaded into a stock emulator: the
 # emulator itself has to be built with it. Only the emulator, though, not the
 # compiled Erlang: this installs the stock OTP at one exact version, builds
@@ -17,8 +16,6 @@ on:
     branches: [main]
     paths:
       - 'c_src/**'
-      - 'src/wasm_vm.erl'
-      - 'src/wasm_vm_lower.erl'
       - 'scripts/build-nif.sh'
       - '.github/workflows/tsan.yml'
   schedule:
@@ -84,16 +81,9 @@ jobs:
           cp "$HOME/beam-tsan/beam.smp" "$root"/erts-*/bin/beam.smp
           erl -noshell -eval 'io:format("~s~n", [erlang:system_info(system_version)]), halt().'
       - name: Run the NIF suites under it
-        # Eleven minutes on a quiet six-core machine. The engine's suites
-        # make one differential call in ten and fewer properties under
-        # ThreadSanitizer, which looks for races those cannot have; every
-        # case still runs.
         timeout-minutes: 40
         env:
           WASM_NIF_SANITIZE: thread
-          # Mutants find memory errors, which the AddressSanitizer job runs
-          # 10,000 of; here they only need to reach the engine's code.
-          WASM_VM_MUTANTS: 2000
         run: |
           # ERTS's deliberate races would make every run exit 66; only the
           # suites' run below reports.
@@ -110,7 +100,6 @@ jobs:
           # to malloc, which TSan tracks.
           export ERL_FLAGS="+Mea min"
           S=test/wasi_nif_SUITE,test/wasi_SUITE,test/wasm_native_memory_SUITE
-          S=$S,test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
           S=$S,test/wasi_file_stream_SUITE,test/wasi_dir_entries_SUITE
           S=$S,test/wasi_p1_iovec_SUITE
           # Reports go to files and do not change the exit status: the next

@@ -571,8 +571,6 @@ restore(#snapshot{handle = Handle, key = Key} = S, M, Bindings, Opts) ->
             %% which was 54% of a CPython restore. `wasm_instance` still makes
             %% their bounds decision, so a module that could not be
             %% instantiated is refused here exactly as it was.
-            %% `execution => native' makes memory 0 native from its image as
-            %% `wasm_instance' makes any memory 0 native for it.
             case wasm_instance:new(M, Bindings,
                                    maps:without([compatibility_key],
                                                 Opts#{module_handle => Handle,

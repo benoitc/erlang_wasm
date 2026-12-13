@@ -1933,3 +1933,55 @@ are in `PERF.md`, "NIF safety".
 linear in the number of globals, so a module of a million loads in
 seconds; on the parent such a guest would then hold a scheduler about
 16 ms at each entry.
+
+## An optional C execution engine inside the memory library
+
+Built in #252 to #254 (2026-12-10 to 2026-12-12), hardened in #257, removed
+before 0.24.0, which it never shipped in. The archive tag
+`archive/wasm-vm-c-engine` points at `426c025`, the last `main` that had it,
+with every suite that tested it green under ThreadSanitizer.
+
+**What it was.** `execution => native` ran an instance's code in an
+interpreter written in C, inside the memory library: `wasm_vm_lower` lowered
+a module's validated functions to a register bytecode once per module,
+`c_src/wasm_vm.c` checked that bytecode and ran it against a native memory
+0, and anything it did not run (a host call, another instance, references,
+exceptions, GC types, most of SIMD) went through the interpreter and came
+back. It counted fuel and depth exactly as the interpreter does, gave its
+scheduler back every 250 µs, and its suites compared every answer, trap and
+NaN with the interpreter's.
+
+**What it measured.** Ahead of the compiled tier on all three guests with no
+compile to wait for (`PERF.md`, "The native engine, ahead of the compiled
+tier", and `raw/track2-cp3/`): QuickJS about 65 times and SQLite 10 times
+the interpreter's speed, and CPython answered its first request after
+1.5 s, against 16.2 s to build the compiled tier's unit and 7.4 s more. A
+CPython request took 6.3 ms through `handle()` and 3.1 ms with a fixed
+entry, against 14.3 and 6.4 on the compiled tier ("Native restore and
+script workers on the engine"). It was weakest on calls: `fib` took 6.5
+times the compiled tier's time.
+
+**Why it was dropped.**
+
+- **It more than doubled the C.** `c_src/` went from 2,166 lines to 5,374,
+  where the runtime's promise is Erlang with two small optional NIFs.
+- **It pulled the scheduler and ThreadSanitizer into every change.** #252
+  failed CI twice and ThreadSanitizer four times before it was green; #257
+  needed the engine's time reported to the scheduler, stacks grown on a
+  dirty scheduler and every hop between threads ordered for the sanitizer,
+  and the first version of that cost CPython 9.5% ("NIF safety").
+- **It could not run the guests that need it most.** A shared memory was
+  refused, so threaded guests such as `unkernel` and `beam.wasm` never ran in
+  it.
+- **It stayed an interpreter.** The decision put it 10 to 25 times behind
+  code compiled ahead of time to native instructions, and a native memory
+  under the compiled tier (`memory => native`, which stays) already gave
+  CPython 70 to 73% of its warm gain: 8.5 ms through `handle()` and 4.1 ms
+  with a fixed entry, against the engine's 6.3 and 3.1 and the default's
+  14.4 and 6.4.
+
+**What would reopen it**: not inside this runtime, which stays Erlang with
+the file and memory NIFs at their smallest. Compiling a guest ahead of time
+from WebAssembly to C and on to a NIF, for guests bundled and fixed at build
+time, belongs in a companion repository of its own, where it can be judged
+against that code and not against an interpreter.

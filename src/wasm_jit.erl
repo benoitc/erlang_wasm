@@ -84,7 +84,8 @@ moved, because even with all three a refusal still interprets.
 
 -export([entry/3, after_call/2, counts/0, reset_counts/0, await/2, release/1]).
 -export([crossing/8, instantiated/1]).
--export([diagnostics/0, normalize_reason/1, shard_count/2, shards/1]).
+-export([diagnostics/0, normalize_reason/1, shard_count/2, shards/1,
+         precompile_shards/1]).
 -export([compile_limits/0, max_heap_words/0, compile_budget_heap_words/0]).
 -export([reentered/0, ensure_counts/0]).
 -export([compiler_loop/0]).
@@ -230,7 +231,7 @@ moved, because even with all three a refusal still interprets.
 %% functions, one bounds test per access. A memory the module keeps to itself
 %% and never grows counts now too. A 32 unit for such a memory would be right
 %% and slower.
--define(ABI, 33).
+-define(ABI, 34).
 %% The most pages a memory can start with and still be created as one chunk.
 -define(ONE_CHUNK_PAGES, 16).
 
@@ -247,6 +248,14 @@ moved, because even with all three a refusal still interprets.
 %% than a call -- so it happens only when one unit will not fit. See
 %% `shard_count/2`.
 -define(MAX_SHARDS, 4).
+%% The most units `precompile/3' splits a request into.
+-define(MAX_UNITS, 8).
+%% The heap words of lowered code one unit built ahead of time takes before
+%% `precompile_shards/1' splits a request. One QuickJS function of 98,191
+%% words compiled in 19 to 27 s at `full' (`test/audit/PERF.md'), so a unit
+%% this size is about 20 s of one scheduler, and anything that compiles
+%% faster stays one unit.
+-define(PRECOMPILE_WORDS, 100_000).
 
 %% The most lowered code, in heap words, a module may have and still load into
 %% one of the small slots. See `class/1`.
@@ -701,14 +710,7 @@ release of a memory harmless.
 """.
 -spec release(#inst{}) -> ok.
 release(Inst) ->
-    ok = wasm_code_slots:release(key(Inst), {instance, Inst#inst.id}),
-    each_shard(Inst, 2, fun(Key) ->
-                            case wasm_code_slots:lookup(Key) of
-                                {ok, _} -> wasm_code_slots:release(
-                                             Key, {instance, Inst#inst.id});
-                                error   -> stop
-                            end
-                        end).
+    wasm_code_slots:release(key(Inst), {instance, Inst#inst.id}).
 
 -doc "How much has been compiled, and how often generated code was entered.".
 -spec counts() -> #{atom() => non_neg_integer()}.
@@ -1096,14 +1098,8 @@ compile(Inst, Limits, Executed, Mode) ->
     case wasm_code_slots:claim_loading(Key, {instance, Inst#inst.id}, self(),
                                        class(Inst)) of
         {resident, Mod} ->
-            %% The rest of the chain as well. Shard one is what `code_slot`
-            %% names and what a call leases, but shard one *calls* the others,
-            %% and a slot nobody holds can be taken while it is idle. Losing a
-            %% later shard is not unsafe -- its replacement carries a different
-            %% stamp and the chain gets `stale`, so the caller interprets -- but
-            %% it is silent and permanent, because shard one is still resident
-            %% and nothing asks for a recompile.
-            ok = lease_rest(Inst, 2),
+            %% The head of a group holds the lease for all of it: its units
+            %% are reclaimed together, never one at a time.
             adopt(Inst, Mod);
         %% Somebody else is compiling this module. Interpreting is always
         %% correct, and waiting on another process's compilation is not.
@@ -1314,34 +1310,31 @@ build(Inst, _Limits, Mode, Stamp, Unit, [_], [{Mod, Token}], COpts, Cached) ->
             ok = wasm_code_slots:abort(Token),
             outcome(Reason)
     end;
-build(Inst, Limits, Mode, Stamp, _Unit, Parts, [First], COpts, _Cached) ->
+build(Inst, _Limits, Mode, Stamp, _Unit, Parts, [{Head, Token}], COpts,
+      _Cached) ->
     %% Every slot claimed before anything is generated, because each unit names
-    %% the next as a literal and cannot be built until that name exists. This
-    %% process owns all of them, so a compiler that dies takes every reservation
-    %% with it rather than stranding the ones it had not published yet.
-    case claim_rest(Inst, length(Parts) - 1, [First]) of
-        {error, Held} ->
-            _ = [wasm_code_slots:abort(T) || {_, T} <- Held],
+    %% the others as literals and cannot be built until those names exist. The
+    %% group is one reservation, so a compiler that dies takes all of it back.
+    case wasm_code_slots:claim_followers(Token, length(Parts) - 1) of
+        {error, no_slot} ->
+            ok = wasm_code_slots:abort(Token),
             retry;
-        Tokens ->
-            Mods = [M || {M, _} <- Tokens],
-            Head = hd(Mods),
-            %% Which unit holds each function, so a call between them is a call
-            %% and not a crossing. Known here because the split happens before
-            %% anything is generated.
-            Where = maps:from_list(
-                      [{Idx, M} || {P, M} <- lists:zip(Parts, Mods),
-                                   {_, Idx, _, _} <- P]),
-            Jobs = lists:zip3(Parts, Mods, tl(Mods) ++ [undefined]),
-            Bins = pmap(fun({U, M, Next}) ->
-                            Mine = [Idx || {_, Idx, _, _} <- U],
-                            %% A shard is never cached, so it never carries a
-                            %% looked-up result: `{miss, undefined}`.
-                            artifact(Inst, M, U, Mode, Stamp, Next, Head,
-                                     maps:without(Mine, Where), COpts,
+        {ok, Followers} ->
+            Mods = [Head | Followers],
+            %% Which unit holds each function, its convention and its cycle,
+            %% decided over the whole, so a call between units is a call in
+            %% the callee's own convention and not a crossing.
+            Groups = wasm_core:group(Parts, Mods, sigs(Inst), tsigs(Inst)),
+            Jobs = lists:zip3(lists:zip(Parts, Mods), tl(Mods) ++ [undefined],
+                              Groups),
+            Bins = pmap(fun({{U, M}, Next, Group}) ->
+                            %% A unit of a group is never cached, so it never
+                            %% carries a looked-up result: `{miss, undefined}`.
+                            artifact(Inst, M, U, Mode, Stamp, Next, Head, #{},
+                                     maps:merge(COpts, Group),
                                      {miss, undefined})
                         end, Jobs),
-            publish_all(Inst, Limits, Tokens, Parts, Bins)
+            publish_all(Inst, Token, Mods, Parts, Bins)
     end.
 
 %% Which of the two failure outcomes a reason is. A refusal is this runtime
@@ -1351,31 +1344,29 @@ outcome({limit, _} = R) -> {refused, R};
 outcome({unsupported, _} = R) -> {refused, R};
 outcome(R) -> {failed, R}.
 
-%% All or nothing. A chain with a hole in it would answer `not_compiled` for
-%% every function past the hole, which is correct but is most of the work thrown
-%% away, and the slots would be held for it.
-publish_all(Inst, _Limits, Tokens, Parts, Bins) ->
+%% All or nothing: a group is published whole or not at all.
+publish_all(Inst, Token, Mods, Parts, Bins) ->
     case [R || {error, _} = R <- Bins] of
         [{error, Reason} | _] ->
-            _ = [wasm_code_slots:abort(T) || {_, T} <- Tokens],
+            ok = wasm_code_slots:abort_group(Token),
             outcome(Reason);
         [] ->
-            %% Every module loaded before any of them is published, and the two
+            %% Every module loaded before the group is published, and the two
             %% must not be interleaved.
             %%
-            %% Publishing shard one is what makes the whole chain adoptable:
-            %% `await/2` returns on it and the next instance calls straight into
-            %% it. If the rest is still being loaded at that moment, the chain
-            %% reaches a module that does not exist yet and generated code
-            %% raises `undef`, which arrives as an internal error on somebody
-            %% else's first call. That is exactly what happened, and only off
-            %% the calling process, because nothing else was racing the loop.
+            %% Publishing is what makes the group adoptable: `await/2` returns
+            %% on it and the next instance calls straight into the head. If a
+            %% unit were still being loaded at that moment, the head would call
+            %% a module that does not exist yet and generated code would raise
+            %% `undef`, which arrives as an internal error on somebody else's
+            %% first call. That is exactly what happened, and only off the
+            %% calling process, because nothing else was racing the loop.
             _ = [{module, M} = code:load_binary(M, "wasm_generated", B)
-                 || {{M, _}, {ok, B}} <- lists:zip(Tokens, Bins)],
+                 || {M, {ok, B}} <- lists:zip(Mods, Bins)],
             bump(?IX_COMPILED, lists:sum([length(P) || P <- Parts])),
-            _ = [ok = wasm_code_slots:publish(T, [I || {_, I, _, _} <- P])
-                 || {{_, T}, P} <- lists:zip(Tokens, Parts)],
-            adopt(Inst, element(1, hd(Tokens)))
+            ok = wasm_code_slots:publish_group(
+                   Token, lists:sort([I || P <- Parts, {_, I, _, _} <- P])),
+            adopt(Inst, hd(Mods))
     end.
 
 %%% -------------------------------------------------- splitting into units ---
@@ -1600,77 +1591,16 @@ renumber(Parts) ->
 -doc """
 How many units this instance's module is actually resident in.
 
-Zero when nothing is compiled, and otherwise the length of the contiguous chain
-starting at shard one. `shard_count/2` says how many units were *asked* for;
-this says how many there are, which is what an acceptance run has to assert
-rather than infer from a wall time.
+Zero when nothing is compiled, and otherwise the head and its followers, the
+group `wasm_code_slots` holds. `shard_count/2` says how many units were
+*asked* for; this says how many there are, which is what an acceptance run
+has to assert rather than infer from a wall time.
 """.
 -spec shards(#inst{}) -> non_neg_integer().
 shards(Inst) ->
     case wasm_code_slots:lookup(key(Inst)) of
-        {ok, _} -> 1 + rest_shards(Inst, 2, 0);
+        {ok, Head} -> 1 + length(wasm_code_slots:followers(Head));
         _ -> 0
-    end.
-
-rest_shards(_Inst, N, Acc) when N > ?MAX_SHARDS -> Acc;
-rest_shards(Inst, N, Acc) ->
-    case wasm_code_slots:lookup(shard_key(Inst, N)) of
-        {ok, _} -> rest_shards(Inst, N + 1, Acc + 1);
-        _ -> Acc
-    end.
-
-%% Shard one keeps the module's own key, so `maybe_adopt/3` finds a compiled
-%% module by asking the same question it always did.
-shard_key(Inst, N) ->
-    {unit_id(wasm_instance:identity(Inst), kind(Inst)), ?ABI, N}.
-
-%% Take an instance lease on shards two and up, stopping at the first gap: the
-%% chain is contiguous by construction, so a gap means there is nothing further.
-%%
-%% Each shard is looked for before it is claimed. A module compiled as one unit
-%% has no shard two, and claiming a key only to give it straight back was two
-%% manager round trips on every instance of it, with the matching releases for
-%% every possible shard at destroy. A shard absent at the read and present just
-%% after is a shard still being published, which the claim would have answered
-%% `loading' for and not leased either.
-lease_rest(Inst, N) ->
-    each_shard(Inst, N, fun(Key) ->
-                            case wasm_code_slots:lookup(Key) of
-                                {ok, _} -> lease_one(Inst, Key);
-                                error   -> stop
-                            end
-                        end).
-
-lease_one(Inst, Key) ->
-    case wasm_code_slots:claim_loading(Key, {instance, Inst#inst.id}, self()) of
-        {resident, _} ->
-            ok;
-        %% Nothing there. Reading first would race; claiming and giving it
-        %% straight back is what `maybe_adopt/3` does for the same reason.
-        {compile, _, Token} ->
-            ok = wasm_code_slots:abort(Token),
-            stop;
-        _ ->
-            stop
-    end.
-
-each_shard(_Inst, N, _F) when N > ?MAX_SHARDS ->
-    ok;
-each_shard(Inst, N, F) ->
-    case F(shard_key(Inst, N)) of
-        stop -> ok;
-        _ -> each_shard(Inst, N + 1, F)
-    end.
-
-claim_rest(_Inst, 0, Acc) ->
-    lists:reverse(Acc);
-claim_rest(Inst, N, Acc) ->
-    case wasm_code_slots:claim_loading(shard_key(Inst, length(Acc) + 1),
-                                       {instance, Inst#inst.id}, self()) of
-        {compile, Mod, Token} -> claim_rest(Inst, N - 1, [{Mod, Token} | Acc]);
-        %% No slot, or somebody else holds this shard's key. Give back what this
-        %% call took and compile as one unit next time round.
-        _ -> {error, Acc}
     end.
 
 %%% ----------------------------------- running the units, and the artifact ---
@@ -1733,8 +1663,12 @@ artifact(Inst, Mod, Unit, Mode, Stamp, Next, Head, Elsewhere, COpts, Cached) ->
 %%% ------------------------------------------------------- ahead of time ---
 
 -doc """
-Compile `M`'s functions into one unit for slot `Slot` (0 to 15), as the bytes
-of a unit file (`wasm_unit_file`), without an instance.
+Compile `M`'s functions for slot `Slot` (0 to 63), as the bytes of a unit
+file (`wasm_unit_file`), without an instance.
+
+A large request is split into a group of units compiled at once, one for
+each of `Slot` and the slots after it, which call each other directly: see
+`precompile_shards/1`.
 
 `M` is a module from the cache, with a content hash. `Opts` takes `functions`,
 `all` or a list of function indexes, `quality`, `full` or `baseline`, and
@@ -1743,12 +1677,12 @@ of a unit file (`wasm_unit_file`), without an instance.
 counts both. It claims no slot and loads nothing. `wasm:precompile/2` is the documented way in and picks
 the slot; the build script calls this to choose another.
 """.
--spec precompile(#module{}, map(), 0..15) ->
+-spec precompile(#module{}, map(), 0..63) ->
           {ok, binary(), #{compiled := non_neg_integer(),
                            left_out := non_neg_integer()}}
           | {error, atom(), map()}.
 precompile(#module{identity = {sha256, Hash}} = M, Opts, Slot)
-  when is_integer(Slot), Slot >= 0, Slot =< 15 ->
+  when is_integer(Slot), Slot >= 0, Slot =< 63 ->
     Kind = maps:get(memory, Opts, words64),
     case lists:member(Kind, wasm_memory:kinds()) of
         true -> precompile_for(M, Hash, Opts, Slot, Kind);
@@ -1765,8 +1699,9 @@ precompile_for(M, Hash, Opts, Slot, Kind) ->
     case requested(maps:get(functions, Opts, all), Own, length(All)) of
         {error, _, _} = E ->
             E;
-        %% One unit only, never split: a split unit names the next one as a
-        %% literal, and that link is in no key a file could be found by.
+        %% One file, whatever the split: every unit of a group names the
+        %% others as literals, so the group is built, shipped and loaded
+        %% whole, into the slots it was built for.
         {ok, Want} when Mode =:= full; Mode =:= baseline ->
             #{max_funs := Max} = wasm_core:limits(),
             case length(Want) =< Max of
@@ -1805,45 +1740,106 @@ build_unit(View, Hash, Want, Mode, Slot, Opts) ->
         [] ->
             {error, nothing_to_compile, #{}};
         Unit ->
-            Mod = wasm_code_slots:slot_module(Slot + 1),
+            Parts = precompile_parts(Unit, Opts),
+            Slots = [(Slot + I) rem wasm_code_slots:general()
+                     || I <- lists:seq(0, length(Parts) - 1)],
+            Mods = [wasm_code_slots:slot_module(S + 1) || S <- Slots],
+            Head = hd(Mods),
+            Sigs = sigs(View),
+            TSigs = tsigs(View),
+            Groups = case Parts of
+                         [_] -> [#{}];
+                         _ -> wasm_core:group(Parts, Mods, Sigs, TSigs)
+                     end,
             {Words, _} = resolve_max_heap_words(),
             COpts = case Words of 0 -> #{}; _ -> #{max_heap_words => Words} end,
             {Budget, _} = resolve_budget(),
-            case wasm_code_slots:acquire(reservation(Budget, COpts), Budget) of
+            Weight = length(Parts) * reservation(Budget, COpts),
+            case wasm_code_slots:acquire(Weight, Budget) of
                 {error, busy} ->
                     {error, compile_budget, #{}};
                 ok ->
-                    try wasm_core:module(Mod, Unit, sigs(View), tsigs(View),
-                                         Mode, Hash, undefined, Mod, #{},
-                                         COpts#{single_chunk =>
-                                                    single_chunk(View)}) of
-                        {ok, Beam} ->
-                            Fs = [Idx || {_, Idx, _, _} <- Unit],
-                            Req = wasm_unit_file:request_digest(
-                                    maps:get(functions, Opts, all)),
-                            {ok, unit_file(Hash, Mode, Slot, Req, Fs, Beam,
-                                           kind(View)),
-                             #{compiled => length(Fs),
-                               left_out => length(Want) - length(Fs)}};
-                        {error, Why} ->
-                            {error, compile_failed, #{reason => Why}}
+                    Single = single_chunk(View),
+                    Jobs = lists:zip3(lists:zip(Parts, Mods),
+                                      tl(Mods) ++ [undefined], Groups),
+                    try pmap(fun({{U, M}, Next, Group}) ->
+                                     wasm_core:module(
+                                       M, U, Sigs, TSigs, Mode, Hash, Next,
+                                       Head, #{},
+                                       maps:merge(COpts#{single_chunk =>
+                                                             Single},
+                                                  Group))
+                             end, Jobs) of
+                        Bins ->
+                            built(Hash, Mode, Slots, Parts, Bins, Want, Opts,
+                                  kind(View))
                     after
                         ok = wasm_code_slots:release_budget()
                     end
             end
     end.
 
-unit_file(Hash, Mode, Slot, Req, Fs, Beam, Kind) ->
+built(Hash, Mode, Slots, Parts, Bins, Want, Opts, Kind) ->
+    case [Why || {error, Why} <- Bins] of
+        [Why | _] ->
+            {error, compile_failed, #{reason => Why}};
+        [] ->
+            Units = [#{slot => S,
+                       functions => lists:sort([Idx || {_, Idx, _, _} <- P]),
+                       beam => B}
+                     || {{S, P}, {ok, B}} <- lists:zip(lists:zip(Slots, Parts),
+                                                       Bins)],
+            N = lists:sum([length(P) || P <- Parts]),
+            Req = wasm_unit_file:request_digest(maps:get(functions, Opts, all)),
+            {ok, unit_file(Hash, Mode, Req, Units, Kind),
+             #{compiled => N, left_out => length(Want) - N}}
+    end.
+
+-doc """
+How many units `precompile/3` splits a request into, by the heap words of
+its lowered functions.
+
+One while they come to `?PRECOMPILE_WORDS` or less, so a small module keeps
+one slot and the code it always had. Past that, one unit for each
+`?PRECOMPILE_WORDS`, at most one for each scheduler and at most
+`?MAX_UNITS`: the units compile at once, so the split is for wall clock,
+and memory, since each compiler holds only its own unit. A `compile_shards`
+in the options asks for a count instead, as the instance limit does.
+""".
+-spec precompile_shards([term()]) -> pos_integer().
+precompile_shards(Unit) ->
+    Words = lists:sum([ir_words(IR) || {_, _, _, IR} <- Unit]),
+    case Words =< ?PRECOMPILE_WORDS of
+        true -> 1;
+        false ->
+            lists:min([(Words + ?PRECOMPILE_WORDS - 1) div ?PRECOMPILE_WORDS,
+                       erlang:system_info(schedulers_online), ?MAX_UNITS])
+    end.
+
+precompile_parts(Unit, Opts) ->
+    N = case maps:get(compile_shards, Opts, auto) of
+            auto -> precompile_shards(Unit);
+            K when is_integer(K), K >= 1 -> erlang:min(?MAX_UNITS, K)
+        end,
+    case N of
+        1 -> [Unit];
+        _ ->
+            Sized = [{ir_words(IR), U} || {_, _, _, IR} = U <- Unit],
+            Cap = map_get(max_funs, wasm_core:limits()),
+            renumber(bins(lists:reverse(lists:sort(Sized)), empty_bins(N),
+                          Cap))
+    end.
+
+unit_file(Hash, Mode, Req, Units, Kind) ->
     {ok, Vsn} = application:get_key(wasm, vsn),
     wasm_unit_file:encode(
-      #{hash => Hash, abi => ?ABI, quality => Mode, slot => Slot,
-        memory => Kind,
+      #{hash => Hash, abi => ?ABI, quality => Mode, memory => Kind,
         emulator => erlang:system_info(emu_flavor),
         otp => list_to_binary(erlang:system_info(otp_release)),
         version => list_to_binary(Vsn),
         architecture =>
             list_to_binary(erlang:system_info(system_architecture)),
-        request => Req, functions => Fs, beam => Beam}).
+        request => Req, units => Units}).
 
 -doc """
 The function indexes the tier has compiled for the module behind `Handle`, a
@@ -1858,7 +1854,8 @@ not_compiled}` when nothing is compiled for it.
           {ok, [non_neg_integer()]} | {error, not_compiled}.
 compiled_functions({wasm_module, Hash}) ->
     Id = {sha256, Hash},
-    %% A unit's key, or a shard's with its number after: of any kind.
+    %% A unit's key, of any kind. A group's head records every function the
+    %% group holds.
     Names = [N || {N, K, _} <- wasm_code_slots:resident(),
                   element(2, K) =:= ?ABI,
                   case element(1, K) of
@@ -1949,11 +1946,11 @@ current.
 abi() -> ?ABI.
 
 -doc "The slot, 0 to 15, `M`'s compiled code is built for when nothing asks.".
--spec home_slot(#module{}) -> 0..15.
+-spec home_slot(#module{}) -> 0..63.
 home_slot(M) -> home_slot(M, words64).
 
 -doc "As `home_slot/1`, for the unit built for one kind of memory.".
--spec home_slot(#module{}, wasm_memory:kind()) -> 0..15.
+-spec home_slot(#module{}, wasm_memory:kind()) -> 0..63.
 home_slot(#module{identity = Id}, Kind) ->
     wasm_code_slots:home({unit_id(Id, Kind), ?ABI}) - 1.
 
@@ -1974,8 +1971,7 @@ preload_unit(Bin, Owner) ->
 
 preload_checked(#{abi := Abi}, _) when Abi =/= ?ABI ->
     {miss, abi};
-preload_checked(#{hash := Hash, slot := Slot, beam := Beam,
-                  functions := Fs} = U, Owner) ->
+preload_checked(#{hash := Hash, units := Units} = U, Owner) ->
     Here = #{otp => list_to_binary(erlang:system_info(otp_release)),
              emulator => erlang:system_info(emu_flavor),
              architecture =>
@@ -1994,25 +1990,32 @@ preload_checked(#{hash := Hash, slot := Slot, beam := Beam,
                     {miss, no_memory_library};
                 false ->
                     Key = {unit_id({sha256, Hash}, Kind), ?ABI},
-                    claim_and_load(Key, Slot, Beam, Fs, Owner)
+                    claim_and_load(Key, Units, Owner)
             end
     end.
 
-claim_and_load(Key, Slot, Beam, Fs, Owner) ->
+%% Every unit of the group into the slot it was built for, all loaded before
+%% the group is published, as a compile publishes one.
+claim_and_load(Key, Units, Owner) ->
     Lease = {manual, {preload, make_ref()}},
-    case wasm_code_slots:claim_slot(Key, Slot + 1, Lease, Owner) of
+    Slots = [S + 1 || #{slot := S} <- Units],
+    case wasm_code_slots:claim_slots(Key, Slots, Lease, Owner) of
         {resident, _} -> ok;
         loading -> {miss, loading};
         slot_busy -> {miss, slot_busy};
-        {compile, Mod, Token} ->
-            case load_in_passing(Mod, Beam) of
-                ok ->
-                    case wasm_code_slots:publish(Token, Fs) of
+        {compile, Mods, Token} ->
+            Loaded = [load_in_passing(M, B)
+                      || {M, #{beam := B}} <- lists:zip(Mods, Units)],
+            case lists:all(fun(R) -> R =:= ok end, Loaded) of
+                true ->
+                    Fs = lists:sort(lists:append(
+                                      [F || #{functions := F} <- Units])),
+                    case wasm_code_slots:publish_group(Token, Fs) of
                         ok -> ok;
                         stale -> {miss, load_failed}
                     end;
-                error ->
-                    ok = wasm_code_slots:abort(Token),
+                false ->
+                    ok = wasm_code_slots:abort_group(Token),
                     {miss, load_failed}
             end
     end.
@@ -2253,10 +2256,10 @@ key(Inst) -> {unit_id(wasm_instance:identity(Inst), kind(Inst)), ?ABI}.
 kind(#inst{limits = #{memory_kind := Kind}}) -> Kind;
 kind(#inst{}) -> words64.
 
-%% Folded into the identity, and not a third element of the key: a shard's key
-%% has one there (`shard_key/2'), and whatever reads a key by its size would
-%% take a kind for a shard number. `words64' keeps the bare identity, so the
-%% keys of every unit there was before are what they were.
+%% Folded into the identity, and not a third element of the key, which a
+%% shard's key had once: whatever reads a key by its size would take a kind
+%% for a shard number. `words64' keeps the bare identity, so the keys of every
+%% unit there was before are what they were.
 unit_id(Id, words64) -> Id;
 unit_id(Id, Kind) -> {Id, Kind}.
 

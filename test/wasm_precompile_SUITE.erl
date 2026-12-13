@@ -31,7 +31,10 @@ all() ->
      what_any_process_ran_is_the_hot_set,
      what_ran_since_a_mark_leaves_setup_out,
      an_unloaded_module_has_no_record,
-     the_build_script_gives_two_modules_two_slots].
+     the_build_script_gives_two_modules_two_slots,
+     a_large_request_is_built_as_a_group_and_preloaded_whole,
+     the_split_follows_the_size_of_the_request,
+     a_group_loads_whole_or_not_at_all].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -48,6 +51,94 @@ end_per_testcase(_Case, _Config) ->
     ok = wasm_test_slots:reset().
 
 %%% --------------------------------------------------------------- cases ---
+
+%% A request split into a group of units: one file, a unit for each of the
+%% home slot and the slots after it, every function in exactly one unit, all
+%% of it loaded by one preload, and the group answering as the interpreter
+%% does through every kind of call between units: a pure callee, a
+%% mutually recursive pair, a stateful callee, a table call, and a trap.
+%%
+%% The calls between units are direct: `wasm_exec:shard_call/8' is never
+%% reached. Fails on the parent, which built one unit whatever was asked and
+%% wrote no list of units into the file.
+a_large_request_is_built_as_a_group_and_preloaded_whole(Config) ->
+    {ok, H} = wasm:load({wat, group_wat()}),
+    {ok, M} = wasm_module_cache:get(H),
+    Home = wasm_jit:home_slot(M),
+    {ok, Bin, #{compiled := 9}} =
+        wasm:precompile(H, #{compile_shards => 4}),
+    {ok, #{units := Units}} = wasm_unit_file:decode(Bin),
+    G = wasm_code_slots:general(),
+    ?assertEqual([(Home + K) rem G || K <- lists:seq(0, 3)],
+                 [S || #{slot := S} <- Units]),
+    Fs = lists:append([F || #{functions := F} <- Units]),
+    ?assertEqual(lists:seq(0, 8), lists:sort(Fs)),
+    File = filename:join(?config(priv_dir, Config), "group.unit"),
+    ok = file:write_file(File, Bin),
+
+    {ok, Plain} = wasm:instantiate(H, #{}, #{}),
+    Calls = [{~"direct", [N]} || N <- [0, 1, 6, 7]]
+        ++ [{~"deep", [N]} || N <- [10, 11, 100000]]
+        ++ [{~"table", [Ix, 9]} || Ix <- [0, 1, 2, 3, 4]]
+        ++ [{~"boom", [N]} || N <- [0, 2]],
+    Want = [kind(wasm:call(Plain, F, A)) || {F, A} <- Calls],
+    ok = wasm:destroy(Plain),
+
+    ?assertEqual(ok, wasm:preload(File)),
+    {ok, I} = wasm:instantiate(H, #{}, #{compile => true}),
+    ?assertEqual(4, wasm_jit:shards(I)),
+    ok = wasm_jit:reset_counts(),
+    erlang:trace_pattern({wasm_exec, shard_call, 8}, true, [call_count]),
+    try
+        ?assertEqual(Want, [kind(wasm:call(I, F, A)) || {F, A} <- Calls]),
+        ?assertEqual({call_count, 0},
+                     erlang:trace_info({wasm_exec, shard_call, 8},
+                                       call_count))
+    after
+        erlang:trace_pattern({wasm_exec, shard_call, 8}, false, [call_count])
+    end,
+    ?assertMatch(#{compiled := 0}, wasm_jit:counts()),
+    ?assertEqual(length(Calls), maps:get(entered, wasm_jit:counts())),
+    ok = wasm:destroy(I).
+
+kind({error, #{kind := K}}) -> {error, K};
+kind(Other) -> Other.
+
+%% One unit while the request is small, so a small module keeps one slot and
+%% the code it always had; past that, by its size, never more units than
+%% schedulers and never more than eight.
+the_split_follows_the_size_of_the_request(_) ->
+    Fn = fun(Elems) -> lists:duplicate(Elems, {i32_const, 1}) end,
+    Unit = fun(N, Elems) -> [{P, P, fn, Fn(Elems)} || P <- lists:seq(0, N - 1)]
+           end,
+    Sched = erlang:system_info(schedulers_online),
+    %% Five words a constant: 95,000 words is one unit, 200,000 two, and
+    %% three million is capped.
+    ?assertEqual(1, wasm_jit:precompile_shards(Unit(1, 10))),
+    ?assertEqual(1, wasm_jit:precompile_shards(Unit(1, 19000))),
+    ?assertEqual(min(2, Sched), wasm_jit:precompile_shards(Unit(4, 10000))),
+    ?assertEqual(min(8, Sched), wasm_jit:precompile_shards(Unit(10, 60000))).
+
+%% A group is loaded whole or not at all. With one of its slots held by
+%% another module, the preload is a miss, and the slots it would have taken
+%% are free again rather than left as followers of nothing.
+a_group_loads_whole_or_not_at_all(Config) ->
+    {ok, H} = wasm:load({wat, group_wat()}),
+    {ok, Bin, _} = wasm:precompile(H, #{compile_shards => 4}),
+    {ok, #{units := Units}} = wasm_unit_file:decode(Bin),
+    File = filename:join(?config(priv_dir, Config), "busy.unit"),
+    ok = file:write_file(File, Bin),
+    #{slot := Third} = lists:nth(3, Units),
+    Other = {{sha256, <<0:256>>}, wasm_jit:abi()},
+    {compile, _, T} = wasm_code_slots:claim_slot(Other, Third + 1,
+                                                 {manual, other}, self()),
+    ok = wasm_code_slots:publish(T),
+    ?assertEqual({miss, slot_busy}, wasm:preload(File)),
+    ?assertEqual([Other], [K || {_, K, _} <- wasm_code_slots:resident()]),
+    ?assertEqual([], [N || {N, _, {follower, _}, _}
+                               <- ets:tab2list(wasm_code_slots)]),
+    ok = wasm_code_slots:release(Other, {manual, other}),
+    ?assertEqual(ok, wasm:preload(File)).
 
 %% `compile_view/1' stands in for an instance: the unit it builds must be the
 %% unit an instance of the same module builds, here an import, a table call
@@ -209,7 +300,7 @@ a_unit_is_for_one_kind_of_memory(Config) ->
     %% A unit file says its kind in a byte: 0 and 2. The 1 between them is
     %% kept, and a file that carries it is refused as damaged.
     <<Head:14/binary, _:32/binary, Payload/binary>> = OwnBin,
-    <<Before:37/binary, 0, After/binary>> = Payload,
+    <<Before:36/binary, 0, After/binary>> = Payload,
     Reserved = <<Before/binary, 1, After/binary>>,
     ?assertEqual({miss, corrupt},
                  wasm_unit_file:decode(<<Head/binary,
@@ -266,13 +357,17 @@ every_miss_is_named(Config) ->
                          <<Head/binary, (flip(Digest))/binary, Payload/binary>>)},
          {corrupt, Write("short.unit", binary:part(Bin, 0, byte_size(Bin) - 1))},
          {corrupt, Write("magic.unit", <<"WASMIMG", 0, (binary:part(Bin, 8, 20))/binary>>)},
-         {format, Write("format.unit", <<"WASMUNT", 0, 3:16, 0:32>>)},
+         {format, Write("format.unit", <<"WASMUNT", 0, 4:16, 0:32>>)},
+         {format, Write("format2.unit", <<"WASMUNT", 0, 2:16, 0:32>>)},
          {format, Write("format1.unit", <<"WASMUNT", 0, 1:16, 0:32>>)},
          {abi, Write("abi.unit", Field(abi, wasm_jit:abi() + 1))},
          {otp_release, Write("otp.unit", Field(otp, ~"21"))},
          {emulator, Write("emu.unit", Field(emulator, other_flavor()))},
          {architecture, Write("arch.unit", Field(architecture, ~"pdp11"))},
-         {load_failed, Write("beam.unit", Field(beam, <<"not a beam">>))}],
+         {load_failed,
+          Write("beam.unit",
+                Field(units, [Part#{beam => <<"not a beam">>}
+                              || Part <- maps:get(units, U)]))}],
     [?assertEqual({Why, {miss, Why}}, {Why, wasm:preload(P)}) || {Why, P} <- Cases],
     %% A failed load gives its slot back: the good file loads after it.
     ?assertEqual(ok, wasm:preload(File)),
@@ -435,7 +530,8 @@ the_build_script_gives_two_modules_two_slots(Config) ->
     ct:log("~s", [First]),
     Slots = [S || {ok, Bin} <- [file:read_file(filename:join([App, "priv", F]))
                                 || F <- ["a.wat.unit", "b.wat.unit"]],
-                  {ok, #{slot := S}} <- [wasm_unit_file:decode(Bin)]],
+                  {ok, #{units := [#{slot := S}]}}
+                      <- [wasm_unit_file:decode(Bin)]],
     ?assertMatch([_, _], Slots),
     ?assertEqual(2, length(lists:usort(Slots))),
     Second = os:cmd("escript " ++ Script ++ " " ++ App),
@@ -527,6 +623,35 @@ mixed_wat() ->
           call $tick
           local.get 0 i32.const 0 call_indirect (type $ii)
           i32.const 1 call_indirect (type $ii)))".
+
+%% Nine functions to split across units: a pure callee, a mutually recursive
+%% pair, a stateful callee, one that traps, and four entries reaching them
+%% directly and through a table.
+group_wat() ->
+    ~"(module
+        (memory 1)
+        (type $t (func (param i32) (result i32)))
+        (table 4 funcref)
+        (elem (i32.const 0) $sq $even $store $boom)
+        (func $sq (param i32) (result i32) local.get 0 local.get 0 i32.mul)
+        (func $even (param i32) (result i32)
+          local.get 0 i32.eqz if (result i32) i32.const 1
+          else local.get 0 i32.const 1 i32.sub call $odd end)
+        (func $odd (param i32) (result i32)
+          local.get 0 i32.eqz if (result i32) i32.const 0
+          else local.get 0 i32.const 1 i32.sub call $even end)
+        (func $store (param i32) (result i32)
+          i32.const 16 local.get 0 i32.store i32.const 16 i32.load)
+        (func $boom (param i32) (result i32) i32.const 1 local.get 0 i32.div_u)
+        (func (export \"direct\") (param i32) (result i32)
+          local.get 0 call $sq local.get 0 call $even i32.add
+          local.get 0 call $store i32.add)
+        (func (export \"deep\") (param i32) (result i32)
+          local.get 0 call $even)
+        (func (export \"table\") (param i32 i32) (result i32)
+          local.get 1 local.get 0 call_indirect (type $t))
+        (func (export \"boom\") (param i32) (result i32)
+          local.get 0 call $boom))".
 
 parked_wat() ->
     ~"(module

@@ -47,6 +47,9 @@ all() ->
      a_module_whose_slot_was_taken_compiles_again,
      a_caller_that_never_destroys_keeps_a_bounded_entry_cache,
      a_module_split_across_shards_answers_the_same,
+     a_group_is_never_taken_while_a_call_is_inside_it,
+     a_group_a_killed_caller_was_inside_is_never_repaired,
+     a_call_between_units_allocates_what_a_call_inside_one_does,
      every_tier_bounds_recursion_at_the_same_depth,
      a_per_call_max_depth_is_honoured_by_a_compiled_module,
      a_crossing_does_not_roll_back_host_calls,
@@ -590,7 +593,7 @@ destroying_an_instance_gives_its_slot_lease_back(_) ->
 %% modules have slots of their own.
 more_small_modules_than_general_slots_all_stay_compiled(_) ->
     wasm_test_slots:reset(),
-    N = 2 * wasm_code_slots:compilers() + 8,
+    N = 2 * wasm_code_slots:general() + 8,
     Is = [begin
               {ok, I} = wasm:instantiate(hashed(K), #{},
                                          #{compile => true, compile_after => 0}),
@@ -606,7 +609,7 @@ more_small_modules_than_general_slots_all_stay_compiled(_) ->
 %% bounded; a larger module takes a general slot as before.
 a_module_too_large_for_the_small_slots_takes_a_general_one(_) ->
     wasm_test_slots:reset(),
-    General = wasm_code_slots:compilers(),
+    General = wasm_code_slots:general(),
     {ok, S} = wasm:instantiate(hashed(3), #{},
                                #{compile => true, compile_after => 0}),
     ok = wasm_jit:await(S, 30000),
@@ -710,13 +713,221 @@ a_module_split_across_shards_answers_the_same(_) ->
     %% results are identical. Checked by breaking `wasm_core:miss/6` and
     %% watching this line fail.
     ?assertEqual(5, maps:get(entered, After) - maps:get(entered, Before)),
-    %% And three slots are held, not one.
-    ?assert(instance_leases() >= 3),
+    %% A group of three units, held by one lease on its head: the units are
+    %% claimed, published and reclaimed together.
+    ?assertEqual(3, wasm_jit:shards(I)),
+    ?assertEqual(1, instance_leases()),
     ok = wasm:destroy(I),
     ?assertEqual(ok, until(fun() -> instance_leases() =:= 0 end, 5000),
-                 "destroy left a shard's lease behind").
+                 "destroy left the group's lease behind").
+
+%% The units of a group call each other by module name, not through the stamp
+%% check `invoke/6' makes, so nothing may take a slot of the group while a call
+%% is inside it. Here a call waits in a host function inside the group, its
+%% instance gone, while another module claims every slot there is and loads
+%% code of its own into each. The call then goes on, makes its second call
+%% between the units, and must find them as it left them.
+%%
+%% Checked by letting `wasm_code_slots:take_group/2' repair a raised counter
+%% as a single unit's is: the filler takes the group, and the second call
+%% lands in the filler's code and fails.
+a_group_is_never_taken_while_a_call_is_inside_it(_) ->
+    Self = self(),
+    {I, Head, Followers} = parked_group(Self),
+    Caller = spawn(fun() ->
+                           put(park, true),
+                           Self ! {answer, wasm:call(I, ~"top", [7])}
+                   end),
+    receive {parked, Caller} -> ok after 30000 -> ct:fail(never_parked) end,
+    ok = wasm_jit:release(I),
+    Filled = fill_every_slot(),
+    ?assertNot(lists:member(Head, Filled)),
+    [?assertNot(lists:member(F, Filled)) || F <- Followers],
+    Caller ! go,
+    ?assertEqual({ok, [15]},
+                 receive {answer, A} -> A after 30000 -> timeout end),
+    ok = wasm:destroy(I).
+
+%% A call lease a killed caller never gave back raises its slot's counter for
+%% good. A single unit is repaired from `code:soft_purge/1' and goes back to
+%% the pool, because the stamp check covers any caller that loses the race.
+%% A group is not: it stays resident for its own module and is never given
+%% to another, whatever wants a slot.
+%%
+%% Checked by letting `take_group/2' repair, which hands the group to the
+%% filler.
+a_group_a_killed_caller_was_inside_is_never_repaired(_) ->
+    Self = self(),
+    {I, Head, Followers} = parked_group(Self),
+    Killed = spawn(fun() -> put(park, true), wasm:call(I, ~"top", [7]) end),
+    receive {parked, Killed} -> ok after 30000 -> ct:fail(never_parked) end,
+    kill(Killed),
+    ?assertEqual(1, wasm_code_slots:calls_in(Head)),
+    %% And a single unit with a lease leaked the same way.
+    M1 = build(host_wait_wat()),
+    {ok, J} = wasm:instantiate(M1, parking(Self),
+                               (sync_opts())#{compile_shards => 1,
+                                              compile_whole => true}),
+    {ok, [15]} = wasm:call(J, ~"top", [7]),
+    {ok, [15]} = wasm:call(J, ~"top", [7]),
+    Single = wasm_code_slots:slot_module(wasm_instance:code_slot(J)),
+    ?assertEqual([], wasm_code_slots:followers(Single)),
+    Gone = spawn(fun() -> put(park, true), wasm:call(J, ~"top", [7]) end),
+    receive {parked, Gone} -> ok after 30000 -> ct:fail(never_parked) end,
+    kill(Gone),
+    ?assertEqual(1, wasm_code_slots:calls_in(Single)),
+    ok = wasm:destroy(I),
+    ok = wasm:destroy(J),
+    Filled = fill_every_slot(),
+    ?assert(lists:member(Single, Filled)),
+    ?assertNot(lists:member(Head, Filled)),
+    [?assertNot(lists:member(F, Filled)) || F <- Followers],
+    ?assert(lists:keymember(Head, 1, wasm_code_slots:resident())),
+    ?assertEqual(Followers, wasm_code_slots:followers(Head)).
+
+%% A call between two units of a group is a call in the callee's convention,
+%% as a call inside one unit is, so a run that crosses units on every call
+%% allocates what the same run in one unit does. It went through
+%% `wasm_exec:shard_call/8' before, which built an argument list, a result
+%% list and two tuples for each, and four units of CPython allocated 41% more
+%% than one (`test/audit/PERF.md', "What one unit buys").
+%%
+%% Fails on the parent, where four units allocate about twice what one does
+%% here.
+a_call_between_units_allocates_what_a_call_inside_one_does(_) ->
+    Run = fun(Shards) ->
+              M = build(calls_wat()),
+              {ok, I} = wasm:instantiate(
+                          M, #{}, (sync_opts())#{compile_shards => Shards,
+                                                 compile_whole => true}),
+              {ok, _} = wasm:call(I, ~"run", [10]),
+              ?assertEqual(Shards, wasm_jit:shards(I)),
+              {ok, [W]} = wasm:call(I, ~"run", [10]),
+              Words = allocated(fun() -> wasm:call(I, ~"run", [100000]) end),
+              ok = wasm:destroy(I),
+              ct:log("~b units: ~b words (~p)", [Shards, Words, W]),
+              Words
+          end,
+    One = Run(1),
+    Four = Run(4),
+    ct:log("four over one: ~.3f", [Four / One]),
+    ?assert(Four =< 1.02 * One).
+
 
 exports() -> [~"f1", ~"f2", ~"f3", ~"f4", ~"f5"].
+
+%% Two functions in two units, `top' calling `leaf' twice; `leaf' calls the
+%% host's `wait', which holds the first call a process makes with `park' set.
+host_wait_wat() ->
+    ~"(module
+        (import \"env\" \"wait\" (func $wait (param i32) (result i32)))
+        (func $leaf (param i32) (result i32) local.get 0 call $wait)
+        (func (export \"top\") (param i32) (result i32)
+          local.get 0 call $leaf
+          local.get 0 i32.const 1 i32.add call $leaf
+          i32.add))".
+
+parking(Parent) ->
+    #{{~"env", ~"wait"} =>
+          fun(_Ctx, [X]) ->
+                  case erase(park) of
+                      true -> Parent ! {parked, self()},
+                              receive go -> ok end;
+                      undefined -> ok
+                  end,
+                  {ok, [X]}
+          end}.
+
+%% `host_wait_wat/0' compiled into a group of two, called compiled once.
+parked_group(Parent) ->
+    M = build(host_wait_wat()),
+    {ok, I} = wasm:instantiate(M, parking(Parent),
+                               (sync_opts())#{compile_shards => 2,
+                                              compile_whole => true}),
+    {ok, [15]} = wasm:call(I, ~"top", [7]),
+    ok = wasm_jit:reset_counts(),
+    {ok, [15]} = wasm:call(I, ~"top", [7]),
+    ?assertEqual(1, maps:get(entered, wasm_jit:counts())),
+    ?assertEqual(2, wasm_jit:shards(I)),
+    Head = wasm_code_slots:slot_module(wasm_instance:code_slot(I)),
+    {I, Head, wasm_code_slots:followers(Head)}.
+
+kill(Pid) ->
+    Ref = monitor(process, Pid),
+    exit(Pid, kill),
+    receive {'DOWN', Ref, _, _, _} -> ok end.
+
+%% Claim every slot that can be had, for keys of nobody's, and load a module
+%% of the filler's own into each: what another module wanting slots does.
+%% Answers the slots taken.
+fill_every_slot() ->
+    fill_every_slot(0, []).
+
+fill_every_slot(N, Acc) ->
+    case wasm_code_slots:claim_loading({filler, N}, {manual, filler}, self(),
+                                       small) of
+        {compile, Name, Token} ->
+            {ok, Name, Bin} = compile:forms([{attribute, 1, module, Name}],
+                                            [binary]),
+            {module, Name} = code:load_binary(Name, "filler", Bin),
+            ok = wasm_code_slots:publish(Token),
+            fill_every_slot(N + 1, [Name | Acc]);
+        {error, no_slot} ->
+            Acc
+    end.
+
+%% Four functions, each calling the next, all touching a global, so every
+%% call passes the instance and its state, and with four units every call
+%% crosses into another.
+calls_wat() ->
+    ~"(module
+        (global $g (mut i32) (i32.const 1))
+        (func $a (param i32) (result i32) global.get $g local.get 0 i32.add)
+        (func $b (param i32) (result i32)
+          local.get 0 call $a i32.const 1 i32.add)
+        (func $c (param i32) (result i32)
+          local.get 0 call $b i32.const 1 i32.add)
+        (func (export \"run\") (param i32) (result i32) (local i32)
+          block loop
+            local.get 0 i32.eqz br_if 1
+            local.get 1 call $c local.set 1
+            local.get 0 i32.const 1 i32.sub local.set 0
+            br 0
+          end end
+          local.get 1))".
+
+%% The heap words `F' allocates in a process of its own, from its collection
+%% trace (`bench/paths/allocwords.erl' says why, and validates the method).
+allocated(F) ->
+    Parent = self(),
+    Pid = spawn(fun() ->
+                        receive go -> ok end,
+                        erlang:garbage_collect(),
+                        R = F(),
+                        erlang:garbage_collect(),
+                        Parent ! {done, self(), R}
+                end),
+    erlang:trace(Pid, true, [garbage_collection]),
+    Pid ! go,
+    receive {done, Pid, _} -> ok after 60000 -> ct:fail(no_answer) end,
+    Ref = erlang:trace_delivered(Pid),
+    receive {trace_delivered, Pid, Ref} -> ok end,
+    Ends = gc_ends([]),
+    [Open | Rest] = Ends,
+    Live = fun(I) -> proplists:get_value(heap_size, I, 0)
+                         + proplists:get_value(old_heap_size, I, 0)
+           end,
+    Last = case Rest of [] -> Open; _ -> lists:last(Rest) end,
+    lists:sum([proplists:get_value(wordsize, I, 0) || I <- Rest])
+        + Live(Last) - Live(Open).
+
+gc_ends(Acc) ->
+    receive
+        {trace, _, K, I} when K =:= gc_minor_end; K =:= gc_major_end ->
+            gc_ends([I | Acc]);
+        {trace, _, _, _} -> gc_ends(Acc)
+    after 0 -> lists:reverse(Acc)
+    end.
 
 %% Five functions, each calling the one below it, so a call crosses whatever
 %% shard boundary the split happens to draw.

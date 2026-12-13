@@ -57,7 +57,6 @@ restore twice. The bounds are still checked, because they trap.
 -include("wasm_body.hrl").
 
 -export([new/2, new/3, exports/1, export_kind/2, func_type/2, global_type/2]).
--export([check_execution/2]).
 -export([params_of/2, value_matches/2]).
 -export([ran_table/1, executed_in_module/1]).
 -export([mark/1, executed_since/2, mark_moved/2]).
@@ -176,13 +175,7 @@ restore twice. The bounds are still checked, because they trap.
 new(M, Imports) -> new(M, Imports, #{}).
 
 -spec new(#module{}, map(), map()) -> {ok, #inst{}} | {error, wasm_error:error()}.
-new(M, Imports, Opts0) ->
-    case execution(M, Imports, Opts0) of
-        {ok, Opts} -> new_0(M, Imports, Opts);
-        {error, _} = Refused -> Refused
-    end.
-
-new_0(M, Imports, Opts) ->
+new(M, Imports, Opts) ->
     %% The heap is created before anything is evaluated, because a constant
     %% expression may allocate: `struct.new' is admitted in a global's
     %% initialiser. It is created here rather than inside `build/3' so that an
@@ -210,107 +203,6 @@ new_0(M, Imports, Opts) ->
         {ok, Heap, Owned} ->
             new_1(M, Imports, Opts, Build, Heap, Owned)
     end.
-
-%% `execution => native' asks for the optional engine (`wasm_vm'). It is a
-%% statement of trust, the same trade as a native memory and a larger one:
-%% native code then runs in this guest's path, and a defect in it can stop the
-%% node. It needs the engine on this node and a memory 0 it can read: a memory
-%% the module defines is made native, one it imports must already be. It
-%% replaces the compiled tier, so `compile' is stored off. Anything it cannot
-%% have is refused here, before anything is built, never ignored.
-execution(M, Provided, Opts) ->
-    wasm_error:capture(
-      fun() ->
-              case execution_of(Opts) of
-                  erlang -> {ok, Opts};
-                  native -> {ok, native_opts(M, Provided, Opts)}
-              end
-      end).
-
--doc """
-Whether the `execution` in `Opts` can be had, checked before anything is
-built: the value is `erlang` or `native`, and for `native` the memory kind
-asked for memory 0 is native or none, the engine is on this node, and
-`Module` comes from the module cache (`none` when it is not known yet).
-`wasm:instantiate/3` checks the same, and what only the module's own
-memories can say, when it builds; a caller that builds later, such as a WASI
-runner or `wasm_instance_worker`, calls this to refuse first.
-""".
--spec check_execution(wasm:module_() | none, map()) ->
-          ok | {error, wasm_error:error()}.
-check_execution(Module, Opts) ->
-    wasm_error:capture(
-      fun() ->
-              case execution_of(Opts) of
-                  erlang -> ok;
-                  native -> native_before(Module, Opts)
-              end
-      end).
-
-execution_of(Opts) ->
-    case maps:get(execution, Opts, erlang) of
-        erlang -> erlang;
-        native -> native;
-        Other ->
-            wasm_error:invalid(native_execution,
-                               ~"execution is erlang or native",
-                               #{execution => Other})
-    end.
-
-%% What `native' needs that is known before the module's memories are: in
-%% this order, so a contradiction in the options is refused alike on every
-%% node, and only then whether this node can run it.
-native_before(Module, Opts) ->
-    case Opts of
-        #{memory_opts := #{0 := #{kind := Kind}}} when Kind =/= native ->
-            wasm_error:invalid(native_execution,
-                               ~"a native instance runs on a native memory 0",
-                               #{reason => memory_kind, memory => Kind});
-        _ ->
-            ok
-    end,
-    wasm_mem_nif:vm_available() orelse
-        wasm_error:invalid(native_unavailable,
-                           ~"the native engine is not built on this node",
-                           #{}),
-    %% The engine's code for a module lives as long as the module's cache
-    %% entry, and is counted in its budget: a module the cache does not name
-    %% would hold it for ever.
-    case Module of
-        none -> ok;
-        {wasm_module, _} -> ok;
-        #module{identity = {sha256, _}} -> ok;
-        _ -> wasm_error:invalid(native_execution,
-                                ~"a native module must come from wasm:load/1",
-                                #{reason => uncached_module})
-    end.
-
-native_opts(#module{imports = Imports, mems = Mems} = M, Provided, Opts) ->
-    ok = native_before(M, Opts),
-    Opts1 = Opts#{compile => false},
-    case {[I || #import{desc = {mem, _}} = I <- Imports], Mems} of
-        {[#import{module = Mod, name = Name} | _], _} ->
-            Mem = maps:get({Mod, Name}, Provided, undefined),
-            case wasm_memory:is_mem(Mem) andalso wasm_memory:kind(Mem) of
-                native -> Opts1;
-                _ -> refuse_memory(imported_memory)
-            end;
-        {[], [#memtype{limits = #limits{shared = true}} | _]} ->
-            refuse_memory(shared_memory);
-        {[], [#memtype{limits = #limits{index_type = i64}} | _]} ->
-            refuse_memory(memory64);
-        {[], [_ | _]} ->
-            MemOpts = maps:get(memory_opts, Opts1, #{}),
-            Mem0 = maps:get(0, MemOpts, #{}),
-            Opts1#{memory_opts => MemOpts#{0 => Mem0#{kind => native}}};
-        {[], []} ->
-            Opts1
-    end.
-
-refuse_memory(Why) ->
-    wasm_error:invalid(native_execution,
-                       ~"memory 0 cannot be read by the native engine",
-                       #{reason => Why}).
 
 new_1(M, Imports, Opts, Build, Heap, Owned) ->
     %% Made here rather than inside the build, so a build that fails before
@@ -441,7 +333,6 @@ build(#module{} = M, Imports, Opts, Heap, Build, Store) ->
     %% that reference has to remain usable after it is written into a table
     %% another module imports.
     Inst0 = #inst{
-        execution = maps:get(execution, Opts, erlang),
         id = make_ref(),
         ckpt = make_ref(),
         entry_key = make_ref(),

@@ -155,14 +155,7 @@ run_all(Suites, Phases, Opts) ->
 isolated(Suite, F) ->
     Self = self(),
     Ref = make_ref(),
-    %% How many instances of the suite ran the default way although the
-    %% options asked for the native engine (`instantiate/3').
-    {Pid, Mon} = spawn_monitor(
-                   fun() ->
-                           R = F(),
-                           N = get_count(interpreted),
-                           Self ! {Ref, R#{interpreted => N}}
-                   end),
+    {Pid, Mon} = spawn_monitor(fun() -> Self ! {Ref, F()} end),
     receive
         {Ref, R} -> demonitor(Mon, [flush]), R;
         {'DOWN', Mon, process, Pid, Why} ->
@@ -351,42 +344,13 @@ instantiate_definition(St, C, IName, MName) ->
         error ->
             add_failure(St#st{inst = undefined}, C, {unknown_definition, MName});
         {ok, M} ->
-            case instantiate(M, imports_for(St, M), St#st.opts) of
+            case wasm:instantiate(M, imports_for(St, M), St#st.opts) of
                 {ok, Inst} ->
                     bump_pass(St#st{inst = Inst,
                                     named = maps:put(IName, Inst, St#st.named)});
                 {error, E} ->
                     add_failure(St#st{inst = undefined}, C, {module_failed, E})
             end
-    end.
-
-%%% ------------------------------------------------------- native engine ---
-
-%% With `execution => native', a module runs in the engine only when the module
-%% cache names it, which a record built here never is: it is named by its own
-%% contents instead, as the cache would name its bytes, so the same module
-%% shares one code object and two different ones never do. A module whose
-%% memory 0 the engine cannot read is instantiated the default way, and
-%% counted, so the phase can say how much of the suite it really covered.
-instantiate(M, Imports, #{execution := native} = Opts) ->
-    Id = {sha256, crypto:hash(sha256,
-                              term_to_binary(M#module{identity = undefined}))},
-    case wasm:instantiate(M#module{identity = Id}, Imports, Opts) of
-        {error, #{kind := native_execution, ctx := #{reason := Why}}}
-          when Why =:= imported_memory; Why =:= shared_memory;
-               Why =:= memory64 ->
-            _ = put({?MODULE, interpreted}, get_count(interpreted) + 1),
-            wasm:instantiate(M, Imports, maps:remove(execution, Opts));
-        Other ->
-            Other
-    end;
-instantiate(M, Imports, Opts) ->
-    wasm:instantiate(M, Imports, Opts).
-
-get_count(K) ->
-    case get({?MODULE, K}) of
-        undefined -> 0;
-        N -> N
     end.
 
 %%% --------------------------------------------------------------- helpers ---
@@ -495,7 +459,7 @@ load_wasm_instantiate(St, M) ->
     case enabled(execute, St) of
         false -> {skipped, execute_disabled};
         true ->
-            case instantiate(M, imports_for(St, M), St#st.opts) of
+            case wasm:instantiate(M, imports_for(St, M), St#st.opts) of
                 {ok, Inst} -> {ok, Inst};
                 {error, E} -> {error, E}
             end
@@ -549,7 +513,7 @@ classify_instantiate(M, St) ->
     case enabled(execute, St) of
         false -> accepted;
         true ->
-            case instantiate(M, imports_for(St, M), St#st.opts) of
+            case wasm:instantiate(M, imports_for(St, M), St#st.opts) of
                 {ok, _} -> accepted;
                 {error, #{class := Class} = E} -> {failed, Class, E}
             end

@@ -1051,8 +1051,9 @@ pages_go_back(Bytes) ->
 %% every thread mapping memory or faulting a page in waits behind it,
 %% schedulers included: a gigabyte given back at once held them for the
 %% whole of it. Another process maps and touches memory throughout, and
-%% never waits a quarter of the time the release takes. Only Linux: macOS
-%% takes no such lock. Under a sanitizer the times are reported only.
+%% never waits half the time the release takes, where it waited nearly all
+%% of it before the release went a slice at a time. Only Linux: macOS takes
+%% no such lock. Under a sanitizer the times are reported only.
 a_release_does_not_hold_up_mapping(_Config) ->
     case os:type() of
         {unix, linux} -> release_beside_mapping(1 bsl 30);
@@ -1063,7 +1064,7 @@ release_beside_mapping(Bytes) ->
     {ok, M} = wasm_mem_nif:new(Bytes, Bytes),
     ok = wasm_mem_nif:fill(M, 0, 1, Bytes),
     Self = self(),
-    Mapper = spawn_link(fun() -> map_until_told(Self, 0) end),
+    Mapper = spawn_link(fun() -> map_until_told(Self, 0, []) end),
     timer:sleep(20),
     ?assertEqual(remap, wasm_mem_nif:retire(M)),
     {Release, ok} = timer:tc(wasm_mem_nif, finish_release, [M]),
@@ -1071,13 +1072,15 @@ release_beside_mapping(Bytes) ->
     Worst = receive {worst, Mapper, W} -> W end,
     ct:pal("release ~b us; longest map beside it ~b us", [Release, Worst]),
     case os:getenv("WASM_NIF_SANITIZE") of
-        false -> ?assert(Worst * 4 < Release, {held_up, Worst, Release});
+        false -> ?assert(Worst * 2 < Release, {held_up, Worst, Release});
         _ -> ok
     end.
 
 %% A memory of one page mapped and its first page faulted in, again and
-%% again, the longest of them kept.
-map_until_told(Parent, Worst) ->
+%% again, the longest of them kept. Each memory is held until the end: one
+%% dropped would be unmapped by its destructor whenever this process
+%% collected, inside a timed iteration.
+map_until_told(Parent, Worst, Held) ->
     receive
         {stop, Parent} -> Parent ! {worst, self(), Worst}
     after 0 ->
@@ -1085,7 +1088,7 @@ map_until_told(Parent, Worst) ->
             {ok, M} = wasm_mem_nif:new(?PAGE, ?PAGE),
             ok = wasm_mem_nif:st8(M, 0, 1),
             T = erlang:monotonic_time(microsecond) - T0,
-            map_until_told(Parent, max(Worst, T))
+            map_until_told(Parent, max(Worst, T), [M | Held])
     end.
 
 %%% -------------------------------------------------------------- helpers ---

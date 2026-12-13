@@ -17,14 +17,13 @@ damaged file is a miss and makes no atom.
 
 ```text
 "WASMUNT\\0"   8 bytes
-format        u16, 2
+format        u16, 3
 length        u32, bytes of payload
 digest        32 bytes, SHA-256 of payload
 payload:
   hash          32 bytes, the module's content hash
   abi           u16, `wasm_jit`'s ABI
   quality       u8, 0 baseline, 1 full
-  slot          u8, 0 to 15
   emulator      u8, 0 emu, 1 jit
   memory        u8, the kind of memory 0 the code is for: 0 words64,
                 2 native; 1 is kept for a kind that was never made
@@ -32,10 +31,18 @@ payload:
   version       u8 length, then bytes, this application's version
   architecture  u16 length, then bytes
   request       32 bytes, SHA-256 of what was asked to compile
-  count         u32, functions, at most 4096
-  functions     count times u32, ascending
-  beam          the rest
+  units         u8, 1 to 8: the module's compiled code, split into a group
+                of units that call each other by name
+  each unit:
+    slot        u8, 0 to 63, the slot the unit was built for
+    count       u32, functions, at most 4096
+    functions   count times u32, ascending
+    size        u32, bytes of beam
+    beam        the unit's BEAM file
 ```
+
+The first unit is the group's head, the one a call enters; no two units
+name the same slot, and no function is in two units.
 
 The request is `request_digest/1` of `all` or of the list asked for, which can
 hold functions the compiler refused: it is what tells a build that the unit is
@@ -49,26 +56,32 @@ release that ships it.
 
 -define(MAGIC, "WASMUNT\0").
 %% 2: the kind of memory the unit is for, after the emulator.
--define(FORMAT, 2).
+%% 3: a group of units, each with its slot, functions and BEAM.
+-define(FORMAT, 3).
 %% Generous for a real unit (the unkernel kernel's 2,604 functions are 33 MB)
 %% and a bound on what a read of a planted file can allocate.
 -define(MAX_BYTES, (512 bsl 20)).
 %% One unit holds at most this many functions (`wasm_core`'s name pool).
 -define(MAX_FUNCTIONS, 4096).
+%% A group has at most this many units, and a unit's slot is one of the
+%% slots that take any unit (`wasm_code_slots`).
+-define(MAX_UNITS, 8).
+-define(MAX_SLOT, 63).
 
 -type unit() :: #{hash := <<_:256>>,
                   abi := 0..65535,
                   quality := baseline | full,
-                  slot := 0..15,
                   emulator := emu | jit,
                   memory := wasm_memory:kind(),
                   otp := binary(),
                   version := binary(),
                   architecture := binary(),
                   request := <<_:256>>,
+                  units := [part(), ...]}.
+-type part() :: #{slot := 0..63,
                   functions := [non_neg_integer()],
                   beam := binary()}.
--export_type([unit/0]).
+-export_type([unit/0, part/0]).
 
 -doc "The largest unit file `decode/1` is asked to read, in bytes.".
 -spec max_bytes() -> pos_integer().
@@ -86,20 +99,26 @@ request_digest(L) when is_list(L) ->
 
 -doc "A unit as the bytes of its file.".
 -spec encode(unit()) -> binary().
-encode(#{hash := <<_:256>> = Hash, abi := Abi, quality := Q, slot := Slot,
+encode(#{hash := <<_:256>> = Hash, abi := Abi, quality := Q,
          emulator := Emu, memory := Kind, otp := Otp, version := Vsn,
-         architecture := Arch, request := <<_:256>> = Req, functions := Fs,
-         beam := Beam}) ->
-    true = length(Fs) =< ?MAX_FUNCTIONS andalso Fs =:= lists:usort(Fs),
-    Payload = <<Hash/binary, Abi:16, (quality(Q)):8, Slot:8, (emulator(Emu)):8,
+         architecture := Arch, request := <<_:256>> = Req, units := Units}) ->
+    true = Units =/= [] andalso length(Units) =< ?MAX_UNITS,
+    true = distinct([S || #{slot := S} <- Units]),
+    Payload = <<Hash/binary, Abi:16, (quality(Q)):8, (emulator(Emu)):8,
                 (memory(Kind)):8,
                 (byte_size(Otp)):8, Otp/binary,
                 (byte_size(Vsn)):8, Vsn/binary,
                 (byte_size(Arch)):16, Arch/binary, Req/binary,
-                (length(Fs)):32, << <<F:32>> || F <- Fs >>/binary,
-                Beam/binary>>,
+                (length(Units)):8,
+                << <<(part(U))/binary>> || U <- Units >>/binary>>,
     <<?MAGIC, ?FORMAT:16, (byte_size(Payload)):32,
       (crypto:hash(sha256, Payload))/binary, Payload/binary>>.
+
+part(#{slot := Slot, functions := Fs, beam := Beam}) ->
+    true = Slot =< ?MAX_SLOT andalso length(Fs) =< ?MAX_FUNCTIONS
+        andalso Fs =:= lists:usort(Fs),
+    <<Slot:8, (length(Fs)):32, << <<F:32>> || F <- Fs >>/binary,
+      (byte_size(Beam)):32, Beam/binary>>.
 
 -doc """
 The unit a file holds, or why it cannot be one.
@@ -119,26 +138,51 @@ decode(<<?MAGIC, ?FORMAT:16, Len:32, Digest:32/binary, Payload/binary>>)
 decode(_) ->
     {miss, corrupt}.
 
-payload(<<Hash:32/binary, Abi:16, Q:8, Slot:8, Emu:8, Kind:8, OL:8,
+payload(<<Hash:32/binary, Abi:16, Q:8, Emu:8, Kind:8, OL:8,
           Otp:OL/binary, VL:8, Vsn:VL/binary, AL:16, Arch:AL/binary,
-          Req:32/binary, Count:32, Rest/binary>>)
-  when Q =< 1, Slot =< 15, Emu =< 1, (Kind =:= 0 orelse Kind =:= 2),
-       Count =< ?MAX_FUNCTIONS,
-       byte_size(Rest) >= Count * 4 ->
-    <<FBin:(Count * 4)/binary, Beam/binary>> = Rest,
-    Fs = [F || <<F:32>> <= FBin],
-    case ascending(Fs) andalso Beam =/= <<>> of
-        true ->
-            {ok, #{hash => Hash, abi => Abi, quality => quality(Q),
-                   slot => Slot, emulator => emulator(Emu),
-                   memory => memory(Kind), otp => Otp,
-                   version => Vsn, architecture => Arch, request => Req,
-                   functions => Fs, beam => Beam}};
-        false ->
+          Req:32/binary, N:8, Rest/binary>>)
+  when Q =< 1, Emu =< 1, (Kind =:= 0 orelse Kind =:= 2),
+       N >= 1, N =< ?MAX_UNITS ->
+    case parts(N, Rest, []) of
+        {ok, Units} ->
+            Slots = [S || #{slot := S} <- Units],
+            Fs = lists:append([F || #{functions := F} <- Units]),
+            case distinct(Slots) andalso distinct(Fs) of
+                true ->
+                    {ok, #{hash => Hash, abi => Abi, quality => quality(Q),
+                           emulator => emulator(Emu),
+                           memory => memory(Kind), otp => Otp,
+                           version => Vsn, architecture => Arch,
+                           request => Req, units => Units}};
+                false ->
+                    {miss, corrupt}
+            end;
+        error ->
             {miss, corrupt}
     end;
 payload(_) ->
     {miss, corrupt}.
+
+%% Exactly `N' units and nothing after them.
+parts(0, <<>>, Acc) ->
+    {ok, lists:reverse(Acc)};
+parts(N, <<Slot:8, Count:32, Rest/binary>>, Acc)
+  when N > 0, Slot =< ?MAX_SLOT, Count =< ?MAX_FUNCTIONS,
+       byte_size(Rest) >= Count * 4 + 4 ->
+    <<FBin:(Count * 4)/binary, Size:32, After/binary>> = Rest,
+    Fs = [F || <<F:32>> <= FBin],
+    case Size > 0 andalso byte_size(After) >= Size andalso ascending(Fs) of
+        true ->
+            <<Beam:Size/binary, More/binary>> = After,
+            parts(N - 1, More,
+                  [#{slot => Slot, functions => Fs, beam => Beam} | Acc]);
+        false ->
+            error
+    end;
+parts(_, _, _) ->
+    error.
+
+distinct(L) -> length(L) =:= length(lists:usort(L)).
 
 ascending([A, B | Rest]) when A < B -> ascending([B | Rest]);
 ascending([_, _ | _]) -> false;

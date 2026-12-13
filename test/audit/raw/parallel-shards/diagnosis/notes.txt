@@ -1,0 +1,43 @@
+Diagnosis of the failed P1-W (2026-12-13), after the first gate run.
+Three runs a setting, one emulator a run, not under the gate protocol.
+
+Step 1, exports: one unit with every function exported (117 and 1,001
+exports) against the ordinary unit (1 export).
+  SQLite us/select   one 73.0 74.8 75.0   all exported 74.7 73.7 75.5
+  CPython ms/request one 14.31 14.32 14.40 all exported 14.69 14.30 14.38
+What the 8-unit split exports (reaches/4): SQLite 116: direct only 8,
+table-call only 15, both 92. CPython 1,000: 95, 226, 673.
+
+Placement by the call graph (8 units), static calls cut:
+  SQLite of 319:   by size 269, walk 174, walk + refine 132
+  CPython of 3,642: by size 3,133, walk 2,370, walk + refine 1,156
+  warm, walk:   SQLite one 76.3 76.5 77.1, eight 78.7 79.0 78.1
+                CPython one 14.81 14.55 14.76, eight 15.13 15.14 14.86
+  warm, refine: SQLite one 78.9 79.7 79.0, eight 82.7 82.7 83.4
+                CPython one 15.72 16.12 15.38, eight 16.16 16.15 15.71
+Calls between units at run time (call_count on exports):
+  SQLite per select: by size 236.0, refined 234.0
+  CPython per request: by size 66,609, refined 65,329
+  the 25 most called take 58.5% (SQLite) and 53.3% (CPython)
+
+u32 guards on results returned by a peer, 8 units:
+  SQLite one 80.0 79.9 79.3, refined 83.6 82.8 82.0, by size 84.5 84.5 84.5
+  CPython one 15.51 15.74 15.90, refined 15.88 15.98 15.92,
+          by size 16.21 16.36 16.62
+
+Entries: CPython enters once a request and never re-enters; SQLite's
+entries and re-entries are equal for one unit and eight.
+
+A remote call against a local one, tight loop (rc_a/rc_b): 2.0-2.3 ns
+either way. Across 1,000 targets from 1,000 sites in mixed order
+(rs_gen.py): local 6.8-7.9 ns, remote 6.2-6.8 ns.
+
+The #mut{} shape stated on peer returns (an alias pattern on the state a
+stateful peer hands back, and in the dispatchers), 8 units by size, one
+session:
+  SQLite one 74.4 74.1 73.5, by size 79.4 78.2 77.0, with the pattern
+         78.7 76.2 78.3
+  CPython one 14.47 14.26 14.20, by size 15.02 15.19 14.98, with the
+          pattern 15.07 15.18 15.01
+No change. By the maintainer's decision the split is kept as measured and
+P1-W is recorded as missed.

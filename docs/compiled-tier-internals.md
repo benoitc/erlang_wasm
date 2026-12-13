@@ -133,26 +133,33 @@ cache hit after a restart.
   `wasm_jit:shard_count/2` asks for `ceil(N / 4096)` units.
 - **Four units is a hard cap** (`MAX_SHARDS` in `wasm_jit`). Only a split
   forced with the `compile_shards` instance option reaches it.
+- **Eight units for a build ahead of time** (`MAX_UNITS` in `wasm_jit`),
+  split by the size of the request rather than its count.
 - **Memory is bounded by the VM, not by a count.** `compile_max_heap_words`
   sets `max_heap_size` on the process that runs the OTP compiler, and
   `compile_budget_heap_words` limits the sum of those ceilings over the
   compiles that run at once. Both are off by default.
   `wasm_jit:compile_limits/0` shows the values in force.
 
-Neither count promises that everything under it will compile. A unit that is
-split is never saved in the code cache: a unit names the next one as a literal,
-and the key does not describe that link.
+Neither count promises that everything under it will compile. A unit of a
+group is never saved in the code cache: the units name each other as
+literals, and the key does not describe that link.
 
-**A unit built ahead of time is one unit, so `wasm:precompile/2` refuses more
-than 4,096 functions**, by counting before anything is lowered. It is built for
-the module's home slot (`wasm_code_slots:home/1`): generated code carries its
-slot's module name, so a unit loads into that slot or not at all. The file is
-`wasm_unit_file`'s: the module's hash, `ABI`, the quality, the slot, the OTP
-release, the emulator, the machine, a digest of the request and the function
-indexes, then the BEAM file, under a SHA-256 of all of it. `wasm:preload/1`
-claims that slot with `wasm_code_slots:claim_slot/4`, which takes it only when
-it is free or holds code nobody leases, and records the functions with the
-code (`wasm_code_slots:publish/2`), which is what `compiled_functions/1` reads.
+**`wasm:precompile/2` refuses more than 4,096 functions**, by counting before
+anything is lowered, and splits a request whose lowered code passes 100,000
+IR words into up to eight units, at most one for each scheduler
+(`wasm_jit:precompile_shards/1`), compiled at once. A unit is built for a
+slot: generated code carries its slot's module name, so a unit loads into
+that slot or not at all. The head goes in the module's home slot
+(`wasm_code_slots:home/1`) and the others in the slots after it. The file is
+`wasm_unit_file`'s: the module's hash, `ABI`, the quality, the OTP release,
+the emulator, the machine and a digest of the request, then each unit's slot,
+function indexes and BEAM file, under a SHA-256 of all of it.
+`wasm:preload/1` claims every slot with `wasm_code_slots:claim_slots/4`,
+which takes them only when each is free or holds code nobody leases, loads
+every unit, and publishes the group with the functions it holds
+(`wasm_code_slots:publish_group/2`), which is what `compiled_functions/1`
+reads.
 
 ## Read what it generated
 
@@ -353,7 +360,7 @@ is called one of three ways, decided for the whole unit when it is built:
 A function that reaches a stateful one, directly or through any chain of
 calls, is stateful itself, because it must hand the callee the instance and
 take its state back. So are a function that makes a `call_indirect` and one
-that calls outside the unit (another shard, or a function the compiler
+that calls outside the unit (an import, or a function the compiler
 refused). A set of functions that call each other is decided together: the
 generator starts from every candidate and removes any that calls something
 else, until nothing changes.
@@ -446,6 +453,31 @@ a counter, and every such name is an atom the node keeps: the guest's code
 decided them, so each new block a guest JIT made added about sixty atoms that
 nothing bounded. `wasm_core_SUITE` compiles code of many shapes and checks the
 atom count does not move.
+
+### Calls between the units of a group
+
+A module compiled in several units is a **group**, and a call from one unit
+into another is a remote call in the callee's own convention, as a call
+inside a unit is a local one. `wasm_core:analyze/1` decides every function's
+convention and the call graph's components over the whole group before it
+is split, so the units agree on both, and a recursion through two units
+counts its depth as one inside a unit does. `wasm_core:group/4` gives each
+unit its **peers**, the functions of the other units with their module,
+position, convention and i32 forms, and the functions of its own that another
+unit calls, which it exports beside `invoke/6`. A `call_indirect` whose
+signature a peer has dispatches straight to it as well.
+
+These calls skip the stamp check `invoke/6` makes, so the units of a group are
+claimed, published and taken back together, never one at a time, and a group
+is never repaired: `wasm_code_slots` has the contract, and
+`wasm_jit_lifetime_SUITE` holds it.
+
+A call between units costs what a call inside one does in a tight loop, and
+allocates the same. On real guests it does not: SQLite's point selects and
+CPython's `handle()` ran about 4% slower in eight units than in one, with about
+235 calls between units a select and 66,000 a request. Exporting every
+function of one unit, typing what a peer returns and placing callers beside
+their callees did not change that; `test/audit/ATTEMPTS.md` has each.
 
 ## How compiled code holds an i32
 
@@ -628,8 +660,8 @@ compile is of the unit for that kind. A unit file carries it
 (`wasm_unit_file`), and `wasm:precompile/2` takes it as `memory`.
 
 The kind is in the identity and not a third element of the key because a
-shard's key already has one, its number, and code that tells the two apart by
-size would take one for the other.
+shard's key once had one, its number, and code that tells the two apart by
+size would have taken one for the other.
 
 A unit must never read a memory of another kind as its own. Code built for
 `words64` tests every access against the handle's `pages`, and a handle of
@@ -669,7 +701,9 @@ without a field no kind used: a 31 artifact for a native memory would read
 the library's region from the wrong position. No release had 27 to 31. ABI
 33 is a memory 0 that is one array for its whole life reached without the
 translation cache: a 32 artifact would still be right, and it is rebuilt for
-the faster code.
+the faster code. ABI 34 is a group of units that call each other directly and
+export what another unit calls: a 33 unit of a split compile exported nothing
+but `invoke/6`.
 
 Nothing derives the number, so nothing reminds you. Three other version
 numbers are bumped by hand the same way, and each one answers a different

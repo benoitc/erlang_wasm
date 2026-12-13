@@ -67,6 +67,9 @@ entries(Dir) ->
 
 %% `Taken' is the slots units of this run already have: an entry whose home
 %% slot is taken gets the next free one, so two declared modules never collide.
+%% A large module is built as a group of units in its slot and the ones after
+%% it, so every slot of a group is taken, and a slot with room after it for a
+%% whole group is preferred.
 build({Dir, #{file := File} = E}, Taken) ->
     Path = filename:join(Dir, File),
     try prepare(Dir, Path, E) of
@@ -84,13 +87,13 @@ build({Dir, #{file := File} = E}, Taken) ->
                             ok = file:write_file(Unit, Bin),
                             say(File, io_lib:format(
                                         "functions compiled ~b, left out ~b; "
-                                        "~b bytes, slot ~b",
-                                        [N, L, byte_size(Bin), Slot]));
+                                        "~b bytes, slots ~w",
+                                        [N, L, byte_size(Bin), slots(Unit)]));
                         {error, Kind, _} ->
                             say(File, io_lib:format("not compiled: ~p", [Kind]))
                     end
             end,
-            Taken#{Slot => true};
+            maps:merge(Taken, maps:from_keys([Slot | slots(Unit)], true));
         {error, Why} ->
             say(File, io_lib:format("skipped: ~p", [Why])),
             Taken
@@ -123,8 +126,24 @@ indexes(B) ->
           {I, _} <- [string:to_integer(string:trim(L))], is_integer(I)].
 
 free_slot(Home, Taken) ->
-    hd([S || S <- [(Home + K) rem 16 || K <- lists:seq(0, 15)],
-             not is_map_key(S, Taken)] ++ [Home]).
+    G = wasm_code_slots:general(),
+    Order = [(Home + K) rem G || K <- lists:seq(0, G - 1)],
+    Room = fun(S) -> not lists:any(fun(K) -> is_map_key((S + K) rem G, Taken)
+                                   end, lists:seq(0, 7))
+           end,
+    hd([S || S <- Order, Room(S)] ++
+       [S || S <- Order, not is_map_key(S, Taken)] ++ [Home]).
+
+%% The slots a unit file's group was built for, or none.
+slots(Unit) ->
+    case file:read_file(Unit) of
+        {ok, Bin} ->
+            case wasm_unit_file:decode(Bin) of
+                {ok, #{units := Us}} -> [S || #{slot := S} <- Us];
+                _ -> []
+            end;
+        {error, _} -> []
+    end.
 
 %% The header says what the unit was built from and for; equal to what this
 %% run would build, the file is kept.
@@ -135,7 +154,8 @@ current(Unit, Hash, Fs, Q, Slot, Kind) ->
             case wasm_unit_file:decode(Bin) of
                 {ok, #{hash := Hash, abi := Abi, version := V, otp := Otp,
                        emulator := Emu, architecture := Arch, quality := Q,
-                       slot := Slot, memory := Kind, request := Req}} ->
+                       units := [#{slot := Slot} | _], memory := Kind,
+                       request := Req}} ->
                     Abi =:= wasm_jit:abi() andalso
                         V =:= list_to_binary(Vsn) andalso
                         Otp =:= list_to_binary(erlang:system_info(otp_release))

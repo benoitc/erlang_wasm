@@ -66,8 +66,8 @@ safe in the short time between taking a lease and entering the code.
 The atom table is shared by the whole node, and atoms are never freed. So a
 name made from a module's own bytes would be a leak that never goes away, and
 a remote guest could make it grow. Generated module
-names come from 256 written out literally in `wasm_code_slots`, sixteen for
-any unit and the rest for small ones,
+names come from 256 written out literally in `wasm_code_slots`, sixty-four
+for any unit and the rest for small ones,
 and function and frame names from bounded pools in `wasm_core`. The number of
 atoms the compiler can ever create is a literal you can read in the source, and
 `wasm_core_SUITE` and `wasm_prop_SUITE` both assert the count does not move.

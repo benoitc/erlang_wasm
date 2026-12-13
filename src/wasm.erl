@@ -1440,6 +1440,13 @@ content hash. `Opts`:
 
 A function the compiler refuses is left out, and `Info` says how many:
 `#{compiled := N, left_out := M}`.
+
+A large request is compiled in parts at once, up to eight and no more than
+the node has schedulers, which is faster and takes less memory than one
+part: CPython's request set built in a sixth of the time with about half
+the peak memory. The file holds every part, and `preload/1` loads them
+together, each into a slot of its own. Requests run as much as 4% slower
+on parts than on one unit, because the parts call each other by module.
 """.
 -spec precompile(module_(), #{functions => all | [non_neg_integer()],
                               quality => full | baseline,

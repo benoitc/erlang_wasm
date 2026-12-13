@@ -17,8 +17,8 @@ an atom, which is the property that matters: the atom table is node-wide and
 never reclaimed, so a generated name taken from a module's own bytes is a
 permanent leak with a remote attacker holding the tap.
 
-Two pools. The first sixteen slots take any unit. The other 240 take only a
-small one, which `wasm_jit` decides before it claims (`claim_loading/4`): a
+Two pools. The first sixty-four slots take any unit. The other 192 take only
+a small one, which `wasm_jit` decides before it claims (`claim_loading/4`): a
 guest JIT keeps dozens of small modules compiled at once, and they fit there
 without taking the slots the large units need, while what the small slots can
 hold together stays bounded. A claim takes a free slot before one whose code
@@ -83,6 +83,25 @@ already resident or loading. `publish/2` records the function indexes the
 code holds, which `functions/1` answers and `wasm_jit:compiled_functions/1`
 reads.
 
+## A group of units
+
+A module large enough to compile in parts is a **group**: a head and up to
+seven followers, which call each other by module name. Those calls do not
+pass the stamp check generated code makes on entry, which is what makes
+reusing a slot safe, so a group is safe because of how it is held instead:
+
+- it is claimed together (`claim_followers/2`, `claim_slots/4`), published
+  together (`publish_group/2`) and given up together (`abort_group/1`);
+- a call leases the head, and the head's lease covers every unit;
+- a follower is never taken on its own;
+- a group is taken back only when its head's call counter is zero and none of
+  its units has old code still running. It is **never repaired**: a call
+  lease a killed process never gave back keeps the group resident for its own
+  module for the life of the node.
+
+A single unit keeps the repair, because its stamp check covers any caller
+that loses the race. `wasm_jit_lifetime_SUITE` holds both halves.
+
 ## What else it holds
 
 The server owns the tier's tables, so a few jobs that read or write them
@@ -136,6 +155,8 @@ reasoning.
 -export([start_link/0, ensure_table/0]).
 -export([claim_loading/3, claim_loading/4, claim_slot/4]).
 -export([publish/1, publish/2, abort/1]).
+-export([claim_followers/2, claim_slots/4, publish_group/2, abort_group/1,
+         followers/1, general/0]).
 -export([functions/1]).
 -export([lease/3, release/2, lookup/1, slots/0, slots/1, compilers/0,
          slot_module/1, resident/0]).
@@ -164,7 +185,11 @@ reasoning.
 %% small one, a module compiled whole whose lowered code is at most
 %% `wasm_jit''s bound, so that the code they can hold together stays bounded
 %% while a guest JIT keeps hundreds of blocks compiled at once.
--define(GENERAL, 16).
+-define(GENERAL, 64).
+%% How many compilers may run at once. Not the general pool's size: a
+%% compiler copies the instance it compiles, and the pool grew to hold the
+%% units of a group, not to run more compiles at once.
+-define(COMPILERS, 16).
 -define(NAMES, ['wasm_code_0', 'wasm_code_1', 'wasm_code_2', 'wasm_code_3',
                 'wasm_code_4', 'wasm_code_5', 'wasm_code_6', 'wasm_code_7',
                 'wasm_code_8', 'wasm_code_9', 'wasm_code_10', 'wasm_code_11',
@@ -365,6 +390,11 @@ reasoning.
 %% a row whose generation is not the slot's describes code that has gone.
 -define(FUNS, wasm_code_slot_functions).
 
+%% The units of a group past its head, by the head: `{Head, [Follower]}'. A
+%% follower's own row says `{follower, Head}'. Its own table, for the reason
+%% `?PATHS' gives.
+-define(GROUPS, wasm_code_slot_groups).
+
 %% How long a caller waits for a path to be judged. Generous, because the work
 %% is a walk up a path and a `make_dir', and a caller that gives up answers
 %% "no cache this time" rather than failing: the row is still filled by
@@ -469,6 +499,13 @@ ensure_table() ->
         undefined ->
             ?FUNS = ets:new(?FUNS, [named_table, public, set,
                                     {read_concurrency, true}]),
+            ok;
+        _ -> ok
+    end,
+    case ets:info(?GROUPS, name) of
+        undefined ->
+            ?GROUPS = ets:new(?GROUPS, [named_table, public, set,
+                                        {read_concurrency, true}]),
             ok;
         _ -> ok
     end,
@@ -701,9 +738,64 @@ functions(Name) ->
         _ -> error
     end.
 
--doc "Give up a reservation. The slot goes back to the pool.".
+-doc """
+Give up a reservation. The slot goes back to the pool, and so do the
+followers of a group's head.
+""".
 -spec abort(token()) -> ok.
 abort(Token) -> gen_server:call(?MODULE, {abort, Token}).
+
+-doc """
+Add `N` slots to the reservation `Token` names, as the rest of its group.
+
+A module compiled into several units is one group: the head, the slot the
+reservation already holds, and followers. The units call each other
+directly, by module name, without the stamp check `invoke/6` makes, so they
+are claimed, published and reclaimed together and never one at a time.
+Each follower is held exclusively until `publish_group/2` or
+`abort_group/1`, as the head is. Takes any slot that takes any unit.
+
+`{error, no_slot}` when there are not `N` to take; the head's reservation
+is left as it was.
+""".
+-spec claim_followers(token(), pos_integer()) ->
+          {ok, [module()]} | {error, no_slot}.
+claim_followers(Token, N) ->
+    gen_server:call(?MODULE, {claim_followers, Token, N}).
+
+-doc """
+As `claim_slot/4`, for a group: the head in the first of `Slots`, by index
+from 1, and followers in the rest, which is what a unit file of several
+units was built for.
+
+`Key` resident or loading anywhere answers as `claim_slot/4` does.
+Otherwise every slot is taken, when each holds nothing or code nobody has a
+lease on, or none is and the answer is `slot_busy`.
+""".
+-spec claim_slots(key(), [pos_integer(), ...], lease(), pid()) ->
+          {resident, module()} | loading | slot_busy
+          | {compile, [module()], token()}.
+claim_slots(Key, Slots, Lease, Owner) ->
+    gen_server:call(?MODULE, {claim_slots, Key, Slots, Lease, Owner}).
+
+-doc """
+Publish a group: the head as `publish/2` does, recording every function the
+group holds, and its followers with it. Load every unit first.
+""".
+-spec publish_group(token(), [non_neg_integer()]) -> ok | stale.
+publish_group(Token, Functions) -> publish(Token, Functions).
+
+-doc "Give up a group's reservation, head and followers.".
+-spec abort_group(token()) -> ok.
+abort_group(Token) -> abort(Token).
+
+-doc "The slots of the group headed by `Head`, past it; `[]` for one unit.".
+-spec followers(module()) -> [module()].
+followers(Head) ->
+    case ets:lookup(?GROUPS, Head) of
+        [{Head, Fs}] -> Fs;
+        [] -> []
+    end.
 
 -doc "Another lease on a slot already claimed for `Key`.".
 -spec lease(key(), lease(), pid()) -> ok | {error, not_resident}.
@@ -1143,7 +1235,7 @@ of megabytes, and the small pool exists to hold many small units at once, not
 to fill them all at once.
 """.
 -spec compilers() -> pos_integer().
-compilers() -> ?GENERAL.
+compilers() -> ?COMPILERS.
 
 -doc """
 The slot a key prefers among the slots that take any unit, by index from 1:
@@ -1154,6 +1246,10 @@ only into that slot. `wasm:precompile/2` builds for this one.
 """.
 -spec home(key()) -> pos_integer().
 home(Key) -> erlang:phash2(Key, ?GENERAL) + 1.
+
+-doc "How many slots take any unit: the general pool, numbered first.".
+-spec general() -> pos_integer().
+general() -> ?GENERAL.
 
 -doc """
 The module name in one slot, by index.
@@ -1223,6 +1319,15 @@ init([]) ->
          true = ets:insert(?TAB, {N, G, free, #{}}),
          ok = release_hold(N)
      end || {N, G, {loading, _}, _} <- ets:tab2list(?TAB)],
+    %% And the followers of a reservation, for the same reason.
+    Resident = [N || {N, _G, {resident, _}, _} <- ets:tab2list(?TAB)],
+    [begin
+         true = ets:insert(?TAB, {N, G, free, #{}}),
+         ok = release_hold(N)
+     end || {N, G, {follower, H}, _} <- ets:tab2list(?TAB),
+            not lists:member(H, Resident)],
+    [true = ets:delete(?GROUPS, H) || {H, _} <- ets:tab2list(?GROUPS),
+                                      not lists:member(H, Resident)],
     %% The index is rebuilt from the rows, which are the record.
     true = ets:delete_all_objects(?KEYS),
     [true = ets:insert(?KEYS, {K, N})
@@ -1315,7 +1420,10 @@ handle_call({publish, {Name, Gen} = Token}, _From, S) ->
         [{Name, Gen, {loading, Key}, Leases}] ->
             true = ets:insert(?TAB, {Name, Gen, {resident, Key}, Leases}),
             %% Only now. Until this line the code is not there, and a call lease
-            %% taken before it would be a lease on the previous occupant.
+            %% taken before it would be a lease on the previous occupant. A
+            %% follower's hold goes with its head's: nothing leases a follower,
+            %% and its counter is what a reclaim reads.
+            [ok = release_hold(F) || F <- followers(Name)],
             ok = release_hold(Name),
             {reply, ok, unwatch(Token, S)};
         _ ->
@@ -1329,10 +1437,46 @@ handle_call({abort, {Name, Gen} = Token}, _From, S) ->
                              S, maps:keys(Leases)),
             true = ets:insert(?TAB, {Name, Gen, free, #{}}),
             true = ets:delete(?KEYS, Key),
+            ok = disband(Name),
             ok = release_hold(Name),
             {reply, ok, unwatch(Token, S1)};
         _ ->
             {reply, ok, S}
+    end;
+
+handle_call({claim_followers, {Head, Gen}, N}, _From, S) ->
+    case ets:lookup(?TAB, Head) of
+        [{Head, Gen, {loading, _}, _}] ->
+            case take_followers(Head, N, []) of
+                {ok, Fs} ->
+                    true = ets:insert(?GROUPS, {Head, followers(Head) ++ Fs}),
+                    {reply, {ok, Fs}, S};
+                error ->
+                    {reply, {error, no_slot}, S}
+            end;
+        _ ->
+            {reply, {error, no_slot}, S}
+    end;
+
+handle_call({claim_slots, Key, Slots, Lease, Owner}, _From, S) ->
+    case find(Key) of
+        {ok, {_N, _G, {loading, _}, _}} ->
+            {reply, loading, S};
+        {ok, {Name, Gen, {resident, _} = St, Leases}} ->
+            {reply, {resident, Name},
+             add(Name, Gen, St, Leases, Lease, Owner, S)};
+        error ->
+            [Head | Fs] = Names = [slot_module(X) || X <- Slots],
+            case take_named(Names, []) of
+                ok ->
+                    {reply, {compile, Head, Token}, S1} =
+                        take(Head, Key, Lease, Owner, S),
+                    [ok = follow(F, Head) || F <- Fs],
+                    Fs =/= [] andalso ets:insert(?GROUPS, {Head, Fs}),
+                    {reply, {compile, Names, Token}, S1};
+                error ->
+                    {reply, slot_busy, S}
+            end
     end;
 
 handle_call({lease, Key, Lease, Owner}, _From, S) ->
@@ -1458,6 +1602,7 @@ find(Key) ->
     end.
 
 %% The key a row held is no longer in any slot once the row changes key.
+unindex({follower, _}) -> ok;
 unindex({_, Key}) -> true = ets:delete(?KEYS, Key), ok;
 unindex(free) -> ok.
 
@@ -1519,14 +1664,124 @@ first(Home, Empty) ->
 
 reusable([]) -> error;
 reusable([N | Rest]) ->
-    case take_exclusive(N) of
-        ok ->
-            case purgeable(N) of
-                true -> {ok, N};
-                false -> ok = release_hold(N), reusable(Rest)
+    case followers(N) of
+        [] ->
+            case take_exclusive(N) of
+                ok ->
+                    case purgeable(N) of
+                        true -> {ok, N};
+                        false -> ok = release_hold(N), reusable(Rest)
+                    end;
+                error -> reusable(Rest)
             end;
-        error -> reusable(Rest)
+        Fs ->
+            case take_group(N, Fs) of
+                ok -> {ok, N};
+                error -> reusable(Rest)
+            end
     end.
+
+%% **A group is never repaired.** Its units call each other by module name and
+%% not through `invoke/6', so the stamp check that makes repairing a single
+%% unit safe is not on that path. `repair/3' takes a slot whose counter is
+%% raised and whose old code nobody runs, and the counter may be raised by a
+%% call still inside the *current* code: a single unit loses nothing by it,
+%% since the call carries on in that code, now old, and calls only itself. A
+%% head taken that way would carry on too and call its followers by name,
+%% which by then could hold another module's code.
+%%
+%% So a group is taken only when its head's counter is zero, every call has
+%% left, and none of its units has old code still running. A call lease that
+%% a killed process never gave back keeps the group where it is for its own
+%% module, for the life of the node; it is never given to another one.
+take_group(Head, Fs) ->
+    Ref = counters(),
+    case atomics:compare_exchange(Ref, slot_index(Head), 0, ?EXCL) of
+        ok ->
+            Held = [F || F <- Fs,
+                         atomics:compare_exchange(Ref, slot_index(F), 0,
+                                                  ?EXCL) =:= ok],
+            case length(Held) =:= length(Fs)
+                andalso lists:all(fun purgeable/1, [Head | Fs]) of
+                true ->
+                    ok = disband(Head);
+                false ->
+                    [ok = release_hold(X) || X <- [Head | Held]],
+                    error
+            end;
+        _ ->
+            error
+    end.
+
+%% The followers of `Head' go back to the pool. Their code stays loaded until
+%% a slot is reused, and nothing reaches it: only the group's own units name
+%% them, and the head is being replaced or given back with them.
+disband(Head) ->
+    [begin
+         [{F, G, _, _}] = ets:lookup(?TAB, F),
+         true = ets:insert(?TAB, {F, G + 1, free, #{}}),
+         true = ets:delete(?FUNS, F),
+         ok = release_hold(F)
+     end || F <- followers(Head)],
+    true = ets:delete(?GROUPS, Head),
+    ok.
+
+%% Followers for a head, from the slots that take any unit, held exclusively
+%% as the head is.
+take_followers(_Head, 0, Acc) ->
+    {ok, lists:reverse(Acc)};
+take_followers(Head, N, Acc) ->
+    Rows = ets:tab2list(?TAB),
+    General = fun(X) -> slot_index(X) =< ?GENERAL end,
+    Free = in_order([X || {X, _G, free, _L} <- Rows, General(X)]),
+    Idle = in_order([X || {X, _G, {resident, _}, L} <- Rows,
+                          map_size(L) =:= 0, General(X)]),
+    case reusable(Free ++ Idle) of
+        {ok, F} ->
+            ok = follow(F, Head),
+            take_followers(Head, N - 1, [F | Acc]);
+        error ->
+            [ok = unfollow(F) || F <- Acc],
+            error
+    end.
+
+%% Every named slot, held exclusively, or none.
+take_named([], _Held) ->
+    ok;
+take_named([N | Ns], Held) ->
+    [{N, _, St, L}] = ets:lookup(?TAB, N),
+    Free = St =:= free orelse
+           (map_size(L) =:= 0 andalso element(1, St) =:= resident),
+    case Free andalso not lists:member(N, Held) andalso reusable([N]) of
+        {ok, N} -> take_named(Ns, [N | Held]);
+        _ ->
+            %% Emptied rather than handed back as they were: taking a group's
+            %% head gave its followers back, and a head left resident without
+            %% them would call slots that may hold another module's code.
+            [ok = give_up(X) || X <- Held],
+            error
+    end.
+
+give_up(N) ->
+    [{N, Gen, Old, _}] = ets:lookup(?TAB, N),
+    ok = unindex(Old),
+    true = ets:delete(?FUNS, N),
+    true = ets:insert(?TAB, {N, Gen + 1, free, #{}}),
+    release_hold(N).
+
+%% A slot already held exclusively becomes a follower of `Head'.
+follow(F, Head) ->
+    [{F, Gen0, Old, _}] = ets:lookup(?TAB, F),
+    ok = unindex(Old),
+    true = ets:delete(?FUNS, F),
+    true = ets:insert(?TAB, {F, Gen0 + 1, {follower, Head}, #{}}),
+    ok.
+
+%% And back, when the group cannot be completed.
+unfollow(F) ->
+    [{F, Gen, _, _}] = ets:lookup(?TAB, F),
+    true = ets:insert(?TAB, {F, Gen, free, #{}}),
+    release_hold(F).
 
 %% Raise the counter to the exclusive hold: from zero when every call lease was
 %% given back, and from whatever is stuck there when one was not.

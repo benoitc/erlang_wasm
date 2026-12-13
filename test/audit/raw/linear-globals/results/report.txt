@@ -1,0 +1,12 @@
+== g (12 pairs, 0 runs redone)
+instantiate:cpython      base 20878..21774  change 18938..19871  base-first 0.915  change-first 0.894
+instantiate:quickjs      base 1036..1073  change 951..1049  base-first 0.909  change-first 0.926
+validate:cpython         base 543985..569231  change 541847..570002  base-first 1.001  change-first 0.996
+validate:quickjs         base 158636..162472  change 15262..15484  base-first 0.096  change-first 0.097
+== g-null (12 pairs, 0 runs redone)
+instantiate:cpython      base 21082..21695  change 20811..22069  base-first 0.999  change-first 1.001
+instantiate:quickjs      base 1038..1070  change 1034..1055  base-first 0.996  change-first 0.997
+validate:cpython         base 542913..590419  change 543439..559996  base-first 1.001  change-first 0.997
+validate:quickjs         base 158492..174324  change 158238..175677  base-first 1.007  change-first 0.999
+== scale (3 pairs, 0 runs redone)
+loads 1.37..1.65

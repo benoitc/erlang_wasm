@@ -86,6 +86,13 @@
   Giving back a gigabyte of pages at once held Linux's memory-map lock for
   about 25 ms, and every scheduler that needed new memory waited for it.
   The pages now go back 16 MiB at a time.
+- **A module with many globals loads in time linear in their number.**
+  Validating and instantiating a module took time proportional to the
+  square of its globals, and instantiating also to its globals times its
+  segments: a module of 40,000 globals took 12.5 s, and one of 100,000,
+  which any guest can send, minutes. Now 40,000 take 15 ms and a million
+  about 1.2 s. Instantiating CPython or QuickJS is a tenth faster too, from
+  their thousands of data segments.
 - **Two processes using one native memory is now defined behaviour.** The
   memory library and the engine moved a guest's bytes with plain C copies,
   which C leaves undefined when another process reads or writes the same

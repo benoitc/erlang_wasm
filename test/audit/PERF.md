@@ -14463,3 +14463,76 @@ Raw files: `raw/nif-safety/` (`gates.md`; `jobs/` with `setup.sh`,
 `results-a8ecf90f/` for the first drive; `diag/` for the variants and their
 runs; `probes/` for the C programs and scripts behind the release, growth
 and scheduler numbers).
+
+## Globals in linear time (2026-12-13)
+
+**The question.** Three steps of loading and instantiating a module grew
+with the square of its size. The validator checked each global's
+initialiser against a fresh copy of the globals before it; instantiation
+gave each initialiser every global before it read again into a new tuple,
+and appended each global to a copy of the others; and it read every global
+again for each active segment's offset. A module of n globals, which any
+guest can send, cost n squared steps twice, and one of n globals and n
+segments n squared more. Are the three linear now, and do modules of
+ordinary size pay nothing for it?
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, `main` at 6657213
+against the branch at cb9b932. The gates were written before any timed run
+(`raw/linear-globals/gates.md`). Every run is a fresh emulator, started at
+a 5-minute load under 4.5 and ended under 8; the load stayed between 1.37
+and 1.65 and no run was redone. Six pairs per ordering, a ratio is the
+median of the paired ratios, change over base. The null, base against
+itself, ran first and passed on its first attempt, every number 0.996 to
+1.007.
+
+| gate | measure | base | change | ratio, base first / change first | pass |
+| --- | --- | ---: | ---: | --- | --- |
+| G-V | validating CPython (`python.wasm`) | 544 to 569 ms | 542 to 570 ms | 1.001 / 0.996 | **at most 1.02, passes** |
+| G-V | validating QuickJS (`qjs.wasm`) | 159 to 162 ms | 15.3 to 15.5 ms | 0.096 / 0.097 | **at most 1.02, passes** |
+| G-I | instantiating CPython | 20.9 to 21.8 ms | 18.9 to 19.9 ms | 0.915 / 0.894 | **at most 1.02, passes** |
+| G-I | instantiating QuickJS | 1.04 to 1.07 ms | 0.95 to 1.05 ms | 0.909 / 0.926 | **at most 1.02, passes** |
+
+**QuickJS's validation is not ten times faster.** Each run validated
+CPython before QuickJS in one emulator, and what CPython's rounds left on
+the heap set how often QuickJS's validation collected: validated alone,
+QuickJS took 18 to 19 ms on both sides, and after CPython 176 ms on the base
+and 18 ms on the change, with 1.7 and 2.4 million words of heap behind them
+(`probes/vorder.txt`). Both modules have one global, so the validator's
+change cannot show in them; the gate says only that it costs them nothing.
+Instantiating is a tenth faster for a reason the change does have: CPython
+has 24,171 data segments and QuickJS 3,508, and each segment's offset read
+the globals again.
+
+Reported, no gate, three launches per side, decoding, validating and
+instantiating a module of n globals each read from the one before, once
+each:
+
+| n | base: validate | base: instantiate | change: validate | change: instantiate |
+| ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 299 to 306 ms | 417 to 427 ms | under 1 ms | 1 to 2 ms |
+| 20,000 | 1.30 to 1.31 s | 1.93 to 1.97 s | 1 ms | 4 ms |
+| 40,000 | 5.20 to 5.27 s | 7.12 to 7.37 s | 5 to 7 ms | 9 ms |
+| 100,000 | | | 9 to 10 ms | 28 ms |
+| 1,000,000 | | | 109 to 110 ms | 536 to 543 ms |
+
+Decoding a million globals took 544 to 549 ms on the change; the base was
+not run past 40,000, where its two steps already took 12.5 s.
+
+In reductions, which a busy machine does not move (`wasm_scale_SUITE`,
+`globals` group), doubling n from 2,000 to 4,000: validating 66,811 to
+125,393 (x1.88), against 4,093,559 to 16,163,846 (x3.95) on the parent;
+instantiating 83,602 to 160,199 (x1.92), against 14,326,885 to 57,081,767
+(x3.98); and doubling n globals and n segments from 1,000 to 2,000,
+instantiating 81,911 to 160,218 (x1.96), against 7,135,520 to 28,460,746
+(x3.99). The suite asserts each ratio under 2.5.
+
+**What it says.** Loading and instantiating are linear in a module's
+globals and segments: 40,000 globals take 15 ms where they took 12.5 s, and
+a million about 1.2 s with decoding. Modules of ordinary size pay nothing,
+and instantiating one with many data segments, CPython or QuickJS, is a
+tenth faster.
+
+Raw files: `raw/linear-globals/` (`gates.md`; `jobs/` with `lgk.escript`
+for one run, `setup.sh`, `drive.sh`, `checks.sh` and `report.py`;
+`results/` with every run and `report.txt`; `probes/` for the runs that
+explain QuickJS's validation).

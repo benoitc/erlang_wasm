@@ -1994,10 +1994,15 @@ build_globals(#module{imports = Imports, globals = Globals}, Provided, Inst,
     NImported = length(Imported),
     %% Each initialiser sees the globals evaluated before it, which is exactly
     %% the scope the validator enforced. An initialiser reading an imported
-    %% global reads through its cell, so `eval_const' is given values.
-    lists:foldl(
-      fun({Offset, #global{init = Init}}, Acc) ->
-          V = eval_const(Init, deref(Acc), Inst),
+    %% global reads through its cell, so `eval_const' is given values: a map
+    %% of them, which each global adds its own to, and the globals themselves
+    %% newest first, turned round once. Dereferencing and appending to a tuple
+    %% of all of them for each one made a module of n globals cost n squared.
+    Values0 = maps:from_list(lists:enumerate(0, [wasm_global:value(G)
+                                                 || G <- Imported])),
+    {Gs, _} = lists:foldl(
+      fun({Offset, #global{init = Init}}, {Acc, Values}) ->
+          V = eval_const(Init, Values, Inst),
           Idx = NImported + Offset,
           %% A global this module exports has to be a cell from the start:
           %% `wasm:extern/2' cannot hand out a reference to a tuple slot.
@@ -2008,8 +2013,9 @@ build_globals(#module{imports = Imports, globals = Globals}, Provided, Inst,
                   {false, {ok, N}} -> slot(Inst, N, V);
                   {false, error} -> V
               end,
-          erlang:append_element(Acc, G)
-      end, list_to_tuple(Imported), lists:enumerate(0, Globals)).
+          {[G | Acc], Values#{Idx => V}}
+      end, {lists:reverse(Imported), Values0}, lists:enumerate(0, Globals)),
+    list_to_tuple(lists:reverse(Gs)).
 
 slot(#inst{version = Ref}, N, V) ->
     ok = atomics:put(Ref, ?IX_GLOBALS + N, V),
@@ -2400,9 +2406,13 @@ elem_values(#elem{init = Inits}, _Globals, _Inst, false) ->
 %% point after a restore, and the image carries only which ones were dropped.
 init_segments(#module{elems = Elems, datas = Datas}, _Inst, Mut0, ElemVals,
               Write) ->
+    %% An offset reads only immutable globals, which writing a segment does
+    %% not change, so their values are read once here, not once a segment:
+    %% that made a module of n globals and n segments cost n squared.
+    Values = deref(Mut0#mut.globals),
     Mut1 = lists:foldl(
              fun({#elem{mode = {active, TableIdx, Offset}}, Vals}, M) ->
-                     Base = eval_const_addr(Offset, deref(M#mut.globals)),
+                     Base = eval_const_addr(Offset, Values),
                      init_table(M, TableIdx, Base, Vals, Write);
                 ({#elem{}, _}, M) -> M
              end, Mut0, lists:zip(Elems, ElemVals)),
@@ -2415,7 +2425,7 @@ init_segments(#module{elems = Elems, datas = Datas}, _Inst, Mut0, ElemVals,
                 true),
     Mut2 = lists:foldl(
              fun(#data{mode = {active, MemIdx, Offset}, init = Bytes}, M) ->
-                     Base = eval_const_addr(Offset, deref(M#mut.globals)),
+                     Base = eval_const_addr(Offset, Values),
                      Mem = element(MemIdx + 1, M#mut.mems),
                      init_mem(Mem, Base, Bytes, Write),
                      M;
@@ -2538,6 +2548,7 @@ const_step(Op, _G, _I, S) when Op =:= any_convert_extern;
                                Op =:= extern_convert_any -> S;
 const_step({ref_null, _}, _G, _I, S) -> [null | S];
 const_step({ref_func, F}, _G, I, S) -> [resolve_funcref(F, I) | S];
+const_step({global_get, Idx}, G, _I, S) when is_map(G) -> [map_get(Idx, G) | S];
 const_step({global_get, Idx}, G, _I, S) -> [element(Idx + 1, G) | S];
 const_step(i32_add, _G, _I, [B, A | S]) -> [wasm_num:wrap_s32(A + B) | S];
 const_step(i32_sub, _G, _I, [B, A | S]) -> [wasm_num:wrap_s32(A - B) | S];

@@ -1,0 +1,9 @@
+load start 1.40
+validate:cpython 542636
+instantiate:cpython 20709
+validate:quickjs 158620
+instantiate:quickjs 1040
+scale:10000 decode 0 validate 306 instantiate 417 ms
+scale:20000 decode 2 validate 1308 instantiate 1932 ms
+scale:40000 decode 9 validate 5265 instantiate 7121 ms
+load end 1.39

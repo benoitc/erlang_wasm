@@ -538,15 +538,14 @@ check_tags(#module{tags = Tags, imports = Imports}, Ctx) ->
       end, All).
 
 %% A global's initialiser may read globals that are already defined: every
-%% import, plus the globals declared before it. Truncating the visible space to
+%% import, plus the globals declared before it. Bounding the visible space to
 %% that prefix is what makes the restriction enforceable and, incidentally,
-%% what makes instantiation order well defined.
+%% what makes instantiation order well defined. A bound, not a copy of the
+%% prefix for each global, which made a module of n globals cost n squared.
 check_globals(#module{globals = Globals}, Ctx) ->
-    All = tuple_to_list(Ctx#ctx.globals),
     lists:foldl(
       fun(#global{type = #globaltype{valtype = T}, init = Init}, Visible) ->
-              InitCtx = Ctx#ctx{globals = list_to_tuple(
-                                            lists:sublist(All, Visible))},
+              InitCtx = Ctx#ctx{visible_globals = Visible},
               wasm_validate_code:const_expr(Init, T, InitCtx),
               Visible + 1
       end, Ctx#ctx.n_imported_globals, Globals),
@@ -558,9 +557,7 @@ check_globals(#module{globals = Globals}, Ctx) ->
 %% against the full global space would accept modules whose behaviour depends
 %% on a global that has not been evaluated.
 check_tables(#module{tables = Tables}, Ctx) ->
-    InitCtx = Ctx#ctx{globals = list_to_tuple(
-                                 lists:sublist(tuple_to_list(Ctx#ctx.globals),
-                                               Ctx#ctx.n_imported_globals))},
+    InitCtx = Ctx#ctx{visible_globals = Ctx#ctx.n_imported_globals},
     lists:foreach(
       fun(#tabletype{elemtype = {ref, nonull, _} = ET, init = undefined}) ->
               %% A table's elements start at their type's default, and a

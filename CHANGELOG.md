@@ -11,6 +11,12 @@
   built in parts than on one built whole: about 4% for SQLite and CPython,
   1 to 2% for QuickJS. Unit files must be built again. [Upgrade
   instructions](docs/upgrading.md#unreleased).
+- **Writing one large buffer to a file no longer copies it first.** A
+  preview 1 write of a single buffer copied the bytes it read from the
+  program's memory before writing them. A buffer of 512 bytes or more, and
+  any buffer in native memory, is now written as it is: a 64 KiB write from
+  native memory takes about 12% less time, and one from the default memory
+  about 1%, since reading the memory is most of it.
 
 ## 0.24.0
 

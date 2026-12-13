@@ -44,6 +44,7 @@
          arithmetic_matches_the_interpreter/1,
          traps_match_the_interpreter/1,
          globals_match_the_interpreter/1,
+         many_globals_match_the_interpreter/1,
          fuel_runs_out_where_the_interpreter_runs_out/1,
          depth_runs_out_where_the_interpreter_runs_out/1,
          depth_through_a_host_runs_out_where_the_interpreter_runs_out/1,
@@ -74,8 +75,9 @@
          refused_without_the_engine/1,
          a_call_passing_nothing_at_the_top_of_the_stack/1,
          real_guests_load_into_the_engine/1,
-         code_objects_count_in_the_cache_budget/1]).
--export([preempt/0, preempt_straight/1]).
+         code_objects_count_in_the_cache_budget/1,
+         unclocked_work_yields_promptly/1]).
+-export([preempt/0, preempt_straight/1, preempt_unclocked/1]).
 
 all() ->
     [refused_without_the_engine, {group, engine}].
@@ -92,6 +94,7 @@ groups() ->
        arithmetic_matches_the_interpreter,
        traps_match_the_interpreter,
        globals_match_the_interpreter,
+       many_globals_match_the_interpreter,
        fuel_runs_out_where_the_interpreter_runs_out,
        depth_runs_out_where_the_interpreter_runs_out,
        depth_through_a_host_runs_out_where_the_interpreter_runs_out,
@@ -120,6 +123,7 @@ groups() ->
        tail_calls_change_arity,
        a_runaway_loop_yields_and_dies_promptly,
        straight_line_code_yields_and_dies_promptly,
+       unclocked_work_yields_promptly,
        malformed_bytecode_is_refused,
        mutated_bytecode_never_crashes]}].
 
@@ -499,6 +503,41 @@ globals_match_the_interpreter(_Config) ->
     differ(Wat, fun no_imports/0,
            [{~"bump", [3], #{}}, {~"bump", [-10], #{}},
             {~"bump_then_trap", [], #{}}, {~"read", [], #{}}]).
+
+%% Past a few thousand globals the engine enters and leaves on a dirty
+%% scheduler: globals written on either side of a host call, by the call
+%% itself re-entering, and before a trap all come back as the interpreter's.
+many_globals_match_the_interpreter(_Config) ->
+    Fill = [io_lib:format("(global (mut i32) (i32.const ~b))", [N])
+            || N <- lists:seq(1, 5000)],
+    Wat = iolist_to_binary(
+            ["(module (import \"env\" \"h\" (func $h (param i32)))
+      (global $slot (mut i64) (i64.const 5))
+      (global $cell (export \"cell\") (mut i32) (i32.const 100))",
+             Fill,
+             "(global $last (mut i32) (i32.const -1))
+      (func (export \"bump\") (param i32) (result i64 i32 i32)
+        (global.set $slot (i64.add (global.get $slot) (i64.const 1)))
+        (global.set $last (i32.add (global.get $last) (local.get 0)))
+        (global.get $slot) (global.get $cell) (global.get $last))
+      (func (export \"around\") (result i64 i32 i32)
+        (global.set $cell (i32.const 7)) (global.set $last (i32.const 9))
+        (call $h (i32.const 3))
+        (global.get $slot) (global.get $cell) (global.get $last))
+      (func (export \"then_trap\") (result i32)
+        (global.set $last (i32.const 77)) unreachable)
+      (func (export \"read\") (result i64 i32 i32)
+        (global.get $slot) (global.get $cell) (global.get $last)))"]),
+    Host = fun() ->
+                   #{{~"env", ~"h"} =>
+                         fun(_C, [K]) ->
+                                 {ok, _} = wasm:call(get(inst), ~"bump", [K]),
+                                 {ok, []}
+                         end}
+           end,
+    differ(Wat, Host, [{~"bump", [2], #{}}, {~"around", [], #{}},
+                       {~"read", [], #{}}, {~"then_trap", [], #{}},
+                       {~"read", [], #{}}], [host]).
 
 fuel_wat() ->
     ~"(module
@@ -1331,6 +1370,125 @@ kill_once(Spin) ->
     {now_us() - Woke, max(0, Woke - Wake)}.
 
 now_us() -> erlang:monotonic_time(microsecond).
+
+%% Work no clock counted: on one scheduler, a ticker beside each of these
+%% guests waits at most 2 ms at p99 between turns.
+%%
+%% - `calls_out': a guest that runs about 150 us and calls the host, a
+%%   hundred times a call. A NIF call is worth one reduction unless it says
+%%   otherwise, so the process kept its scheduler through dozens of them.
+%% - `zeroing': a function of 65,000 locals, about the most a frame takes,
+%%   calling itself in tail position: each call zeroed 520 KB of registers
+%%   and counted as eight steps.
+%% - `growth': a recursion whose stack grows to tens of megabytes, copied and
+%%   zeroed on the normal scheduler at each doubling, its frames zeroed too.
+%%
+%% Fail-first: on the parent each held the ticker off for milliseconds; the
+%% numbers are in `test/audit/PERF.md', "NIF safety".
+unclocked_work_yields_promptly(_Config) ->
+    Ping = #{{~"env", ~"ping"} => fun(_C, []) -> {ok, []} end},
+    Paths = lists:append([["-pa", P] || P <- code:get_path()]),
+    {ok, Peer, _} = peer:start_link(#{connection => standard_io,
+                                      args => ["+S", "1:1" | Paths]}),
+    try
+        R = peer:call(Peer, ?MODULE, preempt_unclocked,
+                      [#{calls_out => {calls_out_module(100000, 100),
+                                       Ping},
+                         zeroing => {zeroing_module(65000, 2000), #{}},
+                         growth => {growth_module(30000, 200), #{}}}],
+                      900000),
+        _ = [ct:pal("~p: one call ~b us; ticker gap max ~b us, p99 ~b us",
+                    [V, Call, lists:max(Gs), p(99, Gs)])
+             || {V, #{call := Call, gaps := Gs}} <- maps:to_list(R)],
+        timed(fun() ->
+                      [?assert(p(99, Gs) =< 2000, {V, p99_gap_us, p(99, Gs)})
+                       || {V, #{gaps := Gs}} <- maps:to_list(R)]
+              end)
+    after
+        peer:stop(Peer)
+    end.
+
+%% Runs in the peer: each module loaded and instantiated once, one call
+%% timed, then a victim calling it again and again beside a ticker.
+preempt_unclocked(Modules) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    maps:map(fun(_, {Bin, Imports}) ->
+                     {ok, M} = wasm:load(Bin),
+                     {ok, I} = wasm:instantiate(M, Imports,
+                                                #{execution => native}),
+                     {Call, {ok, []}} = timer:tc(wasm, call, [I, ~"run", []]),
+                     Self = self(),
+                     S = spawn(fun() ->
+                                       Self ! {spinning, self()},
+                                       call_forever(I)
+                               end),
+                     receive {spinning, S} -> ok end,
+                     Gaps = tick(now_us(), now_us() + 2000000, []),
+                     exit(S, kill),
+                     #{call => Call, gaps => Gaps}
+             end, Modules).
+
+%% A module from its parts: types as {Params, Results} of value-type bytes,
+%% imported functions as {Module, Name, Type}, functions as {Type, Locals,
+%% Body}, and exported functions by index.
+wasm_module(Types, Imports, Funcs, Exports) ->
+    Sec = fun(_, []) -> <<>>;
+             (Id, Items) ->
+                  C = iolist_to_binary([leb(length(Items)) | Items]),
+                  <<Id, (leb(byte_size(C)))/binary, C/binary>>
+          end,
+    Name = fun(B) -> [leb(byte_size(B)), B] end,
+    Vec = fun(Ts) -> [leb(length(Ts)) | Ts] end,
+    iolist_to_binary(
+      [<<0, "asm", 1, 0, 0, 0>>,
+       Sec(1, [[16#60, Vec(P), Vec(R)] || {P, R} <- Types]),
+       Sec(2, [[Name(Mod), Name(Nm), 0, leb(T)] || {Mod, Nm, T} <- Imports]),
+       Sec(3, [leb(T) || {T, _, _} <- Funcs]),
+       Sec(7, [[Name(Nm), 0, leb(F)] || {Nm, F} <- Exports]),
+       Sec(10, [begin
+                    B = iolist_to_binary([L, Body, 16#0B]),
+                    [leb(byte_size(B)), B]
+                end || {_, L, Body} <- Funcs])]).
+
+sleb(N) when N >= -64, N < 64 -> <<(N band 127)>>;
+sleb(N) -> <<(N band 127 bor 128), (sleb(N bsr 7))/binary>>.
+
+%% `run' counts `Work' down `Calls' times, calling `env.ping' after each.
+calls_out_module(Work, Calls) ->
+    Body = <<16#03, 16#40,
+               16#41, (sleb(Work))/binary, 16#21, 1,
+               16#03, 16#40,
+                 16#20, 1, 16#41, 1, 16#6B, 16#22, 1, 16#0D, 0,
+               16#0B,
+               16#10, 0,
+               16#20, 0, 16#41, 1, 16#6A, 16#22, 0,
+               16#41, (sleb(Calls))/binary, 16#49, 16#0D, 0,
+             16#0B>>,
+    wasm_module([{[], []}], [{~"env", ~"ping", 0}],
+                [{0, <<1, 2, 16#7F>>, Body}], [{~"run", 1}]).
+
+%% `run' calls `f(Times)', which has `Locals' i64 locals and calls itself in
+%% tail position until its argument is 0.
+zeroing_module(Locals, Times) ->
+    Run = <<16#41, (sleb(Times))/binary, 16#10, 1>>,
+    F = <<16#20, 0, 16#45, 16#04, 16#40, 16#0F, 16#0B,
+          16#20, 0, 16#41, 1, 16#6B, 16#12, 1>>,
+    wasm_module([{[], []}, {[16#7F], []}], [],
+                [{0, <<0>>, Run},
+                 {1, <<1, (leb(Locals))/binary, 16#7E>>, F}],
+                [{~"run", 0}]).
+
+%% `run' calls `g(Depth)', which has `Locals' i64 locals and calls itself
+%% until its argument is 0, `Depth' frames deep.
+growth_module(Locals, Depth) ->
+    Run = <<16#41, (sleb(Depth))/binary, 16#10, 1>>,
+    G = <<16#20, 0, 16#04, 16#40,
+            16#20, 0, 16#41, 1, 16#6B, 16#10, 1,
+          16#0B>>,
+    wasm_module([{[], []}, {[16#7F], []}], [],
+                [{0, <<0>>, Run},
+                 {1, <<1, (leb(Locals))/binary, 16#7E>>, G}],
+                [{~"run", 0}]).
 
 %%% -------------------------------------------------- the lowering's forms ---
 

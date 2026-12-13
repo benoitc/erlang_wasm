@@ -82,7 +82,13 @@ on the memory another made native. See
   every quarter of a millisecond, so other processes keep running and a
   call can be killed promptly. That holds for code with no loop and no call
   too: the engine checks its clock at least every few thousand instructions
-  and after every large fill or copy.
+  and after every large fill or copy, and counts a call by what the callee
+  runs and the locals it clears. Before each call out to Erlang it tells the
+  scheduler how long it ran. A stack that has to grow past 4 MiB grows on a
+  dirty scheduler, and a module with more than 4,096 globals has them read
+  in on one.
+- **A call's stacks go when it ends.** The registers and frames of a call
+  are freed when it returns or traps, not when Erlang collects it.
 - **Some work still runs in Erlang.** Host functions, calls into other
   instances and functions that use an instruction the engine does not have
   run as before, through an exit. The engine has the WebAssembly 2.0

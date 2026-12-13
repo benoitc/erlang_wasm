@@ -3223,3 +3223,166 @@ the 0.22.0 unit preloaded with `ok` and ran the first call (`entered` 1,
 `compiled` 0); the restored core's counter returned two on the next call
 and the restored component's bump returned two. The maintainer will handle
 Hex publication.
+
+## Release review after 0.23.0 (2026-12-13)
+
+Compared tag `0.23.0` with `main` at `83b9207`, after eight pull requests:
+#252 an optional native engine (`execution => native`), #253 the engine
+through the WASI runners and the instance worker, #254 images restored into
+a native memory and script workers on one, #255 WASI file streams, typed
+listings and preview 1 writes, #256 memory reads and snapshot tables
+without OTP 29.2's in-place append, #257 the NIF safety fixes, #258 loading
+a module in time linear in its globals, and #260, which removed the engine
+(#252, #253 and the engine's half of #254) before a release carried it.
+109 modules (109), 72,524 lines (71,886), 126 suites (123), and 2,694 lines
+of C (2,166). No module is new, and the three new suites are the WASI
+work's. The generated-code ABI is still 33, so units built by 0.23.0 load;
+the snapshot format (1) and the image ABI (1) are unchanged.
+
+| module or file | at 0.23.0 | now | what grew |
+| --- | --- | --- | --- |
+| `c_src/wasi_file_nif.c` | 1,352 | 1,616 | the walk's `..` check, batched listings, appends |
+| `c_src/wasm_mem_nif.c`, `wasm_mem.h` | 814, none | 732, 346 | a memory's layout and accesses in a header, every access atomic |
+| `wasm_memory` | 1,790 | 1,939 | reads by comprehension, a native memory made from an image |
+| `wasi_fs` | 919 | 1,009 | appends, shared handles, typed and batched listings |
+
+**What is already right.** Each of #254 to #258's new cases was seen
+failing on its parent, but for #257's signed reads, which no compiler this
+builds with got wrong. Every pull request has its `PERF.md` section, and
+`ATTEMPTS.md` records what was replaced, the engine included ("An optional
+C execution engine inside the memory library": why it was built, why it
+was dropped and what would reopen it). `wasm_architecture_SUITE` passes,
+`ex_doc` gives no warning, the strict `wasm_docs_SUITE` passes, no em-dash
+was added, and the changelog's Unreleased section has an entry for
+everything a user sees and none for the engine.
+
+**Found.** The first pass, on `426c025` before #260, numbered these; the
+items about the engine went with it, and the numbers are kept so the
+decision below still reads.
+
+- **P86. Changelog figures that the records do not say.** In the
+  Unreleased section: a stream's first chunk came in 14 to 31 µs, not "15
+  to 30"; an append took half the time on the native backend and three
+  fifths on the fallback (0.614 / 0.592), not "about half on both"; the
+  4 KiB write "from one buffer" figure is the native backend's; on OTP 29.2
+  a 4 KiB read of an image page took 0.94 of the time, so "a read of 4 KiB
+  or more takes about three quarters" holds for reads from a memory, not
+  from an image; the small reads that are a few percent slower are OTP
+  29.2's (1.02 to 1.04), while on 29.1 they are 0.96 to 1.02, and "reads
+  over 64 KiB about 3%" is the 192 KiB read across a chunk boundary (a
+  64 KiB read is 1.005); and #258's entry says a module of 100,000 globals
+  took minutes, which the development machine measured but `PERF.md`'s
+  runs, stopped at 40,000, do not.
+- **P87. Pages and their figures.** `snapshots.md` says a default CPython
+  restore "takes about 0.8 ms" in one paragraph and 0.23 ms in the next;
+  the record (G-R) is 219 to 240 µs. The engine's page, and the engine's
+  sections in `python.md` and `worker.md`, went with the engine.
+- **P88. The front pages** went with the engine: `README.md`, `AGENTS.md`,
+  `start-here.md` and `security.md` describe the runtime as they did at
+  0.23.0, and that holds again.
+- **P89. The options reference.** `memory_opts` is in neither
+  `configuration.md`'s instance options nor `wasm:instantiate/3`'s and
+  `wasm:restore/3`'s docs.
+- **P90. Module docs and maps.** Those of `wasm_vm`, `wasm_store`,
+  `wasm_instance`, `wasm_mem_nif` and `wasm_module_cache` went with the
+  engine. Left:
+  - `wasi_fs`: the map lacks `append/2`, `list_types/1`, `dup/1`,
+    `list/1`, `readdir/3` and `open_dir_at/2`.
+  - `wasi_file_nif`: "no symlink is followed at any depth" says what the
+    kernel does; the walk follows a link itself, inside the preopen, eight
+    at most in a path.
+  - `wasm_async`: `new_stream_pull/2` pulls "nothing more than the reader
+    takes", but a pull hands over a whole chunk, which waits for later
+    reads.
+- **P91. Memory and WASI pages, tighter.** `wasi.md` says a guest that
+  splits 4 KiB across 16 touching buffers "pays for about one"; it saved 4
+  to 10%. `memory.md` and `wasm_memory`'s comment say every OTP release
+  appends a comprehension in place, which was measured on 29.1.3 and 29.2,
+  and "into a binary of exactly the read's size", where `run_bytes/3`
+  builds whole groups of four words and answers a part of them, up to 48
+  bytes more. `wasm_snapshot_file`'s comment gives "three quarters of the
+  time" without a source; the record is 0.68 (D-20).
+- **P92. Two broken anchors**, both older than 0.23.0. `tuning.md:264`
+  points at
+  `guests.md#give-the-guest-a-memory-that-cannot-grow`,
+  whose heading a853126c dropped (its text now sits under "Build with
+  Go"), and `recipes.md:577` at `nif.md#run-the-nif-under-a-sanitizer`,
+  which is `#run-the-nifs-under-a-sanitizer`.
+
+**For the release branch.**
+
+- **P93. The upgrade guide and the changelog's release section.** The
+  upgrade guide needs a 0.24.0 section: nothing to rebuild (ABI 33, units
+  and images from 0.23.0 load); the defaults do not change; a script
+  worker takes `memory => native` and refuses a kind it does not have
+  before it loads a guest; the 0.23.0 note about OTP 29.2 no longer holds;
+  a WASI path may follow eight symbolic links in all, and a `..` that does
+  not lead back the way the walk came is refused; and every access to a
+  native memory is atomic now, which costs large fills and copies 1.4 to
+  3.2 times their time. The changelog's section needs its opening
+  paragraph.
+
+**Code, no action asked before the release.**
+
+- **C7, C8 (still open).**
+- **C9. Loading and instantiating were quadratic in a module's globals.**
+  Closed by #258. `wasm_validate:check_globals/2` built the visible prefix
+  as a fresh tuple for each global, `wasm_instance:build_globals/5`
+  converted the whole accumulator and appended to it for each one, and each
+  active segment's offset read every global again. 40,000 globals took
+  12.5 s and take 15 ms.
+- **C10. `wasi_preview1:compact/1` copies every single-piece read.** The
+  copy paid 3 µs on a 4 KiB write when reads were binaries open for
+  appending; after #256 a read of 512 bytes or more is a comprehension or a
+  part of one. Worth measuring again.
+- **C11. Preview 1 `fd_readdir` on macOS.** `readdir_nif` seeks with
+  `telldir` and `seekdir`, quadratic in a large directory there, and tests
+  `_DIRENT_HAVE_D_TYPE`, which only glibc defines, so it stats every entry.
+- **C12. What #257 left** (`PERF.md`, "NIF safety"), now the engine's part
+  is gone: opening a FIFO in a preopen blocks a dirty I/O thread, and a
+  file handle's destructor can close on a normal scheduler.
+- **C13. A test file no tool can read.** `wasi_nif_SUITE` leaves
+  `noread.txt` unreadable in its log directory. CI's artifact upload failed
+  on it at `15dad4f`, so that run kept no log, and `scripts/sanitize.sh`'s
+  `cp -a` dies on it in any tree that has run the suite.
+
+**Questions for the maintainer.**
+
+- **Q65. The version.** 0.24.0, a minor version: native memories restored
+  from images and on script workers are new and opt-in, nothing released
+  is removed, and the ABI stays 33; #257 refuses two path shapes it used to
+  accept, which the upgrade guide names.
+
+**CI.** Every run on `main` since 0.23.0 passed but two: `15dad4f`,
+#254's merge, where macOS shard 2 ran past its 1,320 s in
+`wasm_worker_lang_SUITE` and the log was lost (C13), and `6657213`, #257's
+merge, where one case of the engine's missed its bound on macOS shard 3
+(T4); `426c025`'s run missed the same way and passed when the shard ran
+again. #258's own run failed the NIF check build once, on #257's Linux
+release case, which #258 made sturdier before it merged. #252 failed CI
+twice and ThreadSanitizer four times before it went green, and #257 failed
+ThreadSanitizer twice, each a destructor or a hand-over between threads
+ordered by atomics the sanitizer cannot see, fixed before the merge. #260
+passed every job on its first run, ThreadSanitizer included. T1 and T2 have
+not failed again.
+
+- **T1, T2 (still open).**
+- **T3. The macOS shard that ran out of time.** Unexplained, since its log
+  is gone; it has not recurred. Shard 2's suites took 10 to 21 minutes on
+  macOS in four runs on `main` since, against the shard's limit of 22, and
+  20 in #260's run without the engine's suites, so the spread is the
+  runner's; the margin is small.
+- **T4. A kill and a killer late on macOS** in `wasm_vm_SUITE`, on the
+  merges of #257 and #258, went with the engine and its suite.
+
+**Suggested order.** P86 to P92 in one documentation pull request before
+the release; P93 on the release branch; C7 to C13 and T1 to T3 as notes.
+
+**Decision.** The maintainer confirmed the version 0.24.0 (Q65) and asked
+first for a pull request fixing C9, which #258 is: one commit for each of
+the three steps, and cases that count reductions as the globals double.
+Then P86 to P92 in one pull request before the release, P93 on the release
+branch, and C7, C8, C10 to C13 and T1 to T3 left as notes. Before that
+pull request merged, the maintainer chose to drop the native engine before
+0.24.0 shipped it, which #260 did, and to go on with the release once it
+merged.

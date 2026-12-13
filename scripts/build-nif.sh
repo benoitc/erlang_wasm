@@ -28,14 +28,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PRIV="$ROOT/priv"
 LIBS="wasi_file_nif wasm_mem_nif"
 
-# The C files each library is built from. The memory library carries the
-# engine (`wasm_vm.c'): a resource type belongs to the library that opened it,
-# so the engine can read a memory only from inside this one.
+# The C file each library is built from.
 sources() {
-    case "$1" in
-        wasm_mem_nif) echo "wasm_mem_nif.c wasm_vm.c" ;;
-        *) echo "$1.c" ;;
-    esac
+    echo "$1.c"
 }
 
 CC="${CC:-cc}"
@@ -161,7 +156,7 @@ build() {
     for F in $(sources "$1"); do SRCS="$SRCS $ROOT/c_src/$F"; done
     # shellcheck disable=SC2086
     if "$CC" -O2 -fPIC $STD $SAN $EXTRA $LDFLAGS -I"$INC" -o "$TMP" \
-            $SRCS -lm 2>"$LOG" \
+            $SRCS 2>"$LOG" \
             && mv -f "$TMP" "$OUT"; then
         echo "wasm: built $OUT"
         { inputs "$1"; echo "so $(sum "$OUT")"; } > "$STAMP.$$.tmp" \

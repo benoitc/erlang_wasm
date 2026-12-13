@@ -2,7 +2,7 @@
 # Run suites with the NIFs under AddressSanitizer, or another sanitizer, in a
 # Linux container.
 #
-#   ./scripts/sanitize.sh                      # the NIF and engine suites
+#   ./scripts/sanitize.sh                      # the NIF suites
 #   ./scripts/sanitize.sh test/wasi_SUITE      # any suites, comma-separated
 #   WASM_SANITIZER=undefined ./scripts/sanitize.sh   # the undefined one
 #
@@ -20,8 +20,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NIF_SUITES=test/wasi_nif_SUITE,test/wasm_native_memory_SUITE
 NIF_SUITES=$NIF_SUITES,test/wasi_file_stream_SUITE,test/wasi_dir_entries_SUITE
 NIF_SUITES=$NIF_SUITES,test/wasi_p1_iovec_SUITE
-ENGINE_SUITES=test/wasm_vm_SUITE,test/wasm_vm_prop_SUITE
-SUITE="${1:-$NIF_SUITES,$ENGINE_SUITES}"
+SUITE="${1:-$NIF_SUITES}"
 SAN="${WASM_SANITIZER:-address}"
 IMAGE="${WASM_SANITIZE_IMAGE:-erlang:29}"
 
@@ -29,7 +28,7 @@ command -v docker >/dev/null || { echo "sanitize: docker not found"; exit 1; }
 
 # Copied in rather than mounted: the build is a different architecture and a
 # different object format from whatever is in the host's `_build`.
-docker run --rm -e SAN="$SAN" -e WASM_VM_MUTANTS \
+docker run --rm -e SAN="$SAN" \
   -v "$ROOT":/src:ro -w /w "$IMAGE" bash -lc '
   set -e
   mkdir -p /w && cp -a /src/. /w/ && cd /w

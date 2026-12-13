@@ -71,9 +71,6 @@ echo "/* stamp test */" >> "$SRC/wasm_mem_nif.c"
 build; built wasm_mem_nif || fail "a changed source did not rebuild"
 built wasi_file_nif && fail "a changed source rebuilt the other library"
 [ "$(started cc)" = 1 ] || fail "one changed source started the compiler twice"
-echo "/* stamp test */" >> "$SRC/wasm_vm.c"
-build; built wasm_mem_nif || fail "a changed engine source did not rebuild"
-built wasi_file_nif && fail "a changed engine source rebuilt the file library"
 echo "ok: a changed source rebuilds its library alone"
 
 # A library replaced behind the stamp's back rebuilds.

@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.24.0
+
+A snapshot image can now be restored into a native memory, and a script
+worker can run its requests on one: a CPython request on the compiled tier
+took 8.5 ms instead of 14.4. A WASI file stream reads only what the guest
+reads, listing a directory and preview 1 writes are faster, and OTP 29.2 no
+longer slows down memory reads. A WASI path can no longer leave its preopen
+while the directory tree moves, and a module with many globals loads in
+time linear in their number. Nothing has to be rebuilt. [Upgrade
+instructions](https://github.com/benoitc/erlang_wasm/blob/0.24.0/docs/upgrading.md#0240).
 
 - **A snapshot image can be restored into a native memory.** Restore it
   with `memory_opts`, whichever kind of memory it was captured from; image

@@ -1,0 +1,6 @@
+load start 1.59
+validate:cpython 550683
+instantiate:cpython 21646
+validate:quickjs 173147
+instantiate:quickjs 1045
+load end 1.57

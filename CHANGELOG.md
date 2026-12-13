@@ -2,93 +2,69 @@
 
 ## 0.24.0
 
-A snapshot image can now be restored into a native memory, and a script
-worker can run its requests on one: a CPython request on the compiled tier
-took 8.5 ms instead of 14.4. A WASI file stream reads only what the guest
-reads, listing a directory and preview 1 writes are faster, and OTP 29.2 no
-longer slows down memory reads. A WASI path can no longer leave its preopen
-while the directory tree moves, and a module with many globals loads in
-time linear in their number. Nothing has to be rebuilt. [Upgrade
+This release makes CPython requests faster when you choose native memory,
+makes file access from WebAssembly programs faster and safer, and fixes
+modules with many globals that loaded very slowly. Nothing has to be
+rebuilt: compiled units and saved snapshots from 0.23.0 work as they are.
+[Upgrade
 instructions](https://github.com/benoitc/erlang_wasm/blob/0.24.0/docs/upgrading.md#0240).
 
-- **A snapshot image can be restored into a native memory.** Restore it
-  with `memory_opts`, whichever kind of memory it was captured from; image
-  files do not change. A native memory restored this way is a copy of the
-  image's pages that hold data rather than a view of them, so each live
-  instance is charged all of the image's pages to the node page budget and
-  holds memory of its own: 640 pages and 4.5 to 8.5 MB for a started
-  CPython.
-- **Script workers can run on a native memory.** `wasm_script_worker`
-  takes `memory => native` and uses it for the image it captures at start
-  and for every request. With the compiled tier, a CPython request took
-  8.5 ms through `handle()` instead of 14.4, and 4.1 ms with a fixed entry
-  instead of 6.4. A worker now refuses a kind of memory it does not have
-  before it loads its guest.
-- **A file read through a WASI stream is read as the guest reads it.** At
-  0.3, and at 0.2 on the fallback backend, the whole file used to be read
-  when the stream was made, so a guest that read the start of a large file
-  paid for all of it. Now a stream reads a chunk each time the guest finds it
-  empty: a 4 MiB file streamed to its end took half the time, and its first
-  chunk arrived in 14 to 31 µs instead of over a millisecond. The stream
-  keeps working after the guest drops the descriptor it came from, and
-  closes the file at its end or when the guest drops it.
-- **Listing a directory no longer stats each entry on the native backend.**
-  WASI 0.2 and 0.3 `read-directory` take each entry's type from the listing
-  itself: 500 entries took a twelfth of the time at 0.2, and an eighth at
-  0.3. The types are the ones a stat gives, as before.
-- **Preview 1 appends and single-buffer writes are faster.** An append took
-  half the time on the native backend and three fifths on the fallback, and
-  on the native backend it is one step, so appends through one descriptor
-  never land on each other. On the native backend a 4 KiB write from one
-  buffer took two thirds of the time. Buffers next to each
-  other are read or written as one, which saved 4 to 10% for a write split
-  across 4 or 16 of them.
-- **OTP 29.2 no longer slows down memory reads and snapshot tables.** The
-  0.23.0 note that on OTP 29.2 reading a guest's memory into a binary was a
-  fifth to a quarter slower, and decoding a snapshot's function tables about
-  a quarter slower, no longer holds: neither depends any more on the
-  compiler optimisation OTP 29.2 turned off. There, a read of 4 KiB or more
-  from a guest's memory takes about three quarters of the time it did and
-  leaves almost no garbage, a 4 KiB read of a snapshot image's page about a
-  twentieth less, and a table decodes in two thirds of the time; reads under
-  512 bytes are 2 to 4% slower. On OTP 29.1 tables decode a tenth faster and
-  reads are as fast as before, but for one of 192 KiB across a chunk
-  boundary, about 3% slower.
-- **A WASI path cannot leave its preopen while the directory tree moves.**
-  On the native file backend, a `..` resolved while another process renamed
-  a directory above it could reach a directory outside the preopen: in a
-  test, 762 of 3,000 lookups did. A `..` is now refused unless it leads back
-  to the directory the path came down through. Symbolic links are counted
-  across the whole path, at most eight however they nest, where each nested
-  link used to get eight more.
-- **A short file read no longer hands the guest stray bytes.** On the
-  native file backend, when a read came back short and its buffer could not
-  be trimmed, the whole buffer was returned, bytes no read wrote included.
-  It now fails with `ENOMEM`.
-- **Listing a large directory no longer holds up other file work.** The
-  native backend reads a listing 256 entries at a time, so another file
-  operation waits for one batch rather than the whole listing: with 20,000
-  entries and one I/O thread, a stat beside a listing waited 0.4 ms instead
-  of 7.5 ms. What a listing returns is unchanged.
-- **Releasing a large native memory no longer stalls the node on Linux.**
-  Giving back a gigabyte of pages at once held Linux's memory-map lock for
-  about 25 ms, and every scheduler that needed new memory waited for it.
-  The pages now go back 16 MiB at a time.
-- **A module with many globals loads in time linear in their number.**
-  Validating and instantiating a module took time proportional to the
-  square of its globals, and instantiating also to its globals times its
-  segments, so a guest could send a module that took minutes to load: one
-  of 40,000 globals took 12.5 s, about four times what 20,000 took. Now
-  40,000 take 15 ms, and a million about 1.2 s with decoding. Instantiating
-  CPython or QuickJS is a tenth faster too, from their thousands of data
-  segments.
-- **Two processes using one native memory is now defined behaviour.** The
-  memory library moved a guest's bytes with plain C copies, which C leaves
-  undefined when another process reads or writes the same bytes at the same
-  time. Every access is now atomic, and still tears only
-  as WebAssembly allows. No compiler turns atomic accesses into vector
-  instructions, so fills and copies of 4 KiB and more take 1.4 to 3.2 times
-  as long.
+### New
+
+- **Snapshots can be restored into native memory.** Native memory is the
+  optional mode where a program's memory is held by the memory library, in
+  C, instead of on the Erlang heap. You can now restore any saved snapshot
+  into it with the `memory_opts` option. Each restored copy holds its own
+  memory, about 4.5 to 8.5 MB for CPython, and counts in full against the
+  node's page budget.
+- **Script workers can use native memory.** Set `memory => native` on a
+  script worker. With compiled code, a CPython request took 8.5 ms instead
+  of 14.4, or 4.1 ms instead of 6.4 with a fixed entry point. A worker
+  given a kind of memory it does not support refuses to start.
+
+### Faster
+
+- **Reading a file as a stream.** With WASI 0.3, and with WASI 0.2 when
+  the native file backend is not built, the whole file used to be read when
+  the stream was opened. Now it is read piece by piece, as the program asks
+  for it: the first bytes arrive in microseconds instead of over a
+  millisecond, and reading a 4 MiB file to its end takes half the time.
+- **Listing a directory.** With the native file backend, a listing no
+  longer looks up each entry separately: 500 entries list 8 to 12 times
+  faster. A long listing is read in batches, so other file operations no
+  longer wait for all of it.
+- **Writing to files (WASI preview 1).** An append takes half to three
+  fifths of the time, and with the native file backend a write from one
+  buffer takes two thirds. With that backend an append is also a single
+  step, so two appends through the same open file can no longer overwrite
+  each other.
+- **Memory reads on OTP 29.2.** The slowdown on OTP 29.2 that 0.23.0
+  warned about is gone. Reading 4 KiB or more from a program's memory takes
+  about three quarters of the time it did on 0.23.0, and loading a
+  snapshot's tables two thirds. Reads under 512 bytes are 2 to 4% slower.
+  On OTP 29.1 little changes.
+- **Loading a module with many globals.** The load time grew with the
+  square of the number of globals, so a hostile module could take minutes
+  to load. A module with 40,000 globals took 12.5 s and now takes 15 ms.
+  Creating a CPython or QuickJS instance is about 10% faster too.
+
+### Fixed
+
+- **A program could reach files outside the folder it was given.** With
+  the native file backend, if another process renamed a folder while the
+  program was following a `..` in a path, the program could end up outside
+  its folder. A `..` is now refused unless it goes back the way the path
+  came. A path may also follow at most eight symbolic links in total.
+- **A short file read could hand the program stray bytes.** With the
+  native file backend, it now fails with an error instead.
+- **Freeing a large native memory paused the node on Linux.** Freeing a
+  gigabyte at once stopped every scheduler that needed memory for about
+  25 ms. Memory is now freed 16 MiB at a time.
+- **Two processes using one native memory at the same time was unsafe.**
+  In C, two processes using the same bytes at the same time is undefined
+  behaviour. Every access is now atomic, which makes it safe. The cost:
+  in native memory, filling or copying 4 KiB or more takes 1.4 to 3.2
+  times as long. The default memory is not affected.
 
 ## 0.23.0
 

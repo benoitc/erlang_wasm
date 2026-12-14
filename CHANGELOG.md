@@ -23,6 +23,23 @@
   at them. They now read the bits in place: a scan of 64 KiB with both takes
   52 µs instead of 1.2 ms and allocates a fourteenth of the memory. The same
   holds for the other lane widths.
+- **A CPython worker can answer within a second on a fresh node.** The
+  Python guide now shows how to ship two files with your release: the
+  compiled code your requests run, and the saved state of a started
+  interpreter. A fresh node then answers its first request in about 0.65 s,
+  instead of 31.5 s when it has to start the interpreter itself. This uses
+  settings that already existed; nothing in the runtime changed.
+- **The Python guide shows both ways to compile Python.** Build your own
+  application and its pure-Python packages into one component with
+  componentize-py, with no C toolchain, or build CPython itself to run code
+  your users send. The guide also lists what the CPython build needs and
+  shows how to add your own pure-Python packages to it.
+- **Five real programs are measured on each engine.** A Markdown renderer, a
+  JSON query tool, the BLAKE3 hash with and without SIMD, and a small plugin
+  now have build, start, run and memory figures. Compiled code ran the four
+  larger ones 3 to 12 times faster than the interpreter. BLAKE3's SIMD build
+  ran four times slower than its plain build once compiled, so ship the
+  plain one.
 
 ## 0.24.0
 

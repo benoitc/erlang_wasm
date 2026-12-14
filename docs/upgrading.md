@@ -6,12 +6,19 @@ everything that changed; this page lists only the changes that can break your
 code, and what to write instead. Releases are newest first. A release that is
 not on this page needs no change in your code.
 
-## Unreleased
+## 0.25.0
 
-**Build your unit files again.** The generated-code ABI is now 34 and the
-unit file has a new format: a unit file built by 0.24.0 is
-`{miss, format}`, and the module interprets until the tier compiles it.
-Build them again with `wasm:precompile/2` or the build script.
+**Build your unit files again.** The generated-code ABI is now 34 (it was
+33) and the unit file has a new format, 3 (it was 2): a unit file built by
+0.24.0 is `{miss, format}`, and the module interprets until the tier
+compiles it. Build them again with `wasm:precompile/2` or the build script,
+which rebuilds its own. What the tier saved under `code_cache_dir` is
+ignored and compiled again once, with nothing to set.
+
+**Images keep working.** Core and component images saved by 0.24.0, and
+the images a script worker filed in its directory, restore with nothing
+rebuilt, into a default or a native memory: the image format did not
+change.
 
 **A unit file no longer names the operating system.** It records the
 machine's word size and byte order, `<<"64-little">>`, where it recorded the
@@ -26,6 +33,15 @@ eight modules of eight parts fill them. A preload that finds one of its
 slots held by another module is `{miss, slot_busy}`, as it was for one slot.
 Requests run about 4% slower on parts than on one unit, at most 4.6%
 (`test/audit/PERF.md`, "Building ahead of time in parallel units").
+
+**A group of parts is never repaired.** A call into compiled code holds a
+count on its slot, and a process killed with `exit(Pid, kill)` while inside
+it never gives that count back. A single unit's slot is taken back once no
+old code runs in it, as before. A group's never is: it stays loaded for its
+own module for the life of the node, and another module that wants its
+slots interprets instead.
+
+The defaults do not change.
 
 ## 0.24.0
 

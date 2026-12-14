@@ -1,16 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.25.0
 
-- **Large modules build ahead of time several times faster, and with less
-  memory.** `wasm:precompile/2` splits a large request into up to eight
-  parts, compiled at the same time and kept in one unit file. CPython's
-  request set built in 25 s instead of 164 s, with a peak of 5.7 GB of
-  memory instead of 10.1 GB; QuickJS's in 13 s instead of 86 s, and
-  SQLite's in 23 s instead of 107 s. Requests run slower on a unit built in
-  parts than on one built whole: about 4% for SQLite and CPython, at most
-  4.6%, and 1 to 2% for QuickJS. Unit files must be built again. [Upgrade
-  instructions](docs/upgrading.md#unreleased).
+This release builds compiled code for large modules several times faster,
+lets a unit file built on one machine load on any other with the same OTP
+release, writes large buffers to files without copying them first, and
+makes two vector operations that scan buffers much cheaper. It also
+measures five real programs on each engine and shows how to ship a CPython
+worker that answers its first request within a second. Unit files must be
+built again, because the format of compiled code changed; saved snapshot
+images from 0.24.0 keep working.
+[Upgrade
+instructions](https://github.com/benoitc/erlang_wasm/blob/0.25.0/docs/upgrading.md#0250).
+
+### New
+
 - **A unit file built on one machine now loads on others.** A unit file
   recorded the platform name OTP was built with, which names the operating
   system and, on macOS, its release, so a unit built on Linux, or on one Mac,
@@ -19,23 +23,6 @@
   unit built once loads on any machine with the same OTP release. Like
   every unit file from before this release, one that names the platform
   must be built again.
-- **The build hook no longer fails your build on a module it cannot
-  compile.** The script that writes unit files at compile time is meant to
-  report such a module, skip it and go on. It crashed instead, which stopped
-  the build it ran in. It now reports the module, builds the others and
-  exits successfully.
-- **Writing one large buffer to a file no longer copies it first.** A
-  preview 1 write of a single buffer copied the bytes it read from the
-  program's memory before writing them. A buffer of 512 bytes or more, and
-  any buffer in native memory, is now written as it is: a 64 KiB write from
-  native memory takes about 12% less time, and one from the default memory
-  about 1%, since reading the memory is most of it.
-- **Two vector operations that scan buffers no longer build lists.**
-  `i8x16.bitmask` and `i8x16.all_true`, which a program uses to search 16
-  bytes at a time, turned each vector into a list of its lanes before looking
-  at them. They now read the bits in place: a scan of 64 KiB with both takes
-  52 µs instead of 1.2 ms and allocates a fourteenth of the memory. The
-  other lane widths read the bits in place too.
 - **A CPython worker can answer within a second on a fresh node.** The
   Python guide now shows how to ship two files with your release: the
   compiled code your requests run, and the saved state of a started
@@ -53,6 +40,37 @@
   larger ones 3 to 12 times faster than the interpreter. BLAKE3's SIMD build
   ran four times slower than its plain build once compiled, so ship the
   plain one.
+
+### Faster
+
+- **Large modules build ahead of time several times faster, and with less
+  memory.** `wasm:precompile/2` splits a large request into up to eight
+  parts, compiled at the same time and kept in one unit file. CPython's
+  request set built in 25 s instead of 164 s, with a peak of 5.7 GB of
+  memory instead of 10.1 GB; QuickJS's in 13 s instead of 86 s, and
+  SQLite's in 23 s instead of 107 s. Requests run slower on a unit built in
+  parts than on one built whole: about 4% for SQLite and CPython, at most
+  4.6%, and 1 to 2% for QuickJS. Unit files must be built again.
+- **Writing one large buffer to a file no longer copies it first.** A
+  preview 1 write of a single buffer copied the bytes it read from the
+  program's memory before writing them. A buffer of 512 bytes or more, and
+  any buffer in native memory, is now written as it is: a 64 KiB write from
+  native memory takes about 12% less time, and one from the default memory
+  about 1%, since reading the memory is most of it.
+- **Two vector operations that scan buffers no longer build lists.**
+  `i8x16.bitmask` and `i8x16.all_true`, which a program uses to search 16
+  bytes at a time, turned each vector into a list of its lanes before looking
+  at them. They now read the bits in place: a scan of 64 KiB with both takes
+  52 µs instead of 1.2 ms and allocates a fourteenth of the memory. The
+  other lane widths read the bits in place too.
+
+### Fixed
+
+- **The build hook no longer fails your build on a module it cannot
+  compile.** The script that writes unit files at compile time is meant to
+  report such a module, skip it and go on. It crashed instead, which stopped
+  the build it ran in. It now reports the module, builds the others and
+  exits successfully.
 
 ## 0.24.0
 

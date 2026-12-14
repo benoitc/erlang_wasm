@@ -3638,3 +3638,26 @@ slots, and the upgrade guide says which modules fit as before.
 a failed claim and the repair of a single unit's counter included. Where a
 preload is described, a 0.24.0 unit file is `{miss, format}` and a group
 needs every one of its slots.
+
+**Release.** Released as 0.25.0 from `main` at `d147b66`, a minor version:
+the generated-code ABI goes to 34 and the unit file format to 3, so every
+unit file is built again; a large request builds in parallel parts; a unit
+file records the machine's word size and byte order rather than its
+platform, so it loads on any system with the same OTP release; nothing
+released is removed and no option is added. The changelog's section has its
+opening paragraph and points its upgrade link at the tag. The upgrade guide
+has a 0.25.0 section (P102), which also says that images keep working and
+that a group of parts is never repaired. No locked dependency has a known
+vulnerability or is retired (`erlang_h1` 0.14.0, `h2` 0.19.1).
+
+Verified the upgrade in two fresh OTP 29 VMs on the Mac mini. The first, on
+0.24.0, wrote a compiled unit of a counter module, captured a core after its
+counters in a global and in memory were incremented once, and saved a
+component image after one bump. On 0.25.0 the 0.24.0 unit was
+`{miss, format}`, twice, and reading it made no atom: the first preload
+loaded `filelib`, whose 74 atoms are its own code's, and the second made
+none. A unit built there recorded `64-little`, preloaded with `ok`, and ran
+the first call (`entered` 1, `compiled` 0). The restored core's counters
+returned two on the next call, restored into the default memory and into a
+native memory alike, and the restored component's bump returned two. The
+maintainer will merge, tag and handle Hex publication.

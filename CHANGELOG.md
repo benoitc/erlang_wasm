@@ -7,9 +7,9 @@
   parts, compiled at the same time and kept in one unit file. CPython's
   request set built in 25 s instead of 164 s, with a peak of 5.7 GB of
   memory instead of 10.1 GB; QuickJS's in 13 s instead of 86 s, and
-  SQLite's in 23 s instead of 106 s. Requests run up to 4% slower on a unit
-  built in parts than on one built whole: about 4% for SQLite and CPython,
-  1 to 2% for QuickJS. Unit files must be built again. [Upgrade
+  SQLite's in 23 s instead of 107 s. Requests run slower on a unit built in
+  parts than on one built whole: about 4% for SQLite and CPython, at most
+  4.6%, and 1 to 2% for QuickJS. Unit files must be built again. [Upgrade
   instructions](docs/upgrading.md#unreleased).
 - **A unit file built on one machine now loads on others.** A unit file
   recorded the platform name OTP was built with, which names the operating
@@ -34,8 +34,8 @@
   `i8x16.bitmask` and `i8x16.all_true`, which a program uses to search 16
   bytes at a time, turned each vector into a list of its lanes before looking
   at them. They now read the bits in place: a scan of 64 KiB with both takes
-  52 µs instead of 1.2 ms and allocates a fourteenth of the memory. The same
-  holds for the other lane widths.
+  52 µs instead of 1.2 ms and allocates a fourteenth of the memory. The
+  other lane widths read the bits in place too.
 - **A CPython worker can answer within a second on a fresh node.** The
   Python guide now shows how to ship two files with your release: the
   compiled code your requests run, and the saved state of a started

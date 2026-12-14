@@ -87,15 +87,17 @@ What to know:
   loaded development machine, it took 0.7 to 1.1 s; the next instances took
   51 and 59 ms, and a call on them 5 ms (`test/audit/PERF.md`, "A
   componentize-py component, first and later instances").
-- **For many calls, you can restore an image.** It saves less than for the
-  reactor, because a fresh instance is already quick. Instantiate once with
-  `snapshotable => true`, capture it with `wasm_component:snapshot/2`, and
-  restore a fresh instance for each call with `wasm_component:restore/3`;
-  [Snapshot a component](snapshots.md#snapshot-a-component) shows how. On the
-  Mac mini, a tool call through erlang_wasm_tools on a componentize-py
-  0.25.1 calculator took 72.4 ms restored from an image and 87.6 ms on a
-  fresh instance (`test/audit/PERF.md`, "Restoring a component's references
-  to sibling functions").
+- **An image saves little here.** A fresh instance is already quick once
+  the code is loaded. On the development machine, a restore and its call
+  took 49 to 84 ms, against 56 to 64 ms for a later fresh instance and its
+  call (the same `PERF.md` section). On the Mac mini, a tool call through
+  erlang_wasm_tools on a componentize-py 0.25.1 calculator took 72.4 ms
+  restored and 87.6 ms fresh (`test/audit/PERF.md`, "Restoring a
+  component's references to sibling functions"). To try it, instantiate
+  once with `snapshotable => true`, capture it with
+  `wasm_component:snapshot/2`, and restore a fresh instance for each call
+  with `wasm_component:restore/3`; [Snapshot a
+  component](snapshots.md#snapshot-a-component) shows how.
 - **Only pure Python.** A package with C code must be built for WASI and
   linked into the interpreter, which componentize-py does not do for you.
 
@@ -614,8 +616,8 @@ Measured on the Mac mini, six fresh emulators: the first answer came 0.64 to
 0.66 s after the emulator was up, and starting the emulator itself takes
 0.07 s. Nothing was captured and nothing compiled, and a request then took
 13.7 ms. With no image filed, a start took 31.5 s from loading the module to
-the first answer, 30.6 s of it the capture (`test/audit/PERF.md`, section "A
-CPython worker shipped ready").
+the first answer, 30.6 s of it the capture (G-F in `test/audit/PERF.md`,
+section "Native restore and script workers on the engine").
 
 ## Errors
 

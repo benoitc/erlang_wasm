@@ -25,7 +25,7 @@ loaded into and when that name may be reused.
 | counting every outcome | `record/4`, `counts/0`, `reset_counts/0` |
 | diagnostics and the generated source | `diagnostics/0`, `dump/1` |
 | an instance letting go of its slot | `release/1` |
-| compiled code built ahead of time, and loading it before the first call | `precompile/3`, `preload_unit/2`, `compiled_functions/1`, `executed/1`, in `%%% ahead of time` |
+| compiled code built ahead of time, and loading it before the first call | `precompile/3`, `precompile_shards/1`, `home_slot/1,2`, `preload_unit/2`, `compiled_functions/1`, `executed/1`, `abi/0`, in `%%% ahead of time` |
 | what any process ran in a module, and a mark that leaves setup out | `executed_functions/1`, `executed_functions/2`, `mark/1`, in `%%% ahead of time`; the record is `wasm_instance`'s |
 
 The compile path runs under these banners, in this order: `%%% asking for a
@@ -609,8 +609,9 @@ whole(#inst{funcs = Fs}) ->
 %% general ones. The bound keeps what the small slots can hold together bounded
 %% without a setting: on the 174 blocks kwemu made in three workloads, 150 fall
 %% under it, the largest of those loads as 1.1 MB of code and the median as
-%% 0.24 MB, so the 240 small slots hold at most about 270 MB
-%% (`test/audit/PERF.md`, "Slots for a guest JIT's blocks").
+%% 0.24 MB, so the 192 small slots hold at most about 220 MB
+%% (`test/audit/PERF.md`, "Slots for a guest JIT's blocks" and "Building
+%% ahead of time in parallel units").
 class(#inst{funcs = Fs}) -> class(tuple_to_list(Fs), 0).
 
 class(_Fs, Words) when Words > ?SMALL_WORDS -> any;
@@ -1807,12 +1808,12 @@ built(Hash, Mode, Slots, Parts, Bins, Want, Opts, Kind) ->
 How many units `precompile/3` splits a request into, by the heap words of
 its lowered functions.
 
-One while they come to `?PRECOMPILE_WORDS` or less, so a small module keeps
-one slot and the code it always had. Past that, one unit for each
-`?PRECOMPILE_WORDS`, at most one for each scheduler and at most
-`?MAX_UNITS`: the units compile at once, so the split is for wall clock,
-and memory, since each compiler holds only its own unit. A `compile_shards`
-in the options asks for a count instead, as the instance limit does.
+One while they come to 100,000 words or less, so a small module keeps one
+slot and the code it always had. Past that, one unit for each 100,000 words,
+at most one for each scheduler and at most 8: the units compile at once, so
+the split is for wall clock, and memory, since each compiler holds only its
+own unit. A `compile_shards` in the options asks for a count instead, as the
+instance limit does.
 """.
 -spec precompile_shards([term()]) -> pos_integer().
 precompile_shards(Unit) ->
@@ -1952,7 +1953,7 @@ current.
 -spec abi() -> pos_integer().
 abi() -> ?ABI.
 
--doc "The slot, 0 to 15, `M`'s compiled code is built for when nothing asks.".
+-doc "The slot, 0 to 63, `M`'s compiled code is built for when nothing asks.".
 -spec home_slot(#module{}) -> 0..63.
 home_slot(M) -> home_slot(M, words64).
 
@@ -1962,8 +1963,9 @@ home_slot(#module{identity = Id}, Kind) ->
     wasm_code_slots:home({unit_id(Id, Kind), ?ABI}) - 1.
 
 -doc """
-Load a unit file's bytes into the slot it names and publish it, with `Owner`
-holding a lease on it while it lives. `wasm:preload/1` is the way in.
+Load a unit file's bytes into the slots it names, as one group, and publish
+it, with `Owner` holding a lease on it while it lives. `wasm:preload/1` is
+the way in.
 
 A file built for another runtime, a slot something else holds, or a load the
 code server refuses is a miss, and the module interprets until the tier

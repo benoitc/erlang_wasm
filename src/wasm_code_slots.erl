@@ -76,12 +76,12 @@ failure**, both are the signal to interpret this module instead. A compiler
 that cannot fall back has to either kill a caller or grow the atom table, and
 both are worse than being slower.
 
-**Code built ahead of time claims one slot.** A unit file carries the name
-of the slot it was built for, so `claim_slot/4` takes that slot or none: only
-when it is free or holds code nobody leases, and never a second row for a key
-already resident or loading. `publish/2` records the function indexes the
-code holds, which `functions/1` answers and `wasm_jit:compiled_functions/1`
-reads.
+**Code built ahead of time claims the slots it was built for.** A unit file
+carries the slot of each of its units, so `claim_slots/4` takes those slots
+or none, for one unit as for a group: only when each is free or holds code
+nobody leases, and never a second row for a key already resident or loading.
+`publish/2` records the function indexes the code holds, which `functions/1`
+answers and `wasm_jit:compiled_functions/1` reads.
 
 ## A group of units
 
@@ -111,8 +111,9 @@ says where each one is when you need to change it.
 | job | functions |
 | --- | --- |
 | claiming a slot and publishing its code | `claim_loading/3,4`, `claim_slot/4`, `publish/1,2`, `abort/1` |
+| claiming, publishing and giving up a group | `claim_followers/2`, `claim_slots/4`, `publish_group/2`, `abort_group/1`, `followers/1` |
 | instance and call leases | `lease/3`, `release/2`, `lease_ref/1`, `lease_at/2`, `release_at/2`, `lease_call/1,2`, `release_call/1`, `calls_in/1` |
-| finding a key's slot and what it holds | `lookup/1`, `resident_module/1`, `resident/0`, `home/1`, `slot_module/1`, `functions/1`, `slots/0,1` |
+| finding a key's slot and what it holds | `lookup/1`, `resident_module/1`, `resident/0`, `home/1`, `slot_module/1`, `functions/1`, `slots/0,1`, `general/0` |
 | counting calls toward `compile_after` | `hot/2` |
 | how many compiles run at once, and the heap words they may take together | `compilers/0`, `acquire/2`, `release_budget/0`, `budget/0` |
 | the verdict on a cache directory, given once per path for `wasm_code_cache` and `wasm_snapshot_storage_file` | `cache_verdict/2`, `forget_cache_verdicts/0` |
@@ -144,11 +145,13 @@ moving it out re-opens the window the reservation exists to close, and nothing
 has measured it as a problem.
 
 It does not survive a process killed outright. `exit(Pid, kill)` skips the
-`after` that would give a call lease back, and that slot's counter stays raised
-for ever, so it is never reused again. The consequence is that callers
-interpret instead, which is the fallback this module exists to provide, so this
-costs speed and never safety. `wasm_heap` accepts the same exposure on the same
-reasoning.
+`after` that would give a call lease back, and that slot's counter stays
+raised. A single unit's is repaired when its slot is next taken and
+`code:soft_purge/1` finds no old code running there. A group's never is: the
+group stays resident for its own module, and another module wanting its slots
+interprets instead, which is the fallback this module exists to provide, so
+this costs speed and never safety. `wasm_heap` accepts the same exposure on
+the same reasoning.
 """.
 -behaviour(gen_server).
 
@@ -770,7 +773,10 @@ units was built for.
 
 `Key` resident or loading anywhere answers as `claim_slot/4` does.
 Otherwise every slot is taken, when each holds nothing or code nobody has a
-lease on, or none is and the answer is `slot_busy`.
+lease on, or the answer is `slot_busy`. A claim that fails part of the way
+leaves the slots it had already taken empty, unloading the idle code they
+held: a head left without its followers would call slots that may hold
+another module's code.
 """.
 -spec claim_slots(key(), [pos_integer(), ...], lease(), pid()) ->
           {resident, module()} | loading | slot_busy
@@ -1228,7 +1234,9 @@ slots(any) -> lists:sublist(?NAMES, ?GENERAL);
 slots(small) -> ?NAMES.
 
 -doc """
-How many compilers may run at once: one for each slot that takes any unit.
+How many compilers may run at once: sixteen, fewer than the 64 slots that
+take any unit. That pool grew to hold the units of a group, not to run more
+compiles.
 
 Not one for each slot. A compiler copies the instance it compiles, up to tens
 of megabytes, and the small pool exists to hold many small units at once, not
@@ -1242,7 +1250,8 @@ The slot a key prefers among the slots that take any unit, by index from 1:
 where its compiled code goes when that slot is free.
 
 A compiled module carries its slot's name, so code built for one slot loads
-only into that slot. `wasm:precompile/2` builds for this one.
+only into that slot. `wasm:precompile/2` builds a unit for this one, and a
+group's head for this one and its other units for the slots after it.
 """.
 -spec home(key()) -> pos_integer().
 home(Key) -> erlang:phash2(Key, ?GENERAL) + 1.
@@ -1261,7 +1270,10 @@ the interpreter made it. A tuple index instead, and the tuple is a literal.
 -spec slot_module(pos_integer()) -> module().
 slot_module(Slot) -> element(Slot, ?NAME_TUPLE).
 
--doc "`{Name, Key, LeaseCount}` for every slot that holds something.".
+-doc """
+`{Name, Key, LeaseCount}` for every slot that holds a unit or a group's head.
+A group's other units are left out; `followers/1` answers them.
+""".
 -spec resident() -> [{module(), key(), non_neg_integer()}].
 resident() ->
     [{N, K, map_size(L)} || {N, _G, {resident, K}, L} <- ets:tab2list(?TAB)].

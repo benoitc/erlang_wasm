@@ -1,6 +1,7 @@
 -module(wasm_unit_file).
 -moduledoc """
-The on-disk form of a compiled unit built ahead of time.
+The on-disk form of compiled code built ahead of time: one unit, or the
+units of a group.
 
 `wasm:precompile/2` writes one and `wasm:preload/1` reads one back. This
 module only encodes and decodes: it opens no file and loads no code, so it

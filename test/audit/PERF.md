@@ -14597,6 +14597,13 @@ faster with about half the peak memory, and SQLite's and CPython's requests run
 about 4% slower on it; QuickJS's 1 to 2%. The trade was kept by the
 maintainer's decision, with P1-W recorded as missed.
 
+**The slot pools.** Groups take general slots, so the general pool went
+from 16 slots to 64 and the small pool from 240 to 192, 256 in all. The
+small slots then hold at most about 220 MB of code together: 192 times
+1,144,237 bytes, the largest loaded code of a block of at most 40,000
+words in `raw/jit-blocks/blockmem-main.txt`, where the 240 held about
+270 MB ("Slots for a guest JIT's blocks").
+
 Raw files: `raw/parallel-shards/` (`gates.md`, `results.txt`, `runs.tgz`
 with every run, `jobs/` with the setup, driver, build script and report,
 and `diagnosis/` with the scripts and runs above).

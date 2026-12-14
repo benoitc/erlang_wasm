@@ -158,7 +158,7 @@ it applies to the whole node. Most new settings should be something else.
    `wasm_code_cache`. The `plugin` and `script` profiles are `defaults/1` in
    `wasm`. Compiled code built ahead of time is the `ahead of time` section of
    `wasm_jit` (`precompile/3`, `preload_unit/2`), its file format
-   `wasm_unit_file`, and its slot claim `wasm_code_slots:claim_slot/4`; its
+   `wasm_unit_file`, and its slot claim `wasm_code_slots:claim_slots/4`; its
    tests are `wasm_precompile_SUITE`.
 2. If generated code changes shape (what it reads, what a continuation
    carries, which helper it calls), bump `ABI` in `wasm_jit` in the same

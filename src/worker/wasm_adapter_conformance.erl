@@ -924,6 +924,15 @@ cleanup_capacity_refuses_admission(Ctx) ->
     ?assertEqual(cleanup_saturated, maps:get(kind, E)),
     ok = wasm_script_worker:cancel(A, RefA),
     ok = wasm_script_worker:cancel(B, RefB),
+    %% Both answer, and their reservations are gone, before the case returns.
+    %% A record left in the journal is recovered by the next reaper started on
+    %% this root, and it takes a slot of that reaper's capacity.
+    [?assertEqual(cancelled,
+                  maps:get(kind, element(2, wasm_script_worker:await(
+                                               W, Ref, patience(Ctx)))))
+     || {W, Ref} <- [{A, RefA}, {B, RefB}]],
+    ?assertEqual([], until_no_reservations(ticks(Ctx))),
+    ?assertEqual([], journal_records(root(Ctx))),
     [ok = wasm_script_worker:stop(W) || W <- [A, B, C]].
 
 a_silent_guardian_ends_held_holding_capacity(Ctx) ->

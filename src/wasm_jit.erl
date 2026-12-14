@@ -651,11 +651,10 @@ held_ask(Inst, Limits) ->
 cross_into(FInst, Slot, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
     Depth >= MaxDepth andalso
         wasm_error:exhaustion(call_stack_exhausted, #{depth => Depth}),
-    Mod = wasm_code_slots:slot_module(Slot),
+    {Mod, Ref} = wasm_code_slots:slot_entry(Slot),
     case wasm_instance:identity(FInst) of
         {sha256, Hash} ->
-            {Ref, SIdx} = wasm_code_slots:lease_ref(Mod),
-            case wasm_code_slots:lease_at(Ref, SIdx) of
+            case wasm_code_slots:lease_at(Ref, Slot) of
                 stale ->
                     lost(FInst, Slot),
                     Interp(FInst, FMut, F, Args, Opts);
@@ -663,7 +662,7 @@ cross_into(FInst, Slot, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
                     try cross_invoke(Mod, Hash, FInst, FMut, F, Args, Opts,
                                      Depth, Interp, Slot)
                     after
-                        wasm_code_slots:release_at(Ref, SIdx)
+                        wasm_code_slots:release_at(Ref, Slot)
                     end
             end;
         _ ->
@@ -781,12 +780,12 @@ reset_counts() ->
 %% remembered a slot can be overtaken by a reuse between remembering and
 %% leasing, and would otherwise run somebody else's code.
 compiled(Inst, Slot, Entry) ->
-    Mod = wasm_code_slots:slot_module(Slot),
-    {Ref, SIdx} = wasm_code_slots:lease_ref(Mod),
+    %% The slot is the index of its counter.
+    {Mod, Ref} = wasm_code_slots:slot_entry(Slot),
     %% Resolved here, once per entry, and carried by the closure.
     Hot = hot(),
     case wasm_instance:identity(Inst) of
-        {sha256, Hash} -> hashed_entry(Mod, Ref, SIdx, Hash, Entry, Hot);
+        {sha256, Hash} -> hashed_entry(Mod, Ref, Slot, Hash, Entry, Hot);
         _ -> generational_entry(Inst, Mod, Entry, Hot)
     end.
 

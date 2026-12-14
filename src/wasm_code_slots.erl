@@ -162,7 +162,7 @@ the same reasoning.
          followers/1, general/0, precompile_slots/0]).
 -export([functions/1]).
 -export([lease/3, release/2, lookup/1, slots/0, slots/1, compilers/0,
-         slot_module/1, resident/0]).
+         slot_module/1, slot_entry/1, resident/0]).
 -export([lease_ref/1, lease_at/2, release_at/2]).
 -export([resident_module/1, home/1]).
 -export([lease_call/1, lease_call/2, release_call/1, calls_in/1]).
@@ -205,9 +205,18 @@ the same reasoning.
 %% compiler copies the instance it compiles, and the pool grew to hold the
 %% units of a group, not to run more compiles at once.
 -define(COMPILERS, 16).
-%% The pool, built by `ensure_pool/0': `#{general, total, names, tuple,
-%% index}'. Read-only once written, so a `persistent_term' and not a table.
--define(PT_POOL, {?MODULE, pool}).
+%% The pool, built by `ensure_pool/0' and read-only once written:
+%% `{General, Total, Names, NameTuple, IndexMap, Counters}'. A tuple under an
+%% atom key because entering compiled code reads it: a `persistent_term' read
+%% with an atom key took about 4 ns on the measuring machine against 11 ns
+%% with a tuple key, and `element/2' is cheaper than `maps:get/2'.
+-define(PT_POOL, wasm_code_slots_pool).
+-define(P_GENERAL, 1).
+-define(P_TOTAL, 2).
+-define(P_NAMES, 3).
+-define(P_TUPLE, 4).
+-define(P_INDEX, 5).
+-define(P_COUNTERS, 6).
 
 %% Owned by the supervisor, so a crash here does not take the record of what is
 %% loaded with it. Same reason as `wasm_holders': an ETS table dies with the
@@ -266,6 +275,8 @@ the same reasoning.
 %% same reason: a call lease is on the call path, and a round trip there costs
 %% more than the thing it guards. Measured at 5.8 us through the manager against
 %% about 20 ns here.
+%% Also held in the pool, which is where this module reads it; this key stays
+%% for the test support that drains the counters between cases.
 -define(PT_COUNTERS, {?MODULE, counters}).
 -define(EXCL, (1 bsl 32)).
 
@@ -366,7 +377,7 @@ ensure_table() ->
             ok;
         _ -> ok
     end,
-    ensure_counters().
+    ok.
 
 -doc """
 Record why one compile did not happen.
@@ -505,18 +516,7 @@ clear_diagnostics() ->
         _ -> true = ets:delete_all_objects(?DIAG), ok
     end.
 
-%% Separate from the table's own guard: the counters are a different resource
-%% and a table that already exists says nothing about whether they do.
-ensure_counters() ->
-    case persistent_term:get(?PT_COUNTERS, undefined) of
-        undefined ->
-            persistent_term:put(?PT_COUNTERS,
-                                atomics:new(total(), [{signed, false}]));
-        _ -> ok
-    end,
-    ok.
-
-counters() -> persistent_term:get(?PT_COUNTERS).
+counters() -> element(?P_COUNTERS, pool()).
 
 %% The pool, built once per node. Kept when it exists, so a restarted manager
 %% or a restarted application finds the names, and the counters indexed by
@@ -531,18 +531,33 @@ ensure_pool() ->
             %% integers, once, here.
             Names = [list_to_atom("wasm_code_" ++ integer_to_list(I))
                      || I <- lists:seq(0, Total - 1)],
+            Index = maps:from_list(lists:zip(Names, lists:seq(1, Total))),
+            Counters = ensure_counters(Total),
             persistent_term:put(?PT_POOL,
-                                #{general => General,
-                                  total => Total,
-                                  names => Names,
-                                  tuple => list_to_tuple(Names),
-                                  index => maps:from_list(
-                                             lists:zip(Names,
-                                                       lists:seq(1, Total)))}),
+                                {General, Total, Names, list_to_tuple(Names),
+                                 Index, Counters}),
             ok;
         _ ->
             ok
     end.
+
+%% One counter per slot. A set this node already made for a pool of the same
+%% size is kept, with the call leases it counts.
+ensure_counters(Total) ->
+    case persistent_term:get(?PT_COUNTERS, undefined) of
+        undefined ->
+            new_counters(Total);
+        Ref ->
+            case atomics:info(Ref) of
+                #{size := Total} -> Ref;
+                _ -> new_counters(Total)
+            end
+    end.
+
+new_counters(Total) ->
+    Ref = atomics:new(Total, [{signed, false}]),
+    persistent_term:put(?PT_COUNTERS, Ref),
+    Ref.
 
 %% A value out of range is a mistake to say and not a reason to fail the
 %% application, so it is said once, here, and the default is used instead.
@@ -560,7 +575,7 @@ pool_size({ok, Raw}) ->
 
 pool() -> persistent_term:get(?PT_POOL).
 
-total() -> maps:get(total, pool()).
+total() -> element(?P_TOTAL, pool()).
 
 -doc """
 Reserve a slot for `Key`, held by `Lease` on behalf of `Owner`.
@@ -811,7 +826,7 @@ release_call(Name) ->
 
 %% One map lookup, from the index the pool was built with. A name that is not
 %% a slot raises, as the clause per name it replaced did.
-slot_index(Name) -> map_get(Name, maps:get(index, pool())).
+slot_index(Name) -> map_get(Name, element(?P_INDEX, pool())).
 
 -doc """
 Count one call on a module, and say whether it has reached `After`.
@@ -864,7 +879,7 @@ lookup(Key) -> resident_module(Key).
 
 -doc "Every slot name, in order. The complete set of atoms this module makes.".
 -spec slots() -> [module()].
-slots() -> maps:get(names, pool()).
+slots() -> element(?P_NAMES, pool()).
 
 -doc """
 The slots a claim of one class may take, in order: `any` the general ones,
@@ -899,7 +914,7 @@ home(Key) -> erlang:phash2(Key, general()) + 1.
 
 -doc "How many slots take any unit: the general pool, numbered first.".
 -spec general() -> pos_integer().
-general() -> maps:get(general, pool()).
+general() -> element(?P_GENERAL, pool()).
 
 -doc """
 How many slots a unit built ahead of time may name: 64, slots 0 to 63.
@@ -920,7 +935,20 @@ the interpreter made it. A tuple index instead, into the tuple the pool was
 built with.
 """.
 -spec slot_module(pos_integer()) -> module().
-slot_module(Slot) -> element(Slot, maps:get(tuple, pool())).
+slot_module(Slot) -> element(Slot, element(?P_TUPLE, pool())).
+
+-doc """
+The module name in one slot and the counter its call leases use, in one read.
+
+For a caller entering compiled code that already holds the slot: the slot is
+the counter's index, so `lease_at(Ref, Slot)` takes its lease without
+resolving the name back to an index, as `slot_module/1` and `lease_ref/1`
+together would.
+""".
+-spec slot_entry(pos_integer()) -> {module(), atomics:atomics_ref()}.
+slot_entry(Slot) ->
+    Pool = pool(),
+    {element(Slot, element(?P_TUPLE, Pool)), element(?P_COUNTERS, Pool)}.
 
 -doc """
 `{Name, Key, LeaseCount}` for every slot that holds a unit or a group's head.

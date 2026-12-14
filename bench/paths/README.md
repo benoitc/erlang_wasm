@@ -49,6 +49,7 @@ of this page that covers it.
 | `pyarms` | the four CPython configurations, each proving which one ran | none |
 | `reactorlib` | reactor images and one request against them, without a worker; a library for other arms | "Comparing memory representations" |
 | `realbench` | real compiler output rather than the synthetic loop, one process per run; the check for any dispatch change | "Changing the dispatch path: check QuickJS first" |
+| `realworld` | five embeddable programs (Markdown, a JSON query, BLAKE3 scalar and SIMD, the plugin) interpreted, compiled and on a `native` memory: build, cold start, warm runs and memory; and a CPython worker started from a shipped unit and image | none |
 | `relop` | comparison operators as `wasm_exec` once wrote them against a direct clause | none |
 | `reqbench` | requests a second through a pool, and which node-wide processes they queue behind | "Many callers on a pool, and what they queue behind" |
 | `requestbench` | one script worker's request latency: a fresh node's first request, and steady ones | "One worker's request latency" |

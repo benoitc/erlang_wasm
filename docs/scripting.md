@@ -318,6 +318,30 @@ What it changes:
 worker's capture at most `capture_timeout` and 30 seconds; past that, it
 captures its own.
 
+## Ship the image with your release
+
+Use this when a node starts often and should not capture at all. A worker
+files the image it captures in the snapshot store and reads it at its next
+start, so you can make the image on your build machine and ship it:
+
+1. Name a directory of your release as the `snapshot_dir` setting, as an
+   absolute path; [Keep images across
+   restarts](snapshots.md#keep-images-across-restarts) has the rules it must
+   meet.
+2. On the build machine, with that setting, start one worker with the
+   adapter and options your release uses, and stop it once `start_link/2`
+   has returned: the image is filed.
+3. Ship the directory. At boot the first worker reads the image instead of
+   capturing, and the workers of a pool share it.
+
+The image is filed under the guest module, what the adapter says its start
+depended on (for CPython, what `lib` holds and the `entry`), and the
+runtime's image format. Change one and the next start captures again. With
+its compiled code shipped as well, a CPython worker on a fresh node answered
+its first request in 0.65 s instead of 31.5 s; [Ship the unit and the image
+with your release](python.md#ship-the-unit-and-the-image-with-your-release)
+shows how.
+
 ## Read this next
 
 The page for your language: [JavaScript](javascript.md), [Python](python.md) or

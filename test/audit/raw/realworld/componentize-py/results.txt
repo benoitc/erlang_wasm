@@ -1,0 +1,33 @@
+componentize-py 0.25.1 (pip, Python 3.15.2), development machine, load
+average 27 to 37. Built:
+
+  componentize-py -d app.wit -w greeter componentize app -o app.wasm
+      18,329,113 bytes
+  app_humanize.py as app.py, after pip install --target deps humanize:
+  componentize-py -d app.wit -w greeter componentize app -p . -p deps \
+      -o app.wasm
+      18,654,929 bytes
+
+erl -noshell -pa _build/default/lib/*/ebin -pa . -run probe main app.wasm
+
+  with wasi_preview2:imports():
+    {unresolved_import,{<<"wasi:cli/stderr@0.2.9">>,<<"get-stderr">>}}
+  with wasi_preview2:command(#{}):
+    {unresolved_import,{<<"wasi:sockets/udp@0.2.9">>,
+                        <<"[method]udp-socket.subscribe">>}}
+  with wasi_preview2:command(#{network => none}), greeter:
+    Hello, Erlang! instantiate 1102 ms call 29 ms
+    restored: Hello, again! 84 ms
+    restored: Hello, again! 69 ms
+    restored: Hello, again! 50 ms
+  the same, with humanize:
+    Hello, Erlang! You are visitor 1,234,567. instantiate 974 ms call 21 ms
+    restored: Hello, again! You are visitor 1,234,567. 56 ms
+    restored: Hello, again! You are visitor 1,234,567. 49 ms
+    restored: Hello, again! You are visitor 1,234,567. 60 ms
+
+erl -noshell -pa _build/default/lib/*/ebin -pa . -run repeat main app.wasm
+
+  1: Hello, Erlang! instantiate 708 ms call 17 ms
+  2: Hello, Erlang! instantiate 51 ms call 5 ms
+  3: Hello, Erlang! instantiate 59 ms call 5 ms

@@ -206,12 +206,14 @@ application:set_env(wasm, snapshot_storage, none).
 ```
 
 The runtime checks the directory before it uses it. A directory you name must
-be owned by the node's user and writable by nobody else, and so must every
-directory above it. The default directory must also be readable by nobody
-else, because an image can hold what a guest read while it started,
-configuration included; the runtime makes it that way. A directory that fails
-is not used: the node says why once, and every worker captures. Each image
-file is readable by its owner only, wherever it is.
+have no `.` or `..` in its path. A relative path is made absolute first, so
+`../images` is refused: write an absolute path. It must be owned by the node's
+user and writable by nobody else, and so must every directory above it. The
+default directory must also be readable by nobody else, because an image can
+hold what a guest read while it started, configuration included; the runtime
+makes it that way. A directory that fails is not used: the node says why once,
+and every worker captures. Each image file is readable by its owner only,
+wherever it is.
 
 The directory has a size limit. When it is full, the oldest files are removed
 first:

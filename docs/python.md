@@ -1,11 +1,110 @@
 # Python
 
-This page shows you how to run Python code that you receive at request time.
-Read it to decide whether your Python code can run here, and to set the
-limits: CPython needs several limits raised, and an adapter never raises a
-limit without telling you.
+This page shows you the two ways to compile Python to WebAssembly and run it
+here: your own application built into one component, or CPython itself built
+once to run the code you receive at request time. Read it to choose between
+them, and to set the limits for the second: CPython needs several limits
+raised, and an adapter never raises a limit without telling you.
 
-A few words used on this page:
+## Choose your path
+
+| | a component, with componentize-py | the CPython reactor |
+| --- | --- | --- |
+| use it for | your own application, fixed when you build | code your tenants send at request time, or one fixed entry per worker |
+| you build | one `.wasm` file: the interpreter, your module and its pure-Python packages, behind a WIT interface | `py_reactor.wasm` and its standard library, `py_reactor_lib/`, from CPython 3.14.7 |
+| you need | `pip install componentize-py`; no C compiler, no WASI SDK | a WASI SDK, binaryen's `wasm-opt`, `python3` and about twenty minutes |
+| you run it with | `wasm_component:instantiate/2` and `call/4` | `wasm_python` in a `wasm_script_worker` |
+| read | [Compile a Python module into a component](#compile-a-python-module-into-a-component-componentize-py) | [Skip the interpreter start](#skip-the-interpreter-start-with-the-reactor-build) |
+
+The first worker example below uses a third artifact, CPython's own
+`python.wasm` command, which you download instead of building. It takes a
+minute or more a request: use it to try the worker, not to serve.
+
+## Compile a Python module into a component (componentize-py)
+
+[componentize-py](https://github.com/bytecodealliance/componentize-py) packs
+CPython, your module and the pure-Python packages it imports into one
+[component](components.md) that exports the functions a WIT world names.
+
+1. **Describe the interface**, in `app.wit`:
+
+   ```text
+   package example:greeter;
+
+   world greeter {
+       export greet: func(name: string) -> string;
+   }
+   ```
+
+2. **Write the module**, `app.py`. componentize-py generates `wit_world` from
+   the WIT; your class gives the exports:
+
+   ```python
+   import wit_world
+
+
+   class WitWorld(wit_world.WitWorld):
+       def greet(self, name: str) -> str:
+           return f"Hello, {name}!"
+   ```
+
+3. **Build the component.** The module name, `app`, must not be the world's:
+
+   ```sh
+   pip install componentize-py==0.25.1
+   componentize-py -d app.wit -w greeter componentize app -o app.wasm
+   ```
+
+   To bundle pure-Python packages, install them into a directory and add it
+   with `-p`:
+
+   ```sh
+   pip install --target deps humanize
+   componentize-py -d app.wit -w greeter componentize app \
+       -p . -p deps -o app.wasm
+   ```
+
+4. **Call it:**
+
+   <!-- check: parse "needs componentize-py and the app.wasm it builds" -->
+   ```erlang
+   {ok, Bin} = file:read_file("app.wasm"),
+   Imports = wasi_preview2:command(#{network => none}),
+   {ok, Inst} = wasm_component:instantiate(Bin, Imports),
+   {ok, Greeting} = wasm_component:call(Inst, ~"greet", {[string], string},
+                                        [~"Erlang"]),
+   ok = wasm_component:destroy(Inst).
+   ```
+
+What to know:
+
+- **Give it the whole WASI 0.2 command host.** componentize-py links every
+  WASI 0.2 interface, sockets included. With `wasi_preview2:imports()`,
+  `instantiate/2` answers `{error, {unresolved_import, _}}`.
+  `network => none` links the sockets and lets the guest reach nothing; to
+  grant a network, see [WASI 0.2](wasi-0-2.md).
+- **The first instance in a node loads the code.** For this example, on a
+  loaded development machine, it took 0.7 to 1.1 s; the next instances took
+  51 and 59 ms, and a call on them 5 ms (`test/audit/PERF.md`, "A
+  componentize-py component, first and later instances").
+- **For many calls, you can restore an image.** It saves less than for the
+  reactor, because a fresh instance is already quick. Instantiate once with
+  `snapshotable => true`, capture it with `wasm_component:snapshot/2`, and
+  restore a fresh instance for each call with `wasm_component:restore/3`;
+  [Snapshot a component](snapshots.md#snapshot-a-component) shows how. On the
+  Mac mini, a tool call through erlang_wasm_tools on a componentize-py
+  0.25.1 calculator took 72.4 ms restored from an image and 87.6 ms on a
+  fresh instance (`test/audit/PERF.md`, "Restoring a component's references
+  to sibling functions").
+- **Only pure Python.** A package with C code must be built for WASI and
+  linked into the interpreter, which componentize-py does not do for you.
+
+## Run code you receive at request time
+
+The rest of this page is about the second path: a worker that runs the Python
+code a tenant sends.
+
+A few words used here:
 
 - a **worker** is a process that runs one request at a time with a deadline;
 - an **adapter** is the module that teaches a worker one language, here
@@ -125,12 +224,9 @@ The next section shows the reactor build.
 
 **88 ms a request instead of a minute or more.** CPython starts once, when the
 worker starts. The worker saves an **image** of the guest at that point, and
-each request **restores** a fresh instance from that image. Build the reactor,
-then give its path to a worker:
-
-```sh
-scripts/build-python-reactor.sh
-```
+each request **restores** a fresh instance from that image. Build the reactor
+(see [Build the reactor](#build-the-reactor)), then give its path to a
+worker:
 
 <!-- check: run -->
 <!-- check: fresh -->
@@ -175,10 +271,6 @@ Notes:
   seed later: string hashes are already cached with the old one. To change it,
   capture the image again. [Snapshots](snapshots.md) lists what else an image
   keeps fixed.
-- **The build needs a WASI SDK, binaryen's `wasm-opt` and about twenty
-  minutes.** The downloaded command artifact needs none of these.
-  `test/fixtures/lang/PYTHON.md` has the pinned versions and says why there is
-  no checksum.
 - **The standard library is precompiled.** Every module in `lib` comes with
   its `.pyc`, so when your source imports a module, it loads bytecode and does
   not compile the module during your request. The `.pyc` files are "unchecked
@@ -188,6 +280,56 @@ Notes:
   [below](#the-image-is-hidden-from-the-collector).
 - The numbers, the control measurement and where the time goes are in
   `test/audit/PERF.md`.
+
+### Build the reactor
+
+The script builds CPython 3.14.7 for `wasm32-wasip1` and links it as a
+reactor. You need:
+
+- a [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases), version 34,
+  named by `WASI_SDK`;
+- binaryen's `wasm-opt` on your path, or named by `WASM_OPT`;
+- `python3`, `git`, `make` and a C compiler for your own machine: CPython's
+  build makes a host interpreter first and runs its build steps with it;
+- about twenty minutes.
+
+```sh
+WASI_SDK=$HOME/.local/opt/wasi-sdk-34.0-arm64-macos \
+    scripts/build-python-reactor.sh
+```
+
+It writes `test/fixtures/lang/py_reactor.wasm` and the standard library
+beside it, `test/fixtures/lang/py_reactor_lib/`; give a worker both paths.
+`CPYTHON_TAG` picks another CPython tag. `test/fixtures/lang/PYTHON.md` has
+the pinned versions and says why there is no checksum.
+
+### Add your own pure-Python packages
+
+The guest imports from one directory, `/lib/python3.14`, which is the
+`python3.14` directory under `lib`. Copy your package there and compile it
+the way the build compiles the standard library, with the host interpreter
+the build made:
+
+```sh
+LIB=test/fixtures/lang/py_reactor_lib
+cp -R mypkg "$LIB/python3.14/"
+HOSTPY=$(ls -d _build/python-reactor/cpython/cross-build/*/python.exe \
+    | grep -v wasm32 | head -n 1)
+"$HOSTPY" -I -m compileall -q -j0 -o 0 --invalidation-mode unchecked-hash \
+    -s "$LIB" -p /lib "$LIB/python3.14/mypkg"
+```
+
+Then `import mypkg` works in a request's source and in an `entry`. To pay
+for the import once, import it in the `entry` (see [Call a fixed
+entry](#call-a-fixed-entry-instead-of-sending-a-source)): the import runs
+during the capture, and every request finds the module loaded in the image.
+
+- **Only pure Python.** A package with C code must be built for
+  `wasm32-wasip1` and linked into the interpreter.
+- **Compile again after each edit.** The `.pyc` is "unchecked hash-based",
+  like the standard library's, so an import never looks at the `.py`.
+- **A new library means a new image.** The image is filed under what `lib`
+  holds, so the next start after you add a package captures again.
 
 ## The image is hidden from the collector
 
@@ -398,6 +540,13 @@ a unit of everything that ran since the module was loaded:
 | peak memory of the build | about the same, 13 to 16 GB | 5 GB instead of 16 GB |
 | a request, warm | 2% faster | 4% faster |
 
+Those builds made one unit on one scheduler. A build that large is now split
+into up to eight units compiled at once, one a scheduler. On the Mac mini the
+`handle()` set then builds in **24.6 to 26.4 s with a peak of 5.4 to
+5.8 GB**, against 162.6 to 167.4 s and 10.1 GB as one unit in the same runs.
+A request on eight units runs about 4% slower than on one
+(`test/audit/PERF.md`, "Building ahead of time in parallel units").
+
 What to know:
 
 - **Record every kind of request your workload sends.** A request that runs
@@ -408,9 +557,9 @@ What to know:
   start out of the list.
 - **Record with the tier off.** A function that runs compiled is not
   recorded.
-- **Build where there is memory.** A build takes minutes and up to 16 GB;
-  through `handle()` the largest functions set that peak, and they run in
-  every request.
+- **Build where there is memory.** The `handle()` set needs about 6 GB in
+  eight units; its largest functions set that peak, and they run in every
+  request.
 - **A unit belongs to one build of `py_reactor.wasm`.** After you rebuild
   the file, record and build again. A unit of the earlier build still
   loads, and `wasm:preload/1` answers `ok`, but nothing uses it: requests
@@ -419,6 +568,54 @@ What to know:
 
 `test/audit/PERF.md`, section "A CPython reactor unit built since a mark",
 has every measurement.
+
+### Ship the unit and the image with your release
+
+A node that starts often should not capture either: a worker that finds no
+image runs CPython's start, interpreted, before its first answer. Build the
+unit and the image once, ship both, and a fresh node answers its first
+request in under a second instead of 31.5 s.
+
+1. **Name a directory of your release for images**, in `sys.config`:
+
+   ```erlang
+   [{wasm, [{snapshot_dir, "/opt/my_app/python/images"}]}].
+   ```
+
+2. **On your build machine**, with the same setting, build the unit as
+   above, then start one worker with the options your release uses. When
+   `start_link/2` returns, the image is filed in that directory. Stop the
+   worker. The build hook in [The compiled
+   tier](compiled-tier.md#build-compiled-code-ahead-of-time) can write the
+   unit for you instead: give it the recorded list as the module's
+   `functions` file, one function index per line.
+
+3. **Ship the directory and the unit with the release.** At boot, preload
+   the unit before you start the workers, as in step 3 above. Each worker
+   reads the image instead of capturing, and `wasm_jit:counts()` shows
+   `compiled` at 0.
+
+What to know:
+
+- **The directory must be an absolute path with no `..`**, owned by the
+  node's user and writable by nobody else, and so must every directory above
+  it, up to one owned by root. A directory that fails is not used: the node
+  logs one warning, keeps no image, and every start captures.
+  `wasm_snapshot_storage_file` has the rule.
+- **The image is filed under what the worker runs**: the module, what `lib`
+  holds, the `entry`, and the image format of this runtime. Change one and
+  the next start captures and files a new image.
+- **Build both again when you upgrade.** After a new `py_reactor.wasm` or a
+  runtime with another compiled-code or image format, `wasm:preload/1`
+  answers `{miss, _}` or the unit goes unused, and the worker finds no
+  image: the first start captures and compiles again.
+
+Measured on the Mac mini, six fresh emulators: the first answer came 0.64 to
+0.66 s after the emulator was up, and starting the emulator itself takes
+0.07 s. Nothing was captured and nothing compiled, and a request then took
+13.7 ms. With no image filed, a start took 31.5 s from loading the module to
+the first answer, 30.6 s of it the capture (`test/audit/PERF.md`, section "A
+CPython worker shipped ready").
 
 ## Errors
 

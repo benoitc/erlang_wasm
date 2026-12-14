@@ -7,6 +7,8 @@ results. The runtime converts these values between Erlang and the guest for
 you, using the Canonical ABI. Read this page when your toolchain produces a
 component (`cargo-component`, `wit-bindgen`, `componentize-py`, `jco`, or a
 bundle built with `wac`), or when you want to connect several components.
+To build one from Python, see [Compile a Python module into a
+component](python.md#compile-a-python-module-into-a-component-componentize-py).
 
 **Do you need this?** Yes, if `wasm-tools print your.wasm` starts with
 `(component ...)`, or your build targets `wasm32-wasip2`. No, for a core module

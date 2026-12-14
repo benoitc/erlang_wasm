@@ -1845,8 +1845,7 @@ unit_file(Hash, Mode, Req, Units, Kind) ->
         emulator => erlang:system_info(emu_flavor),
         otp => list_to_binary(erlang:system_info(otp_release)),
         version => list_to_binary(Vsn),
-        architecture =>
-            list_to_binary(erlang:system_info(system_architecture)),
+        architecture => wasm_unit_file:machine(),
         request => Req, units => Units}).
 
 -doc """
@@ -1982,8 +1981,7 @@ preload_checked(#{abi := Abi}, _) when Abi =/= ?ABI ->
 preload_checked(#{hash := Hash, units := Units} = U, Owner) ->
     Here = #{otp => list_to_binary(erlang:system_info(otp_release)),
              emulator => erlang:system_info(emu_flavor),
-             architecture =>
-                 list_to_binary(erlang:system_info(system_architecture))},
+             architecture => wasm_unit_file:machine()},
     case [K || K <- [otp, emulator, architecture],
                maps:get(K, U) =/= maps:get(K, Here)] of
         [otp | _] -> {miss, otp_release};

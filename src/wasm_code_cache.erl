@@ -63,7 +63,9 @@ the module:
 - the ABI between generated code and `wasm_exec`
 - the OTP release and the emulator flavour, because generated BEAM is only
   loadable by the emulator that compiled it
-- the machine's architecture
+- the machine's word size and byte order (`wasm_unit_file:machine/0`), and
+  not its operating system or that system's release, which BEAM code does
+  not depend on
 - the compiler quality asked for, since `baseline` and `full` are different code
 - the *set of functions* compiled, because the tier compiles what ran and two
   workloads reach different sets
@@ -206,7 +208,7 @@ key({sha256, Hash}, Abi, Slot, Quality, Funcs, Extra) ->
                                 Extra,
                                 erlang:system_info(otp_release),
                                 erlang:system_info(emu_flavor),
-                                erlang:system_info(system_architecture)}));
+                                wasm_unit_file:machine()}));
 key(_Other, _Abi, _Slot, _Quality, _Funcs, _Extra) ->
     undefined.
 

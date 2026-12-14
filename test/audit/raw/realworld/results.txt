@@ -1,0 +1,46 @@
+08:59:03 start { 1.18 1.57 1.41 }
+08:59:09 profiles done
+09:05:29 builds done
+09:33:34 programs done
+09:34:43 == end { 2.94 2.68 2.20 }
+
+profile markdown functions=151
+profile jaq functions=461
+profile blake3 functions=all
+profile blake3_simd functions=all
+profile plugin functions=all
+
+build: median of six (min to max); unit bytes; units
+markdown     words64  n=6 9.22 s (9.14 s to 9.34 s)  bytes 3891266  units 4
+markdown     native   n=6 2.26 s (2.24 s to 2.31 s)  bytes 1227478  units 4
+jaq          words64  n=6 26.00 s (25.13 s to 26.43 s)  bytes 11044994  units 8
+jaq          native   n=6 3.68 s (3.63 s to 3.76 s)  bytes 3575522  units 8
+blake3       words64  n=6 5.11 s (5.09 s to 5.28 s)  bytes 1501956  units 2
+blake3       native   n=6 1.42 s (1.41 s to 1.43 s)  bytes 512212  units 2
+blake3_simd  words64  n=6 5.43 s (5.38 s to 5.50 s)  bytes 1493564  units 2
+blake3_simd  native   n=6 1.57 s (1.55 s to 1.58 s)  bytes 551832  units 2
+plugin       words64  n=6 5.50 s (5.41 s to 5.52 s)  bytes 842435  units 1
+plugin       native   n=6 1.60 s (1.55 s to 1.63 s)  bytes 277095  units 1
+
+run: median of six (min to max)
+markdown     interp   n=6 cold 172.9 ms (166.0 ms to 248.2 ms) | warm 166.9 ms (165.2 ms to 189.8 ms) | memory 3048 KiB (2996 KiB to 3088 KiB) | entered [0] compiled [0]
+markdown     compiled n=6 cold 122.9 ms (122.3 ms to 126.6 ms) | warm 14.2 ms (13.8 ms to 15.2 ms) | memory 2954 KiB (2628 KiB to 3292 KiB) | entered [26] compiled [0]
+markdown     native   n=6 cold 66.6 ms (66.2 ms to 257.2 ms) | warm 7.8 ms (7.8 ms to 7.9 ms) | memory 746 KiB (714 KiB to 753 KiB) | entered [26] compiled [0]
+jaq          interp   n=6 cold 3368.8 ms (3308.4 ms to 3497.1 ms) | warm 2505.2 ms (2496.0 ms to 2660.7 ms) | memory 5363 KiB (5318 KiB to 5408 KiB) | entered [0] compiled [0]
+jaq          compiled n=6 cold 695.7 ms (690.8 ms to 722.8 ms) | warm 374.3 ms (373.8 ms to 388.7 ms) | memory 5386 KiB (5266 KiB to 5426 KiB) | entered [26] compiled [0]
+jaq          native   n=6 cold 348.9 ms (346.8 ms to 360.2 ms) | warm 169.3 ms (168.5 ms to 175.3 ms) | memory 3630 KiB (3355 KiB to 3697 KiB) | entered [26] compiled [0]
+blake3       interp   n=6 cold 755.5 ms (734.4 ms to 778.3 ms) | warm 763.3 ms (750.7 ms to 785.8 ms) | memory 5083 KiB (5050 KiB to 5103 KiB) | entered [0] compiled [0]
+blake3       compiled n=6 cold 123.5 ms (122.6 ms to 128.8 ms) | warm 64.3 ms (63.9 ms to 68.7 ms) | memory 3732 KiB (3335 KiB to 4174 KiB) | entered [26] compiled [0]
+blake3       native   n=6 cold 93.3 ms (91.7 ms to 94.8 ms) | warm 52.0 ms (51.2 ms to 53.2 ms) | memory 3265 KiB (3229 KiB to 3287 KiB) | entered [26] compiled [0]
+blake3_simd  interp   n=6 cold 861.4 ms (852.8 ms to 893.0 ms) | warm 850.7 ms (846.5 ms to 888.5 ms) | memory 5006 KiB (4959 KiB to 5106 KiB) | entered [0] compiled [0]
+blake3_simd  compiled n=6 cold 313.4 ms (305.8 ms to 314.4 ms) | warm 252.2 ms (246.8 ms to 257.3 ms) | memory 4425 KiB (4169 KiB to 4699 KiB) | entered [26] compiled [0]
+blake3_simd  native   n=6 cold 284.3 ms (279.4 ms to 291.3 ms) | warm 238.8 ms (238.6 ms to 271.4 ms) | memory 2847 KiB (2721 KiB to 2984 KiB) | entered [26] compiled [0]
+plugin       interp   n=6 cold 23.6 ms (23.4 ms to 27.1 ms) | warm 0.1 ms (0.1 ms to 0.1 ms) | memory 2044 KiB (1939 KiB to 2072 KiB) | entered [0] compiled [0]
+plugin       compiled n=6 cold 41.1 ms (40.6 ms to 47.6 ms) | warm 0.3 ms (0.3 ms to 0.3 ms) | memory 1954 KiB (1910 KiB to 2200 KiB) | entered [52] compiled [0]
+plugin       native   n=6 cold 31.2 ms (30.9 ms to 36.0 ms) | warm 0.2 ms (0.2 ms to 0.3 ms) | memory 230 KiB (225 KiB to 240 KiB) | entered [52] compiled [0]
+
+P4-C n=6 cold 0.65 s (0.64 s to 0.66 s) | wall 1.70 s (1.69 s to 1.74 s) | request 13.7 ms (13.7 ms to 13.8 ms) | captures [0] entered [1] compiled [0]
+P4-C median 0.648 s, at most 1.5 s: passes
+load start 1.46-3.17, end 1.46-3.17, runs 156, retries 0
+
+emulator start and stop alone, erl -noshell -eval halt(), six runs: 0.10 0.07 0.07 0.07 0.07 0.07 s

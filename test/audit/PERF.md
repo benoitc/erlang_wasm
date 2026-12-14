@@ -70,6 +70,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [The preload loads on the last scheduler](#the-preload-loads-on-the-last-scheduler)
 - [What pdp11_beam measured (2026-11-30)](#what-pdp11_beam-measured-2026-11-30)
 - [Building ahead of time in parallel units (2026-12-13)](#building-ahead-of-time-in-parallel-units-2026-12-13)
+- [Real programs on each engine (2026-12-14)](#real-programs-on-each-engine-2026-12-14)
 
 **The native engine**
 
@@ -143,6 +144,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [Where a compiled QuickJS run and a CPython request spend their time](#where-a-compiled-quickjs-run-and-a-cpython-request-spend-their-time)
 - [A precompiled CPython standard library](#a-precompiled-cpython-standard-library)
 - [One image for a pool](#one-image-for-a-pool)
+- [A CPython worker shipped ready (2026-12-14)](#a-cpython-worker-shipped-ready-2026-12-14)
 
 **Worker cleanup**
 
@@ -167,6 +169,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [Preparing a component with one graph parse (2026-11-18)](#preparing-a-component-with-one-graph-parse-2026-11-18)
 - [Linking a component that embeds an interpreter (2026-11-30)](#linking-a-component-that-embeds-an-interpreter-2026-11-30)
 - [TinyGo's scheduler on every call (2026-11-30)](#tinygos-scheduler-on-every-call-2026-11-30)
+- [A componentize-py component, first and later instances (2026-12-14)](#a-componentize-py-component-first-and-later-instances-2026-12-14)
 
 **The design**
 
@@ -14710,3 +14713,163 @@ as fast as it was.
 Raw files: `raw/simd-zero-alloc/` (`gates.md`, `results.txt` with every
 paired ratio, `runs.tgz` with every run, and `jobs/` with `scan.escript`,
 `drive.sh` and `report.py`).
+
+## Real programs on each engine (2026-12-14)
+
+**The question.** QuickJS, CPython and SQLite are what the record measures
+most. What do smaller libraries of the kind people embed cost, interpreted,
+compiled, and compiled on a `native` memory 0: to build their compiled code,
+to give a first answer, to run again, and to hold?
+
+**The programs.** Built from pinned crates by
+`scripts/build-realworld-fixtures.sh` (not checked in), run by
+`bench/paths/realworld.erl`:
+
+| program | built from | input | wasm bytes |
+| --- | --- | --- | ---: |
+| markdown | pulldown-cmark 0.13.6, its command | 20 KiB of Markdown | 493,117 |
+| jaq | jaq 3.2.0, `--no-default-features` | 100 KiB of JSON, a select and map | 4,675,150 |
+| blake3 | blake3 1.8.9, `bench/realworld/blake3` | 1 MiB | 89,558 |
+| blake3-simd | the same with `wasm32_simd` and `+simd128` | 1 MiB | 104,455 |
+| plugin | `test/fixtures/plugin/plugin.wasm` | one 20-byte record | 46,800 |
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3, the tree at 61829168,
+the commit that recorded the gates (`raw/realworld/gates.md`); these figures
+are reported, with no gate. A fresh emulator per run; 162 runs, this section's
+and the next's, started under a 5-minute load of 4.5 and ended under 8 (1.46
+to 3.17), and none was redone. Each program's compiled code is a unit of the
+functions one run on its benchmark input executed, tier off: 151 for markdown,
+461 for jaq, and every function of the other three, which have 256 or fewer
+and for which `wasm_jit:executed_functions/1` lists nothing. The compiled
+engines preload that unit and set `compile_after` past any run, and every run
+of theirs proved it: generated code entered (26 or 52 times) and nothing
+compiled. Each figure is the median of six runs.
+
+- **build**: `wasm:precompile/2`, wall time, and the unit file's bytes;
+- **cold**: from loading the module to the first answer, the unit preloaded;
+- **warm**: the median of 20 runs after 5, each a fresh instance;
+- **memory**: the emulator's resident size with 20 instances held, each having
+  run once, less the size before, divided by 20. That is a **mean** over the
+  20, where `gates.md` says a median: one resident size cannot be split per
+  instance. Resident size rather than `erlang:memory/0`, because a `native`
+  memory is the memory library's and the emulator's allocators never see it.
+
+| program | engine | build | unit bytes | cold | warm | memory |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| markdown | interpreted | | | 172.9 ms | 166.9 ms | 3,048 KiB |
+| | compiled | 9.22 s | 3,891,266 | 122.9 ms | 14.2 ms | 2,954 KiB |
+| | native | 2.26 s | 1,227,478 | 66.6 ms | 7.8 ms | 746 KiB |
+| jaq | interpreted | | | 3,369 ms | 2,505 ms | 5,363 KiB |
+| | compiled | 26.00 s | 11,044,994 | 695.7 ms | 374.3 ms | 5,386 KiB |
+| | native | 3.68 s | 3,575,522 | 348.9 ms | 169.3 ms | 3,630 KiB |
+| blake3 | interpreted | | | 755.5 ms | 763.3 ms | 5,083 KiB |
+| | compiled | 5.11 s | 1,501,956 | 123.5 ms | 64.3 ms | 3,732 KiB |
+| | native | 1.42 s | 512,212 | 93.3 ms | 52.0 ms | 3,265 KiB |
+| blake3-simd | interpreted | | | 861.4 ms | 850.7 ms | 5,006 KiB |
+| | compiled | 5.43 s | 1,493,564 | 313.4 ms | 252.2 ms | 4,425 KiB |
+| | native | 1.57 s | 551,832 | 284.3 ms | 238.8 ms | 2,847 KiB |
+| plugin | interpreted | | | 23.6 ms | 0.10 ms | 2,044 KiB |
+| | compiled | 5.50 s | 842,435 | 41.1 ms | 0.28 ms | 1,954 KiB |
+| | native | 1.60 s | 277,095 | 31.2 ms | 0.23 ms | 230 KiB |
+
+The six builds of each unit gave the same bytes every time. Single slow runs,
+none making a side bimodal: markdown interpreted cold at 248 and 189 ms
+against about 170, and warm at 190 ms against about 166; markdown native's
+first run cold at 257 ms against 66; one jaq interpreted warm run at
+2,661 ms against 2,505; one blake3-simd native warm run at 271 ms against
+239; one blake3 compiled run at 128.8 / 68.7 ms against 123 / 64. The
+plugin's fifth round was slow on all three engines at once (cold 27, 48 and
+36 ms), which is the machine, not an engine.
+
+**What it says.**
+
+- Compiled code runs the four larger programs 3.4 to 11.9 times faster than
+  the interpreter, and a `native` memory 1.06 to 2.2 times faster again.
+- **SIMD BLAKE3 is four times slower than scalar BLAKE3 once compiled**
+  (252 against 64 ms): its 128-bit lanes are emulated, and the scalar code
+  is what to ship.
+- A unit for a `native` memory is about a third of the bytes and builds 3.4
+  to 7.1 times faster than one for the default memory.
+- A `native` memory holds much less for a small guest: 230 KiB an instance
+  for the plugin against 1,954, 746 against 2,954 for markdown.
+- For a guest whose run takes a tenth of a millisecond, compiled code does
+  not pay: the plugin runs in 0.10 ms interpreted and 0.28 ms compiled, and
+  its cold start is longer by the unit's preload.
+
+Raw files: `raw/realworld/` (`gates.md`, `results.txt` with every median and
+range, `runs.tgz` with every run, the profiles and `fixtures.sha256`, and
+`jobs/` with `drive.sh` and `report.py`).
+
+## A CPython worker shipped ready (2026-12-14)
+
+**The question.** A worker that finds no stored image captures one, and a
+CPython capture runs the interpreter's start, interpreted: 31.5 s from
+loading the module to the first answer (G-F in "Native restore and script
+workers on the engine"). A release can carry what a capture and the tier
+would make: the unit of what requests run since a mark and the image a
+worker filed. How soon does a fresh node answer from them?
+
+**Measured.** In the same driver as the section above. Built once:
+`python-setup` set `snapshot_dir` to a directory of its own, preloaded
+nothing, built the unit of
+`raw/inferred-profiles/cpython-mark/sets/handle-mark.hot` (1,000 functions,
+19,327,246 bytes), started one `wasm_python` worker with the compiled tier on
+(`compile_after` past any run), the 2,000,000-word capture floor and
+`max_heap_words` 33,554,432, sent one request, and stopped. The worker filed
+one image. Then six runs of `python-run`, each a fresh emulator: set the same
+`snapshot_dir`, start the application, preload the unit, start the same
+worker, send one request; then 20 untimed requests and 50 timed. Each run
+proved what it did: no call to `wasm_snapshot_store:store/3`, so nothing was
+captured; generated code entered; nothing compiled.
+
+| gate | measure | result | pass |
+| --- | --- | --- | --- |
+| P4-C | from the emulator being up to the first answer | 0.648 s (0.643 to 0.658) | **at most 1.5 s, passes** |
+
+Reported beside it:
+
+- the emulator's own start and stop, `erl -noshell -eval 'halt().'`, six
+  runs: 0.07 s (one at 0.10), so from a fresh emulator to the first answer
+  is at most about 0.72 s;
+- the wall clock of a whole run, from outside: 1.69 to 1.74 s, which also
+  holds the 70 further requests (about 0.96 s) and the stop;
+- a request afterwards: 13.7 ms (13.7 to 13.8);
+- a restore and the memory a request's instance holds of its own, not
+  measured again: 219 to 240 µs, and 2 pages charged with the resident
+  size within noise (G-R, "Native restore and script workers on the
+  engine").
+
+**What it says.** Shipping the unit and the image takes a fresh node from 31.5
+s to under a second, and its first request runs compiled. The directory has to
+pass the store's check: an absolute path with no `.` or `..` in it. The first
+trial gave a relative one with `..`, the store refused it (`dot_component`)
+and dropped the image without an error, and the next start captured.
+
+Raw files: as the section above (`python-setup`, `runs/python-run-*`).
+
+## A componentize-py component, first and later instances (2026-12-14)
+
+**Not a gate.** A probe behind three figures in `docs/python.md`, taken on
+the development machine at a load average of 27 to 37, nothing paired: read
+it as an order of magnitude.
+
+**The component.** `raw/realworld/componentize-py/`: `app.wit`, one export
+`greet: func(name: string) -> string`, and `app.py`, built with
+componentize-py 0.25.1 into 18,329,113 bytes; with `humanize` bundled
+through `-p`, 18,654,929.
+
+**Results**, `wasm_component:instantiate/2` on
+`wasi_preview2:command(#{network => none})`, then `greet`:
+
+| launch | first instance | its first call | later instances | their calls |
+| --- | ---: | ---: | ---: | ---: |
+| greeter (`probe.erl`) | 1,102 ms | 29 ms | | |
+| with `humanize` (`probe.erl`) | 974 ms | 21 ms | | |
+| greeter, three in one node (`repeat.erl`) | 708 ms | 17 ms | 51 and 59 ms | 5 ms each |
+
+Restored from an image (`snapshotable => true`, `wasm_component:snapshot/2`
+with `wasi_preview2:snapshot_hooks()`, then `restore/3` and the call), three
+a launch: 84, 69 and 50 ms, and 56, 49 and 60 ms with `humanize`. With
+`wasi_preview2:imports()` the instantiation answered
+`{unresolved_import, {<<"wasi:cli/stderr@0.2.9">>, <<"get-stderr">>}}`, and
+with `command(#{})`, sockets being opt-in, `wasi:sockets/udp@0.2.9`.

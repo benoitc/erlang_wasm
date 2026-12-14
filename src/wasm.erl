@@ -1445,8 +1445,9 @@ A large request is compiled in parts at once, up to eight and no more than
 the node has schedulers, which is faster and takes less memory than one
 part: CPython's request set built in a sixth of the time with about half
 the peak memory. The file holds every part, and `preload/1` loads them
-together, each into a slot of its own. Requests run as much as 4% slower
-on parts than on one unit, because the parts call each other by module.
+together, each into a slot of its own. Requests run about 4% slower on
+parts than on one unit, at most 4.6%, because the parts call each other by
+module.
 """.
 -spec precompile(module_(), #{functions => all | [non_neg_integer()],
                               quality => full | baseline,
@@ -1494,7 +1495,7 @@ error: the module interprets and the tier compiles it as it would have.
 | `{miss, architecture}` | built for another word size or byte order, or by an earlier build that recorded the platform's name |
 | `{miss, no_memory_library}` | built for a `native` memory, on a node whose memory library is not built |
 | `{miss, loading}` | the tier is compiling this module now |
-| `{miss, slot_busy}` | another module holds the slot it was built for |
+| `{miss, slot_busy}` | another module holds one of the slots it was built for |
 | `{miss, load_failed}` | the code server refused it |
 
 Loading holds up other module loads on the node for as long as it takes, up to

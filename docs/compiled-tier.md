@@ -19,7 +19,7 @@ you decide.
 | **hot** | a module that has been called often enough to be worth compiling: 32 calls by default. |
 | **hot set** | the functions a module actually ran. Only these are compiled. |
 | **unit** | one generated BEAM module holding the compiled functions of one guest module. |
-| **slot** | a place for one unit. A node has **256**: 16 that take any unit and 240 that take only a small one. |
+| **slot** | a place for one unit. A node has **256**: 64 that take any unit and 192 that take only a small one. |
 | **code cache** | a directory where compiled units are saved, so a restart can reuse them instead of compiling again. |
 | **word** | the Erlang VM's unit of process memory: 8 bytes on a 64-bit system. |
 
@@ -345,9 +345,9 @@ Short notes:
   has schedulers, and compiles them at once into one file. CPython's
   1,000-function request set built in 25 s instead of 164 s, with a peak of
   5.7 GB instead of 10.1 GB, and QuickJS's 223 functions in 13 s instead of
-  86 s. Requests then run up to 4% slower than on one unit, because the parts
-  call each other from module to module: SQLite's point selects and
-  CPython's `handle()` by about 4%, QuickJS by 1 to 2%.
+  86 s. Requests then run slower than on one unit, because the parts call
+  each other from module to module: SQLite's point selects and CPython's
+  `handle()` by about 4%, at most 4.6%, and QuickJS by 1 to 2%.
 - **It takes a general slot for each part** while its loader lives, from the
   module's home slot on. Two modules built separately can want the same slot;
   the second is `{miss, slot_busy}` and compiles in the background. The build
@@ -561,7 +561,8 @@ A node has **256 slots** in two pools, and each loaded unit takes one:
   when they are full. A guest that makes many small modules, such as a guest
   JIT's blocks, keeps them compiled without taking the large modules' slots.
   Together the small slots hold about 220 MB of code at most, an estimate:
-  192 times the largest loaded code measured for a unit at that bound. A
+  192 times the largest loaded code measured for a unit at that bound
+  (`test/audit/PERF.md`, "Building ahead of time in parallel units"). A
   guest JIT's block is about 0.25 MB.
 - **Any number of instances** can use that code: all instances of one module
   share its unit and its slot.
@@ -575,9 +576,9 @@ A node has **256 slots** in two pools, and each loaded unit takes one:
   that compiled or adopted the code holds it until the instance is destroyed
   or the process exits. An instance whose code was replaced notices on its
   next call, and counts toward compiling again.
-- A unit you preloaded holds its slot for as long as the process that loaded
-  it lives, with or without an instance; a preload whose slot another module
-  holds is `{miss, slot_busy}`.
+- A unit you preloaded holds its slots for as long as the process that
+  loaded it lives, with or without an instance; a preload that finds one of
+  its slots held by another module is `{miss, slot_busy}`.
 - **At most 16 compiles run at once.** Each copies the instance it compiles,
   so the number does not grow with the small slots.
 
@@ -813,8 +814,9 @@ the cache.
   says so. What the tier cached on disk under an earlier release is then
   ignored and compiled again once, with nothing to set. A unit file you
   built with `wasm:precompile/2` is `{miss, abi}` at every boot until you
-  build it again, and until then the module is interpreted and compiles in
-  the background, so build your unit files again for such a release. The
+  build it again, or `{miss, format}` when the file's format changed too,
+  and until then the module is interpreted and compiles in the background,
+  so build your unit files again for such a release. The
   build hook that writes unit files at compile time rebuilds its own.
 - **A call between compiled functions is a plain local call.** Only a call
   that can recurse checks the call depth, with one comparison. A function

@@ -3563,7 +3563,7 @@ finding checked again in the code.
   exits 0; instead it stops, and a `rebar3` post-hook that runs it fails the
   build. It dates from the script's first version (`d3c8bd6`); no case
   makes a compile fail. One variable's name fixes it, with a case that
-  fails before.
+  fails before. Fixed by #268.
 - **C17. `wasm_unit_file:encode/1` checks the slots, not the functions.**
   It requires distinct slots; `decode/1` requires distinct slots and
   distinct functions, so `encode/1` can write a file that `decode/1` calls
@@ -3582,7 +3582,8 @@ finding checked again in the code.
 **CI.** Every run on `main` since 0.24.0 passed but one: `217a5f2`, #265's
 merge, where the NIF checks failed `wasm_native_memory_SUITE`'s
 `a_release_gives_the_pages_back` in their AddressSanitizer pass (T5).
-`087fb9f`'s run, #267's merge, passed every job.
+`087fb9f`'s run, #267's merge, passed every job, and so did `0175d27`'s,
+#268's, and `912a61e`'s, #269's.
 
 - **T1 to T3 (still open).** None failed again. macOS shard 2 took 17 to 20
   minutes on `main` since the tag, and its job 22 min 50 s on #267's own
@@ -3596,8 +3597,44 @@ merge, where the NIF checks failed `wasm_native_memory_SUITE`'s
   passed on every other run, and #265 changed nothing it reaches. Worth
   skipping the resident check under the sanitizer, or measuring the pages
   of the region itself.
+- **T6. A socket case whose echo helper waits for data it never gets.**
+  Seen once locally, never in CI: `wasi_sock_ext_SUITE`'s
+  `a_mapped_address_is_checked_as_the_address_it_reaches` connects and
+  sends nothing, while `echo_server/0`, linked to the case, waits five
+  seconds for data. At a load average of 33 to 43 the connection closed
+  first, the helper's `recv` answered `{error, closed}`, and its crash
+  failed the case; three runs of the suite after it passed. A helper that
+  does not expect data, or is not linked, would remove the race.
 
 **Suggested order.** P94 to P101 in one documentation pull request before
 the release, with C16 in its own if the maintainer wants it first (Q67);
 P102 on the release branch; C7, C8, C11 to C15, C17, T1 to T3 and T5 as
 notes.
+
+**Decision.** The maintainer confirmed the version 0.25.0 (Q66) and asked
+for two code pull requests before the documentation. #268 fixed C16
+(Q67): the build script reports a module it cannot compile, skips it,
+builds the others and exits 0, and a case that declares one such module
+beside a good one fails without the fix. #269 made units portable: a unit
+file and the code cache record the machine's word size and byte order,
+`<<"64-little">>`, where they recorded the platform name OTP was configured
+with, so a unit built on Linux loads on macOS; a unit that carries a
+platform name is `{miss, architecture}`. The format stays 3, which no
+release has shipped. Then P94 to P101 in this pull request, P102 on the
+release branch, which now also says that a unit file no longer names the
+operating system, and C7, C8, C11 to C15, C17, T1 to T3, T5 and T6 left
+as notes.
+
+This pull request does P94 to P101. The four places that said "up to 4%"
+say about 4%, at most 4.6%, and the upgrade guide cites its section. The
+changelog's SQLite base is 107 s, and the other lane widths read in place,
+with no figure. The Python guide cites G-F for 31.5 and 30.6 s, and says
+what a component's image saved and where it saved nothing. `PERF.md` has
+the 192 small slots and their 220 MB, which `compiled-tier.md` and
+`wasm_jit` cite, and the fixtures row gives no build time. The glossary,
+the internals page, `home_slot/1` and `compilers/0` count 64 and 192
+slots, and the upgrade guide says which modules fit as before.
+`wasm_code_slots`, `wasm_jit` and `wasm_core` describe groups as they are,
+a failed claim and the repair of a single unit's counter included. Where a
+preload is described, a 0.24.0 unit file is `{miss, format}` and a group
+needs every one of its slots.

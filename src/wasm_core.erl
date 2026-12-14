@@ -24,6 +24,7 @@ is inside the subset at all, and `wasm_jit` asks them before building anything.
 | a loop's outside values handed on as one tuple | `envs/5`, under `%%% loop environments` |
 | the bounds a generator refuses past | `limits/0`, and the table below |
 | a load or store generated inline | `access/7`, under `%%% inline memory access` and the banners after it: `%%% translation cache`, `%%% miss functions`, `%%% answers and their order`, `%%% image regions`, `%%% words in bounds`, `%%% word splicing`, `%%% widening` |
+| a group of units: the convention every unit agrees on, and each unit's peers | `analyze/1`, `group/4`, `forms/11` |
 | a load or store on a memory of the `native` kind | `native_load/5`, `native_store/6`, and `second_load/2` under `%%% two loads in one call` |
 | a load or store on a memory 0 that is one array for its whole life, with no cache | `fixed_access/8`, `fixed_slow_fn/1`, and the `fixed` case of `tag_bindings/4` |
 
@@ -112,9 +113,9 @@ every other refusal here: interpret it.
 %% 4096, sized against CPython rather than QuickJS. QuickJS is 1666 compilable
 %% functions and fitted 2048 comfortably; CPython 3.12 reaches 2,333 in one
 %% `_start' and 11,447 in the whole module, and the first of those is the number
-%% that matters. A hot set inside one unit is a hot set `wasm_jit:artifact/8'
-%% can put in the on-disk cache, because only a unit that ends the chain is
-%% cacheable; split in two it is recompiled on every node for ever.
+%% that matters. A hot set inside one unit is a hot set `wasm_jit:artifact/10'
+%% can put in the on-disk cache, because a unit on its own is cacheable and a
+%% unit of a group never is; split in two it is recompiled on every node.
 -define(MAX_FUNS, 4096).
 %% The most results a `call_indirect' dispatcher answers; see `dispatchers/5'.
 -define(MAX_DISPATCH_RESULTS, 7).
@@ -532,7 +533,8 @@ module(Name, Unit, Sigs, TSigs, Mode, Stamp, Next, Head) ->
     module(Name, Unit, Sigs, TSigs, Mode, Stamp, Next, Head, #{}).
 
 -doc """
-As `module/8`, saying which other unit holds each function this one does not.
+As `module/8`, saying which other unit holds each function this one does not,
+as `forms/8` describes. Every caller passes `#{}` since ABI 34.
 """.
 -spec module(module(), [term()], map(), map(), baseline | full,
              binary() | non_neg_integer(), undefined | module(), module(),
@@ -549,13 +551,16 @@ As `module/9`, bounding the heap of the process that runs the OTP compiler.
 ceiling, which is the default and what every caller but `wasm_jit` passes.
 
 It also takes `single_chunk`, what the unit knows about memory 0's layout,
-which `forms/10` describes.
+which `forms/10` describes, and, for a unit of a group, the `analysis`,
+`peers` and `exported` that `group/4` gives it, which `forms/11` describes.
 """.
 -spec module(module(), [term()], map(), map(), baseline | full,
              binary() | non_neg_integer(), undefined | module(), module(),
              #{non_neg_integer() => module()},
              #{max_heap_words => pos_integer(),
-               single_chunk => undefined | fixed | imported | native}) ->
+               single_chunk => undefined | fixed | imported | native,
+               analysis => map(), peers => map(),
+               exported => [non_neg_integer()]}) ->
           {ok, binary()} | {error, term()}.
 module(Name, Unit, Sigs, TSigs, Mode, Stamp, Next, Head, Elsewhere, Opts) ->
     case forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head, Elsewhere, Mode,
@@ -665,8 +670,7 @@ forms(Name, Unit, Sigs, TSigs, Stamp) ->
 -doc """
 As `forms/5`, naming the generated module that holds the rest of this one.
 
-`undefined` for a module compiled as a single unit, which is every one until
-something asks for shards.
+`undefined` for a module compiled as a single unit.
 """.
 -spec forms(module(), [term()], map(), map(),
             binary() | non_neg_integer(), undefined | module()) ->
@@ -691,9 +695,10 @@ forms(Name, Unit, Sigs, TSigs, Stamp, Next, Head) ->
 -doc """
 As `forms/7`, saying which other unit holds each function this one does not.
 
-A call to one of those is emitted as a direct call into that unit rather than a
-crossing back into the interpreter, which is the whole difference between
-splitting being worth it and not.
+A call to one of those goes into that unit through `wasm_exec:shard_call/8`
+rather than back through the interpreter. Every caller passes `#{}` since
+ABI 34: the units of a group call each other through `forms/11`'s peers, in
+the callee's own convention, which is cheaper than this path.
 """.
 -spec forms(module(), [term()], map(), map(), binary() | non_neg_integer(),
             undefined | module(), module(), #{non_neg_integer() => module()}) ->
@@ -2710,8 +2715,9 @@ instr({call, F}, Rest, #g{sigs = Sigs} = G0, Exit) ->
                                            seq(Rest, G2#g{stack = Stack},
                                                Exit))]);
             none ->
-                %% Another shard or the interpreter, through `wasm_exec',
-                %% which answers `{Results, Mut}' with the results a list.
+                %% The interpreter, or a unit `Elsewhere' names, through
+                %% `wasm_exec', which answers `{Results, Mut}' with the
+                %% results a list.
                 {M1, G3} = var(G2),
                 cerl:c_case(outward(F, Args, G0),
                             [cerl:c_clause([cerl:c_tuple([list_pat(Rs), M1])],
@@ -4710,11 +4716,11 @@ encode(f64, V) -> cerl:c_call(cerl:c_atom(wasm_num), cerl:c_atom(f64_to_bits), [
 %% with its result bound and pushed.
 %% A callee this unit does not define.
 %%
-%% Another unit of the same module is a *call*, straight into it, because which
-%% unit holds which function was decided before any of this was generated. Going
-%% out through the interpreter instead and coming back in through the head of
-%% the chain is what made four units 1.5x slower to run than one, and it was
-%% never necessary: the name is as much a literal as this unit's own.
+%% One `Elsewhere' names goes into that unit through `wasm_exec:shard_call/8'.
+%% Going out through the interpreter and back in through the head of the chain
+%% is what made four units 1.5x slower to run than one. No caller names one
+%% since ABI 34: a group's units call each other as `forms/11''s peers, which
+%% never reach this function.
 %%
 %% Anything else is a genuine crossing: a host function, or one the generator
 %% refused.

@@ -21,9 +21,11 @@ the same OTP release, so you can build one and ship it to every platform.
 **A large module's unit takes several slots.** A request whose compiled
 code is large is built in up to eight parts, each loaded into a general slot
 of its own, from the module's home slot on. The general slots went from 16
-to 64, so as many modules fit as before. A preload that finds one of its
+to 64: a module of four parts or fewer fits as many times as before, and
+eight modules of eight parts fill them. A preload that finds one of its
 slots held by another module is `{miss, slot_busy}`, as it was for one slot.
-Requests run up to 4% slower on parts than on one unit.
+Requests run about 4% slower on parts than on one unit, at most 4.6%
+(`test/audit/PERF.md`, "Building ahead of time in parallel units").
 
 ## 0.24.0
 

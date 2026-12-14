@@ -15,7 +15,7 @@ notes](design-notes.md#generated-code-checks-a-stamp-and-does-not-hold-a-lease).
 | --- | --- |
 | **unit** | one generated BEAM module. It holds the compiled functions of one guest module, or of part of one. |
 | **shard** | the code's word for one unit of a guest module that was split into several units. |
-| **slot** | one of the 256 places a unit can be loaded into. Each slot has a fixed module name, `wasm_code_0` to `wasm_code_255`. The first 16 take any unit, the other 240 only a small one. |
+| **slot** | one of the 256 places a unit can be loaded into. Each slot has a fixed module name, `wasm_code_0` to `wasm_code_255`. The first 64 take any unit, the other 192 only a small one. |
 | **slot** (of a global) | one word of an instance's counter array, `#inst.version`, that holds a mutable i32 or i64 global no other module can see. Not a place for a unit; see [How compiled code holds a global](#how-compiled-code-holds-a-global). |
 | **key** | how the tier names a guest module: its content hash (or, for a module built from text, a reference) together with the ABI. |
 | **generation** | a counter of a slot, increased each time the slot is reserved. |
@@ -41,7 +41,7 @@ does. Here is what each one decides:
 | --- | --- | --- |
 | `wasm_jit` | when a module gets compiled and how a call reaches the result. Policy only. It is not a JIT in the usual sense: it compiles the whole hot set in the background, not one function while it runs. | `entry/3`, `after_call/2`, then `compile/4` |
 | `wasm_core` | what Core Erlang a function lowers to, which functions it will take at all, and the process the OTP compiler runs in. "Core" means Core Erlang: this module is the code generator, not the core of the runtime and not a Component Model core module. | `can_compile/2`, `forms/5`, `module/10` |
-| `wasm_code_slots` | which of 256 module names, in a general pool of 16 and a pool of 240 for small units, the result may load into, who still uses each one, and when that name may be reused. It also keeps the tier's tables: call counts, diagnostics, the compile budget. | its module doc, then `claim_loading/3` |
+| `wasm_code_slots` | which of 256 module names, in a general pool of 64 and a pool of 192 for small units, the result may load into, who still uses each one, and when that name may be reused. It also keeps the tier's tables: call counts, diagnostics, the compile budget. | its module doc, then `claim_loading/3` |
 | `wasm_code_cache` | whether an artifact already exists on disk, and whether a directory is safe to keep artifacts in. | `key/6`, `lookup/1` |
 | `wasm_jit_sup` | the processes that compile, so none of them is invisible. | its module doc |
 
@@ -106,7 +106,9 @@ an error. `wasm_jit:counts/0` counts each outcome and
 The stamp is what makes reuse safe. A call lease is given back in an `after`
 block, and an `after` block does not run when a process is killed with
 `kill`. So a lease can stay counted for ever, and the slot manager may repair
-such a counter. A caller that chose a slot just before it was refilled holds
+such a counter for a single unit, never for a group, whose units call each
+other without the check (`wasm_code_slots`' module doc). A caller that chose
+a slot just before it was refilled holds
 the old stamp, and the new unit refuses it. That check is part of the call
 itself, so no lease is needed for safety.
 
@@ -156,7 +158,8 @@ that slot or not at all. The head goes in the module's home slot
 the emulator, the machine and a digest of the request, then each unit's slot,
 function indexes and BEAM file, under a SHA-256 of all of it.
 `wasm:preload/1` claims every slot with `wasm_code_slots:claim_slots/4`,
-which takes them only when each is free or holds code nobody leases, loads
+which takes them only when each is free or holds code nobody leases (a claim
+that fails part of the way leaves the slots it took empty), loads
 every unit, and publishes the group with the functions it holds
 (`wasm_code_slots:publish_group/2`), which is what `compiled_functions/1`
 reads.

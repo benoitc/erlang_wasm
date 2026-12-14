@@ -1750,7 +1750,7 @@ build_unit(View, Hash, Want, Mode, Slot, Opts) ->
             {error, nothing_to_compile, #{}};
         Unit ->
             Parts = precompile_parts(Unit, Opts),
-            Slots = [(Slot + I) rem wasm_code_slots:general()
+            Slots = [(Slot + I) rem wasm_code_slots:precompile_slots()
                      || I <- lists:seq(0, length(Parts) - 1)],
             Mods = [wasm_code_slots:slot_module(S + 1) || S <- Slots],
             Head = hd(Mods),
@@ -1960,7 +1960,8 @@ home_slot(M) -> home_slot(M, words64).
 -doc "As `home_slot/1`, for the unit built for one kind of memory.".
 -spec home_slot(#module{}, wasm_memory:kind()) -> 0..63.
 home_slot(#module{identity = Id}, Kind) ->
-    wasm_code_slots:home({unit_id(Id, Kind), ?ABI}) - 1.
+    erlang:phash2({unit_id(Id, Kind), ?ABI},
+                  wasm_code_slots:precompile_slots()).
 
 -doc """
 Load a unit file's bytes into the slots it names, as one group, and publish

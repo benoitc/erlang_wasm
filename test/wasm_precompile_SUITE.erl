@@ -34,6 +34,7 @@ all() ->
      an_unloaded_module_has_no_record,
      the_build_script_gives_two_modules_two_slots,
      the_build_script_skips_a_module_it_cannot_compile,
+     unit_built_on_large_pool_preloads_on_default_pool,
      a_large_request_is_built_as_a_group_and_preloaded_whole,
      the_split_follows_the_size_of_the_request,
      a_group_loads_whole_or_not_at_all].
@@ -63,6 +64,49 @@ end_per_testcase(_Case, _Config) ->
 %% The calls between units are direct: `wasm_exec:shard_call/8' is never
 %% reached. Fails on the parent, which built one unit whatever was asked and
 %% wrote no list of units into the file.
+%% A unit file built on a node whose pool is larger than the default names
+%% the same slot it would name on a default node, so it preloads there and
+%% runs compiled from the first call. The module is one whose home among the
+%% 100 general slots of a 400-slot pool is past 63, the last slot a unit file
+%% holds: a unit built for that pool's general slots could not be written.
+unit_built_on_large_pool_preloads_on_default_pool(Config) ->
+    Key = fun(Wat) ->
+              {ok, Bytes} = wasm:encode({wat, Wat}),
+              {{sha256, crypto:hash(sha256, Bytes)}, wasm_jit:abi()}
+          end,
+    {N, Wat} = hd([{C, W} || C <- lists:seq(0, 1000), W <- [add_wat(C)],
+                             erlang:phash2(Key(W), 100) >= 64]),
+    Home = filename:join(?config(priv_dir, Config), "large-pool"),
+    {Total, General, Bin} =
+        fresh_vm:call(Home, [{max_compiled_modules, 400}],
+                      ?MODULE, precompile_in_this_vm, [Wat]),
+    ?assertEqual({400, 100}, {Total, General}),
+    {ok, #{units := [#{slot := Slot}]}} = wasm_unit_file:decode(Bin),
+    {ok, H} = wasm:load({wat, Wat}),
+    {ok, M} = wasm_module_cache:get(H),
+    ?assertEqual(wasm_jit:home_slot(M), Slot),
+    File = filename:join(?config(priv_dir, Config), "large-pool.unit"),
+    ok = file:write_file(File, Bin),
+    ?assertEqual(256, length(wasm_code_slots:slots())),
+    ?assertEqual(ok, wasm:preload(File)),
+    {ok, I} = wasm:instantiate(H, #{}, #{compile => true}),
+    ?assertEqual({ok, [N + 1]}, wasm:call(I, ~"f", [1])),
+    ?assertMatch(#{entered := 1, compiled := 0}, wasm_jit:counts()),
+    ?assertEqual({ok, [0]}, wasm_jit:compiled_functions(H)),
+    ok = wasm:destroy(I).
+
+%% Run on the peer of the case above.
+precompile_in_this_vm(Wat) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    {ok, H} = wasm:load({wat, Wat}),
+    {ok, Bin, _} = wasm:precompile(H, #{}),
+    {length(wasm_code_slots:slots()), wasm_code_slots:general(), Bin}.
+
+add_wat(N) ->
+    iolist_to_binary(["(module (func (export \"f\") (param i32) (result i32) "
+                      "local.get 0 i32.const ", integer_to_list(N),
+                      " i32.add))"]).
+
 a_large_request_is_built_as_a_group_and_preloaded_whole(Config) ->
     {ok, H} = wasm:load({wat, group_wat()}),
     {ok, M} = wasm_module_cache:get(H),
@@ -70,7 +114,7 @@ a_large_request_is_built_as_a_group_and_preloaded_whole(Config) ->
     {ok, Bin, #{compiled := 9}} =
         wasm:precompile(H, #{compile_shards => 4}),
     {ok, #{units := Units}} = wasm_unit_file:decode(Bin),
-    G = wasm_code_slots:general(),
+    G = wasm_code_slots:precompile_slots(),
     ?assertEqual([(Home + K) rem G || K <- lists:seq(0, 3)],
                  [S || #{slot := S} <- Units]),
     Fs = lists:append([F || #{functions := F} <- Units]),
@@ -417,7 +461,7 @@ the_slot_claim_never_takes_what_another_module_holds(_) ->
     {ok, {wasm_module, Hash}} = wasm:load({wat, sum_wat()}),
     Key = {{sha256, Hash}, wasm_jit:abi()},
     Other = {{sha256, <<0:256>>}, wasm_jit:abi()},
-    Slot = wasm_code_slots:home(Key),
+    Slot = unit_home(Key),
     %% Another key holds the slot with a lease: busy.
     {compile, Name, T1} = wasm_code_slots:claim_slot(Other, Slot, {manual, a}, self()),
     ok = wasm_code_slots:publish(T1),
@@ -436,7 +480,7 @@ the_slot_claim_never_takes_what_another_module_holds(_) ->
 the_preloader_holds_the_unit_while_it_lives(Config) ->
     File = unit_file(Config, sum_wat(), #{}),
     {ok, {wasm_module, Hash}} = wasm:load({wat, sum_wat()}),
-    Slot = wasm_code_slots:home({{sha256, Hash}, wasm_jit:abi()}),
+    Slot = unit_home({{sha256, Hash}, wasm_jit:abi()}),
     Holder = spawn(fun() -> ok = wasm:preload(File), receive stop -> ok end end),
     ok = until(fun() -> wasm_code_slots:resident() =/= [] end),
     Other = {{sha256, <<1:256>>}, wasm_jit:abi()},
@@ -615,8 +659,8 @@ two_with_one_home() ->
     %% known without loading anything, which a thousand loads would be refused.
     Home = fun(Wat) ->
                {ok, Bytes} = wasm:encode({wat, Wat}),
-               wasm_code_slots:home({{sha256, crypto:hash(sha256, Bytes)},
-                                     wasm_jit:abi()})
+               unit_home({{sha256, crypto:hash(sha256, Bytes)},
+                          wasm_jit:abi()})
            end,
     Wat = fun(N) ->
               iolist_to_binary(["(module (func (export \"f\") (result i32) "
@@ -627,6 +671,11 @@ two_with_one_home() ->
     {Wat(0), Wat(N)}.
 
 %%% ------------------------------------------------------------ helpers ---
+
+%% The slot, from 1, a unit built ahead of time names for `Key': one of the
+%% first `wasm_code_slots:precompile_slots/0', the same on every node.
+unit_home(Key) ->
+    erlang:phash2(Key, wasm_code_slots:precompile_slots()) + 1.
 
 unit_file(Config, Wat, Opts) ->
     {ok, H} = wasm:load({wat, Wat}),

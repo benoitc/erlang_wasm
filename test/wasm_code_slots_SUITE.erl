@@ -33,7 +33,13 @@ only way a test list means anything.
          a_stale_publish_does_not_overwrite_a_later_reservation/1,
          a_compiler_that_dies_gives_the_slot_back/1,
          a_call_lease_checks_the_key_and_not_just_the_slot/1,
-         a_module_becomes_hot_once_and_then_stops_counting/1]).
+         a_module_becomes_hot_once_and_then_stops_counting/1,
+         configurable_pool_holds_more_than_256_slots/1,
+         minimum_pool_with_no_small_slots_works/1,
+         invalid_pool_size_falls_back_to_default/1]).
+%% Run on a peer, where the pool is sized from the case's setting.
+-export([hold_small_modules/1, claim_one_small/0, boot_and_count_warnings/0]).
+-export([log/2]).
 
 all() ->
     [an_old_instance_still_reaches_its_own_code,
@@ -54,7 +60,10 @@ all() ->
      a_stale_publish_does_not_overwrite_a_later_reservation,
      a_compiler_that_dies_gives_the_slot_back,
      a_call_lease_checks_the_key_and_not_just_the_slot,
-     a_module_becomes_hot_once_and_then_stops_counting].
+     a_module_becomes_hot_once_and_then_stops_counting,
+     configurable_pool_holds_more_than_256_slots,
+     minimum_pool_with_no_small_slots_works,
+     invalid_pool_size_falls_back_to_default].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -498,3 +507,108 @@ wait_for(F, N) ->
         true -> ok;
         _ -> timer:sleep(20), wait_for(F, N - 1)
     end.
+
+%%% ------------------------------------------------------- pool size ---
+
+%% The pool is sized once, when the application starts, so each of these runs
+%% on a node of its own with `max_compiled_modules' set before the start.
+
+configurable_pool_holds_more_than_256_slots(Config) ->
+    %% More small modules held at once than the 0.25.0 pool had slots, each
+    %% in a slot of its own and none taken from another, and not one atom
+    %% made for them: the names were all made when the application started.
+    ?assertEqual(#{total => 400, general => 100, compiled => 300,
+                   distinct => 300, resident => 300, atoms => 0},
+                 fresh_vm:call(peer_home(Config),
+                               [{max_compiled_modules, 400}],
+                               ?MODULE, hold_small_modules, [300])).
+
+minimum_pool_with_no_small_slots_works(Config) ->
+    %% The smallest pool has no small slots, so a small unit goes to a general
+    %% one rather than hashing over an empty range.
+    ?assertMatch(#{total := 64, general := 64, claim := compile,
+                   in_general := true},
+                 fresh_vm:call(peer_home(Config), [{max_compiled_modules, 64}],
+                               ?MODULE, claim_one_small, [])).
+
+invalid_pool_size_falls_back_to_default(Config) ->
+    %% A bad value is said once and the 0.25.0 pool is used: the application
+    %% starts whatever was typed.
+    [?assertEqual({Bad, #{total => 256, general => 64, warnings => 1}},
+                  {Bad, fresh_vm:call(peer_home(Config),
+                                      [{max_compiled_modules, Bad}],
+                                      ?MODULE, boot_and_count_warnings, [])})
+     || Bad <- [10, 63, 8193, 99999, -1, bad, 256.0]],
+    %% And the bounds themselves are taken, without a word.
+    [?assertEqual({Good, #{total => Good, general => General, warnings => 0}},
+                  {Good, fresh_vm:call(peer_home(Config),
+                                       [{max_compiled_modules, Good}],
+                                       ?MODULE, boot_and_count_warnings, [])})
+     || {Good, General} <- [{64, 64}, {8192, 1024}]].
+
+peer_home(Config) ->
+    Run = integer_to_list(erlang:unique_integer([positive])),
+    filename:join(?config(priv_dir, Config), "peer-" ++ Run).
+
+hold_small_modules(N) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    %% One claim first, so whatever the claim path loads is loaded and its
+    %% atoms are made before counting.
+    Warm = {warm, 0},
+    {compile, _, T0} =
+        wasm_code_slots:claim_loading(Warm, {manual, w}, self(), small),
+    ok = wasm_code_slots:publish(T0),
+    _ = wasm_code_slots:lookup(Warm),
+    ok = wasm_code_slots:release(Warm, {manual, w}),
+    Keys = [{small, K} || K <- lists:seq(1, N)],
+    Before = erlang:system_info(atom_count),
+    Claims = [wasm_code_slots:claim_loading(K, {manual, K}, self(), small)
+              || K <- Keys],
+    Mods = [begin ok = wasm_code_slots:publish(T), M end
+            || {compile, M, T} <- Claims],
+    Resident = [K || K <- Keys, {ok, _} <- [wasm_code_slots:lookup(K)]],
+    _ = [wasm_code_slots:release(K, {manual, K}) || K <- Keys],
+    #{total => length(wasm_code_slots:slots()),
+      general => wasm_code_slots:general(),
+      compiled => length(Mods),
+      distinct => length(lists:usort(Mods)),
+      resident => length(Resident),
+      atoms => erlang:system_info(atom_count) - Before}.
+
+claim_one_small() ->
+    {ok, _} = application:ensure_all_started(wasm),
+    Claim = wasm_code_slots:claim_loading({small, 1}, {manual, s}, self(),
+                                          small),
+    In = case Claim of
+             {compile, M, T} ->
+                 ok = wasm_code_slots:publish(T),
+                 lists:member(M, wasm_code_slots:slots(any));
+             _ ->
+                 false
+         end,
+    #{total => length(wasm_code_slots:slots()),
+      general => wasm_code_slots:general(),
+      claim => element(1, Claim),
+      in_general => In}.
+
+boot_and_count_warnings() ->
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{to => self()}}),
+    {ok, _} = application:ensure_all_started(wasm),
+    ok = logger:remove_handler(?MODULE),
+    #{total => length(wasm_code_slots:slots()),
+      general => wasm_code_slots:general(),
+      warnings => count_pool_warnings(0)}.
+
+count_pool_warnings(N) ->
+    receive
+        {log, #{level := warning, msg := {_, Args}}} when is_list(Args) ->
+            count_pool_warnings(
+              N + length([A || A <- Args, A =:= max_compiled_modules]));
+        {log, _} ->
+            count_pool_warnings(N)
+    after 0 ->
+        N
+    end.
+
+%% A logger handler that sends each event to the process that added it.
+log(Event, #{config := #{to := To}}) -> To ! {log, Event}, ok.

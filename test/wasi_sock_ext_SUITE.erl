@@ -33,7 +33,8 @@ all() ->
      a_refused_out_pointer_does_not_leak_the_connection,
      a_failed_datagram_leaves_no_socket_behind,
      a_refused_out_pointer_keeps_the_socket_it_opened,
-     the_socket_cap_covers_opening].
+     the_socket_cap_covers_opening,
+     the_echo_helper_survives_a_connection_that_sends_nothing].
 
 %%% ---------------------------------------------------------------- fixture ---
 
@@ -188,15 +189,40 @@ echo_server() ->
     Self = self(),
     {ok, L} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
     {ok, Port} = inet:port(L),
-    spawn_link(fun() ->
-                   {ok, S} = gen_tcp:accept(L, 5000),
-                   {ok, Data} = gen_tcp:recv(S, 0, 5000),
-                   ok = gen_tcp:send(S, Data),
-                   Self ! {echoed, Data},
-                   receive stop -> ok after 5000 -> ok end,
-                   gen_tcp:close(S)
-               end),
+    spawn_link(fun() -> echo_once(Self, L) end),
     {L, Port}.
+
+%% One message echoed back and reported. A connection that closes, or sends
+%% nothing for five seconds, ends it with `{echo_ended, Why}': the cases that
+%% only connect never send, and a failed match here, linked to them, failed
+%% them.
+echo_once(Self, L) ->
+    case gen_tcp:accept(L, 5000) of
+        {ok, S} ->
+            case gen_tcp:recv(S, 0, 5000) of
+                {ok, Data} ->
+                    ok = gen_tcp:send(S, Data),
+                    Self ! {echoed, Data},
+                    receive stop -> ok after 5000 -> ok end;
+                {error, Why} when Why =:= closed; Why =:= timeout ->
+                    Self ! {echo_ended, Why}
+            end,
+            gen_tcp:close(S);
+        {error, Why} when Why =:= closed; Why =:= timeout ->
+            Self ! {echo_ended, Why}
+    end.
+
+%% The helper itself. A case that only connects sends nothing and closes, and
+%% the helper is linked to it: a connection like that has to end it quietly,
+%% or it fails the case it serves.
+the_echo_helper_survives_a_connection_that_sends_nothing(_Config) ->
+    {L, Port} = echo_server(),
+    {ok, S} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}]),
+    ok = gen_tcp:close(S),
+    receive {echo_ended, closed} -> ok
+    after 5000 -> ct:fail(no_end)
+    end,
+    ok = gen_tcp:close(L).
 
 %%% ------------------------------------------------------------------ opens ---
 

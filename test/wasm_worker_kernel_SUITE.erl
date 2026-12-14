@@ -192,11 +192,24 @@ init_per_testcase(TC, Config) ->
 
 start_case(TC, Config) ->
     process_flag(trap_exit, true),
-    Root = filename:join([?config(priv_dir, Config), atom_to_list(TC), "root"]),
+    Root = case_root(TC, Config),
     ok = filelib:ensure_path(Root),
     {ok, Reaper} = wasm_worker_reaper:start_link(#{scratch => Root}),
     {ok, W} = start(Config, Root, #{}),
     [{reaper, Reaper}, {worker, W}, {root, Root} | Config].
+
+%% A root of its own for each case in each group, and each run. The kit runs
+%% the same case in every group, and a root shared by name shared the reaper's
+%% journal: a record one group left was recovered by the next group's reaper
+%% and took a slot of its capacity.
+case_root(TC, Config) ->
+    Group = case ?config(tc_group_properties, Config) of
+                undefined -> "nogroup";
+                Props -> atom_to_list(proplists:get_value(name, Props))
+            end,
+    Run = integer_to_list(erlang:unique_integer([positive])),
+    filename:join([?config(priv_dir, Config), atom_to_list(TC),
+                   Group ++ "-" ++ Run, "root"]).
 
 end_per_testcase(every_setting_is_documented, _Config) ->
     ok;
@@ -288,9 +301,12 @@ an_instance_is_waiting_before_the_request(Config) ->
     %% instance the second request used was restored while the worker waited.
     ?assertEqual(Runner, waiting(W)).
 
+%% The limit applies to the request after the kill too, which may wait while
+%% the replacement restores. At 300 ms a runner stalled for 350 ms failed it;
+%% `spin' never returns, so it still reaches the deadline at 1 s.
 a_runner_killed_at_the_deadline_is_replaced(Config) ->
     {ok, W} = start(Config, ?config(root, Config),
-                    #{limits => #{timeout => 300, fuel => infinity}}),
+                    #{limits => #{timeout => 1_000, fuel => infinity}}),
     Runner = waiting(W),
     ?assertMatch({error, #{kind := timeout}},
                  wasm_script_worker:run(W, #{call => ~"spin"})),
@@ -339,7 +355,8 @@ stopping_the_worker_stops_its_runner(Config) ->
 
 %% The worker's runner, once it has an instance waiting. Between requests the
 %% worker monitors exactly one process, and that is it.
-waiting(W) -> waiting(W, 200).
+%% Up to 5 s for an instance to be waiting, polled every 10 ms.
+waiting(W) -> waiting(W, 500).
 
 waiting(W, 0) -> ct:fail({no_instance_waiting, W});
 waiting(W, N) ->

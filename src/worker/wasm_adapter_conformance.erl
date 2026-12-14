@@ -924,6 +924,15 @@ cleanup_capacity_refuses_admission(Ctx) ->
     ?assertEqual(cleanup_saturated, maps:get(kind, E)),
     ok = wasm_script_worker:cancel(A, RefA),
     ok = wasm_script_worker:cancel(B, RefB),
+    %% Both answer, and their reservations are gone, before the case returns.
+    %% A record left in the journal is recovered by the next reaper started on
+    %% this root, and it takes a slot of that reaper's capacity.
+    [?assertEqual(cancelled,
+                  maps:get(kind, element(2, wasm_script_worker:await(
+                                               W, Ref, patience(Ctx)))))
+     || {W, Ref} <- [{A, RefA}, {B, RefB}]],
+    ?assertEqual([], until_no_reservations(ticks(Ctx))),
+    ?assertEqual([], journal_records(root(Ctx))),
     [ok = wasm_script_worker:stop(W) || W <- [A, B, C]].
 
 a_silent_guardian_ends_held_holding_capacity(Ctx) ->
@@ -1201,20 +1210,27 @@ the_job_deadline_bounds_the_whole_chain(Ctx) ->
     %% Each callback stays well under `cleanup_timeout'. What stops the chain
     %% is the job's own budget, and a job with a `cleanup/1' and three actions
     %% could otherwise spend four callback timeouts.
-    restart_reaper(Ctx, #{cleanup_timeout => 5_000, cleanup_job_deadline => 400,
+    %%
+    %% `cleanup/1' sleeps 200 ms and then writes its marker, with 700 ms of
+    %% the 900 ms budget to spare: it once had 50, and a runner that stalled
+    %% that long killed it before the marker. Each action takes 800 ms, more
+    %% than the at most 700 ms left after `cleanup/1', so none can finish
+    %% whatever the timing, and all three would within `cleanup_timeout'.
+    restart_reaper(Ctx, #{cleanup_timeout => 5_000, cleanup_job_deadline => 900,
                           cleanup_retries => 0}),
     {Marker, _} = markers(Ctx),
     W = start(Ctx, #{}),
-    Slow = (with_marker(fix_cap(Ctx, adapter_hooks), Marker))#{sleep_cleanup => 350,
-                                                  fail_cleanup => true,
-                                                  slow_actions => {3, 200,
-                                                                   root(Ctx)}},
+    Hooks = with_marker(fix_cap(Ctx, adapter_hooks), Marker),
+    Slow = Hooks#{sleep_cleanup => 200, fail_cleanup => true,
+                  slow_actions => {3, 800, root(Ctx)}},
     ?assertMatch({ok, _}, wasm_script_worker:run(W, Slow)),
     ?assert(until_exists(Marker, 60)),
-    %% `cleanup/1` alone spent most of the budget, so none of its transferred
-    %% actions got to finish. They are not retried here either: what is being
-    %% asserted is that the job stopped, not that the work was lost.
-    timer:sleep(800),
+    %% None of the transferred actions got to finish. They are not retried
+    %% here either: what is being asserted is that the job stopped, not that
+    %% the work was lost. The job has ended once its reservation is gone, and
+    %% an action's process ends with it. The wait would outlast the whole
+    %% chain, 2.6 s, had the deadline not stopped it.
+    ?assertEqual([], until_no_reservations(3 * ticks(Ctx))),
     [?assertNot(filelib:is_file(filename:join(root(Ctx), "slow-" ++ N)))
      || N <- ["1", "2", "3"]],
     ok = wasm_script_worker:stop(W).

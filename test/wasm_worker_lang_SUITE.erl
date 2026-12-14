@@ -309,11 +309,24 @@ compiled() ->
 
 init_per_testcase(TC, Config) ->
     process_flag(trap_exit, true),
-    Root = filename:join([?config(priv_dir, Config), atom_to_list(TC), "root"]),
+    Root = case_root(TC, Config),
     ok = filelib:ensure_path(Root),
     {ok, Reaper} = wasm_worker_reaper:start_link(#{scratch => Root}),
     {ok, W} = start(Config, #{}),
     [{reaper, Reaper}, {worker, W}, {root, Root} | Config].
+
+%% A root of its own for each case in each group, and each run. The kit runs
+%% the same case in every group, and a root shared by name shared the reaper's
+%% journal: a record one group left was recovered by the next group's reaper
+%% and took a slot of its capacity.
+case_root(TC, Config) ->
+    Group = case ?config(tc_group_properties, Config) of
+                undefined -> "nogroup";
+                Props -> atom_to_list(proplists:get_value(name, Props))
+            end,
+    Run = integer_to_list(erlang:unique_integer([positive])),
+    filename:join([?config(priv_dir, Config), atom_to_list(TC),
+                   Group ++ "-" ++ Run, "root"]).
 
 end_per_testcase(_TC, Config) ->
     try wasm_script_worker:stop(?config(worker, Config)) catch _:_ -> ok end,

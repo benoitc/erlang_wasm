@@ -1027,7 +1027,9 @@ released(M) ->
 %% The pages go back to the operating system when the release is finished,
 %% not when a garbage collection drops the last reference: the memory is
 %% still referred to when the resident size is read. 64 MiB is given back on
-%% a dirty scheduler.
+%% a dirty scheduler. Under a sanitizer the sizes are reported only: its own
+%% allocations move the resident size as much as the case measures, and at
+%% 1.18 GB resident it fell by 4 MB while 64 MiB were filled.
 a_release_gives_the_pages_back(_Config) ->
     case rss() of
         unknown -> {skip, "no ps to read the resident size with"};
@@ -1039,12 +1041,18 @@ pages_go_back(Bytes) ->
     Empty = rss(),
     ok = wasm_mem_nif:fill(M, 0, 1, Bytes),
     Full = rss(),
-    ?assert(Full - Empty > Bytes div 2, {not_resident, Empty, Full}),
     ?assertEqual(remap, wasm_mem_nif:retire(M)),
     ?assertEqual(ok, wasm_mem_nif:finish_release(M)),
     After = rss(),
-    ?assert(Full - After > Bytes div 2, {not_given_back, Full, After}),
-    ?assertEqual(0, wasm_mem_nif:size(M)).
+    ?assertEqual(0, wasm_mem_nif:size(M)),
+    ct:pal("resident: empty ~b, full ~b, released ~b", [Empty, Full, After]),
+    case os:getenv("WASM_NIF_SANITIZE") of
+        false ->
+            ?assert(Full - Empty > Bytes div 2, {not_resident, Empty, Full}),
+            ?assert(Full - After > Bytes div 2, {not_given_back, Full, After});
+        _ ->
+            ok
+    end.
 
 %% Giving a large region back holds up nothing else. Linux holds the
 %% process's mapping lock for writing while a remap frees the old pages, and

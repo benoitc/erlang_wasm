@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Two cases of the adapter conformance kit no longer fail on a slow
+  machine.** The case that checks cleanup capacity now waits for the
+  requests it cancels to be cleaned up before it ends, and the case that
+  checks the cleanup deadline gives the adapter's cleanup enough time to
+  run.
+
 ## 0.25.0
 
 This release builds compiled code for large modules several times faster,

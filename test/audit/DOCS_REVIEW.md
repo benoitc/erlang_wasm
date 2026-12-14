@@ -3411,3 +3411,193 @@ component image after one bump. On 0.24.0 the 0.23.0 unit preloaded with
 core's counters returned two on the next call, restored into the default
 memory and into a native memory alike, and the restored component's bump
 returned two. The maintainer will handle Hex publication.
+
+## Release review after 0.24.0 (2026-12-14)
+
+Compared tag `0.24.0` with `main` at `087fb9f`, after five pull requests:
+#263 the 0.24.0 release notes in plain English, #264 units built in parallel
+parts (`wasm:precompile/2` splits a large request into up to eight units in
+one file), #265 a preview 1 write of one large buffer without a copy, #266
+`i8x16.bitmask` and `all_true` without lists, and #267 five real programs
+measured on each engine, a CPython worker shipped with its unit and image,
+and both ways to run Python in the guide. 109 modules (109), 73,061 lines
+(72,524), 126 suites (126), and 2,694 lines of C (2,694). No module or suite
+is new. The generated-code ABI is 34 (33) and the unit file format 3 (2), so
+a unit built by 0.24.0 must be built again; the snapshot format (1) and both
+image ABIs, a core's and a component's (1), are unchanged, so images from
+0.24.0 restore.
+
+| module or file | at 0.24.0 | now | what grew |
+| --- | --- | --- | --- |
+| `wasm_code_slots` | 1,610 | 1,865 | groups of slots for a unit in parts, 64 general slots |
+| `wasm_core` | 4,586 | 4,738 | a request split into parts that call each other directly |
+| `wasm_jit` | 2,328 | 2,339 | 357 lines rewritten: building, claiming and loading parts |
+| `wasm_unit_file` | 169 | 213 | format 3, a file of up to eight units |
+| `wasm_simd` | 817 | 877 | `bitmask` and `all_true` read in place, at every lane width |
+| `bench/paths/realworld.erl` | none | 327 | the five programs and the shipped CPython start |
+
+**What is already right.** Each of #264 to #266's new cases was seen
+failing on its parent: #264's four lifetime and core cases, two of them
+also with the never-repair rule switched off; #265's copy count, on OTP
+29.1.3 and 29.2; #266's allocation case, at 571,096 words for 8,192 calls
+against 40,960. #267 changes no runtime code. Every pull request that
+claims a figure has its `PERF.md` section, and `ATTEMPTS.md` records #264's
+missed warm gate and what was tried to find its cause. `wasm_architecture_SUITE`
+passes, `ex_doc` gives no warning, the strict `wasm_docs_SUITE` passes (on
+the Mac mini, which has `luac`), every relative link and anchor in the
+README, the changelog and `docs/` resolves, no em-dash was added, and the
+changelog's Unreleased section has an entry for everything a user sees. No
+locked dependency has a known vulnerability or is retired (`erlang_h1`
+0.14.0, `h2` 0.19.1).
+
+**Found.** Two reads, one of every figure added since the tag against
+`PERF.md` and one of each changed module's docs against its code, each
+finding checked again in the code.
+
+- **P94. "Up to 4%" understates #264's warm cost.** The changelog,
+  `compiled-tier.md:347`, `upgrading.md:21` and `wasm:precompile/2`'s doc
+  say requests run up to (or as much as) 4% slower on a unit in parts. P1-W
+  measured 4.6 and 3.9% on SQLite and 4.4 and 4.1% on CPython: "about 4%,
+  up to 4.6%". The upgrade guide's line cites no section.
+- **P95. Two changelog figures.** #266's entry ends "The same holds for the
+  other lane widths": P3-A and the allocation case measure `i8x16` only,
+  and the other widths are tested for their answers, not their allocation;
+  say that they read in place too, without a figure. SQLite's base build
+  was 106.0 to 107.3 s, a median of 106.7: "107 s", not "106 s".
+- **P96. The Python guide's citations, and one claim.** `python.md:613-617`
+  cites "A CPython worker shipped ready" for 31.5 s and 30.6 s, which are
+  G-F and its phases in "Native restore and script workers on the engine".
+  `python.md:90` says a component image "saves less than for the reactor";
+  the page's own probe shows no saving on the development machine (a
+  restore and its call 49 to 84 ms, against 56 to 64 for a later fresh
+  instance and its call), and only the Mac mini's calculator (72.4 against
+  87.6 ms) shows one. Say both.
+- **P97. Figures without a record.** `compiled-tier.md:562`'s "about
+  220 MB" for the 192 small slots is right, 192 times the 1,144,237 bytes
+  of `raw/jit-blocks/blockmem-main.txt`, but `PERF.md` has only the 240
+  slots and 270 MB of before #264, and so has the comment at
+  `wasm_jit.erl:612`. `fixtures.md:30`'s "about 20 s" for building the
+  real-world fixtures has no record.
+- **P98. The slot pools, as the pages count them.** #264 made 64 general
+  slots and 192 small ones. Still 16 and 240: `compiled-tier.md:22`'s
+  glossary and `compiled-tier-internals.md:18` and `:44`. Still 0 to 15:
+  `wasm_jit:home_slot/1`'s doc, whose spec says 0..63. `compilers/0` says
+  one compiler for each general slot; it is 16 of 64, because the pool grew
+  to hold groups, not to run more compiles. `upgrading.md:19` says as many
+  modules fit as before: eight modules of eight parts each fill the 64,
+  against sixteen modules before, and a module of four parts or fewer fits
+  as before.
+- **P99. `wasm_code_slots`' docs, after groups.** Its module doc says code
+  built ahead of time claims one slot through `claim_slot/4`, where a
+  preload claims a group through `claim_slots/4` (`recipes.md:161` names
+  the old one too). Its job table lacks `claim_followers/2`,
+  `claim_slots/4`, `publish_group/2`, `abort_group/1`, `followers/1` and
+  `general/0`. `claim_slots/4` says a failed claim takes no slot; it
+  empties the idle slots it had already taken, on purpose (a head left
+  without its followers would call slots that may hold another module's
+  code), and `compiled-tier-internals.md:156` repeats it. The module doc's
+  counter that "stays raised for ever" holds for a group, while a single
+  unit's is repaired, and `compiled-tier-internals.md:108` says the
+  manager "may repair" without saying which. `home/1` says a precompile
+  builds for that slot, where a group's head goes there and the rest after
+  it; `resident/0` leaves followers out of "every slot that holds
+  something".
+- **P100. `wasm_jit` and `wasm_core` docs, after groups.** `wasm_jit`'s
+  module table lacks `precompile_shards/1` (and, from before, `home_slot/1,2`
+  and `abi/0`). `preload_unit/2` loads "into the slot it names": the slots,
+  as one group. `precompile_shards/1`'s doc shows the macro names
+  `?PRECOMPILE_WORDS` and `?MAX_UNITS`, which `ex_doc` renders as names:
+  100,000 words and 8. `wasm_core:module/10`'s options name
+  `max_heap_words` and `single_chunk`, not the `analysis`, `peers` and
+  `exported` a group passes. `module/9`'s and `forms/8`'s `Elsewhere`
+  still describes the direct call into another unit that ABI 34 replaced
+  with a group's peers (every caller passes `#{}`), and so do the comments
+  at `wasm_core.erl:2713` and `:4713`; `forms/6` compiles every function
+  "until something asks for shards", where a precompile now splits by
+  itself; the comment at `:115` names `wasm_jit:artifact/8`, now `/10`; the
+  module table lacks `analyze/1`, `group/4` and `forms/11`.
+  `wasm_unit_file`'s first line still says "a compiled unit".
+- **P101. An old unit file, and the slots a preload needs.**
+  `compiled-tier.md:807` says a unit file of an earlier release is
+  `{miss, abi}` at every boot; a 0.24.0 file is `{miss, format}`, since the
+  format is checked first, as `upgrading.md` says. `wasm:preload/1`'s
+  table (`wasm.erl:1496`) and `compiled-tier.md:577` say a preload misses
+  when another module holds "the slot it was built for": one of its slots.
+
+**For the release branch.**
+
+- **P102. The upgrade guide and the changelog's release section.** The
+  upgrade guide's Unreleased section becomes 0.25.0: unit files from 0.24.0
+  must be built again (ABI 34, format 3) and preload as `{miss, format}`
+  until then, while what the tier cached on disk is compiled again once,
+  with nothing to set; images from 0.24.0 restore into a default and a
+  native memory with nothing rebuilt; a large unit takes up to eight of the
+  64 general slots, and a group whose caller was killed inside it is never
+  repaired. The changelog's section needs its opening paragraph, and its
+  upgrade link points at the tag.
+
+**Code, no action asked before the release.**
+
+- **C7, C8, C11 to C13 (still open).** No pull request since 0.24.0 touched
+  their code.
+- **C10. `wasi_preview1:compact/1` copies every single-piece read.** Closed
+  by #265: a buffer of 512 bytes or more, and any buffer in a native
+  memory, is written as it is; a 64 KiB write from a native memory takes
+  0.88 of the time.
+- **C14. Calls between the units of a group cost about 4%, for a reason
+  not found.** #264's P1-W missed on SQLite and CPython. A call between
+  units costs what a local one does in a tight loop; about 10 ns a crossing
+  is left, and a profile of the generated code on Linux is what would find
+  it (`PERF.md`, "Building ahead of time in parallel units").
+- **C15. The rest of `wasm_simd:unary/2` still pays a hoisted match.**
+  #266 moved `bitmask` and `all_true` out of it; an operation further down
+  still pays the match the compiler starts before it looks at the
+  operation, and for most vectors a bignum or two: 13 words a call, where a
+  function of its own costs 5 (`PERF.md`, "Bitmask and all_true without a
+  list").
+- **C16. The build hook crashes on a module it cannot compile.**
+  `scripts/wasm-units.escript:92` matches `{error, Kind, _}` with `Kind`
+  already bound to the memory kind, so a compile error is a `case_clause`,
+  raised in the `try`'s `of` body, which its `catch` does not cover. The
+  script's doc says such a module is reported and skipped and the script
+  exits 0; instead it stops, and a `rebar3` post-hook that runs it fails the
+  build. It dates from the script's first version (`d3c8bd6`); no case
+  makes a compile fail. One variable's name fixes it, with a case that
+  fails before.
+- **C17. `wasm_unit_file:encode/1` checks the slots, not the functions.**
+  It requires distinct slots; `decode/1` requires distinct slots and
+  distinct functions, so `encode/1` can write a file that `decode/1` calls
+  corrupt. Every caller hands it disjoint parts, so nothing writes one today.
+
+**Questions for the maintainer.**
+
+- **Q66. The version.** 0.25.0, a minor version: the generated-code ABI goes
+  to 34 and the unit file format to 3, so every unit file must be built
+  again; a large request builds in parallel parts; nothing released is
+  removed, no option is added, and snapshot images keep restoring.
+- **Q67. C16 before the release?** It is a crash in a script users run from
+  their own build, and a one-line fix with its case; it is not a
+  documentation change, so it would be a pull request of its own.
+
+**CI.** Every run on `main` since 0.24.0 passed but one: `217a5f2`, #265's
+merge, where the NIF checks failed `wasm_native_memory_SUITE`'s
+`a_release_gives_the_pages_back` in their AddressSanitizer pass (T5).
+`087fb9f`'s run, #267's merge, passed every job.
+
+- **T1 to T3 (still open).** None failed again. macOS shard 2 took 17 to 20
+  minutes on `main` since the tag, and its job 22 min 50 s on #267's own
+  run, against the shard's limit of 22 minutes for its suites: T3's margin
+  is still small.
+- **T5. A native memory's pages, read under the sanitizer.** The case fills
+  64 MiB and expects the resident size to rise by more than half of it; at
+  1.18 GB resident under AddressSanitizer it fell by 4 MB instead
+  (`{not_resident, 1175535616, 1171496960}`). The sanitizer's own
+  allocations move the resident size by as much as the case measures. It
+  passed on every other run, and #265 changed nothing it reaches. Worth
+  skipping the resident check under the sanitizer, or measuring the pages
+  of the region itself.
+
+**Suggested order.** P94 to P101 in one documentation pull request before
+the release, with C16 in its own if the maintainer wants it first (Q67);
+P102 on the release branch; C7, C8, C11 to C15, C17, T1 to T3 and T5 as
+notes.

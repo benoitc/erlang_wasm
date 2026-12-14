@@ -56,3 +56,8 @@ bench/cross/vs/*.wasm
 
 # Built by bench/paths/nifmem.erl, not checked in.
 bench/paths/*.so
+
+# Third-party programs built by scripts/build-realworld-fixtures.sh for
+# bench/paths/realworld.erl; their sources and versions are in the script.
+test/fixtures/realworld/
+bench/realworld/*/target/

@@ -1,0 +1,13 @@
+[package]
+name = "realworld-blake3"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+blake3 = { version = "=1.8.9", default-features = false }
+
+[features]
+simd = ["blake3/wasm32_simd"]
+
+[profile.release]
+opt-level = 3

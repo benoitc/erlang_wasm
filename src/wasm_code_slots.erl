@@ -10,19 +10,28 @@ module.
 
 ## What it is
 
-A fixed pool of slots. Each slot owns one **pre-interned module name**,
-`wasm_code_0` through `wasm_code_255`, written into this module's source and
-interned when it is compiled. Nothing derived from a user's module ever becomes
-an atom, which is the property that matters: the atom table is node-wide and
-never reclaimed, so a generated name taken from a module's own bytes is a
-permanent leak with a remote attacker holding the tap.
+A pool of slots, sized once when the application starts. Each slot owns one
+**pre-interned module name**, `wasm_code_0` through `wasm_code_<N - 1>`, where
+`N` is `max_compiled_modules`: 256 unless set, from 64 to 8192. The names are
+made once, in `ensure_table/0`, which `wasm_store`'s `init/1` calls before the
+manager starts, from that range of integers and from nothing else. Nothing
+derived from a user's module ever becomes an atom, which is the property that
+matters: the atom table is node-wide and never reclaimed, so a generated name
+taken from a module's own bytes is a permanent leak with a remote attacker
+holding the tap.
 
-Two pools. The first sixty-four slots take any unit. The other 192 take only
-a small one, which `wasm_jit` decides before it claims (`claim_loading/4`): a
-guest JIT keeps dozens of small modules compiled at once, and they fit there
-without taking the slots the large units need, while what the small slots can
-hold together stays bounded. A claim takes a free slot before one whose code
-nobody is running, and only then gives that code's slot to a new module.
+The pool lasts as long as the node. A restarted manager or a restarted
+application finds the pool it had, with the code loaded in it; a new value of
+`max_compiled_modules` takes effect when the node restarts.
+
+Two pools. The first `general/0` slots, a quarter of the whole and from 64 to
+1024, take any unit. The others take only a small one, which `wasm_jit`
+decides before it claims (`claim_loading/4`): a guest JIT keeps dozens of
+small modules compiled at once, and they fit there without taking the slots
+the large units need, while what the small slots can hold together stays
+bounded. A pool of 64 has no small slots, and a small unit takes a general
+one. A claim takes a free slot before one whose code nobody is running, and
+only then gives that code's slot to a new module.
 
 A slot is claimed for a *content key* -- whatever the caller uses to identify a
 module, normally its hash -- and is held by **leases**. There are two kinds and
@@ -83,6 +92,10 @@ nobody leases, and never a second row for a key already resident or loading.
 `publish/2` records the function indexes the code holds, which `functions/1`
 answers and `wasm_jit:compiled_functions/1` reads.
 
+Those slots are always among the first `precompile_slots/0`, 64, and every
+pool's general slots include them. So a unit file built on one node loads on
+another whatever the size of either node's pool.
+
 ## A group of units
 
 A module large enough to compile in parts is a **group**: a head and up to
@@ -112,8 +125,9 @@ says where each one is when you need to change it.
 | --- | --- |
 | claiming a slot and publishing its code | `claim_loading/3,4`, `claim_slot/4`, `publish/1,2`, `abort/1` |
 | claiming, publishing and giving up a group | `claim_followers/2`, `claim_slots/4`, `publish_group/2`, `abort_group/1`, `followers/1` |
-| instance and call leases | `lease/3`, `release/2`, `lease_ref/1`, `lease_at/2`, `release_at/2`, `lease_call/1,2`, `release_call/1`, `calls_in/1` |
+| instance and call leases | `lease/3`, `release/2`, `lease_ref/1`, `slot_entry/1`, `lease_at/2`, `release_at/2`, `lease_call/1,2`, `release_call/1`, `calls_in/1` |
 | finding a key's slot and what it holds | `lookup/1`, `resident_module/1`, `resident/0`, `home/1`, `slot_module/1`, `functions/1`, `slots/0,1`, `general/0` |
+| the slots a unit built ahead of time may name | `precompile_slots/0` |
 | counting calls toward `compile_after` | `hot/2` |
 | how many compiles run at once, and the heap words they may take together | `compilers/0`, `acquire/2`, `release_budget/0`, `budget/0` |
 | the verdict on a cache directory, given once per path for `wasm_code_cache` and `wasm_snapshot_storage_file` | `cache_verdict/2`, `forget_cache_verdicts/0` |
@@ -324,7 +338,11 @@ the same reasoning.
 
 start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
--doc "Create the slot table. Called by the supervisor, before the manager.".
+-doc """
+Make the slot pool and the slot table. `wasm_store`'s `init/1` calls it, before
+the manager starts. The pool is made the first time only, from
+`max_compiled_modules`.
+""".
 -spec ensure_table() -> ok.
 ensure_table() ->
     ok = ensure_pool(),
@@ -852,8 +870,8 @@ The module `Key` is resident in, as a lookup rather than a listing.
 
 On the path **every** tier-enabled call takes from an instance that has not yet
 adopted, so it is two lookups, the key's index and then its row, and not a walk
-over the 256 rows built for the caller to filter. Asking the gen_server instead cost 320
-microseconds a call on a three-microsecond one.
+over every row built for the caller to filter. Asking the gen_server instead
+cost 320 microseconds a call on a three-microsecond one.
 
 It used to run only when a module was hot. `wasm_jit`'s `maybe_adopt` now asks it
 first and consults the threshold only when the answer is `error`, because

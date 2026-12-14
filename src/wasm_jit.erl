@@ -609,9 +609,10 @@ whole(#inst{funcs = Fs}) ->
 %% general ones. The bound keeps what the small slots can hold together bounded
 %% without a setting: on the 174 blocks kwemu made in three workloads, 150 fall
 %% under it, the largest of those loads as 1.1 MB of code and the median as
-%% 0.24 MB, so the 192 small slots hold at most about 220 MB
-%% (`test/audit/PERF.md`, "Slots for a guest JIT's blocks" and "Building
-%% ahead of time in parallel units").
+%% 0.24 MB, so the 192 small slots of the default pool hold at most about
+%% 220 MB (`test/audit/PERF.md`, "Slots for a guest JIT's blocks" and
+%% "Building ahead of time in parallel units"), and a larger
+%% `max_compiled_modules' raises that in proportion.
 class(#inst{funcs = Fs}) -> class(tuple_to_list(Fs), 0).
 
 class(_Fs, Words) when Words > ?SMALL_WORDS -> any;

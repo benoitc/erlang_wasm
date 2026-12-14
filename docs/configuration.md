@@ -27,7 +27,8 @@ first.
 
 Set these in `sys.config`, under `wasm`, or with
 `application:set_env(wasm, Key, Value)` before the runtime reads them. The
-module cache and the page budget read theirs when the application starts.
+module cache and the page budget read theirs when the application starts, and
+the slots for compiled code read theirs the first time it starts on the node.
 
 ### Memory and modules
 
@@ -55,6 +56,7 @@ module cache and the page budget read theirs when the application starts.
 | key | default | what it controls | read |
 | --- | ---: | --- | --- |
 | `code_cache_dir` | unset | where compiled code is kept across restarts. Unset, the tier compiles again at every start | [The compiled tier](compiled-tier.md) |
+| `max_compiled_modules` | 256 | how many compiled units the node holds loaded at once, from 64 to 8192. Read the first time the application starts on the node, so a change needs a node restart. Out of range: one warning, and 256 | [The compiled tier](compiled-tier.md#raise-the-number-of-slots) |
 | `compile_max_heap_words` | unset, no ceiling | the most memory one compile may use, in words | [The compiled tier](compiled-tier.md#limit-the-memory-one-compile-may-use) |
 | `compile_budget_heap_words` | unset, no budget | the most memory all compiles may use together, in words; works only with `compile_max_heap_words` | [The compiled tier](compiled-tier.md#limit-the-memory-all-compiles-may-use-together) |
 

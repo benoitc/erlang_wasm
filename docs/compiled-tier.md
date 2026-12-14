@@ -19,7 +19,7 @@ you decide.
 | **hot** | a module that has been called often enough to be worth compiling: 32 calls by default. |
 | **hot set** | the functions a module actually ran. Only these are compiled. |
 | **unit** | one generated BEAM module holding the compiled functions of one guest module. |
-| **slot** | a place for one unit. A node has **256**: 64 that take any unit and 192 that take only a small one. |
+| **slot** | a place for one unit. A node has **256** unless you set `max_compiled_modules`: 64 that take any unit and 192 that take only a small one. |
 | **code cache** | a directory where compiled units are saved, so a restart can reuse them instead of compiling again. |
 | **word** | the Erlang VM's unit of process memory: 8 bytes on a 64-bit system. |
 
@@ -349,9 +349,11 @@ Short notes:
   each other from module to module: SQLite's point selects and CPython's
   `handle()` by about 4%, at most 4.6%, and QuickJS by 1 to 2%.
 - **It takes a general slot for each part** while its loader lives, from the
-  module's home slot on. Two modules built separately can want the same slot;
-  the second is `{miss, slot_busy}` and compiles in the background. The build
-  script picks slots with room for a whole module's parts.
+  module's home slot on, always among the first 64, so the file loads on a
+  node whatever its `max_compiled_modules`. Two modules built separately can
+  want the same slot; the second is `{miss, slot_busy}` and compiles in the
+  background. The build script picks slots with room for a whole module's
+  parts.
 - **Loading stalls other code loading** on the node for as long as it takes,
   about 0.1 s for Lua's unit and a few seconds for a large guest's.
 - **A function outside the set stays interpreted** for as long as the unit is
@@ -550,7 +552,8 @@ an instance destroyed while it compiles, and more modules than slots.
 
 ## The node-wide limit: slots for compiled code
 
-A node has **256 slots** in two pools, and each loaded unit takes one:
+A node has **256 slots** unless you set `max_compiled_modules`, in two pools,
+and each loaded unit takes one:
 
 - **64 general slots** take any unit. A large module compiled in parts takes
   one for each part, up to eight, so up to eight such modules have compiled
@@ -563,7 +566,8 @@ A node has **256 slots** in two pools, and each loaded unit takes one:
   Together the small slots hold about 220 MB of code at most, an estimate:
   192 times the largest loaded code measured for a unit at that bound
   (`test/audit/PERF.md`, "Building ahead of time in parallel units"). A
-  guest JIT's block is about 0.25 MB.
+  guest JIT's block is about 0.25 MB. More small slots can hold more, in
+  proportion.
 - **Any number of instances** can use that code: all instances of one module
   share its unit and its slot.
 - A module that finds no slot is **not refused for good**: it runs
@@ -582,10 +586,47 @@ A node has **256 slots** in two pools, and each loaded unit takes one:
 - **At most 16 compiles run at once.** Each copies the instance it compiles,
   so the number does not grow with the small slots.
 
-The number is fixed because each slot has a module name written into the
-runtime's source (`wasm_code_0` to `wasm_code_255`). Generated code never gets
-a new name, so a guest can never fill the node's atom table, which is never
-cleaned.
+Each slot has a module name, `wasm_code_0` to `wasm_code_255` by default.
+The runtime makes these names once, when the application first starts on the
+node, from the number you set and from nothing a guest supplies. Generated
+code never gets a new name, so a guest can never fill the node's atom table,
+which is never cleaned.
+
+### Raise the number of slots
+
+Raise it when more modules want compiled code at once than the node has
+slots: a guest JIT's blocks, or many guest modules each with its own unit.
+The ones that find no slot run interpreted until a slot is free.
+
+Set it in your release configuration, so it applies before the application
+starts:
+
+```erlang
+%% sys.config
+[{wasm, [{max_compiled_modules, 1024}]}].
+```
+
+- **From 64 to 8192.** A quarter of the slots, at least 64 and at most 1024,
+  take any unit, and the rest take only a small one. At 64 every slot takes
+  any unit. A value outside the range, or not a whole number, is logged once
+  and the node uses 256.
+- **Read once for the life of the node.** The slots are made the first time
+  the application starts on the node, and stopping and starting the
+  application keeps them. To change the number, restart the node.
+- **Why only at startup.** Each slot is a module name, and a module name is
+  an atom, which the node never frees. Making the names once, from a number
+  you chose, keeps the atom count fixed however many modules a guest sends.
+  The bound of 8192 keeps that fixed count small.
+- **Unit files do not depend on it.** `wasm:precompile/2` builds every unit
+  for one of the first 64 slots, which take any unit on every node. A unit
+  file built on a node with 4096 slots preloads on one with 256, and the
+  other way round.
+- **The code cache is rebuilt once.** A unit saved in `code_cache_dir` is
+  saved for the slot it was loaded in, and each module prefers a slot that
+  depends on the size of the pools. From 260 slots the general pool grows,
+  and any change from 256 resizes the small pool. After such a change, most
+  saved units are not found, are compiled again in the background, and are
+  saved for their new slots.
 
 ## Limit the memory one compile may use
 

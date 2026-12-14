@@ -160,7 +160,7 @@ current(Unit, Hash, Fs, Q, Slot, Kind) ->
                         V =:= list_to_binary(Vsn) andalso
                         Otp =:= list_to_binary(erlang:system_info(otp_release))
                         andalso Emu =:= erlang:system_info(emu_flavor)
-                        andalso Arch =:= arch()
+                        andalso Arch =:= wasm_unit_file:machine()
                         andalso Req =:= wasm_unit_file:request_digest(Fs);
                 _ ->
                     false
@@ -168,8 +168,6 @@ current(Unit, Hash, Fs, Q, Slot, Kind) ->
         {error, _} ->
             false
     end.
-
-arch() -> list_to_binary(erlang:system_info(system_architecture)).
 
 say(What, Msg) ->
     io:format("wasm-units: ~ts: ~ts~n", [What, Msg]).

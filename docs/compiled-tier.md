@@ -332,9 +332,10 @@ unit as the caller's does.
 Short notes:
 
 - **A unit is built for one runtime**: the module's bytes, this version's
-  generated code, the OTP release, the emulator and the machine. Build it with
-  the release that ships it, and keep `.unit` files out of a Hex package. An
-  OS update can change the machine string and make a miss until you rebuild.
+  generated code, the OTP release, the emulator, and the machine's word size
+  and byte order. Build it with the release that ships it, and keep `.unit`
+  files out of a Hex package. It does not name the operating system: a unit
+  built on Linux loads on macOS, and an OS update does not make it miss.
 - **A unit file is code.** Name it as you name your `.beam` files: loading
   one runs what is in it. Its checksum catches a damaged file, not a planted
   one.
@@ -729,9 +730,14 @@ next start immediate.
 
 A saved unit is used only if everything that could make it wrong is the same:
 the module's content, the version of the generated-code format (the **ABI**),
-the OTP release, the emulator type, the machine architecture, the compile
-quality, the set of functions compiled, the slot it was built for, and the
-kind of memory it was built for.
+the OTP release, the emulator type, the machine's word size and byte order,
+the compile quality, the set of functions compiled, the slot it was built
+for, and the kind of memory it was built for.
+
+The machine is `<<"64-little">>` on the machines OTP's JIT runs on, and not
+the operating system or its release: BEAM code does not depend on them, so a
+unit file built on Linux loads on macOS with the same OTP release. You can
+build a unit once and ship it to every platform.
 
 Generated code reads memory 0 directly, so it is built for one way of holding
 the bytes (`t:wasm_memory:kind/0`). The kind is part of what names a unit, in

@@ -13,6 +13,11 @@ unit file has a new format: a unit file built by 0.24.0 is
 `{miss, format}`, and the module interprets until the tier compiles it.
 Build them again with `wasm:precompile/2` or the build script.
 
+**A unit file no longer names the operating system.** It records the
+machine's word size and byte order, `<<"64-little">>`, where it recorded the
+platform name OTP was built with. A unit built on Linux loads on macOS with
+the same OTP release, so you can build one and ship it to every platform.
+
 **A large module's unit takes several slots.** A request whose compiled
 code is large is built in up to eight parts, each loaded into a general slot
 of its own, from the module's home slot on. The general slots went from 16

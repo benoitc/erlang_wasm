@@ -23,6 +23,7 @@ all() ->
      the_tier_decides_whether_a_preloaded_unit_is_entered,
      a_unit_is_for_one_kind_of_memory,
      every_miss_is_named,
+     a_unit_loads_on_any_system_of_its_word_size_and_byte_order,
      a_native_unit_is_a_miss_without_the_memory_library,
      the_slot_claim_never_takes_what_another_module_holds,
      the_preloader_holds_the_unit_while_it_lives,
@@ -380,6 +381,35 @@ every_miss_is_named(Config) ->
     ?assertEqual({miss, loading}, wasm:preload(File)),
     ok = wasm_code_slots:abort(Token).
 
+%% A unit records only what its code depends on of the machine, the word size
+%% and the byte order, and not the platform name OTP was configured with,
+%% which names the operating system and, on macOS, its release: that refused a
+%% unit built on Linux, or on the next Mac, whose BEAM code was the same.
+a_unit_loads_on_any_system_of_its_word_size_and_byte_order(Config) ->
+    File = unit_file(Config, sum_wat(), #{}),
+    {ok, Bin} = file:read_file(File),
+    {ok, U} = wasm_unit_file:decode(Bin),
+    {Bits, Order, OtherOrder} = this_machine(),
+    Machine = iolist_to_binary([Bits, "-", Order]),
+    OtherBits = case Bits of "64" -> "32"; "32" -> "64" end,
+    Write = fun(Name, Arch) ->
+                Path = filename:join(?config(priv_dir, Config), Name),
+                ok = file:write_file(
+                       Path, wasm_unit_file:encode(U#{architecture => Arch})),
+                Path
+            end,
+    Misses = [Write("bits.unit", iolist_to_binary([OtherBits, "-", Order])),
+              Write("order.unit", iolist_to_binary([Bits, "-", OtherOrder])),
+              Write("platform.unit",
+                    list_to_binary(erlang:system_info(system_architecture)))],
+    [?assertEqual({P, {miss, architecture}}, {P, wasm:preload(P)})
+     || P <- Misses],
+    %% What a build on another system of this word size and byte order
+    %% writes, whatever the system is called there.
+    ?assertEqual(ok, wasm:preload(Write("elsewhere.unit", Machine))),
+    ok = wasm_test_slots:reset(),
+    ?assertEqual(Machine, maps:get(architecture, U)).
+
 %% The named slot is taken only when it is free or holds code nobody leases;
 %% the key already resident anywhere is a lease on it, and loading anywhere is
 %% `loading', so one key never has two rows.
@@ -606,6 +636,15 @@ unit_file(Config, Wat, Opts) ->
                          ++ ".unit"),
     ok = file:write_file(Path, Bin),
     Path.
+
+%% This machine's word size in bits and its byte order, and the other order,
+%% from what OTP documents rather than from the module under test.
+this_machine() ->
+    Bits = integer_to_list(8 * erlang:system_info(wordsize)),
+    case <<1:16/native>> =:= <<1:16/little>> of
+        true -> {Bits, "little", "big"};
+        false -> {Bits, "big", "little"}
+    end.
 
 flip(<<B, Rest/binary>>) -> <<(B bxor 1), Rest/binary>>.
 

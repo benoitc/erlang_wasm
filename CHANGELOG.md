@@ -11,6 +11,14 @@
   built in parts than on one built whole: about 4% for SQLite and CPython,
   1 to 2% for QuickJS. Unit files must be built again. [Upgrade
   instructions](docs/upgrading.md#unreleased).
+- **A unit file built on one machine now loads on others.** A unit file
+  recorded the platform name OTP was built with, which names the operating
+  system and, on macOS, its release, so a unit built on Linux, or on one Mac,
+  was refused on the next Mac although its code was the same. It now records
+  only what the code depends on, the word size and the byte order, so a
+  unit built once loads on any machine with the same OTP release. Like
+  every unit file from before this release, one that names the platform
+  must be built again.
 - **The build hook no longer fails your build on a module it cannot
   compile.** The script that writes unit files at compile time is meant to
   report such a module, skip it and go on. It crashed instead, which stopped

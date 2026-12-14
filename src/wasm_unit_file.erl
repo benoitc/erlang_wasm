@@ -29,7 +29,7 @@ payload:
                 2 native; 1 is kept for a kind that was never made
   otp           u8 length, then bytes
   version       u8 length, then bytes, this application's version
-  architecture  u16 length, then bytes
+  architecture  u16 length, then bytes: the machine, `machine/0`
   request       32 bytes, SHA-256 of what was asked to compile
   units         u8, 1 to 8: the module's compiled code, split into a group
                 of units that call each other by name
@@ -44,6 +44,15 @@ payload:
 The first unit is the group's head, the one a call enters; no two units
 name the same slot, and no function is in two units.
 
+**What a unit is for.** BEAM code does not depend on the machine: OTP's
+JIT makes native code of it when it is loaded. What a unit records of the
+machine is only what could make generated code wrong on another one, its
+word size and byte order (`machine/0`), so a unit built on Linux loads on
+macOS, and on another release of either, with the same OTP release,
+emulator and ABI. Earlier builds recorded the platform name OTP was
+configured with, `aarch64-apple-darwin27.2.0` for one; a unit carrying one
+is `{miss, architecture}`.
+
 The request is `request_digest/1` of `all` or of the list asked for, which can
 hold functions the compiler refused: it is what tells a build that the unit is
 still the one asked for. All integers are big-endian. The digest proves the bytes are the ones that
@@ -52,7 +61,7 @@ release that ships it.
 """.
 
 -export([encode/1, decode/1, max_bytes/0, max_functions/0,
-         request_digest/1, name/2]).
+         request_digest/1, name/2, machine/0]).
 
 -define(MAGIC, "WASMUNT\0").
 %% 2: the kind of memory the unit is for, after the emulator.
@@ -90,6 +99,20 @@ max_bytes() -> ?MAX_BYTES.
 -doc "The most functions one unit holds.".
 -spec max_functions() -> pos_integer().
 max_functions() -> ?MAX_FUNCTIONS.
+
+-doc """
+The machine generated code is for: its word size in bits and its byte order,
+`<<"64-little">>` on the machines OTP's JIT runs on. A unit's `architecture`
+field holds it, and `wasm_code_cache` keys on it.
+""".
+-spec machine() -> binary().
+machine() ->
+    Order = case <<1:16/native>> of
+                <<1:16/little>> -> <<"little">>;
+                _ -> <<"big">>
+            end,
+    <<(integer_to_binary(8 * erlang:system_info(wordsize)))/binary, "-",
+      Order/binary>>.
 
 -doc "What a unit records of the functions it was asked for.".
 -spec request_digest(all | [non_neg_integer()]) -> <<_:256>>.

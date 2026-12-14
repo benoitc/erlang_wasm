@@ -52,6 +52,7 @@ Read `ATTEMPTS.md` for what was tried and dropped, and
 - [The boundary was a one-way door, and the hot function is refused for floats](#the-boundary-was-a-one-way-door-and-the-hot-function-is-refused-for-floats)
 - [Floats compile, and the tier is still not faster on QuickJS](#floats-compile-and-the-tier-is-still-not-faster-on-quickjs)
 - [SIMD, and the tier finally pays: 9.0x on QuickJS](#simd-and-the-tier-finally-pays-90x-on-quickjs)
+- [Bitmask and all_true without a list (2026-12-14)](#bitmask-and-all_true-without-a-list-2026-12-14)
 - [Closing over locals instead of passing them: reverted](#closing-over-locals-instead-of-passing-them-reverted)
 - [The lifetime gate, and the defect it found](#the-lifetime-gate-and-the-defect-it-found)
 - [The gate on the tier, item by item](#the-gate-on-the-tier-item-by-item)
@@ -14656,3 +14657,56 @@ room past its end is still copied.
 Raw files: `raw/compact-exact-reads/` (`gates.md`, `results.txt`, `runs.tgz`
 with every run, and `jobs/` with `p2.escript` for one run, `drive.sh` and
 `report.py`).
+
+## Bitmask and all_true without a list (2026-12-14)
+
+**The question.** `i8x16.bitmask` and `i8x16.all_true` are what a guest
+scans a buffer with, sixteen bytes a call, as a string search does. Both
+built the vector's lanes as a list before looking at them. Matched in place,
+what does a scan cost?
+
+**What was found on the way.** Matching the lanes in a clause of
+`wasm_simd:unary/2` still cost 13 words a call. That function's first
+clauses match the vector as two 64-bit words, and the compiler starts that
+match before it looks at the operation, so every operation reached further
+down paid a match context and, for most vectors, a bignum or two. As
+functions of their own, called from clauses put first, each costs only the
+match of its vector, five words. The rest of `unary/2` still pays it, and is
+left for another change.
+
+**Measured.** The Mac mini, Apple M5 Pro, OTP 29.1.3. The base is `main` at
+217a5f28; the change is the `simd-zero-alloc` branch at 3b7b2cc2. Gates
+were written before any timed run (`raw/simd-zero-alloc/gates.md`). A fresh
+emulator per run; 144 runs started under a 5-minute load of 4.5 and ended
+under 8 (1.3 to 3.6), and none was redone. Six pairs per ordering; a ratio is
+the median of the paired ratios in one ordering, change over base. A scan is
+4,096 vectors of random bytes, 64 KiB, each passed to both operations: the
+median of 50 timed scans after 20 untimed, and the heap words of one from
+its collection trace. QuickJS is `realbench.erl qjs`, the minimum of three
+runs a launch.
+
+| gate | measure | null | first / second ordering | base | change | pass |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| P3-A | heap words of one scan | 1.000 / 1.000 | 0.072 in every pair | 571,240 to 571,624 | 40,960 | **at most 0.40, passes** |
+| P3-A | time of one scan | 1.006 / 1.000 | 0.043 / 0.043 | 1,195 to 1,209 us | 52 to 53 us | **at most 0.70, passes** |
+| P3-R | QuickJS, interpreted | 0.997 / 0.997 | 0.980 / 0.986 | 1,296 to 1,323 ms | 1,266 to 1,334 ms | **at most 1.02, passes** |
+| P3-R | QuickJS, compiled | 0.992 / 0.999 | 0.981 / 0.996 | 37.5 to 44.6 ms | 38.0 to 44.7 ms | **at most 1.02, passes** |
+
+Every null ran before its gate and passed on its first attempt. Single slow
+runs, none making a side bimodal: one base scan at 2,308 us in a null,
+against about 1,200, and one interpreted QuickJS base launch at 1,521 ms in
+a gate pair, against about 1,310. Compiled QuickJS varies from launch to
+launch between 38 and 45 ms on both sides, so its single pairs range from
+0.90 to 1.07 in the nulls and the gates alike; the medians are 0.98 to 1.00.
+
+Per call, outside the gates: `i8x16.bitmask` allocated 85.8 words and
+`i8x16.all_true` 53.8, against 5 each; `i8x16.splat`, built at once rather
+than copied from one byte, 11 against 8.
+
+**What it says.** A scan with `bitmask` and `all_true` runs 23 times faster
+and allocates a fourteenth as much, and QuickJS, interpreted or compiled, is
+as fast as it was.
+
+Raw files: `raw/simd-zero-alloc/` (`gates.md`, `results.txt` with every
+paired ratio, `runs.tgz` with every run, and `jobs/` with `scan.escript`,
+`drive.sh` and `report.py`).

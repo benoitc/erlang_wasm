@@ -89,8 +89,8 @@ build({Dir, #{file := File} = E}, Taken) ->
                                         "functions compiled ~b, left out ~b; "
                                         "~b bytes, slots ~w",
                                         [N, L, byte_size(Bin), slots(Unit)]));
-                        {error, Kind, _} ->
-                            say(File, io_lib:format("not compiled: ~p", [Kind]))
+                        {error, Why, _} ->
+                            say(File, io_lib:format("not compiled: ~p", [Why]))
                     end
             end,
             maps:merge(Taken, maps:from_keys([Slot | slots(Unit)], true));

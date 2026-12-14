@@ -11,6 +11,11 @@
   built in parts than on one built whole: about 4% for SQLite and CPython,
   1 to 2% for QuickJS. Unit files must be built again. [Upgrade
   instructions](docs/upgrading.md#unreleased).
+- **The build hook no longer fails your build on a module it cannot
+  compile.** The script that writes unit files at compile time is meant to
+  report such a module, skip it and go on. It crashed instead, which stopped
+  the build it ran in. It now reports the module, builds the others and
+  exits successfully.
 - **Writing one large buffer to a file no longer copies it first.** A
   preview 1 write of a single buffer copied the bytes it read from the
   program's memory before writing them. A buffer of 512 bytes or more, and

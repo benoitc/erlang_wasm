@@ -32,6 +32,7 @@ all() ->
      what_ran_since_a_mark_leaves_setup_out,
      an_unloaded_module_has_no_record,
      the_build_script_gives_two_modules_two_slots,
+     the_build_script_skips_a_module_it_cannot_compile,
      a_large_request_is_built_as_a_group_and_preloaded_whole,
      the_split_follows_the_size_of_the_request,
      a_group_loads_whole_or_not_at_all].
@@ -507,25 +508,9 @@ an_unloaded_module_has_no_record(_) ->
 %% leaves both alone, and `wasm:preload_app/1' loads both.
 the_build_script_gives_two_modules_two_slots(Config) ->
     {A, B} = two_with_one_home(),
-    Lib = filename:join(?config(priv_dir, Config), "lib"),
-    App = filename:join(Lib, "twoapp"),
-    ok = filelib:ensure_path(filename:join(App, "ebin")),
-    ok = filelib:ensure_path(filename:join(App, "priv")),
-    WasmLib = filename:dirname(code:lib_dir(wasm)),
-    _ = [file:make_symlink(D, filename:join(Lib, filename:basename(D)))
-         || D <- filelib:wildcard(filename:join(WasmLib, "*"))],
-    ok = file:write_file(filename:join([App, "priv", "a.wat"]), A),
-    ok = file:write_file(filename:join([App, "priv", "b.wat"]), B),
-    ok = file:write_file(
-           filename:join([App, "ebin", "twoapp.app"]),
-           io_lib:format("~p.~n", [{application, twoapp,
-                                    [{vsn, "1"}, {modules, []},
-                                     {applications, [kernel, stdlib]},
-                                     {env, [{wasm_modules,
-                                             [#{file => "priv/a.wat"},
-                                              #{file => "priv/b.wat"}]}]}]}])),
-    Script = filename:join([code:lib_dir(wasm), "..", "..", "..", "..",
-                            "scripts", "wasm-units.escript"]),
+    {App, Script} = script_app(Config, twoapp, [{"a.wat", A}, {"b.wat", B}],
+                               [#{file => "priv/a.wat"},
+                                #{file => "priv/b.wat"}]),
     First = os:cmd("escript " ++ Script ++ " " ++ App),
     ct:log("~s", [First]),
     Slots = [S || {ok, Bin} <- [file:read_file(filename:join([App, "priv", F]))
@@ -546,6 +531,53 @@ the_build_script_gives_two_modules_two_slots(Config) ->
         _ = application:unload(twoapp),
         code:del_path(filename:join(App, "ebin"))
     end.
+
+%% A declared module that cannot be compiled is reported and skipped, and the
+%% script still builds the others and exits 0. The compile error used to be
+%% matched against a variable already bound to the memory kind, so the script
+%% died with a `case_clause' and failed the build it was run from.
+the_build_script_skips_a_module_it_cannot_compile(Config) ->
+    Wat = fun(N) ->
+              iolist_to_binary(["(module (func (export \"f\") (result i32) "
+                                "i32.const ", integer_to_list(N), "))"])
+          end,
+    {App, Script} = script_app(Config, badapp,
+                               [{"a.wat", Wat(1)}, {"a.hot", <<"99\n">>},
+                                {"b.wat", Wat(2)}],
+                               [#{file => "priv/a.wat",
+                                  functions => "priv/a.hot"},
+                                #{file => "priv/b.wat"}]),
+    Out = list_to_binary(os:cmd("escript " ++ Script ++ " " ++ App
+                                ++ "; echo exit=$?")),
+    ct:log("~s", [Out]),
+    ?assertMatch({_, _},
+                 binary:match(Out, <<"priv/a.wat: not compiled: "
+                                     "bad_function">>)),
+    ?assertMatch({_, _}, binary:match(Out, <<"exit=0">>)),
+    ?assertNot(filelib:is_file(filename:join([App, "priv", "a.wat.unit"]))),
+    ?assert(filelib:is_file(filename:join([App, "priv", "b.wat.unit"]))).
+
+%% An application `Name' beside the `wasm' application, with `Files' in its
+%% `priv' and `Entries' as the modules it declares, and the build script.
+script_app(Config, Name, Files, Entries) ->
+    Lib = filename:join(?config(priv_dir, Config), "lib"),
+    App = filename:join(Lib, atom_to_list(Name)),
+    ok = filelib:ensure_path(filename:join(App, "ebin")),
+    ok = filelib:ensure_path(filename:join(App, "priv")),
+    WasmLib = filename:dirname(code:lib_dir(wasm)),
+    _ = [file:make_symlink(D, filename:join(Lib, filename:basename(D)))
+         || D <- filelib:wildcard(filename:join(WasmLib, "*"))],
+    [ok = file:write_file(filename:join([App, "priv", F]), B)
+     || {F, B} <- Files],
+    ok = file:write_file(
+           filename:join([App, "ebin", atom_to_list(Name) ++ ".app"]),
+           io_lib:format("~p.~n", [{application, Name,
+                                    [{vsn, "1"}, {modules, []},
+                                     {applications, [kernel, stdlib]},
+                                     {env, [{wasm_modules, Entries}]}]}])),
+    Script = filename:join([code:lib_dir(wasm), "..", "..", "..", "..",
+                            "scripts", "wasm-units.escript"]),
+    {App, Script}.
 
 %% Two modules whose keys hash to one slot, found by trying constants.
 two_with_one_home() ->

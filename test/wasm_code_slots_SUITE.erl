@@ -36,9 +36,11 @@ only way a test list means anything.
          a_module_becomes_hot_once_and_then_stops_counting/1,
          configurable_pool_holds_more_than_256_slots/1,
          minimum_pool_with_no_small_slots_works/1,
-         invalid_pool_size_falls_back_to_default/1]).
+         invalid_pool_size_falls_back_to_default/1,
+         a_restarted_application_keeps_its_pool_and_says_so/1]).
 %% Run on a peer, where the pool is sized from the case's setting.
--export([hold_small_modules/1, claim_one_small/0, boot_and_count_warnings/0]).
+-export([hold_small_modules/1, claim_one_small/0, boot_and_count_warnings/0,
+         restart_asking/1]).
 -export([log/2]).
 
 all() ->
@@ -63,7 +65,8 @@ all() ->
      a_module_becomes_hot_once_and_then_stops_counting,
      configurable_pool_holds_more_than_256_slots,
      minimum_pool_with_no_small_slots_works,
-     invalid_pool_size_falls_back_to_default].
+     invalid_pool_size_falls_back_to_default,
+     a_restarted_application_keeps_its_pool_and_says_so].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -546,6 +549,24 @@ invalid_pool_size_falls_back_to_default(Config) ->
                                        ?MODULE, boot_and_count_warnings, [])})
      || {Good, General} <- [{64, 64}, {8192, 1024}]].
 
+a_restarted_application_keeps_its_pool_and_says_so(Config) ->
+    %% The pool is made the first time the application starts on the node.
+    %% Started again asking another size, it keeps the slots it has, makes no
+    %% slot name past them, and says why the setting did nothing; asking the
+    %% same size, or leaving it unset at the default, says nothing. Names are
+    %% looked for rather than atoms counted: stopping an application loads
+    %% code of OTP's own, whose atoms have nothing to do with the pool.
+    ?assertEqual([#{total => 400, warnings => 1, names_past => 0},
+                  #{total => 400, warnings => 0, names_past => 0},
+                  #{total => 400, warnings => 1, names_past => 0}],
+                 fresh_vm:call(peer_home(Config),
+                               [{max_compiled_modules, 400}],
+                               ?MODULE, restart_asking,
+                               [[{ok, 512}, {ok, 400}, unset]])),
+    ?assertEqual([#{total => 256, warnings => 0, names_past => 0}],
+                 fresh_vm:call(peer_home(Config), [], ?MODULE,
+                               restart_asking, [[unset]])).
+
 peer_home(Config) ->
     Run = integer_to_list(erlang:unique_integer([positive])),
     filename:join(?config(priv_dir, Config), "peer-" ++ Run).
@@ -574,6 +595,29 @@ hold_small_modules(N) ->
       distinct => length(lists:usort(Mods)),
       resident => length(Resident),
       atoms => erlang:system_info(atom_count) - Before}.
+
+restart_asking(Asks) ->
+    {ok, _} = application:ensure_all_started(wasm),
+    [begin
+         ok = application:stop(wasm),
+         case Ask of
+             unset -> ok = application:unset_env(wasm, max_compiled_modules);
+             {ok, N} -> ok = application:set_env(wasm, max_compiled_modules, N)
+         end,
+         Counted = boot_and_count_warnings(),
+         #{total => maps:get(total, Counted),
+           warnings => maps:get(warnings, Counted),
+           names_past => names_past(maps:get(total, Counted))}
+     end || Ask <- Asks].
+
+%% How many slot names from `First' up to the largest pool exist as atoms,
+%% found without making any.
+names_past(First) ->
+    length([I || I <- lists:seq(First, 8191),
+                 try list_to_existing_atom("wasm_code_" ++ integer_to_list(I))
+                 of _ -> true
+                 catch error:badarg -> false
+                 end]).
 
 claim_one_small() ->
     {ok, _} = application:ensure_all_started(wasm),

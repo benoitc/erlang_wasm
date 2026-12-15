@@ -6,10 +6,12 @@
   256 compiled modules at once, and a guest that made more, such as a guest
   JIT, ran the rest interpreted. Set `max_compiled_modules`, from 64 to 8192,
   before the application starts; the default stays 256. The number is read
-  once for the life of the node, so a change needs a node restart, and a
-  value out of range is logged and replaced by 256. Unit files work on every
-  node whatever its setting. After you change it, compiled code saved in
-  `code_cache_dir` is mostly compiled and saved again once.
+  once for the life of the node, so a change needs a node restart: an
+  application started again with another value logs a warning and keeps the
+  slots it has. A value out of range is logged and replaced by 256. Unit
+  files work on every node whatever its setting. After you change it,
+  compiled code saved in `code_cache_dir` is mostly compiled and saved again
+  once.
 - **Two cases of the adapter conformance kit no longer fail on a slow
   machine.** The case that checks cleanup capacity now waits for the
   requests it cancels to be cleaned up before it ends, and the case that

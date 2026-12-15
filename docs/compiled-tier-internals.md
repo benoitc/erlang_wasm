@@ -77,7 +77,10 @@ atoms the tier can make is known before any guest runs, which is what the
 fixed list in the source used to promise. A later run of `ensure_table/0`,
 after the manager or the application restarts, keeps the pool it finds:
 code is still loaded under those names and the counters still count calls
-into it. A new value needs a node restart.
+into it. A new value needs a node restart. An application that starts again
+asking another size, or none when the pool is not the default, is told so in
+one warning, which names the size in force; a restarted manager says
+nothing, because the slot table outlives it.
 
 **The lookup on the way into compiled code.** `wasm_code_slots:slot_entry/1`
 answers a slot's module and its counter in one `persistent_term` read, and

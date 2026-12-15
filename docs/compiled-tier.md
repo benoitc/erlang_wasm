@@ -612,7 +612,8 @@ starts:
   and the node uses 256.
 - **Read once for the life of the node.** The slots are made the first time
   the application starts on the node, and stopping and starting the
-  application keeps them. To change the number, restart the node.
+  application keeps them; started again with another number, it logs a
+  warning that names the number in force. To change it, restart the node.
 - **Why only at startup.** Each slot is a module name, and a module name is
   an atom, which the node never frees. Making the names once, from a number
   you chose, keeps the atom count fixed however many modules a guest sends.

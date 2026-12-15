@@ -22,7 +22,8 @@ holding the tap.
 
 The pool lasts as long as the node. A restarted manager or a restarted
 application finds the pool it had, with the code loaded in it; a new value of
-`max_compiled_modules` takes effect when the node restarts.
+`max_compiled_modules` takes effect when the node restarts, and an application
+started again with one logs a warning that names the size in force.
 
 Two pools. The first `general/0` slots, a quarter of the whole and from 64 to
 1024, take any unit. The others take only a small one, which `wasm_jit`
@@ -345,7 +346,10 @@ the manager starts. The pool is made the first time only, from
 """.
 -spec ensure_table() -> ok.
 ensure_table() ->
-    ok = ensure_pool(),
+    %% The table dies with the application and the pool does not, so a table
+    %% to make means the application is starting, and not for the first time
+    %% if the pool is already there.
+    ok = ensure_pool(ets:info(?TAB, name) =:= undefined),
     case ets:info(?TAB, name) of
         undefined ->
             ?TAB = ets:new(?TAB, [named_table, public, set, {read_concurrency, true}]),
@@ -539,8 +543,10 @@ counters() -> element(?P_COUNTERS, pool()).
 %% The pool, built once per node. Kept when it exists, so a restarted manager
 %% or a restarted application finds the names, and the counters indexed by
 %% them, it had before: a pool rebuilt to another size under code still loaded
-%% in the old one would lose track of it.
-ensure_pool() ->
+%% in the old one would lose track of it. An application started again with
+%% another size is told so, once for each start, rather than ignored in
+%% silence.
+ensure_pool(Starting) ->
     case persistent_term:get(?PT_POOL, undefined) of
         undefined ->
             Total = pool_size(application:get_env(wasm, max_compiled_modules)),
@@ -555,9 +561,27 @@ ensure_pool() ->
                                 {General, Total, Names, list_to_tuple(Names),
                                  Index, Counters}),
             ok;
+        Pool when Starting ->
+            kept(application:get_env(wasm, max_compiled_modules),
+                 element(?P_TOTAL, Pool));
         _ ->
             ok
     end.
+
+%% The size asked for, unset meaning the default, against the size in force.
+kept(undefined, ?DEFAULT_POOL) ->
+    ok;
+kept({ok, Total}, Total) ->
+    ok;
+kept(Asked, Total) ->
+    Raw = case Asked of
+              undefined -> unset;
+              {ok, V} -> V
+          end,
+    logger:warning("wasm: ~s is ~p, but this node made its ~p slots for "
+                   "compiled code when the application first started, and "
+                   "keeps them; restart the node to change it",
+                   [max_compiled_modules, Raw, Total]).
 
 %% One counter per slot. A set this node already made for a pool of the same
 %% size is kept, with the call leases it counts.

@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.26.0
+
+This release lets you choose how many compiled modules a node keeps loaded
+at once: a new setting, `max_compiled_modules`, sets the number of slots
+for them anywhere from 64 to 8192, where it was always 256. It also makes two cases of the adapter
+conformance kit reliable on slow machines. Nothing needs to change in your
+code: the default stays 256, and unit files and saved images from 0.25.0
+keep working.
+
+### New
 
 - **You can give a node more slots for compiled code.** A node held at most
   256 compiled modules at once, and a guest that made more, such as a guest
@@ -12,6 +21,9 @@
   files work on every node whatever its setting. After you change it,
   compiled code saved in `code_cache_dir` is mostly compiled and saved again
   once.
+
+### Fixed
+
 - **Two cases of the adapter conformance kit no longer fail on a slow
   machine.** The case that checks cleanup capacity now waits for the
   requests it cancels to be cleaned up before it ends, and the case that

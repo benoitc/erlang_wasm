@@ -3778,3 +3778,26 @@ ahead of time is placed by `wasm_jit:home_slot/2` among the first 64 slots,
 which the internals page and `wasm_code_slots:home/1`'s doc now say, with
 `home/1` described as where the tier's own compile prefers to load; and
 `compilers/0` counts sixteen against 64 or more slots.
+
+**Release.** Released as 0.26.0 from `main` at `2b121f7`, a minor version:
+one option is added, `max_compiled_modules`, nothing released is removed,
+and the generated-code ABI (34), the unit file format (3), the image formats
+and the default pool are 0.25.0's. The changelog's section has its opening
+paragraph and no upgrade link, since the upgrade guide needs no 0.26.0
+section (P105). `erlang_h1` and `h2` stay at 0.14.0 and 0.19.1 (Q69).
+
+Verified the upgrade in fresh OTP 29 VMs on the Mac mini. On 0.25.0, a unit
+file of a counter module was built and an image saved after one bump of its
+global and memory counters. On 0.26.0, with the default 256 slots and with
+`max_compiled_modules` at 1024, the 0.25.0 unit file preloaded with `ok` and
+ran the first call compiled (`entered` 1, `compiled` 0), and the image
+restored and its next bump returned four.
+
+- **T8. A listing's timing on macOS.** On #275's first run,
+  `wasi_nif_SUITE`'s `a_listing_lets_other_file_work_through` failed on
+  macOS shard 2: the longest stat waited 23.4 ms against a listing of
+  86.2 ms, where the case asks for less than a quarter. #275 changed no
+  code, and the job passed when run again. The case compares two wall-clock
+  times on a shared runner, as T1 and T7 did; a bound on the stat's own
+  time, or a count of the batches it waited behind, would not depend on the
+  runner's load.

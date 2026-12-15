@@ -3661,3 +3661,120 @@ the first call (`entered` 1, `compiled` 0). The restored core's counters
 returned two on the next call, restored into the default memory and into a
 native memory alike, and the restored component's bump returned two. The
 maintainer will merge, tag and handle Hex publication.
+
+## Release review after 0.25.0 (2026-12-15)
+
+Compared tag `0.25.0` with `main` at `7ae8637`, after two pull requests:
+#272 six flaky tests and the CI shards' weights, and #273
+`max_compiled_modules`, which sizes the slot pool for compiled code when the
+application first starts on the node. 109 modules (109), 72,833 lines
+(73,107), 126 suites (126), and 2,694 lines of C (2,694). No module or suite
+is new. The generated-code ABI (34), the unit file format (3), the snapshot
+format (1) and both image ABIs (1) are unchanged, so unit files and images
+from 0.25.0 keep working.
+
+| module or file | at 0.25.0 | now | what changed |
+| --- | --- | --- | --- |
+| `wasm_code_slots` | 1,877 | 1,586 | the 256 written-out names and index clauses gave way to a pool made at start |
+| `wasm_adapter_conformance` | 1,260 | 1,276 | two cases wait for what they cancel or slow down |
+| `scripts/ct-shard.escript` | 57 | 78 | a weight for each slow suite, from CI's macOS times |
+
+**What is already right.** Each new case of #272 and #273 was seen failing
+on its parent, and #273's guard and unit-slot change each failed when
+reverted alone. `PERF.md` has #273's figures ("Finding a slot in a pool
+sized at start"). `wasm_architecture_SUITE` passes, `ex_doc` gives no
+warning, the strict `wasm_docs_SUITE` passes on the Mac mini, every relative
+link and anchor in the README, the changelog and `docs/` resolves, no
+em-dash was added, and the changelog's Unreleased section has an entry for
+everything a user sees. No locked dependency is retired or has an advisory
+(`erlang_h1` 0.14.0, `h2` 0.19.1); newer releases exist, 0.15.0 and 0.20.0
+(Q69).
+
+**Found.** A read of every figure added since the tag against `PERF.md`,
+and of each changed module's docs against its code.
+
+- **P103. "About three times as slow".** `compiled-tier-internals.md`, in
+  "How the slot pool is sized", says the first design made finding a slot
+  about three times as slow as the fixed list. `PERF.md` has 61 to 76 ns
+  against 19: three to four times.
+- **P104. A precompile's slot is not `home/1`'s.** #273 builds a unit for
+  `wasm_jit:home_slot/2`, a hash over the first 64 slots, so that a unit
+  file loads on any node. `wasm_code_slots:home/1` hashes over the general
+  pool, which is larger than 64 from 260 slots. Its doc still says
+  `wasm:precompile/2` builds a unit for its slot, and so does
+  `compiled-tier-internals.md`'s "The head goes in the module's home slot
+  (`wasm_code_slots:home/1`)". The two agree only while the general pool is
+  64. `compilers/0`'s doc says sixteen is fewer than "the 64 slots that
+  take any unit": at least 64 now.
+
+**For the release branch.**
+
+- **P105. The changelog's release section.** Its opening paragraph. The
+  upgrade guide needs no 0.26.0 section: nothing a user wrote has to
+  change, the default pool is 0.25.0's, and unit files and images keep
+  working.
+
+**Code, no action asked before the release.**
+
+- **C7, C8, C11 to C15, C17 (still open).** No pull request since 0.25.0
+  touched their code.
+- **C18. Nothing tests that a restarted application keeps its pool.** The
+  guides say a new `max_compiled_modules` takes effect only when the node
+  restarts, because the pool lives in `persistent_term`. No case stops and
+  starts the application with another value and checks the size and the
+  atom count; the cases start one node per value.
+
+**Questions for the maintainer.**
+
+- **Q68. The version.** 0.26.0, a minor version: one option is added,
+  nothing released is removed, and unit files, images and the default pool
+  are unchanged.
+- **Q69. `erlang_h1` 0.15.0 and `h2` 0.20.0.** Both are newer than the
+  locked versions and neither locked version is retired. Bump them in this
+  release, in a pull request of their own, or after it?
+- **Q70. A changed setting is ignored without a word.** Starting the
+  application again with another `max_compiled_modules` keeps the pool in
+  force and logs nothing. A warning that names the size in force would say
+  why the setting did nothing; it is a code change.
+
+**CI.** Every run on `main` since 0.25.0 passed: `f4a247f`, #272's merge
+(`7ae8637`'s, #273's, was still running when this was written). #272's and
+#273's own runs passed every job on the first attempt. The macOS shards took
+14, 10 and 11 minutes on #272 and 10, 11.5 and 11 on #273, against 2, 17 to
+20 and 8 to 10 before, so T3's margin is back.
+
+- **T1, T2, T3, T5, T6 (closed by #272).** T1: the conformance kit's
+  deadline case gives the cleanup chain a margin of 700 ms and waits for
+  the reservations to go rather than sleeping. T2: each case and group of
+  the kernel and language suites has a root of its own, and the capacity
+  case waits for what it cancels. T3: the shards are weighted by CI's
+  macOS times. T5: the resident check is skipped under the sanitizers,
+  while the calls are still checked. T6: the echo helper ends when its
+  connection closes or sends nothing.
+- **T7 (closed by #272).** Seen on #271's run:
+  `wasm_worker_kernel_SUITE`'s `a_runner_killed_at_the_deadline_is_replaced`
+  gave its follow-up call 300 ms, and a replacement that restored slowly
+  reached the deadline. The call now has a second.
+
+**Suggested order.** P103 and P104 in one documentation pull request before
+the release; P105 on the release branch; C7, C8, C11 to C15, C17 and C18 as
+notes; Q69 and Q70 as the maintainer decides.
+
+**Decision.** The maintainer confirmed the version 0.26.0 (Q68), deferred
+the bump of `erlang_h1` and `h2` to after the release (Q69), and asked for
+the warning (Q70). #274 added it: an application started again with
+another `max_compiled_modules`, or with none while the pool is not the
+default, logs one warning that names the size in force, and a restarted
+slot manager says nothing. Its case restarts the application on a node of
+its own and checks that no slot name past the pool is made, which closes
+C18; it fails without the change, where no warning is logged. `7ae8637`'s
+run on `main`, #273's merge, passed every job, and so did #274's. Then P103
+and P104 in this pull request, P105 on the release branch, and C7, C8, C11
+to C15 and C17 left as notes.
+
+This pull request does P103 and P104. The internals page says the first
+design made finding a slot three to four times as slow. The unit built
+ahead of time is placed by `wasm_jit:home_slot/2` among the first 64 slots,
+which the internals page and `wasm_code_slots:home/1`'s doc now say, with
+`home/1` described as where the tier's own compile prefers to load; and
+`compilers/0` counts sixteen against 64 or more slots.

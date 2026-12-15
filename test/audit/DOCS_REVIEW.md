@@ -3759,3 +3759,22 @@ and of each changed module's docs against its code.
 **Suggested order.** P103 and P104 in one documentation pull request before
 the release; P105 on the release branch; C7, C8, C11 to C15, C17 and C18 as
 notes; Q69 and Q70 as the maintainer decides.
+
+**Decision.** The maintainer confirmed the version 0.26.0 (Q68), deferred
+the bump of `erlang_h1` and `h2` to after the release (Q69), and asked for
+the warning (Q70). #274 added it: an application started again with
+another `max_compiled_modules`, or with none while the pool is not the
+default, logs one warning that names the size in force, and a restarted
+slot manager says nothing. Its case restarts the application on a node of
+its own and checks that no slot name past the pool is made, which closes
+C18; it fails without the change, where no warning is logged. `7ae8637`'s
+run on `main`, #273's merge, passed every job, and so did #274's. Then P103
+and P104 in this pull request, P105 on the release branch, and C7, C8, C11
+to C15 and C17 left as notes.
+
+This pull request does P103 and P104. The internals page says the first
+design made finding a slot three to four times as slow. The unit built
+ahead of time is placed by `wasm_jit:home_slot/2` among the first 64 slots,
+which the internals page and `wasm_code_slots:home/1`'s doc now say, with
+`home/1` described as where the tier's own compile prefers to load; and
+`compilers/0` counts sixteen against 64 or more slots.

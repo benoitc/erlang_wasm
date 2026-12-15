@@ -87,7 +87,7 @@ answers a slot's module and its counter in one `persistent_term` read, and
 the slot is the counter's index. `wasm_jit`'s `cross_into/9` and
 `compiled/3` use it. An atom key and a tuple are the cheap way to read the
 pool: a first design, a map under a tuple key read twice, made this step
-about three times as slow as the fixed list it replaced
+three to four times as slow as the fixed list it replaced
 (`test/audit/PERF.md`, "Finding a slot in a pool sized at start").
 
 **Unit files.** A unit built ahead of time names its slots, and is loaded on
@@ -196,8 +196,12 @@ anything is lowered, and splits a request whose lowered code passes 100,000
 IR words into up to eight units, at most one for each scheduler
 (`wasm_jit:precompile_shards/1`), compiled at once. A unit is built for a
 slot: generated code carries its slot's module name, so a unit loads into
-that slot or not at all. The head goes in the module's home slot
-(`wasm_code_slots:home/1`) and the others in the slots after it. The file is
+that slot or not at all. The head goes in the unit's home slot
+(`wasm_jit:home_slot/2`, among the first 64, the same on every node) and the
+others in the slots after it, also among the first 64. It is not
+`wasm_code_slots:home/1`, where the tier's own compile prefers to load a
+module: that one spreads over the whole general pool, and agrees only while
+the general pool is 64. The file is
 `wasm_unit_file`'s: the module's hash, `ABI`, the quality, the OTP release,
 the emulator, the machine and a digest of the request, then each unit's slot,
 function indexes and BEAM file, under a SHA-256 of all of it.

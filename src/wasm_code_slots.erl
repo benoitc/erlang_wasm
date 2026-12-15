@@ -932,8 +932,8 @@ slots(any) -> lists:sublist(slots(), general());
 slots(small) -> slots().
 
 -doc """
-How many compilers may run at once: sixteen, fewer than the 64 slots that
-take any unit. That pool grew to hold the units of a group, not to run more
+How many compilers may run at once: sixteen, fewer than the 64 or more slots
+that take any unit. That pool grew to hold the units of a group, not to run more
 compiles.
 
 Not one for each slot. A compiler copies the instance it compiles, up to tens
@@ -948,8 +948,10 @@ The slot a key prefers among the slots that take any unit, by index from 1:
 where its compiled code goes when that slot is free.
 
 A compiled module carries its slot's name, so code built for one slot loads
-only into that slot. `wasm:precompile/2` builds a unit for this one, and a
-group's head for this one and its other units for the slots after it.
+only into that slot. This is where the tier's own compile prefers to load a
+module. A unit built ahead of time has its own home, `wasm_jit:home_slot/2`,
+among the first `precompile_slots/0`, so that a unit file loads on any node;
+the two agree only while the general pool is 64.
 """.
 -spec home(key()) -> pos_integer().
 home(Key) -> erlang:phash2(Key, general()) + 1.

@@ -126,7 +126,7 @@ indexes(B) ->
           {I, _} <- [string:to_integer(string:trim(L))], is_integer(I)].
 
 free_slot(Home, Taken) ->
-    G = wasm_code_slots:general(),
+    G = wasm_code_slots:precompile_slots(),
     Order = [(Home + K) rem G || K <- lists:seq(0, G - 1)],
     Room = fun(S) -> not lists:any(fun(K) -> is_map_key((S + K) rem G, Taken)
                                    end, lists:seq(0, 7))

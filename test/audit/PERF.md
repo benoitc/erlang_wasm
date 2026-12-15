@@ -14880,3 +14880,46 @@ a launch: 84, 69 and 50 ms, and 56, 49 and 60 ms with `humanize`. With
 `wasi_preview2:imports()` the instantiation answered
 `{unresolved_import, {<<"wasi:cli/stderr@0.2.9">>, <<"get-stderr">>}}`, and
 with `command(#{})`, sockets being opt-in, `wasi:sockets/udp@0.2.9`.
+
+## Finding a slot in a pool sized at start (2026-12-15)
+
+**The question.** `max_compiled_modules` sizes the slot pool when the
+application starts, so the slot names are no longer a literal tuple and the
+name-to-index function no longer a clause per name. What does entering
+compiled code pay for that? `wasm_jit:cross_into/9`, once per call from
+another instance, and `wasm_jit:compiled/3`, once per entry a process
+caches, each turn a slot into a module name and its call counter.
+
+**How.** The Mac mini, OTP 29.2, load average 0.4 to 0.9. Each arm in its
+own emulator with its `wasm_code_slots.beam` first on the path; five pairs,
+the order alternating; each figure the minimum of seven rounds of two
+million calls over 1,024 random slots among the first 64. Scripts in
+`raw/compile-slots/`: `entry.erl` for the arms, `lookups.erl` for the
+parts (run under a scratch module name, the same code).
+
+**A first design, rejected.** The pool as a map under `{wasm_code_slots,
+pool}`, the two calls kept: `slot_module/1` went from 1.8 to 21 ns,
+`lease_ref/1` from 17 to 41 ns, and the pair from 19 to 61 to 76 ns. The
+parts, in one emulator: a `persistent_term` read with a tuple key 11.2 and
+14.0 ns, with an atom key 4.3 and 4.3 ns, `map_get/2` over 256 names 6.9
+and 7.6 ns, a call of a fun that does nothing 1.8 ns.
+
+**What was kept.** The pool as one tuple under the atom key
+`wasm_code_slots_pool`, holding the counters as well, and `slot_entry/1`,
+which answers the name and the counter in one read. The callers already
+hold the slot, and the slot is its counter's index.
+
+| ns per call, 0.25.0 against this branch | pair 1 | pair 2 | pair 3 | pair 4 | pair 5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| entry: `slot_module/1` + `lease_ref/1` | 19.26 | 19.33 | 19.35 | 22.58 | 19.60 |
+| entry: `slot_entry/1` | 5.69 | 8.02 | 5.80 | 8.01 | 5.67 |
+| `lease_ref/1`, 0.25.0 | 19.03 | 18.18 | 18.07 | 21.64 | 18.89 |
+| `lease_ref/1`, branch | 17.98 | 22.70 | 17.71 | 23.10 | 17.84 |
+| `slot_module/1`, 0.25.0 | 1.82 | 2.03 | 1.82 | 1.95 | 1.99 |
+| `slot_module/1`, branch | 5.39 | 7.49 | 5.36 | 7.55 | 5.41 |
+
+The entry is 11.3 to 14.6 ns cheaper in every pair. `lease_ref/1` is the
+same within the spread (−3.0 to +4.6 ns). `slot_module/1` is 3.4 to 5.6 ns
+dearer; nothing that enters compiled code calls it now, only the build of a
+unit ahead of time and the tests. The branch's figures fall in two groups,
+about 5.5 and about 7.5 ns, by whether it ran first or second in its pair.

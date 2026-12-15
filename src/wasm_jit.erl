@@ -609,9 +609,10 @@ whole(#inst{funcs = Fs}) ->
 %% general ones. The bound keeps what the small slots can hold together bounded
 %% without a setting: on the 174 blocks kwemu made in three workloads, 150 fall
 %% under it, the largest of those loads as 1.1 MB of code and the median as
-%% 0.24 MB, so the 192 small slots hold at most about 220 MB
-%% (`test/audit/PERF.md`, "Slots for a guest JIT's blocks" and "Building
-%% ahead of time in parallel units").
+%% 0.24 MB, so the 192 small slots of the default pool hold at most about
+%% 220 MB (`test/audit/PERF.md`, "Slots for a guest JIT's blocks" and
+%% "Building ahead of time in parallel units"), and a larger
+%% `max_compiled_modules' raises that in proportion.
 class(#inst{funcs = Fs}) -> class(tuple_to_list(Fs), 0).
 
 class(_Fs, Words) when Words > ?SMALL_WORDS -> any;
@@ -651,11 +652,10 @@ held_ask(Inst, Limits) ->
 cross_into(FInst, Slot, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
     Depth >= MaxDepth andalso
         wasm_error:exhaustion(call_stack_exhausted, #{depth => Depth}),
-    Mod = wasm_code_slots:slot_module(Slot),
+    {Mod, Ref} = wasm_code_slots:slot_entry(Slot),
     case wasm_instance:identity(FInst) of
         {sha256, Hash} ->
-            {Ref, SIdx} = wasm_code_slots:lease_ref(Mod),
-            case wasm_code_slots:lease_at(Ref, SIdx) of
+            case wasm_code_slots:lease_at(Ref, Slot) of
                 stale ->
                     lost(FInst, Slot),
                     Interp(FInst, FMut, F, Args, Opts);
@@ -663,7 +663,7 @@ cross_into(FInst, Slot, FMut, F, Args, Opts, Depth, MaxDepth, Interp) ->
                     try cross_invoke(Mod, Hash, FInst, FMut, F, Args, Opts,
                                      Depth, Interp, Slot)
                     after
-                        wasm_code_slots:release_at(Ref, SIdx)
+                        wasm_code_slots:release_at(Ref, Slot)
                     end
             end;
         _ ->
@@ -781,12 +781,12 @@ reset_counts() ->
 %% remembered a slot can be overtaken by a reuse between remembering and
 %% leasing, and would otherwise run somebody else's code.
 compiled(Inst, Slot, Entry) ->
-    Mod = wasm_code_slots:slot_module(Slot),
-    {Ref, SIdx} = wasm_code_slots:lease_ref(Mod),
+    %% The slot is the index of its counter.
+    {Mod, Ref} = wasm_code_slots:slot_entry(Slot),
     %% Resolved here, once per entry, and carried by the closure.
     Hot = hot(),
     case wasm_instance:identity(Inst) of
-        {sha256, Hash} -> hashed_entry(Mod, Ref, SIdx, Hash, Entry, Hot);
+        {sha256, Hash} -> hashed_entry(Mod, Ref, Slot, Hash, Entry, Hot);
         _ -> generational_entry(Inst, Mod, Entry, Hot)
     end.
 
@@ -1750,7 +1750,7 @@ build_unit(View, Hash, Want, Mode, Slot, Opts) ->
             {error, nothing_to_compile, #{}};
         Unit ->
             Parts = precompile_parts(Unit, Opts),
-            Slots = [(Slot + I) rem wasm_code_slots:general()
+            Slots = [(Slot + I) rem wasm_code_slots:precompile_slots()
                      || I <- lists:seq(0, length(Parts) - 1)],
             Mods = [wasm_code_slots:slot_module(S + 1) || S <- Slots],
             Head = hd(Mods),
@@ -1960,7 +1960,8 @@ home_slot(M) -> home_slot(M, words64).
 -doc "As `home_slot/1`, for the unit built for one kind of memory.".
 -spec home_slot(#module{}, wasm_memory:kind()) -> 0..63.
 home_slot(#module{identity = Id}, Kind) ->
-    wasm_code_slots:home({unit_id(Id, Kind), ?ABI}) - 1.
+    erlang:phash2({unit_id(Id, Kind), ?ABI},
+                  wasm_code_slots:precompile_slots()).
 
 -doc """
 Load a unit file's bytes into the slots it names, as one group, and publish

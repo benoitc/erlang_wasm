@@ -15,7 +15,7 @@ notes](design-notes.md#generated-code-checks-a-stamp-and-does-not-hold-a-lease).
 | --- | --- |
 | **unit** | one generated BEAM module. It holds the compiled functions of one guest module, or of part of one. |
 | **shard** | the code's word for one unit of a guest module that was split into several units. |
-| **slot** | one of the 256 places a unit can be loaded into. Each slot has a fixed module name, `wasm_code_0` to `wasm_code_255`. The first 64 take any unit, the other 192 only a small one. |
+| **slot** | one of the places a unit can be loaded into, 256 unless `max_compiled_modules` says otherwise. Each slot has a fixed module name, `wasm_code_0` to `wasm_code_255` by default. The first 64 take any unit, the other 192 only a small one. |
 | **slot** (of a global) | one word of an instance's counter array, `#inst.version`, that holds a mutable i32 or i64 global no other module can see. Not a place for a unit; see [How compiled code holds a global](#how-compiled-code-holds-a-global). |
 | **key** | how the tier names a guest module: its content hash (or, for a module built from text, a reference) together with the ABI. |
 | **generation** | a counter of a slot, increased each time the slot is reserved. |
@@ -41,7 +41,7 @@ does. Here is what each one decides:
 | --- | --- | --- |
 | `wasm_jit` | when a module gets compiled and how a call reaches the result. Policy only. It is not a JIT in the usual sense: it compiles the whole hot set in the background, not one function while it runs. | `entry/3`, `after_call/2`, then `compile/4` |
 | `wasm_core` | what Core Erlang a function lowers to, which functions it will take at all, and the process the OTP compiler runs in. "Core" means Core Erlang: this module is the code generator, not the core of the runtime and not a Component Model core module. | `can_compile/2`, `forms/5`, `module/10` |
-| `wasm_code_slots` | which of 256 module names, in a general pool of 64 and a pool of 192 for small units, the result may load into, who still uses each one, and when that name may be reused. It also keeps the tier's tables: call counts, diagnostics, the compile budget. | its module doc, then `claim_loading/3` |
+| `wasm_code_slots` | which of its module names, by default 256 in a general pool of 64 and a pool of 192 for small units, the result may load into, who still uses each one, and when that name may be reused. It also keeps the tier's tables: call counts, diagnostics, the compile budget. | its module doc, then `claim_loading/3` |
 | `wasm_code_cache` | whether an artifact already exists on disk, and whether a directory is safe to keep artifacts in. | `key/6`, `lookup/1` |
 | `wasm_jit_sup` | the processes that compile, so none of them is invisible. | its module doc |
 
@@ -52,6 +52,47 @@ its slots stop with it.
 The compile runs in a supervised process that **owns** its slot reservation.
 This is all that keeps the reservation safe: the reservation ends when its
 owner ends. So a compiler that crashes or is killed loses only its work.
+
+## How the slot pool is sized
+
+You need this section if you change how many slots a node has, or how a
+caller finds a slot's module.
+
+`wasm_code_slots:ensure_table/0`, which `wasm_store`'s `init/1` calls before the
+slot manager starts, makes the pool the first time it runs on the node:
+
+- it reads `max_compiled_modules`, 256 unless set. A value that is not a
+  whole number from 64 to 8192 is logged once and replaced by 256;
+- the general pool is a quarter of it, at least 64 and at most 1024; the rest
+  is the small pool;
+- it makes the names `wasm_code_0` to `wasm_code_<N - 1>` with
+  `list_to_atom/1`, from that range of integers only;
+- it stores one tuple in `persistent_term` under the atom key
+  `wasm_code_slots_pool`: the two sizes, the names as a list and as a tuple,
+  a map from name to index, and the call counters.
+
+**Why only once.** The names are atoms and the atom table is never cleaned.
+Made once, from a number the operator chose and the range bounds, the set of
+atoms the tier can make is known before any guest runs, which is what the
+fixed list in the source used to promise. A later run of `ensure_table/0`,
+after the manager or the application restarts, keeps the pool it finds:
+code is still loaded under those names and the counters still count calls
+into it. A new value needs a node restart.
+
+**The lookup on the way into compiled code.** `wasm_code_slots:slot_entry/1`
+answers a slot's module and its counter in one `persistent_term` read, and
+the slot is the counter's index. `wasm_jit`'s `cross_into/9` and
+`compiled/3` use it. An atom key and a tuple are the cheap way to read the
+pool: a first design, a map under a tuple key read twice, made this step
+about three times as slow as the fixed list it replaced
+(`test/audit/PERF.md`, "Finding a slot in a pool sized at start").
+
+**Unit files.** A unit built ahead of time names its slots, and is loaded on
+other nodes. `wasm_jit:home_slot/2`, `wasm_jit`'s `build_unit/6` and
+`scripts/wasm-units.escript` place units among the first
+`wasm_code_slots:precompile_slots/0`, 64, which every pool's general slots
+include, and `wasm_unit_file` holds no slot past 63. So a unit file loads on
+any node whatever its pool.
 
 ## The life of a module in the tier
 
@@ -751,9 +792,10 @@ limit, a timeout); it never selects how code is generated.
 artifact saved under the old key is then a miss, so no ABI bump is needed for
 that alone.
 
-**A new module name.** Do not. The 256 slot names in `wasm_code_slots`
-and the name pools in `wasm_core` are literals so that the set of atoms the
-tier can make is fixed. `wasm_core_SUITE` and `wasm_prop_SUITE` fail if it
+**A new module name.** Do not. The slot names in `wasm_code_slots` come
+from `max_compiled_modules` once per node, and the name pools in `wasm_core`
+from literal bounds, so that the set of atoms the tier can make is fixed.
+`wasm_core_SUITE`, `wasm_prop_SUITE` and `wasm_code_slots_SUITE` fail if it
 moves.
 
 ## The tests
@@ -762,7 +804,7 @@ moves.
 | --- | --- |
 | `wasm_core_SUITE` | the name pools and the atom count, generated code against the interpreter, the call conventions, i32 forms, f64 and table calls, `dump/1` |
 | `wasm_core_prop_SUITE` | generated programs over `wasm_core:ops/0`, compiled and interpreted, values and traps compared |
-| `wasm_code_slots_SUITE` | leases, reuse, soft purge, a manager restart, the atom table with many modules |
+| `wasm_code_slots_SUITE` | leases, reuse, soft purge, a manager restart, the atom table with many modules, the pool sized from `max_compiled_modules` on a node of its own |
 | `wasm_jit_lifetime_SUITE` | killed compilers and callers, destroyed instances, more modules than slots, the cache directory rules, profiles, the depth limit |
 | `wasm_jit_bounds_SUITE` | splitting into units, the 8,192 refusal, the heap ceiling and the budget, the diagnostics ring |
 | `wasm_spec_SUITE` | the specification suite through generated code, in `compiled_phase` and `unfused_compiled_phase` |

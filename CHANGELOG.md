@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **The adapter conformance kit's cleanup deadline case no longer fails on
+  a slow machine.** It checks that a job's deadline stops slow cleanup
+  actions before any of them finishes, and each action now takes long
+  enough that a deadline enforced a little late still stops it. 0.26.0
+  fixed the other side of this case and left this one with too small a
+  margin.
+
 ## 0.26.0
 
 This release lets you choose how many compiled modules a node keeps loaded

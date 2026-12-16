@@ -4,10 +4,10 @@
 
 This release lets you choose how many compiled modules a node keeps loaded
 at once: a new setting, `max_compiled_modules`, sets the number of slots
-for them anywhere from 64 to 8192, where it was always 256. It also makes two cases of the adapter
-conformance kit reliable on slow machines. Nothing needs to change in your
-code: the default stays 256, and unit files and saved images from 0.25.0
-keep working.
+for them anywhere from 64 to 8192, where it was always 256. It also makes
+two cases of the adapter conformance kit reliable on slow machines. Nothing
+needs to change in your code: the default stays 256, and unit files and
+saved images from 0.25.0 keep working.
 
 ### New
 

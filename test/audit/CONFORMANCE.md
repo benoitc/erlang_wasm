@@ -43,8 +43,9 @@ in the internal hierarchy, `(ref.host N)`, had no decoding at all, so
 `extern.wast` was exercising `extern.convert_any` against a placeholder.
 
 The totals of that run were unchanged at 63,231 and 1,180. What changed is that
-all of them now check something. The gate reads 65,481 over 256 suites today,
-after the classification the table above records.
+all of them now check something. The gate read 65,481 over 256 suites after
+the classification the table above records, and 65,537 over 257 once `cast`,
+which had sat unclassified and found a defect, was run (2026-12-17).
 
 ## What the baseline was hiding
 

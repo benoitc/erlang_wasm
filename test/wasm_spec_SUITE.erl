@@ -27,7 +27,8 @@ all() ->
     [decode_phase, validate_phase, execute_phase, compiled_phase,
      unfused_phase, unfused_compiled_phase, encode_phase,
      encode_execute_phase, wasm_tools_validates_what_is_encoded,
-     byte_match_with_wasm_tools_is_reported, core_suites_present].
+     byte_match_with_wasm_tools_is_reported, core_suites_present,
+     every_suite_is_classified].
 
 %% What the execute phase must reach, measured on this tree.
 %%
@@ -36,7 +37,7 @@ all() ->
 %% alone cannot see coverage disappearing: a `wasm_wast' regression that stopped
 %% recognising a directive form moves assertions from passing to *skipped*, and
 %% a suite that only watches failures stays green while it happens.
--define(EXECUTE_PASS_FLOOR, 65481).
+-define(EXECUTE_PASS_FLOOR, 65537).
 
 %% The compiled phase must actually reach generated code.
 %%
@@ -317,19 +318,17 @@ end_per_testcase(_Case, _Config) ->
 %% Every core suite must actually have fixtures. A missing one means fixture
 %% generation silently dropped a file, which would quietly shrink coverage
 %% while every other test still passed.
-%%
-%% Suites present but unclassified are only logged. The upstream test suite
-%% tracks the living specification and grows files for new proposals
-%% constantly, so failing the build on them would mean the build breaks
-%% whenever somebody else lands a proposal.
 core_suites_present(_Config) ->
-    Available = wasm_spec_runner:suites(),
-    Missing = wasm_spec_manifest:core() -- Available,
-    Unclassified = [S || S <- Available,
-                         wasm_spec_manifest:classify(S) =:= unclassified],
-    ct:log("unclassified suites (informational, ~p): ~p",
-           [length(Unclassified), Unclassified]),
+    Missing = wasm_spec_manifest:core() -- wasm_spec_runner:suites(),
     ?assertEqual([], Missing).
+
+%% Every suite of the checkout, in every directory, is run or named out of
+%% scope. The checkout is pinned (`scripts/fetch-suites.sh'), so a new suite
+%% appears only when the pin moves, and that is when it must be looked at.
+%% Only logged, this list once held `cast', which nothing ran.
+every_suite_is_classified(_Config) ->
+    ?assertEqual([], [S || S <- wasm_spec_runner:suites(),
+                           wasm_spec_manifest:classify(S) =:= unclassified]).
 
 %%% ---------------------------------------------------------------- helpers ---
 

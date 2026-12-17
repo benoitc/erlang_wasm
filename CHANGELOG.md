@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`ref.test` and `ref.cast` now recognise a caught exception.** Asked
+  whether an exception reference is an `exn`, `ref.test` answered no and
+  `ref.cast` trapped. The official test that checks this was in the test
+  suite checkout but never run; every test file there is now either run or
+  named out of scope with its reason.
 - **The adapter conformance kit's cleanup deadline case no longer fails on
   a slow machine.** It checks that a job's deadline stops slow cleanup
   actions before any of them finishes, and each action now takes long

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Components can use the `map<K, V>` type.** WASI 0.3.1 and later require
+  it. A map arrives in Erlang as a list of `{Key, Value}` pairs, in the order
+  sent and with any duplicate keys kept, and you can pass either such a list
+  or an Erlang map. A map whose key is a float or a list, or whose value
+  holds a resource handle, a stream or a future, is refused when the
+  component is read.
 - **`ref.test` and `ref.cast` now recognise a caught exception.** Asked
   whether an exception reference is an `exn`, `ref.test` answered no and
   `ref.cast` trapped. The official test that checks this was in the test

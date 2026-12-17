@@ -139,6 +139,8 @@ desc(N) ->
                {1, ?LAZY(?LET(D, desc(N - 1), {option, D}))},
                {1, ?LAZY(?LET({Ok, Err}, {arm(N - 1), arm(N - 1)},
                               {result, Ok, Err}))},
+               {1, ?LAZY(?LET({K, V}, {map_key(), desc(N - 1)},
+                              {map, K, V}))},
                {1, ?LET(Names, names(5), {enum, Names})},
                {1, ?LET(Names, names(40), {flags, Names})}]).
 
@@ -146,6 +148,9 @@ primitive() ->
     oneof([u8, u16, u32, u64, s8, s16, s32, s64, f32, f64, bool, char,
            string, {list, u8}, handle, {own, 0}, {borrow, 2}, {stream, u8},
            {future, u32}, error_context]).
+
+map_key() ->
+    oneof([bool, u8, u16, u32, u64, s8, s16, s32, s64, char, string]).
 
 record(N) ->
     ?LET(Names, names(4),
@@ -184,6 +189,8 @@ value(string) ->
     ?LET(Cs, short_list(scalar()), unicode:characters_to_binary(Cs));
 value({list, u8}) -> binary();
 value({list, D}) -> short_list(value(D));
+%% Duplicate keys and their order are kept, so any list of pairs.
+value({map, K, V}) -> short_list({value(K), value(V)});
 value({record, Fields}) ->
     ?LET(Vs, [value(D) || {_, D} <- Fields],
          maps:from_list(lists:zip([N || {N, _} <- Fields], Vs)));

@@ -310,6 +310,7 @@ plain(T) when T =:= u8; T =:= u16; T =:= u32; T =:= u64; T =:= s8;
               T =:= s16; T =:= s32; T =:= s64; T =:= f32; T =:= f64;
               T =:= bool; T =:= char; T =:= string -> true;
 plain({list, T}) -> plain(T);
+plain({map, K, V}) -> plain(K) andalso plain(V);
 plain({option, T}) -> plain(T);
 plain({tuple, Ts}) when is_list(Ts) -> lists:all(fun plain/1, Ts);
 plain({record, Fs}) when is_list(Fs) ->
@@ -346,6 +347,8 @@ fits(string, V) ->
     is_binary(V) andalso unicode:characters_to_binary(V) =:= V;
 fits({list, u8}, V) -> is_binary(V);
 fits({list, T}, V) -> is_list(V) andalso lists:all(fun(E) -> fits(T, E) end, V);
+fits({map, K, T}, V) when is_map(V) -> fits({map, K, T}, maps:to_list(V));
+fits({map, K, T}, V) -> fits({list, {tuple, [K, T]}}, V);
 fits({option, _T}, none) -> true;
 fits({option, T}, {some, V}) -> fits(T, V);
 fits({tuple, Ts}, V) ->

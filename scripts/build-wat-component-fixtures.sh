@@ -20,12 +20,17 @@ for src in asyncabi/asyncabi wasi3keys/wasi3keys wasi3keys/asyncping \
            stdioinit/stdioinit latedtor/latedtor \
            syncrun/syncrun coopthreads/coopthreads choosepath/choosepath \
            tworesinit/tworesinit samecore/samecore \
-           composedpaths/composedpaths; do
+           composedpaths/composedpaths maptype/maptype; do
   out="$dir/$(basename "$src").component.wasm"
   wasm-tools parse "$dir/$src.wat" -o "$out"
   wasm-tools validate --features all "$out"
 done
 
+# Maps that break the map rules, for wasm_component_map_SUITE. Not validated:
+# the specification refuses them, wasm-tools 1.256 does not yet.
+for bad in badkey badvalue; do
+  wasm-tools parse "$dir/maptype/$bad.wat" -o "$dir/maptype_$bad.component.wasm"
+done
 # The forwards: written with placeholder built-ins, then rewritten. The
 # validator does not know the forwards yet, so this one is not validated.
 # Deliberately invalid: a lift whose declared type does not match its core

@@ -679,6 +679,7 @@ has_typeref({record, Fs}) -> any_typeref(Fs);
 has_typeref({variant, Cs}) -> any_typeref(Cs);
 has_typeref({tuple, Ds}) -> lists:any(fun has_typeref/1, Ds);
 has_typeref({result, Ok, Err}) -> has_typeref(Ok) orelse has_typeref(Err);
+has_typeref({map, K, V}) -> has_typeref(K) orelse has_typeref(V);
 has_typeref({Wrap, D}) when Wrap =:= list; Wrap =:= option; Wrap =:= stream;
                             Wrap =:= future -> has_typeref(D);
 has_typeref(_) -> false.

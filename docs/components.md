@@ -205,6 +205,7 @@ list and in the result of `call/4`:
 | `{option, D}` | `option<D>` | `{some, V}` or `none` |
 | `{result, OkD \| none, ErrD \| none}` | `result<Ok, Err>` | `{ok, V}` / `{error, E}` |
 | `{flags, [Name]}` | `flags` | a list of the set `Name`s |
+| `{map, K, V}` | `map<K, V>` | a list of `{Key, Value}` in the order sent, duplicates kept; an Erlang map is also taken as an argument |
 
 ## When an argument does not fit
 
@@ -219,7 +220,8 @@ and the guest does not run. It checks:
 - a `string`: a binary of valid UTF-8;
 - every aggregate's shape: a record map with exactly its fields, a tuple of
   its size, a case name the type declares, `none` or `{some, V}`, `{ok, V}`
-  or `{error, E}`, flags the type declares, and a handle as an integer.
+  or `{error, E}`, flags the type declares, a map's `{Key, Value}` pairs,
+  and a handle as an integer.
 
 The values the table above shows are the ones that fit, and they are the
 values `call/4` gives back when it lifts a result. A case or a result arm with

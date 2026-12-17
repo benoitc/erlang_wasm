@@ -25,6 +25,7 @@ Value types and their Erlang shapes:
 | `{option, D}` | `none` / `{some, value}` |
 | `{result, Ok, Err}` | `{ok, value}` / `{error, value}` |
 | `{flags, [Name]}` | list of the set name binaries |
+| `{map, K, V}` | list of `{Key, Value}`, in order, duplicates kept; an Erlang map is also taken as an argument |
 | `handle` | integer (a resource `own`/`borrow`, an opaque i32) |
 
 Names in records, variants, enums and flags come from the type descriptor the
@@ -91,6 +92,8 @@ here refuses a descriptor it does not know.
               | {option, desc()}
               | {result, desc() | none, desc() | none}
               | {flags, [name()]}
+              %% A map is a list of key-value pairs at the ABI and here.
+              | {map, desc(), desc()}
               | handle
               %% A typed resource handle. `own<rt>`/`borrow<rt>` carry the
               %% resource-type index so the runtime can check and transfer them; at
@@ -159,6 +162,8 @@ lower_flat(Inst, string, Bin) ->
 lower_flat(Inst, {list, u8}, Bin) ->
     {Ptr, Len} = place_bytes(Inst, Bin),
     [Ptr, Len];
+lower_flat(Inst, {map, K, V}, M) ->
+    lower_flat(Inst, pairs(K, V), entries(M));
 lower_flat(Inst, {list, ElemD}, List) ->
     {Ptr, Len} = place_list(Inst, ElemD, List),
     [Ptr, Len];
@@ -301,6 +306,7 @@ valid(string, V) ->
     is_binary(V) andalso is_binary(unicode:characters_to_binary(V, utf8, utf8));
 valid({list, u8}, V) -> is_binary(V);
 valid({list, D}, V) -> is_list(V) andalso valid_elems(D, V);
+valid({map, K, D}, V) -> valid(pairs(K, D), entries(V));
 valid({record, Fields}, V) ->
     is_map(V) andalso map_size(V) =:= length(Fields)
         andalso valid_fields(Fields, V);
@@ -410,6 +416,8 @@ locate(string, V, Path) ->
                          end);
 locate({list, u8} = D, V, Path) ->
     bad(Path, D, V, <<"not a binary">>);
+locate({map, K, D}, V, Path) ->
+    locate(pairs(K, D), entries(V), Path);
 locate({list, E} = D, V, Path) when is_list(V) ->
     first_bad_elem(E, V, 0, Path, D);
 locate({record, Fields} = D, V, Path) when is_map(V) ->
@@ -697,6 +705,8 @@ lift_value(Inst, string, [Ptr, Len | R]) ->
 lift_value(Inst, {list, u8}, [Ptr, Len | R]) ->
     {ok, Bin} = wasm:read_memory(Inst, Ptr, Len),
     {Bin, R};
+lift_value(Inst, {map, K, V}, Flat) ->
+    lift_value(Inst, pairs(K, V), Flat);
 lift_value(Inst, {list, ElemD}, [Ptr, Len | R]) ->
     {ESize, EAlign} = size_align(ElemD),
     ok = check_aligned(Ptr, EAlign),
@@ -799,6 +809,8 @@ load(Inst, {list, u8}, Ptr) ->
     {P, Len} = read_ptr_len(Inst, Ptr),
     {ok, Bin} = wasm:read_memory(Inst, P, Len),
     Bin;
+load(Inst, {map, K, V}, Ptr) ->
+    load(Inst, pairs(K, V), Ptr);
 load(Inst, {list, ElemD}, Ptr) ->
     {P, Len} = read_ptr_len(Inst, Ptr),
     {ESize, EAlign} = size_align(ElemD),
@@ -869,6 +881,7 @@ size_align(error_context) -> {4, 4};
 size_align(D) when D =:= u64; D =:= s64; D =:= f64 -> {8, 8};
 size_align(string)    -> {8, 4};
 size_align({list, _}) -> {8, 4};
+size_align({map, _, _}) -> {8, 4};
 size_align({record, Fields}) -> aggregate([D || {_, D} <- Fields]);
 size_align({tuple, Ds})      -> aggregate(Ds);
 size_align({enum, Names})    -> {disc_size(length(Names)), disc_size(length(Names))};
@@ -924,6 +937,7 @@ flat_types(f32) -> [f32];
 flat_types(f64) -> [f64];
 flat_types(string)    -> [i32, i32];
 flat_types({list, _}) -> [i32, i32];
+flat_types({map, _, _}) -> [i32, i32];
 flat_types({record, Fields}) -> lists:append([flat_types(D) || {_, D} <- Fields]);
 flat_types({tuple, Ds})      -> lists:append([flat_types(D) || D <- Ds]);
 flat_types({enum, _})        -> [i32];
@@ -1097,6 +1111,8 @@ store(Inst, string, Ptr, Bin) ->
 store(Inst, {list, u8}, Ptr, Bin) ->
     {P, Len} = place_bytes(Inst, Bin),
     write_ptr_len(Inst, Ptr, P, Len);
+store(Inst, {map, K, V}, Ptr, M) ->
+    store(Inst, pairs(K, V), Ptr, entries(M));
 store(Inst, {list, ElemD}, Ptr, List) ->
     {P, Len} = place_list(Inst, ElemD, List),
     write_ptr_len(Inst, Ptr, P, Len);
@@ -1293,3 +1309,10 @@ read_ptr_len(Inst, Ptr) ->
 
 write_ptr_len(Inst, Ptr, P, Len) ->
     ok = wasm:write_memory(Inst, Ptr, <<P:32/little, Len:32/little>>).
+
+%% What a map is at the ABI, `list<tuple<K, V>>', so that every list and
+%% tuple path serves it; and its entries, from an Erlang map as well.
+pairs(K, V) -> {list, {tuple, [K, V]}}.
+
+entries(M) when is_map(M) -> maps:to_list(M);
+entries(L) -> L.

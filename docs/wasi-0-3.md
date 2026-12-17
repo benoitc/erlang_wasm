@@ -15,6 +15,13 @@ in `@0.2.x`: use [WASI 0.2](wasi-0-2.md), which is the smaller host. If you
 are not sure, use `wasi_preview3`: its runners run a 0.2 component too, with
 the 0.2 host alone.
 
+**Which 0.3 releases.** Each WASI 0.3 release requires some Component Model
+features of the runtime, whether or not its interfaces use them: async,
+streams and futures from 0.3.0; the `map<K, V>` type and the `implements`
+and `external-id` name attributes from 0.3.1; cooperative threads from
+0.3.3. This runtime has all of them, so a component built for any release
+up to 0.3.3 loads.
+
 The host modules:
 
 | module | what it serves |

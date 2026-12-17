@@ -60,7 +60,7 @@ specification. What they cover, and what they do not, is in
 | Snapshots of a started guest: capture, restore one per request, save to files | complete |
 | A worker kernel for untrusted guests, with an adapter per language | complete |
 | WASI sockets: a capability model, the four standard calls, the client extension | complete |
-| The Component Model: decoding, linking several cores, composition, resources, the `map<K, V>` type | complete |
+| The Component Model: decoding, linking several cores, composition, resources, the `map<K, V>` type, the `implements` and `external-id` name attributes | complete |
 | The async Canonical ABI: `async func`, `stream<T>` and `future<T>` of any element type, callback and stackful lifts, cancellation, subtasks, `error-context`, backpressure, `stream.forward` and `future.forward` | complete |
 | Cooperative threads in a component instance: `thread.new-indirect`, `thread.index`, suspending, yielding, resuming and switching, cancellable or not | complete |
 | WASI 0.2: random, clocks, cli, io, filesystem, sockets | complete |

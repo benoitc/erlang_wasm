@@ -193,9 +193,8 @@ section(_Other, _Content) ->
 %% first export parses and the next reads from the wrong offset.
 %% Only func exports (sort 1) are resolved to a core function; the rest are carried so
 %% linking can skip them without misreading the section.
-comp_export(<<_Kind, R0/binary>>) ->
-    {Len, R1} = wasm_leb128:u32(R0),
-    <<Name:Len/binary, R2/binary>> = R1,
+comp_export(Bin) ->
+    {Name, _Attrs, R2} = wasm_component_types:extern_name(Bin),
     <<Sort, R3/binary>> = R2,
     {Idx, R4} = wasm_leb128:u32(R3),
     {{comp_export, Name, Sort, Idx}, skip_export_desc(R4)}.
@@ -1905,12 +1904,29 @@ lower_opts(N, <<_Op, Rest0/binary>>, Realloc, Enc, Async) ->
 
 %%% ---------------------------------------------------------- component import ---
 
-%% `namekind name externdesc`. Only the instance and function forms are wired
+%% `nameattributes externdesc`. Only the instance and function forms are wired
 %% (the adapter imports WASI interfaces as instances); each names the interface
-%% or field its index later binds to a host function.
-comp_import(<<16#00, R0/binary>>) ->
-    {Name, R1} = name(R0),
-    externdesc(Name, R1);
+%% or field its index later binds to a host function. An instance that
+%% `implements' an interface is still found by its own name first; the host
+%% lookup falls back to the interface (`wasm_component:find_provider/5').
+comp_import(<<Tag, _/binary>> = Bin) when Tag =< 16#02 ->
+    try wasm_component_types:extern_name(Bin) of
+        {Name, Attrs, R1} ->
+            try wasm_component_types:check_attributes(
+                  Name, Attrs, binary:first(R1) =:= 16#05) of
+                ok -> externdesc(Name, R1)
+            catch
+                error:Why ->
+                    wasm_error:link_error(invalid_attribute,
+                                          <<"an attribute where none may be">>,
+                                          #{name => Name, why => Why})
+            end
+    catch
+        error:{duplicate_attribute, Key} ->
+            wasm_error:link_error(invalid_attribute,
+                                  <<"an attribute given twice">>,
+                                  #{attribute => Key})
+    end;
 comp_import(<<Tag, _/binary>>) ->
     wasm_error:link_error(unsupported_component_import,
                           <<"unsupported component import form">>, #{tag => Tag}).

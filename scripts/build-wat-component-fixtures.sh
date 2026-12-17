@@ -20,7 +20,8 @@ for src in asyncabi/asyncabi wasi3keys/wasi3keys wasi3keys/asyncping \
            stdioinit/stdioinit latedtor/latedtor \
            syncrun/syncrun coopthreads/coopthreads choosepath/choosepath \
            tworesinit/tworesinit samecore/samecore \
-           composedpaths/composedpaths maptype/maptype; do
+           composedpaths/composedpaths maptype/maptype attrs/attrs \
+           attrs/attrslinked attrs/attrsid; do
   out="$dir/$(basename "$src").component.wasm"
   wasm-tools parse "$dir/$src.wat" -o "$out"
   wasm-tools validate --features all "$out"
@@ -30,6 +31,11 @@ done
 # the specification refuses them, wasm-tools 1.256 does not yet.
 for bad in badkey badvalue; do
   wasm-tools parse "$dir/maptype/$bad.wat" -o "$dir/maptype_$bad.component.wasm"
+done
+# Names whose `implements' the specification refuses, for
+# wasm_component_attrs_SUITE. Not validated: they are invalid on purpose.
+for bad in badfunc badiface; do
+  wasm-tools parse "$dir/attrs/$bad.wat" -o "$dir/attrs_$bad.component.wasm"
 done
 # The forwards: written with placeholder built-ins, then rewritten. The
 # validator does not know the forwards yet, so this one is not validated.

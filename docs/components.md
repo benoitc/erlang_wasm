@@ -112,7 +112,9 @@ Each import is `#{name, kind, funcs}`. `name` is the interface or function as
 the component imports it, with its version; `kind` is `interface` or `func`;
 `funcs` lists `#{func, params, result, async}`, where `func` is the name your
 imports map keys the function by, such as `~"[method]descriptor.read"`. Build
-a host function from it with `import_fun/2`.
+a host function from it with `import_fun/2`. An import whose name carries
+attributes also has `attributes`, a map with any of `implements` (the
+interface it implements), `version_suffix` and `external_id`.
 
 Notes:
 
@@ -309,6 +311,14 @@ that map for you:
 {ok, Inst} = wasm_component:instantiate(Bin, wasi_preview2:imports()),
 {ok, _} = wasm_component:call(Inst, ~"run", {[], u32}, []).
 ```
+
+An import can have a plain name and say which interface it implements, so a
+component can import one interface twice, for example two key-value stores:
+`(import "primary" (implements "wasi:keyvalue/store") ...)`. The host map is
+searched by the plain name first, `{~"primary", ~"get"}`, then by the
+interface, `{~"wasi:keyvalue/store", ~"get"}`, without its version. Key each
+by its name to serve them apart, or the interface to serve them alike. An
+`external-id` is read and reported by `describe/1`, and changes nothing.
 
 If you leave a capability out of the host options, the guest cannot reach it,
 as in Preview 1. To run a command component (one with a `main`) with a

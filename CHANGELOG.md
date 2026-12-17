@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Components can name an import by what it implements.** WASI 0.3.1 and
+  later require reading the `implements`, `version-suffix` and
+  `external-id` attributes on import and export names; a component that
+  used them could not be loaded. An import such as
+  `(import "primary" (implements "wasi:keyvalue/store") ...)` is served by
+  its own name in your imports map first, then by the interface, so you
+  can serve two imports of one interface apart or alike. `describe/1`
+  reports the attributes.
 - **Components can use the `map<K, V>` type.** WASI 0.3.1 and later require
   it. A map arrives in Erlang as a list of `{Key, Value}` pairs, in the order
   sent and with any duplicate keys kept, and you can pass either such a list

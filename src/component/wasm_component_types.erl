@@ -20,12 +20,19 @@ for the imported interfaces in the order the binary lists them.
 
 -include("wasm_component.hrl").
 
--export([plain_name/1, label/1, forwarded_funcs/1]).
+-export([plain_name/1, label/1, extern_name/1, forwarded_funcs/1]).
+-export([import_attributes/1, check_attributes/3]).
 -export([import_interfaces/1, type_space/1, func_sig/2,
          value_desc/2, resource_dtors/1]).
 -export([func_type/2, imports/2, strict_type_space/1]).
 
--export_type([sig/0, func_type/0]).
+-export_type([sig/0, func_type/0, attributes/0]).
+
+%% What an import or export name may carry beside the name itself:
+%% `implements' (the interface an instance with a plain name implements),
+%% `version_suffix' and `external_id', each at most once.
+-type attributes() :: #{implements => binary(), version_suffix => binary(),
+                        external_id => binary()}.
 
 %% The key types a `map' may have.
 -define(MAP_KEYS, [bool, s8, u8, s16, u16, s32, u32, s64, u64, char, string]).
@@ -232,8 +239,10 @@ type_section(?SEC_COMP_IMPORT, Content, Idx, Acc) ->
     {Count, Rest} = wasm_leb128:u32(Content),
     each(Count, Rest, {Idx, Acc},
          fun(Bin, {I, A} = IA) ->
-             {_Name, R0} = label(Bin),
+             {Name, Attrs, R0} = extern_name(Bin),
              {Extern, R1} = externdesc(R0),
+             ok = check_attributes(Name, Attrs,
+                                   element(1, Extern) =:= instance),
              case Extern of
                  {instance, TypeIdx} ->
                      N = instances(A),
@@ -248,7 +257,9 @@ type_section(?SEC_EXPORT, Content, Idx, Acc) ->
     {Count, Rest} = wasm_leb128:u32(Content),
     each(Count, Rest, {Idx, Acc},
          fun(Bin, {I, A} = IA) ->
-             {_Name, R0} = label(Bin),
+             {Name, Attrs, R0} = extern_name(Bin),
+             %% An instance's sort byte, which `sort/1' does not tell apart.
+             ok = check_attributes(Name, Attrs, binary:first(R0) =:= 16#05),
              {Sort, R1} = sort(R0),
              {SortIdx, R2} = wasm_leb128:u32(R1),
              case Sort of
@@ -716,12 +727,81 @@ opt_valtype(<<16#00, R/binary>>) ->
 opt_valtype(<<16#01, R0/binary>>) ->
     valtype(R0).
 
--doc "An import, export or instance-export name: a kind byte, a u32 length, the bytes.".
+-doc "An import, export or instance-export name, without its attributes.".
 -spec label(binary()) -> {binary(), binary()}.
-label(<<_Kind, Rest0/binary>>) ->
-    {Len, Rest1} = wasm_leb128:u32(Rest0),
-    <<Name:Len/binary, Rest2/binary>> = Rest1,
-    {Name, Rest2}.
+label(Bin) ->
+    {Name, _Attrs, Rest} = extern_name(Bin),
+    {Name, Rest}.
+
+-doc """
+An import, export or instance-export name and its attributes. The forms
+`0x00` and `0x01` are a name alone; `0x02` is a name and a vector of
+attributes, `0x00` implements, `0x01` version-suffix, `0x02` external-id.
+An attribute given twice, or of another kind, raises.
+""".
+-spec extern_name(binary()) -> {binary(), attributes(), binary()}.
+extern_name(<<Kind, Rest0/binary>>) when Kind =:= 16#00; Kind =:= 16#01 ->
+    {Name, Rest1} = plain_name(Rest0),
+    {Name, #{}, Rest1};
+extern_name(<<16#02, Rest0/binary>>) ->
+    {Name, Rest1} = plain_name(Rest0),
+    {Count, Rest2} = wasm_leb128:u32(Rest1),
+    {Attrs, Rest3} = attributes(Count, Rest2, #{}),
+    {Name, Attrs, Rest3}.
+
+attributes(0, Rest, Attrs) ->
+    {Attrs, Rest};
+attributes(N, <<Kind, Rest0/binary>>, Attrs) ->
+    Key = case Kind of
+              16#00 -> implements;
+              16#01 -> version_suffix;
+              16#02 -> external_id
+          end,
+    is_map_key(Key, Attrs) andalso error({duplicate_attribute, Key}),
+    {Value, Rest1} = plain_name(Rest0),
+    attributes(N - 1, Rest1, Attrs#{Key => Value}).
+
+-doc """
+Refuse `implements` where the specification does not allow it: on an import
+or export that is not an instance, or whose name is an interface name
+(`ns:pkg/iface`) rather than a plain one. `IsInstance` says whether the
+import or export is an instance.
+""".
+-spec check_attributes(binary(), attributes(), boolean()) -> ok.
+check_attributes(Name, #{implements := _}, IsInstance) ->
+    IsInstance orelse error({implements_not_on_instance, Name}),
+    binary:match(Name, <<":">>) =:= nomatch
+        orelse error({implements_on_interface_name, Name}),
+    ok;
+check_attributes(_Name, _Attrs, _IsInstance) ->
+    ok.
+
+-doc """
+Each top-level import that implements an interface, by its name:
+`#{Name => Interface}`. A host serves such an import by its name, or else by
+the interface. Tolerant: a section this reader cannot read gives `#{}`.
+""".
+-spec import_attributes(binary()) -> #{binary() => binary()}.
+import_attributes(Sec) ->
+    try
+        maps:from_list(
+          [{Name, Iface}
+           || C <- sections(?SEC_COMP_IMPORT, Sec),
+              {Name, #{implements := Iface}} <- import_names(C)])
+    catch
+        _:_ -> #{}
+    end.
+
+import_names(Content) ->
+    {Count, Rest} = wasm_leb128:u32(Content),
+    {_, Names} =
+        each(Count, Rest, {ok, []},
+             fun(Bin, {ok, Acc}) ->
+                 {Name, Attrs, R0} = extern_name(Bin),
+                 {_Extern, R1} = externdesc(R0),
+                 {R1, {ok, [{Name, Attrs} | Acc]}}
+             end),
+    lists:reverse(Names).
 
 -doc "A name with no kind byte: a u32 length, then the bytes.".
 -spec plain_name(binary()) -> {binary(), binary()}.
@@ -756,9 +836,11 @@ import_entries(Content, Types) ->
     {_, Entries} =
         each(Count, Rest, {ok, []},
              fun(Bin, {ok, Acc}) ->
-                 {Name, R0} = label(Bin),
+                 {Name, Attrs, R0} = extern_name(Bin),
                  {Extern, R1} = externdesc(R0),
-                 {R1, {ok, import_entry(Name, Extern, Types) ++ Acc}}
+                 Entries = [with_attributes(E, Attrs)
+                            || E <- import_entry(Name, Extern, Types)],
+                 {R1, {ok, Entries ++ Acc}}
              end),
     lists:reverse(Entries).
 
@@ -780,6 +862,10 @@ import_entry(Name, {func, TypeIdx}, Types) ->
     end;
 import_entry(_Name, _Extern, _Types) ->
     [].
+
+%% An import's attributes, under `attributes', only when it has any.
+with_attributes(Entry, Attrs) when map_size(Attrs) =:= 0 -> Entry;
+with_attributes(Entry, Attrs) -> Entry#{attributes => Attrs}.
 
 import_func(Name, Def) ->
     (func_type_of(Def))#{func => Name}.

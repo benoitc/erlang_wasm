@@ -81,7 +81,7 @@ The banners divide the file in this order.
 | `%%% host boundary` | checking and translating handles on a call: `handle_sig/4`, `lower_handles/3`, `lift_handles/3`, `with_loans/2` |
 | `%%% async calls` | `call_async/5`, `start_async/5`, `pump/2`, and the callback loop, `drive/5` |
 | `%%% host imports and drops` | `import_fun/2`, `drop_resource/3` |
-| `%%% import resolution` | `resolve_imports/3`, and `host_key/1`, which strips an interface version |
+| `%%% import resolution` | `resolve_imports/4`, which finds an import by its name and then by the interface it implements, and `host_key/1`, which strips an interface version |
 | `%%% resource table` | the resource built-ins a single core imports, bound to `wasm_resources` by `resource_imports/2` |
 | `%%% host resource table` | `host_new/2`, `host_new/3`, `host_get/1`, `host_update/2`, `host_drop/1`, `host_live/0` |
 | `%%% helpers` | `run_post_return/3` |
@@ -286,16 +286,15 @@ export_names(Bin) ->
 
 export_names(0, _Rest, Acc) ->
     lists:reverse(Acc);
-export_names(N, <<_Kind, Rest0/binary>>, Acc) ->
-    {Len, Rest1} = wasm_leb128:u32(Rest0),
-    case Rest1 of
-        <<Name:Len/binary, Rest2/binary>> ->
+export_names(N, Bin, Acc) when byte_size(Bin) > 0 ->
+    try wasm_component_types:extern_name(Bin) of
+        {Name, _Attrs, Rest2} ->
             export_names(N - 1,
                          wasm_component_link:skip_export_desc(
                            skip_sortidx(Rest2)),
-                         [Name | Acc]);
-        _ ->
-            lists:reverse(Acc)
+                         [Name | Acc])
+    catch
+        _:_ -> lists:reverse(Acc)
     end;
 export_names(_N, _Bin, Acc) ->
     lists:reverse(Acc).
@@ -855,7 +854,8 @@ entry_path(#{core := Core, sec := Sec} = Decoded, Imports) ->
     EntryImports = pre(entry_imports, Decoded,
                        fun() -> wasm_component_link:core_imports(Core) end),
     Intrinsics = resource_imports(EntryImports, Res),
-    Host = resolve_imports(EntryImports, Imports, Intrinsics),
+    Host = resolve_imports(EntryImports, Imports, Intrinsics,
+                           implemented(Decoded)),
     Leftovers = [K || K <- EntryImports, not maps:is_key(K, Host)],
     Simple = Leftovers =:= []
         andalso pre(on_entry, Decoded, fun() -> on_entry(Decoded) end),
@@ -915,8 +915,10 @@ resolve_export(#{core := Inst} = I, Export) ->
 %% builds every core, wiring core-to-core imports and binding lowered WASI imports
 %% to the host set, and returns the entry instance plus every built core.
 link_in(#{sec := Sec, entry_idx := EntryIdx, exports := Exports} = Decoded, Imports, Opts) ->
+    Implemented = implemented(Decoded),
     Resolve = fun(Imps) ->
-                  resolve_imports(Imps, Imports, resource_imports(Imps, #{}))
+                  resolve_imports(Imps, Imports, resource_imports(Imps, #{}),
+                                  Implemented)
               end,
     LinkOpts0 = Opts#{drop_fun => drop_fun(Opts),
                       resource_dtors => pre(dtors, Decoded,
@@ -2945,21 +2947,39 @@ provides(#{core := _} = I, Export) ->
 %% resource intrinsic, so a host-owned resource's `[resource-drop]` reaches the
 %% host table rather than the guest's identity table. A core import with no
 %% provider is left out, and instantiation refuses it, as before.
-resolve_imports(CoreImports, Explicit, Auto) ->
+resolve_imports(CoreImports, Explicit, Auto, Implemented) ->
     maps:from_list(
       lists:filtermap(
         fun({Mod, Field} = Key) ->
-            case find_provider(Mod, Field, Explicit, Auto) of
+            case find_provider(Mod, Field, Explicit, Auto, Implemented) of
                 undefined -> false;
                 Provider  -> {true, {Key, Provider}}
             end
         end, CoreImports)).
 
-find_provider(Mod, Field, Explicit, Auto) ->
+%% An import is found by its own name first. One that implements an interface
+%% (`(import "primary" (implements "wasi:keyvalue/store") ...)') is then found
+%% by that interface, so a host can serve two such imports apart or both alike.
+find_provider(Mod, Field, Explicit, Auto, Implemented) ->
     case maps:find({host_key(Mod), Field}, Explicit) of
-        {ok, Provider} -> Provider;
-        error          -> maps:get({Mod, Field}, Auto, undefined)
+        {ok, Provider} ->
+            Provider;
+        error ->
+            case Implemented of
+                #{Mod := Iface} ->
+                    case maps:find({host_key(Iface), Field}, Explicit) of
+                        {ok, Provider} -> Provider;
+                        error -> maps:get({Mod, Field}, Auto, undefined)
+                    end;
+                #{} ->
+                    maps:get({Mod, Field}, Auto, undefined)
+            end
     end.
+
+%% The interface each import implements, by its name (`implements').
+implemented(#{sec := Sec} = Decoded) ->
+    pre(implemented, Decoded,
+        fun() -> wasm_component_types:import_attributes(Sec) end).
 
 %% The core function an async host import binds to (`wasm_component_link`
 %% does the same for the cores it builds).

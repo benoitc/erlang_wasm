@@ -2412,6 +2412,8 @@ heap_of({funcref, Id, F}, St) ->
     {concrete, func, Supers};
 heap_of({funcref, _}, _St) -> {concrete, func, []};
 heap_of({extern, _}, _St) -> extern;
+%% A caught exception, which `ref.test' and `ref.cast' see as an `exn'.
+heap_of(#exn{}, _St) -> exn;
 heap_of({internal, _}, _St) -> any;
 heap_of(_, _St) -> extern.
 

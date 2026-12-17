@@ -1213,23 +1213,26 @@ the_job_deadline_bounds_the_whole_chain(Ctx) ->
     %%
     %% `cleanup/1' sleeps 200 ms and then writes its marker, with 700 ms of
     %% the 900 ms budget to spare: it once had 50, and a runner that stalled
-    %% that long killed it before the marker. Each action takes 800 ms, more
-    %% than the at most 700 ms left after `cleanup/1', so none can finish
-    %% whatever the timing, and all three would within `cleanup_timeout'.
+    %% that long killed it before the marker. Each action takes 3 s, each
+    %% well within `cleanup_timeout', so the first would end 2.3 s after the
+    %% deadline: a kill that late is what it takes for one to finish. It
+    %% once took 800 ms, which a kill 100 ms late let finish on a loaded
+    %% runner.
     restart_reaper(Ctx, #{cleanup_timeout => 5_000, cleanup_job_deadline => 900,
                           cleanup_retries => 0}),
     {Marker, _} = markers(Ctx),
     W = start(Ctx, #{}),
     Hooks = with_marker(fix_cap(Ctx, adapter_hooks), Marker),
     Slow = Hooks#{sleep_cleanup => 200, fail_cleanup => true,
-                  slow_actions => {3, 800, root(Ctx)}},
+                  slow_actions => {3, 3_000, root(Ctx)}},
     ?assertMatch({ok, _}, wasm_script_worker:run(W, Slow)),
     ?assert(until_exists(Marker, 60)),
     %% None of the transferred actions got to finish. They are not retried
     %% here either: what is being asserted is that the job stopped, not that
     %% the work was lost. The job has ended once its reservation is gone, and
-    %% an action's process ends with it. The wait would outlast the whole
-    %% chain, 2.6 s, had the deadline not stopped it.
+    %% an action's process ends with it. Had the deadline not stopped the
+    %% chain, 9.2 s, the case would fail either way: on a reservation still
+    %% held when the wait ends, or on the actions' files.
     ?assertEqual([], until_no_reservations(3 * ticks(Ctx))),
     [?assertNot(filelib:is_file(filename:join(root(Ctx), "slow-" ++ N)))
      || N <- ["1", "2", "3"]],

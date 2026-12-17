@@ -11,15 +11,18 @@
 %% recorded so the reason for exclusion stays visible rather than becoming
 %% folklore. A suite must never be moved out of `core/0' to make a build pass.
 %%
-%% Of the 259 suites in the checkout, 256 are core and the three that are not
-%% are the text-format annotation suites. The other groups named in `groups/0'
-%% have no fixtures in the pinned checkout and are listed so that they stay
-%% classified if they appear. Anything *unclassified* is a suite nobody has
-%% looked at yet, which is why `wasm_spec_SUITE' logs that list: 41 sat there
-%% unlooked-at, and one of them was the only test of a real defect.
+%% Every `.wast' file of the pinned checkout is classified, the ones in
+%% `legacy/', `custom/' and `proposals/' included: 293 suites, 257 core.
+%% `wasm_spec_SUITE' fails on an unclassified one, because the checkout is
+%% pinned and a new suite only appears when somebody moves the pin, which is
+%% when it has to be looked at: 41 once sat unlooked-at, and one of them was
+%% the only test of a real defect. A suite outside the top level is named by
+%% its path without `.wast', such as `<<"legacy/throw">>', unless it has an
+%% older short name in `aliases/0'.
 -module(wasm_spec_manifest).
 
--export([core/0, out_of_scope/0, proposal_of/1, classify/1, source_of/1]).
+-export([core/0, out_of_scope/0, proposal_of/1, classify/1, source_of/1,
+         name_of/1]).
 
 %% @doc Suites covering WebAssembly 1.0 plus the proposals this runtime
 %% implements: sign extension, non-trapping float-to-int, bulk memory,
@@ -36,7 +39,7 @@ core() ->
      <<"br_if">>, <<"br_on_cast">>, <<"br_on_cast_fail">>,
      <<"br_on_non_null">>, <<"br_on_null">>, <<"br_table">>, <<"bulk">>,
      <<"bulk64">>, <<"call">>, <<"call_indirect">>, <<"call_indirect64">>,
-     <<"call_ref">>, <<"comments">>, <<"const">>, <<"conversions">>,
+     <<"call_ref">>, <<"cast">>, <<"comments">>, <<"const">>, <<"conversions">>,
      <<"custom">>, <<"data">>, <<"data0">>, <<"data1">>, <<"data_drop0">>,
      <<"elem">>, <<"endianness">>, <<"endianness64">>, <<"exports">>,
      <<"exports-threads">>, <<"exports0">>, <<"extern">>, <<"f32">>,
@@ -134,10 +137,38 @@ groups() ->
      %% in `atomic' and `exports-threads', both of which pass in full.
      {threads_stale_snapshot,
       [<<"imports-threads">>, <<"memory-threads">>]},
-     {annotations, [<<"annotations">>, <<"id">>, <<"obsolete-keywords">>]},
+     {annotations, [<<"annotations">>, <<"id">>, <<"obsolete-keywords">>,
+                    <<"custom/branch_hint">>, <<"custom/custom_annot">>,
+                    <<"custom/name_annot">>]},
+     %% The exception instructions before `try_table', kept by the suite as
+     %% legacy and not part of the standard.
+     {legacy_exceptions,
+      [<<"legacy/rethrow">>, <<"legacy/throw">>, <<"legacy/try_catch">>,
+       <<"legacy/try_delegate">>]},
      {custom_page_sizes,
       [<<"memory_max">>, <<"memory_max_i64">>, <<"page_size">>,
-       <<"custom_page_sizes">>, <<"multi_memory">>]}].
+       <<"custom_page_sizes">>, <<"multi_memory">>,
+       <<"proposals/custom-page-sizes/binary">>,
+       <<"proposals/custom-page-sizes/custom-page-sizes">>,
+       <<"proposals/custom-page-sizes/custom-page-sizes-invalid">>,
+       <<"proposals/custom-page-sizes/memory_max">>,
+       <<"proposals/custom-page-sizes/memory_max_i64">>]},
+     {compact_import_section,
+      [<<"proposals/compact-import-section/binary-compact-imports">>,
+       <<"proposals/compact-import-section/imports-compact">>]},
+     {wide_arithmetic, [<<"proposals/wide-arithmetic/wide-arithmetic">>]},
+     {extended_name_section,
+      [<<"proposals/extended-name-section/custom/name">>,
+       <<"proposals/extended-name-section/custom/name_annot">>]},
+     {custom_descriptors,
+      [<<"proposals/custom-descriptors/", N/binary>>
+       || N <- [<<"array_new_exact">>, <<"binary">>,
+                <<"binary-descriptors">>, <<"br_on_cast">>,
+                <<"br_on_cast_desc_eq">>, <<"br_on_cast_desc_eq_fail">>,
+                <<"br_on_cast_fail">>, <<"descriptors">>, <<"exact">>,
+                <<"exact-casts">>, <<"exact-func-import">>,
+                <<"ref_cast_desc_eq">>, <<"ref_get_desc">>,
+                <<"struct_new_desc">>]]}].
 
 %% @doc Where a suite's `.wast' source lives, relative to a suite checkout.
 %%
@@ -146,11 +177,27 @@ groups() ->
 %% this runtime implements, and its copy of `exports' is suffixed so that the
 %% core suite of that name keeps it.
 -spec source_of(binary()) -> file:filename_all().
-source_of(<<"atomic">>) -> "proposals/threads/atomic.wast";
-source_of(<<"exports-threads">>) -> "proposals/threads/exports.wast";
-source_of(<<"imports-threads">>) -> "proposals/threads/imports.wast";
-source_of(<<"memory-threads">>) -> "proposals/threads/memory.wast";
-source_of(Suite) -> binary_to_list(Suite) ++ ".wast".
+source_of(Suite) ->
+    case lists:keyfind(Suite, 1, aliases()) of
+        {_, Path} -> Path;
+        false -> binary_to_list(Suite) ++ ".wast"
+    end.
+
+%% @doc The suite name of a `.wast' path relative to the checkout: its
+%% short name in `aliases/0', or the path without `.wast'.
+-spec name_of(file:filename_all()) -> binary().
+name_of(Path) ->
+    case lists:keyfind(Path, 2, aliases()) of
+        {Suite, _} -> Suite;
+        false -> list_to_binary(filename:rootname(Path))
+    end.
+
+%% Suites known by a short name since before every directory was read.
+aliases() ->
+    [{<<"atomic">>, "proposals/threads/atomic.wast"},
+     {<<"exports-threads">>, "proposals/threads/exports.wast"},
+     {<<"imports-threads">>, "proposals/threads/imports.wast"},
+     {<<"memory-threads">>, "proposals/threads/memory.wast"}].
 
 -spec proposal_of(binary()) -> atom() | undefined.
 proposal_of(Suite) -> maps:get(Suite, out_of_scope(), undefined).

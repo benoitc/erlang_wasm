@@ -11,7 +11,7 @@ each suite was brought up, and the defects that turned up on the way, are in
 the record: `test/audit/CONFORMANCE.md`.
 
 What the conformance figure means, exactly: every assertion of the official
-core test suite passes, 65,481 of them, at the commit
+core test suite passes, 65,537 of them, at the commit
 `scripts/fetch-suites.sh` pins. That suite is WebAssembly 3.0's, so this is
 conformance to the WebAssembly 3.0 core specification. It is not a claim about
 every WebAssembly proposal: the threads proposal is implemented and checked by
@@ -101,13 +101,17 @@ The checkout is not copied into this repository. When it is missing,
 tests. When it is present, the suite compares each test file with a baseline
 of known failures.
 
-The scores below cover the 256 core suites listed in
-`wasm_spec_manifest:core/0`, which is every suite in the checkout. Every suite
-is classified, so the number covers the whole checkout, not a part of it.
+The scores below cover the 257 core suites listed in
+`wasm_spec_manifest:core/0`. The checkout holds 293: the other 36 are named
+out of scope in `wasm_spec_manifest`, each with the proposal it belongs to
+(the text annotations, the legacy exception instructions, the threads
+proposal's two stale copies of core suites, and five proposals not
+implemented here). A suite that is neither fails `wasm_spec_SUITE`, so the
+number covers the whole checkout, not a part of it.
 
 | Phase | Pass | Fail | Skip |
 | --- | ---: | ---: | ---: |
-| decode + validate + execute | 65481 | 0 | 0 |
+| decode + validate + execute | 65537 | 0 | 0 |
 
 **Every core assertion passes**, at every phase, and the baseline in
 `wasm_spec_SUITE` is empty. The build fails if a failure comes back, *or* if a

@@ -112,14 +112,13 @@ find_up(Dir, Parts, N) ->
 -spec fixtures_dir() -> file:filename_all().
 fixtures_dir() -> find_up(filename:absname("."), ["test", "fixtures"], 8).
 
-%% @doc Every suite the checkout holds, whether or not this runtime claims it.
+%% @doc Every suite the checkout holds, whether or not this runtime claims it:
+%% the top level and every directory under it, each named by
+%% `wasm_spec_manifest:name_of/1'.
 -spec suites() -> [binary()].
 suites() ->
-    Files = filelib:wildcard(filename:join(suite_dir(), "*.wast")),
-    Named = [list_to_binary(filename:basename(F, ".wast")) || F <- Files],
-    %% The two that come from a proposal directory are not found by the
-    %% wildcard, so they are named rather than silently absent.
-    lists:sort(Named ++ [<<"atomic">>, <<"exports-threads">>]).
+    Files = filelib:wildcard("**/*.wast", suite_dir()),
+    lists:usort([wasm_spec_manifest:name_of(F) || F <- Files]).
 
 -spec run_all([binary()], [phase()]) -> [result()].
 run_all(Suites, Phases) -> run_all(Suites, Phases, #{}).

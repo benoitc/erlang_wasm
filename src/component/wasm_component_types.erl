@@ -27,6 +27,9 @@ for the imported interfaces in the order the binary lists them.
 
 -export_type([sig/0, func_type/0]).
 
+%% The key types a `map' may have.
+-define(MAP_KEYS, [bool, s8, u8, s16, u16, s32, u32, s64, u64, char, string]).
+
 %% The component instances the type space has walked, and each imported one's
 %% instance type, kept beside the type indices.
 -define(INST_COUNT, {'$component_instances'}).
@@ -200,6 +203,7 @@ type_section(?SEC_TYPE, Content, Idx, Acc) ->
     each(Count, Rest, {Idx, Acc},
          fun(Bin, {I, A}) ->
              {Def, R} = deftype(Bin, A),
+             ok = check_maps(Def, A),
              {R, {I + 1, A#{I => Def}}}
          end);
 type_section(?SEC_ALIAS, Content, Idx, Acc) ->
@@ -474,6 +478,7 @@ instance_decls(0, Rest, _Idx, _Local, Exports, _Outer) ->
     {lists:reverse(Exports), Rest};
 instance_decls(N, <<16#01, Rest0/binary>>, Idx, Local, Exports, Outer) ->
     {Def, Rest1} = deftype(Rest0),
+    ok = check_maps(Def, Local),
     instance_decls(N - 1, Rest1, Idx + 1, Local#{Idx => Def}, Exports, Outer);
 %% `alias outer 1 I' of a type: the enclosing component's type I, which an
 %% interface uses for a type it takes from another (`error-code' from
@@ -645,6 +650,12 @@ valtype(<<16#65, R0/binary>>) ->
     {{future, Elem}, R1};
 valtype(<<16#64, R/binary>>) ->
     {error_context, R};
+%% map<K, V>: a list of key-value pairs at the ABI. `check_maps/2' holds it to
+%% its rules once the types it names are known.
+valtype(<<16#63, R0/binary>>) ->
+    {K, R1} = valtype(R0),
+    {V, R2} = valtype(R1),
+    {{map, K, V}, R2};
 valtype(Bin) ->
     {Idx, R} = wasm_leb128:u32(Bin),
     {{typeref, Idx}, R}.
@@ -813,6 +824,37 @@ global_sig({func, _, _, _} = F, Types) ->
 global_sig(_Other, _Types) ->
     {[], none}.
 
+%% A `map' has a key of a primitive type other than a float, and a value that
+%% holds no handle, stream, future or error-context (Binary.md, the map
+%% type), checked against `Types', the types defined so far: a type may only
+%% name an earlier one. A map that breaks either rule raises, which the type
+%% space readers turn into "a type this runtime cannot read".
+check_maps(Def, Types) ->
+    maps_in(Def, Types),
+    ok.
+
+maps_in({map, K, V}, Types) ->
+    lists:member(resolve(K, Types), ?MAP_KEYS)
+        orelse error({bad_map, key, K}),
+    holds_resource(resolve(V, Types)) andalso error({bad_map, value, V}),
+    maps_in(V, Types);
+maps_in(T, Types) when is_tuple(T) ->
+    [maps_in(E, Types) || E <- tuple_to_list(T)];
+maps_in(L, Types) when is_list(L) ->
+    [maps_in(E, Types) || E <- L];
+maps_in(_, _Types) ->
+    ok.
+
+holds_resource({Kind, _}) when Kind =:= own; Kind =:= borrow;
+                               Kind =:= future; Kind =:= stream -> true;
+holds_resource(error_context) -> true;
+holds_resource(T) when is_tuple(T) ->
+    lists:any(fun holds_resource/1, tuple_to_list(T));
+holds_resource(L) when is_list(L) ->
+    lists:any(fun holds_resource/1, L);
+holds_resource(_) ->
+    false.
+
 %% Replace every `{typeref, Idx}` in a descriptor with the concrete descriptor the type
 %% table holds at that index, recursively through aggregates. Component type indices
 %% reference earlier definitions, so this terminates; a reference the table does not hold
@@ -830,4 +872,5 @@ resolve({variant, Cs}, Types)  -> {variant, [{N, resolve(D, Types)} || {N, D} <-
 resolve({result, Ok, Err}, Types) -> {result, resolve(Ok, Types), resolve(Err, Types)};
 resolve({future, D}, Types)    -> {future, resolve(D, Types)};
 resolve({stream, D}, Types)    -> {stream, resolve(D, Types)};
+resolve({map, K, V}, Types)    -> {map, resolve(K, Types), resolve(V, Types)};
 resolve(Desc, _Types)          -> Desc.

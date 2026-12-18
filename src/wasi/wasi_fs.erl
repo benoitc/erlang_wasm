@@ -269,6 +269,10 @@ open_fallback_1(Root, Full, Modes) ->
 
 -doc "Cut the file to `Len` bytes, or extend it with zeroes.".
 -spec truncate(handle(), non_neg_integer()) -> ok | {error, non_neg_integer()}.
+truncate(_H, Len) when Len > ?MAX_OFFSET ->
+    %% Past what an `off_t' holds: the NIF would raise, and an `ftruncate(2)'
+    %% given it answers EFBIG.
+    {error, ?EFBIG};
 truncate({native, H}, Len) ->
     case wasi_file_nif:ftruncate(H, Len) of
         ok -> ok;

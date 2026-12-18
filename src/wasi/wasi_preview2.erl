@@ -1022,7 +1022,10 @@ host_remake(Opts) ->
             case lists:keyfind(Name, 1, Mounts) of
                 {Name, Dir, Writable} ->
                     case wasi_fs:preopen(Dir) of
-                        {ok, Root} -> {ok, fs_dir, {Root, Writable}};
+                        {ok, Root} ->
+                            {ok, fs_dir,
+                             {Root, Writable,
+                              wasi_p2_filesystem:descriptor_flags(Writable)}};
                         {error, _} -> {error, preopen_missing}
                     end;
                 false -> {error, preopen_missing}
@@ -1196,7 +1199,7 @@ no_live_pollable(Handle) ->
 %% A socket-backed stream only borrows its socket's connection, which the
 %% tcp_socket resource owns and closes, so it is not closed here.
 close_resource({fs_file, {Handle, _Flags, _}})             -> _ = wasi_fs:close(Handle), ok;
-close_resource({fs_dir, {Root, _}})                          -> _ = wasi_fs:forget(Root), ok;
+close_resource({fs_dir, {Root, _, _}}) -> _ = wasi_fs:forget(Root), ok;
 close_resource({output_stream, {ostream, _P, _C, {file, own, Fh, _}}})     -> _ = wasi_fs:close(Fh), ok;
 close_resource({output_stream, {ostream, _P, _C, {file_append, own, Fh}}}) -> _ = wasi_fs:close(Fh), ok;
 close_resource({input_stream, {file, Handle, _}})       -> _ = wasi_fs:close(Handle), ok;

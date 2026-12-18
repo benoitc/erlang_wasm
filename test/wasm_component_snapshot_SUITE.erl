@@ -377,7 +377,7 @@ a_preopen_held_at_init_opens_the_requests_directory(Config) ->
     {ok, Image, H} = preopen_image(Dir1),
     O2 = #{preopens => [{~"/data", Dir2, true}]},
     {ok, R} = wasm_component:restore(Image, wasi_preview2:command(O2), remake(O2)),
-    {ok, {fs_dir, {Root, true}}} = wasm_component:host_get(H),
+    {ok, {fs_dir, {Root, true, _}}} = wasm_component:host_get(H),
     ?assertMatch({ok, _}, wasi_fs:stat(Root, <<"here">>)),
     ok = wasm_component:destroy(R, fun wasi_preview2:close_resource/1).
 
@@ -394,7 +394,7 @@ an_entry_without_an_origin_refuses_the_capture(Config) ->
     {Dir1, _} = dirs(Config),
     {ok, I} = wasm_component:instantiate(fixture("stdioinit"), wasi_preview2:command(#{}), ?SNAP),
     {ok, Root} = wasi_fs:preopen(Dir1),
-    _ = wasm_component:host_new(fs_dir, {Root, true}),
+    _ = wasm_component:host_new(fs_dir, {Root, true, [<<"read">>]}),
     ?assertMatch({error, #{kind := host_resource_not_snapshottable,
                            ctx := #{tag := fs_dir, reason := no_origin}}},
                  wasm_component:snapshot(I, wasi_hooks())),

@@ -167,6 +167,45 @@ Without the programs the suite skips, unless
 `WASM_REQUIRE_WASMTIME_FIXTURES=1` is set. [Fixtures](contributing/fixtures.md)
 says how they are built and pinned.
 
+## Check it against the official tests
+
+`wasm_wasi3_testsuite_SUITE` runs the 55 WASI 0.3 programs of the official
+test suite, written by other people, the way the suite's own runner runs them
+with wasmtime: as commands, as HTTP services, and as clients of HTTP servers
+the runner stands up. Fetch the checkout once, then run it:
+
+```sh
+scripts/fetch-suites.sh
+rebar3 ct --suite=test/wasm_wasi3_testsuite_SUITE
+```
+
+35 pass. The other 20 are named in the suite's `baseline/0`, each with what it
+shows: filesystem calls that answer the wrong error code, and HTTP checks this
+host does not make yet. The suite fails when a case outside that list fails,
+or when a case in it starts to pass.
+
+## Follow a command as it runs
+
+`run_command/3` collects what a command writes and returns it at the end. To
+see it as it is written, pass `stdout` and `stderr` functions; to feed its
+input as it reads, pass a function as stdin:
+
+```erlang
+Self = self(),
+{ok, Fd} = file:open("input.txt", [read, binary]),
+Stdin = fun(Want) -> file:read(Fd, Want) end,
+{ok, #{exit_code := 0}} =
+    wasi_preview3:run_command(
+      Bin, Stdin,
+      #{stdout => fun(Bytes) -> Self ! {out, Bytes}, ok end}).
+```
+
+The stdin function answers `{ok, Bytes}` or `eof`, as `file:read/2` does. It
+is called from another process when the guest reads, so it may block until
+input arrives, but it must not wait for a message sent to your own process.
+The output functions are called with each write, and the output is still
+returned.
+
 ## Read this next
 
 [Components](components.md) for async exports and the host's ends of streams,

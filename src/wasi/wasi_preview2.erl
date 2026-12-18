@@ -54,6 +54,14 @@ in its options. `docs/components.md` shows both from the caller's side.
 %% again, for another instance, the stdio and preopen entries a guest held.
 -export([snapshot_hooks/0, host_remake/1]).
 
+-export_type([stdin/0]).
+
+-doc """
+Standard input for `run_command/3`: the bytes, or a function called when the
+guest reads, `fun(Want) -> {ok, Bytes} | eof`.
+""".
+-type stdin() :: binary() | fun((pos_integer()) -> {ok, binary()} | eof).
+
 %% result<_, stream-error>, the result every output-stream method returns. The
 %% error arm names an `error` resource (a handle), minted when a file-backed write
 %% fails; a discarding/buffer sink never fails, so it returns ok.
@@ -377,7 +385,7 @@ name, and the guest gets no socket and no name lookup from it.
 by host name before any lookup, and by address once the grant admitted one;
 `wasi_http:policy/1` says what it is called with.
 """.
--spec command(#{stdin => binary(),
+-spec command(#{stdin => stdin(),
                 stdout => fun((binary()) -> ok),
                 stderr => fun((binary()) -> ok),
                 args => [binary()],
@@ -471,9 +479,18 @@ run_command(Bin, Stdin) ->
 As `run_command/2` with extra `command/1` options, such as `preopen => Dir` to
 give the command a directory to read (a mount), or `network => Grant` to grant the
 `wasi:sockets` slice (opt-in; without it a command imports no sockets).
+
+To follow a long-running command as it runs, give `stdout` and `stderr` as
+`fun((binary()) -> ok)`: each is called with every write as it happens, from
+the process running the guest or a helper process of the run, and the output
+is still collected and returned. `Stdin` can be a function instead of a
+binary: `fun(Want) -> {ok, Bytes} | eof`, called when the guest reads, which
+may block until input arrives; `eof` ends the input.
 """.
--spec run_command(wasi_preview3:component(), binary(),
+-spec run_command(wasi_preview3:component(), stdin(),
                   #{args => [binary()], env => [{binary(), binary()}],
+                    stdout => fun((binary()) -> ok),
+                    stderr => fun((binary()) -> ok),
                     preopen => file:filename_all(), writable => boolean(),
                     preopens => [{binary(), file:filename_all(), boolean()}],
                     initial_cwd => binary(),
@@ -493,7 +510,8 @@ As `run_command/3`, with the imports built by `Host(Opts)` instead of
 `command/1`: `wasi_preview3:run_command/3` passes the 0.2 and 0.3 host
 together.
 """.
--spec run_command_with(wasi_preview3:component(), binary(), map(), fun((map()) -> map())) ->
+-spec run_command_with(wasi_preview3:component(), stdin(), map(),
+                       fun((map()) -> map())) ->
           {ok, #{stdout := binary(), stderr := binary(),
                  exit_code := integer()}} | {error, term()}.
 run_command_with(Bin, Stdin, Extra, Host) ->
@@ -512,7 +530,14 @@ command_with(Bin, Stdin, Extra, Host) ->
     %% limit is passed the sink reports closed, which a guest reads as EPIPE.
     Written = counters:new(1, []),
     Limit = maps:get(stdout_limit, Extra, infinity),
+    Tell = fun(Key, B) ->
+                   case maps:find(Key, Extra) of
+                       {ok, F} when is_function(F, 1) -> _ = F(B), ok;
+                       _ -> ok
+                   end
+           end,
     Stdout = fun(B) ->
+                 Tell(stdout, B),
                  Self ! {OutRef, B},
                  case Limit =/= infinity andalso counters:get(Written, 1) >= Limit of
                      true  -> closed;
@@ -524,7 +549,7 @@ command_with(Bin, Stdin, Extra, Host) ->
     Opts = (maps:without([stdout_limit, stdin_dir | ?RUNNER_KEYS], Extra))#{
              stdin => Source,
              stdout => Stdout,
-             stderr => fun(B) -> Self ! {ErrRef, B}, ok end},
+             stderr => fun(B) -> Tell(stderr, B), Self ! {ErrRef, B}, ok end},
     Loader = case maps:get(compile, Extra, false) of true -> compile; false -> load end,
     InstOpts = (core_opts(Extra))#{
                  loader => Loader,
@@ -586,8 +611,14 @@ exit_outcome({error, E}) ->
         Code      -> {ok, Code}
     end.
 
+%% A 0.3 `run' before a 0.2 one. A program built for 0.3 can export both:
+%% Rust's `wasm32-wasip3' exports its async `run' at 0.3 and its `main' at
+%% 0.2, and only the first is the program, as wasmtime runs it.
 run_export(Exports) ->
-    case [E || E <- Exports, binary:match(E, <<"wasi:cli/run">>) =/= nomatch] of
+    Runs = [E || E <- Exports, binary:match(E, <<"wasi:cli/run">>) =/= nomatch],
+    IsP3 = fun(E) -> binary:match(E, <<"@0.3">>) =/= nomatch end,
+    {P3, Older} = lists:partition(IsP3, Runs),
+    case P3 ++ Older of
         [Interface | _] -> {ok, <<Interface/binary, "#run">>};
         []              -> error
     end.
@@ -773,9 +804,10 @@ through `read`/`blocking-read` until it is drained, then `closed`. The
 `[resource-drop]` intrinsics free the host handle.
 
 `sink` defaults to discarding (so a guest never writes to the node's own
-stdout); `source` defaults to empty.
+stdout); `source` defaults to empty, and can be a function, as `stdin/0`
+describes.
 """.
--spec io(#{sink => fun((binary()) -> ok), source => binary()}) ->
+-spec io(#{sink => fun((binary()) -> ok), source => stdin()}) ->
           #{{binary(), binary()} => fun()}.
 io(Opts) ->
     Sink = maps:get(sink, Opts, fun(_Bytes) -> ok end),
@@ -835,7 +867,10 @@ io(Opts) ->
       {Stdin, <<"get-stdin">>} =>
           wasm_component:import_fun(
             {[], handle},
-            fun([]) -> wasm_component:host_new(input_stream, Source, {stdio, stdin}) end),
+            fun([]) ->
+                    wasm_component:host_new(input_stream, stdin_source(Source),
+                                            {stdio, stdin})
+            end),
       {Streams, <<"[method]input-stream.read">>} =>
           wasm_component:import_fun({[handle, u64], ?READ_RESULT}, Read),
       {Streams, <<"[method]input-stream.blocking-read">>} =>
@@ -1225,9 +1260,31 @@ read_stream(Handle, Len, Timeout) ->
             <<Chunk:N/binary, Rest/binary>> = Remaining,
             _ = wasm_component:host_update(Handle, Rest),
             {ok, Chunk};
+        {ok, {input_stream, {stdin_fun, _, _} = Src}} ->
+            stdin_fun_read(Handle, Src, Len);
         error ->
             {error, {<<"closed">>, undefined}}
     end.
+
+%% Stdin the embedder gives as a function: what it answers past `Len' is kept
+%% for the next read, and `eof' is the end of the stream.
+stdin_source(F) when is_function(F, 1) -> {stdin_fun, F, <<>>};
+stdin_source(Source) -> Source.
+
+stdin_fun_read(Handle, {stdin_fun, F, <<>>}, Len) ->
+    case F(Len) of
+        {ok, Bin} when is_binary(Bin), Bin =/= <<>> ->
+            stdin_fun_read(Handle, {stdin_fun, F, Bin}, Len);
+        {ok, <<>>} ->
+            {ok, <<>>};
+        _ ->
+            {error, {<<"closed">>, undefined}}
+    end;
+stdin_fun_read(Handle, {stdin_fun, F, Buf}, Len) ->
+    N = min(Len, byte_size(Buf)),
+    <<Chunk:N/binary, Rest/binary>> = Buf,
+    _ = wasm_component:host_update(Handle, {stdin_fun, F, Rest}),
+    {ok, Chunk}.
 
 socket_read(Handle, Sock, Buf, Len, Timeout) ->
     case get({?SHUT_RECV, Sock}) of
@@ -1326,6 +1383,11 @@ skip_stream(Handle, Len) ->
             <<_Skipped:N/binary, Rest/binary>> = Remaining,
             _ = wasm_component:host_update(Handle, Rest),
             {ok, N};
+        {ok, {input_stream, {stdin_fun, _, _} = Src}} ->
+            case stdin_fun_read(Handle, Src, Len) of
+                {ok, Chunk} -> {ok, byte_size(Chunk)};
+                {error, _} = E -> E
+            end;
         _ ->
             {error, {<<"closed">>, undefined}}
     end.

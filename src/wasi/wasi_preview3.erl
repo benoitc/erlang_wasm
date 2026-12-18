@@ -77,10 +77,12 @@ command(Opts) ->
                  wasi_p3_http:http(Opts)]).
 
 -doc """
-Run a command component, 0.2 or 0.3, as `wasi_preview2:run_command/3` does.
-A 0.3 `wasi:cli/run` export is async, and its task is run to its end.
+Run a command component, 0.2 or 0.3, as `wasi_preview2:run_command/3` does,
+with stdin as bytes or a function and `stdout` and `stderr` callbacks if you
+want the output as it is written. A 0.3 `wasi:cli/run` export is async, and
+its task is run to its end.
 """.
--spec run_command(component(), binary(), map()) ->
+-spec run_command(component(), wasi_preview2:stdin(), map()) ->
           {ok, #{stdout := binary(), stderr := binary(), exit_code := integer()}} |
           {error, term()}.
 run_command(Bin, Stdin, Extra) ->
@@ -220,14 +222,32 @@ read_via_stream(Stdin) ->
                            eisdir -> {error, ~"io"};
                            _ -> {ok, undefined}
                        end,
-              Data = case Stdin of eisdir -> <<>>; Bin -> Bin end,
-              ok = wasm_async:register_producer(
-                     R, fun(#{owner := O, task_ref := Ref, handle := H}) ->
-                                O ! {async_ready, Ref, H, {data, Data}},
-                                O ! {async_ready, Ref, H, close}
-                        end),
+              ok = wasm_async:register_producer(R, stdin_producer(Stdin)),
               {R, resolved(Status)}
       end).
+
+%% Stdin as bytes is handed over at once. As a function, the producer, a
+%% process of its own, calls it until it answers `eof', so the guest reads
+%% each piece as it comes and the function may block without blocking it.
+stdin_producer(F) when is_function(F, 1) ->
+    fun(#{owner := O, task_ref := Ref, handle := H}) ->
+            feed(F, O, Ref, H)
+    end;
+stdin_producer(Stdin) ->
+    Data = case Stdin of eisdir -> <<>>; Bin -> Bin end,
+    fun(#{owner := O, task_ref := Ref, handle := H}) ->
+            O ! {async_ready, Ref, H, {data, Data}},
+            O ! {async_ready, Ref, H, close}
+    end.
+
+feed(F, O, Ref, H) ->
+    case F(65536) of
+        {ok, Bin} when is_binary(Bin) ->
+            Bin =:= <<>> orelse (O ! {async_ready, Ref, H, {data, Bin}}),
+            feed(F, O, Ref, H);
+        _ ->
+            O ! {async_ready, Ref, H, close}
+    end.
 
 resolved(Value) ->
     {R, W} = wasm_async:host_future(?STDIO_RESULT),

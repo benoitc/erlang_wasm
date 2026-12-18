@@ -96,8 +96,9 @@ dirs() ->
 Whether this runtime is held to this directory.
 
 Preview 3 is a different interface, not a stricter version of this one, and
-`wasi_preview1` does not implement it. Naming it here keeps the reason visible
-instead of letting it become a number in a baseline.
+`wasi_preview1` does not implement it: `wasi3_testsuite_runner` runs it,
+against the 0.3 host. Naming it here keeps the reason visible instead of
+letting it become a number in a baseline.
 """.
 -spec in_scope(file:filename_all()) -> boolean().
 in_scope(Dir) -> filename:basename(Dir) =/= "wasm32-wasip3".

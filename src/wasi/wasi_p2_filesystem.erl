@@ -16,6 +16,7 @@ streams a descriptor opens are the `output-stream` and `input-stream` resources
 -export([filesystem/1]).
 %% The operations themselves, for `wasi_p3_filesystem', which serves the same
 %% descriptors through the 0.3 interface. Each answers 0.2-shaped terms.
+-export([advise/1, descriptor_flags/1]).
 -export([mounts_of/1, get_directories/1, open_at/5, create_directory_at/2,
          unlink_file_at/2, remove_directory_at/2, rename_at/4, symlink_at/3,
          link_at/5, readlink_at/2, set_size/2, set_times/3, set_times_at/5,
@@ -184,7 +185,7 @@ filesystem(Opts) ->
       {Types, <<"[method]descriptor.advise">>} =>
           wasm_component:import_fun(
             {[handle, u64, u64, ?ADVICE], {result, none, ?ERROR_CODE}},
-            fun([_H, _Off, _Len, _Advice]) -> {ok, undefined} end),
+            fun([H, _Off, _Len, _Advice]) -> advise(H) end),
       {Types, <<"[method]descriptor.sync">>} =>
           wasm_component:import_fun(
             {[handle], {result, none, ?ERROR_CODE}},
@@ -264,7 +265,8 @@ get_directories(Mounts) ->
     lists:flatmap(
       fun({Name, HostDir, Writable}) ->
           case wasi_fs:preopen(HostDir) of
-              {ok, Root} -> [{wasm_component:host_new(fs_dir, {Root, Writable},
+              {ok, Root} -> [{wasm_component:host_new(fs_dir, {Root, Writable,
+                                                  descriptor_flags(Writable)},
                                                       {preopen, Name}), Name}];
               {error, _} -> []
           end
@@ -283,7 +285,7 @@ open_at(Dir, PathFlags, Path, OpenFlags, DescFlags) ->
     case wasm_component:host_get(Dir) of
         {ok, {fs_dir, _}} when Sync =/= [] ->
             {error, <<"unsupported">>};
-        {ok, {fs_dir, {Root, Writable}}} ->
+        {ok, {fs_dir, {Root, Writable, _}}} ->
             case write_intent(OpenFlags, DescFlags) of
                 true when not Writable ->
                     %% A descriptor without write rights (a read-only mount) refuses
@@ -294,6 +296,8 @@ open_at(Dir, PathFlags, Path, OpenFlags, DescFlags) ->
                     open_target(Root, Writable, PathFlags, Path,
                                 OpenFlags, DescFlags, WantsWrite)
             end;
+        {ok, {fs_file, _}} ->
+            {error, <<"not-directory">>};
         _ ->
             {error, <<"bad-descriptor">>}
     end.
@@ -306,7 +310,12 @@ open_at(Dir, PathFlags, Path, OpenFlags, DescFlags) ->
 %% `directory` open flag on a non-directory is not-directory.
 open_target(_Root, _W, _PathFlags, Path, _OpenFlags, _DescFlags, _WantsWrite)
   when Path =:= <<>> ->
-    {error, <<"invalid">>};
+    {error, <<"no-entry">>};
+%% An absolute path leaves the descriptor, as `wasi_fs' answers it; it is
+%% refused before the trailing slash is stripped from `/' to nothing.
+open_target(_Root, _W, _PathFlags, <<$/, _/binary>>, _OpenFlags, _DescFlags,
+            _WantsWrite) ->
+    {error, <<"not-permitted">>};
 open_target(Root, W, PathFlags, Path, OpenFlags, DescFlags, WantsWrite) ->
     case binary:match(Path, <<0>>) of
         nomatch -> open_named(Root, W, PathFlags, Path, OpenFlags, DescFlags, WantsWrite);
@@ -323,11 +332,14 @@ open_named(Root, W, PathFlags, Path0, OpenFlags, DescFlags, WantsWrite) ->
     Path = strip_trailing_slashes(Path0),
     WantDir = Slash orelse lists:member(<<"directory">>, OpenFlags),
     Follow = follow_of(PathFlags),
+    %% `mutate-directory' is what a directory is opened to be changed with,
+    %% so only a write to it, or a create or truncate of it, is is-directory.
+    WritesDir = write_intent(OpenFlags, DescFlags -- [<<"mutate-directory">>]),
     case wasi_fs:stat(Root, Path, Follow) of
-        {ok, #{type := directory}} when WantsWrite ->
+        {ok, #{type := directory}} when WritesDir ->
             {error, <<"is-directory">>};
         {ok, #{type := directory}} ->
-            open_dir(Root, W, Path);
+            open_dir(Root, W, Path, DescFlags);
         {ok, _} when WantDir ->
             {error, <<"not-directory">>};
         {ok, _} ->
@@ -346,9 +358,16 @@ strip_trailing_slashes(Path) ->
         false -> Path
     end.
 
-open_dir(Root, W, Path) ->
+%% A directory reports the flags it was opened with: `read', and
+%% `mutate-directory' when asked for on a writable mount. Whether it may be
+%% changed is its mount's, as `writable_dir/1' says why.
+open_dir(Root, W, Path, DescFlags) ->
+    Flags = [<<"read">>]
+        ++ [<<"mutate-directory">>
+            || W, lists:member(<<"mutate-directory">>, DescFlags)],
     case wasi_fs:open_dir_at(Root, Path) of
-        {ok, SubRoot} -> {ok, wasm_component:host_new(fs_dir, {SubRoot, W})};
+        {ok, SubRoot} ->
+            {ok, wasm_component:host_new(fs_dir, {SubRoot, W, Flags})};
         {error, Errno} -> {error, errno_name(Errno)}
     end.
 
@@ -372,14 +391,16 @@ eff_flags(DescFlags, WantsWrite) ->
     [<<"read">> || wants_read(DescFlags, WantsWrite)]
         ++ [<<"write">> || WantsWrite].
 
-%% Read is implied unless the open is write-only (write wanted, read not named).
-wants_read(DescFlags, WantsWrite) ->
-    (not WantsWrite) orelse lists:member(<<"read">>, DescFlags).
+%% Read is implied unless the open names `write' and not `read': a create
+%% with no flags is read and write, one with `write' alone is write-only.
+wants_read(DescFlags, _WantsWrite) ->
+    lists:member(<<"read">>, DescFlags)
+        orelse not lists:member(<<"write">>, DescFlags).
 
 write_intent(OpenFlags, DescFlags) ->
     Wants = fun(Name, Set) -> lists:member(Name, Set) end,
+    %% `exclusive' means nothing without `create', so it is no intent alone.
     Wants(<<"create">>, OpenFlags) orelse Wants(<<"truncate">>, OpenFlags)
-        orelse Wants(<<"exclusive">>, OpenFlags)
         orelse Wants(<<"write">>, DescFlags)
         orelse Wants(<<"mutate-directory">>, DescFlags).
 
@@ -484,18 +505,22 @@ write_at(File, Data, Off) ->
 %% `mutate-directory` descriptor flag: a native p2 host could enforce it, but doing
 %% so here would refuse every adapted preview1 program that mutates a directory. The
 %% mount's writable flag is therefore the boundary.
+create_directory_at(_Dir, <<>>) ->
+    {error, <<"no-entry">>};
 create_directory_at(Dir, Path) ->
     case writable_dir(Dir) of
         {ok, Root}     -> fs_unit(wasi_fs:mkdir(Root, Path));
         {error, _} = E -> E
     end.
 
+unlink_file_at(_Dir, <<>>) ->
+    {error, <<"no-entry">>};
 unlink_file_at(Dir, Path) ->
     case writable_dir(Dir) of
         {ok, Root} ->
             %% A trailing slash on a name that is not a directory is not-directory;
             %% on a directory, unlink itself reports is-directory / not-permitted.
-            case trailing_slash(Path) andalso not is_dir(Root, Path) of
+            case trailing_slash(Path) andalso not_dir(Root, Path) of
                 true  -> {error, <<"not-directory">>};
                 false -> fs_unit(wasi_fs:unlink(Root, Path))
             end;
@@ -508,15 +533,28 @@ unlink_file_at(Dir, Path) ->
 %% descriptor carries the flag it was preopened or opened-at with.
 writable_dir(Dir) ->
     case wasm_component:host_get(Dir) of
-        {ok, {fs_dir, {Root, true}}}   -> {ok, Root};
-        {ok, {fs_dir, {_Root, false}}} -> {error, <<"not-permitted">>};
+        {ok, {fs_dir, {Root, true, _}}}   -> {ok, Root};
+        {ok, {fs_dir, {_Root, false, _}}} -> {error, <<"not-permitted">>};
+        {ok, {fs_file, _}}             -> {error, <<"not-directory">>};
         _                              -> {error, <<"bad-descriptor">>}
     end.
 
-is_dir(Root, Path) ->
+%% A path that is absolute or climbs above its descriptor, which `wasi_fs'
+%% refuses as not-permitted whatever else is wrong with it.
+escapes(<<$/, _/binary>>) -> true;
+escapes(Path) -> lists:member(<<"..">>, binary:split(Path, <<"/">>, [global])).
+
+%% The empty path names nothing, so an operation on it is no-entry, as the
+%% POSIX calls under these answer ENOENT for "".
+empty(Paths) -> lists:member(<<>>, Paths).
+
+%% Whether a name with a trailing slash is something other than a directory.
+%% One that leaves the descriptor is not judged here: `wasi_fs' refuses it.
+not_dir(Root, Path) ->
     case wasi_fs:stat(Root, Path, nofollow) of
-        {ok, #{type := directory}} -> true;
-        _                          -> false
+        {ok, #{type := directory}} -> false;
+        {error, ?ENOTCAPABLE} -> false;
+        _ -> true
     end.
 
 trailing_slash(<<>>)   -> false;
@@ -526,6 +564,8 @@ fs_unit(ok)             -> {ok, undefined};
 fs_unit({error, Errno}) -> {error, errno_name(Errno)}.
 
 %% Remove an empty directory. A mutation, so refused on a read-only mount.
+remove_directory_at(_Dir, <<>>) ->
+    {error, <<"no-entry">>};
 remove_directory_at(Dir, Path) ->
     case writable_dir(Dir) of
         {ok, Root}     -> fs_unit(wasi_fs:rmdir(Root, Path));
@@ -535,6 +575,12 @@ remove_directory_at(Dir, Path) ->
 %% Rename within the sandbox. Both descriptors are directories; a mutation, so both
 %% must be writable.
 rename_at(Dir, Path, NewDir, NewPath) ->
+    case empty([Path, NewPath]) of
+        true -> {error, <<"no-entry">>};
+        false -> rename_named(Dir, Path, NewDir, NewPath)
+    end.
+
+rename_named(Dir, Path, NewDir, NewPath) ->
     with_two_writable_dirs(Dir, NewDir,
                            fun(From, To) ->
                                fs_unit(wasi_fs:rename(From, Path, To, NewPath))
@@ -545,7 +591,7 @@ rename_at(Dir, Path, NewDir, NewPath) ->
 symlink_at(_Dir, <<$/, _/binary>>, _NewPath) ->
     {error, <<"access">>};
 symlink_at(Dir, OldPath, NewPath) ->
-    case trailing_slash(NewPath) of
+    case trailing_slash(NewPath) andalso not escapes(NewPath) of
         %% The link location ending in `/` names a directory that is not there.
         true ->
             {error, <<"no-entry">>};
@@ -562,8 +608,10 @@ link_at(Dir, PathFlags, Path, NewDir, NewPath) ->
     case lists:member(<<"symlink-follow">>, PathFlags) of
         true ->
             {error, <<"invalid">>};
+        false when Path =:= <<>>; NewPath =:= <<>> ->
+            {error, <<"no-entry">>};
         false ->
-            case trailing_slash(NewPath) of
+            case trailing_slash(NewPath) andalso not escapes(NewPath) of
                 %% The link location ending in `/` names a directory not there.
                 true ->
                     {error, <<"no-entry">>};
@@ -586,13 +634,25 @@ with_two_writable_dirs(A, B, Fun) ->
 
 readlink_at(Dir, Path) ->
     case wasm_component:host_get(Dir) of
-        {ok, {fs_dir, {Root, _}}} ->
+        {ok, {fs_dir, _}} when Path =:= <<>> ->
+            {error, <<"no-entry">>};
+        {ok, {fs_dir, {Root, _, _}}} ->
             case wasi_fs:readlink(Root, Path) of
                 {ok, Target}   -> {ok, Target};
                 {error, Errno} -> {error, errno_name(Errno)}
             end;
+        {ok, {fs_file, _}} ->
+            {error, <<"not-directory">>};
         _ ->
             {error, <<"bad-descriptor">>}
+    end.
+
+%% Advice is taken and nothing is done with it, for a file. A directory or a
+%% descriptor that is not there is bad-descriptor, as `fd_advise' answers.
+advise(H) ->
+    case wasm_component:host_get(H) of
+        {ok, {fs_file, _}} -> {ok, undefined};
+        _ -> {error, <<"bad-descriptor">>}
     end.
 
 set_size(File, Size) ->
@@ -603,13 +663,13 @@ set_size(File, Size) ->
 
 set_times(H, Atime, Mtime) ->
     case wasm_component:host_get(H) of
-        {ok, {fs_file, _}} ->
-            case writable_file(H) of
-                {ok, Handle}   ->
-                    fs_unit(wasi_fs:set_times_fd(Handle, new_ts(Atime), new_ts(Mtime)));
-                {error, _} = E -> E
-            end;
-        {ok, {fs_dir, {_, _}}} ->
+        %% Setting a file's times needs its mount writable, not its
+        %% descriptor: `futimens(2)' takes a descriptor opened read-only.
+        {ok, {fs_file, {Handle, _Flags, true}}} ->
+            fs_unit(wasi_fs:set_times_fd(Handle, new_ts(Atime), new_ts(Mtime)));
+        {ok, {fs_file, {_Handle, _Flags, false}}} ->
+            {error, <<"not-permitted">>};
+        {ok, {fs_dir, {_, _, _}}} ->
             case writable_dir(H) of
                 {ok, Root}     ->
                     fs_unit(wasi_fs:set_times(Root, <<".">>,
@@ -620,6 +680,8 @@ set_times(H, Atime, Mtime) ->
             {error, <<"bad-descriptor">>}
     end.
 
+set_times_at(_Dir, _PathFlags, <<>>, _Atime, _Mtime) ->
+    {error, <<"no-entry">>};
 set_times_at(Dir, PathFlags, Path, Atime, Mtime) ->
     case writable_dir(Dir) of
         {ok, Root} ->
@@ -655,7 +717,7 @@ follow_of(PathFlags) ->
 sync_fd(H, Kind) ->
     case wasm_component:host_get(H) of
         {ok, {fs_file, {Handle, _, _}}} -> fs_unit(wasi_fs:sync(Handle, Kind));
-        {ok, {fs_dir, {Root, _}}} -> fs_unit(wasi_fs:sync_dir(Root, Kind));
+        {ok, {fs_dir, {Root, _, _}}} -> fs_unit(wasi_fs:sync_dir(Root, Kind));
         error -> {error, <<"bad-descriptor">>}
     end.
 
@@ -669,7 +731,7 @@ is_same_object(A, B) ->
 ino(H) ->
     case wasm_component:host_get(H) of
         {ok, {fs_file, {Handle, _, _}}} -> ino_of(wasi_fs:stat_fd(Handle));
-        {ok, {fs_dir, {Root, _}}}    -> ino_of(wasi_fs:stat(Root, <<".">>));
+        {ok, {fs_dir, {Root, _, _}}}    -> ino_of(wasi_fs:stat(Root, <<".">>));
         error                   -> error
     end.
 
@@ -678,8 +740,12 @@ ino_of({error, _}) -> error.
 
 metadata_hash_at(Dir, PathFlags, Path) ->
     case wasm_component:host_get(Dir) of
-        {ok, {fs_dir, {Root, _}}} ->
+        {ok, {fs_dir, _}} when Path =:= <<>> ->
+            {error, <<"no-entry">>};
+        {ok, {fs_dir, {Root, _, _}}} ->
             from_hash(wasi_fs:stat(Root, Path, follow_of(PathFlags)));
+        {ok, {fs_file, _}} ->
+            {error, <<"not-directory">>};
         _ ->
             {error, <<"bad-descriptor">>}
     end.
@@ -704,7 +770,7 @@ at_eof(Handle, Off, Got, Len) ->
 
 type_of(H) ->
     case wasm_component:host_get(H) of
-        {ok, {fs_dir, {_Root, _}}} ->
+        {ok, {fs_dir, {_Root, _, _}}} ->
             {ok, <<"directory">>};
         {ok, {fs_file, {Handle, _, _}}} ->
             case wasi_fs:stat_fd(Handle) of
@@ -720,14 +786,15 @@ fs_type_name(regular)   -> <<"regular-file">>;
 fs_type_name(symlink)   -> <<"symbolic-link">>;
 fs_type_name(_Other)    -> <<"unknown">>.
 
-descriptor_flags(true)  -> [<<"read">>, <<"write">>];
+%% A directory is read, and changed through `mutate-directory', never written.
+descriptor_flags(true)  -> [<<"read">>, <<"mutate-directory">>];
 descriptor_flags(false) -> [<<"read">>].
 
 %% A file reports the flags it was opened with; a directory reports the mount's.
 get_flags(H) ->
     case wasm_component:host_get(H) of
         {ok, {fs_file, {_Handle, Flags, _}}} -> {ok, Flags};
-        {ok, {fs_dir, {_Root, W}}}        -> {ok, descriptor_flags(W)};
+        {ok, {fs_dir, {_Root, _W, Flags}}} -> {ok, Flags};
         _                                 -> {error, <<"bad-descriptor">>}
     end.
 
@@ -736,7 +803,7 @@ get_flags(H) ->
 metadata_hash(H) ->
     case wasm_component:host_get(H) of
         {ok, {fs_file, {Handle, _, _}}} -> from_hash(wasi_fs:stat_fd(Handle));
-        {ok, {fs_dir, {Root, _}}}    -> from_hash(wasi_fs:stat(Root, <<".">>));
+        {ok, {fs_dir, {Root, _, _}}} -> from_hash(wasi_fs:stat(Root, <<".">>));
         error                   -> {error, <<"bad-descriptor">>}
     end.
 
@@ -748,13 +815,17 @@ from_hash({error, Errno}) ->
 stat(H) ->
     case wasm_component:host_get(H) of
         {ok, {fs_file, {Handle, _, _}}} -> from_stat(wasi_fs:stat_fd(Handle));
-        {ok, {fs_dir, {Root, _}}}    -> from_stat(wasi_fs:stat(Root, <<".">>));
+        {ok, {fs_dir, {Root, _, _}}} -> from_stat(wasi_fs:stat(Root, <<".">>));
         error                   -> {error, <<"bad-descriptor">>}
     end.
 
 stat_at(Dir, PathFlags, Path) ->
     case wasm_component:host_get(Dir) of
-        {ok, {fs_dir, {Root, _}}} ->
+        {ok, {fs_dir, _}} when Path =:= <<>> ->
+            {error, <<"no-entry">>};
+        {ok, {fs_file, _}} ->
+            {error, <<"not-directory">>};
+        {ok, {fs_dir, {Root, _, _}}} ->
             Follow = case lists:member(<<"symlink-follow">>, PathFlags) of
                          true -> follow;
                          false -> nofollow
@@ -797,7 +868,7 @@ read_via_stream(File, Off) ->
     %% later as a stream error, which is the error code the caller expects and how
     %% the eager read reported it.
     case wasm_component:host_get(File) of
-        {ok, {fs_dir, {_, _}}} -> {error, <<"is-directory">>};
+        {ok, {fs_dir, {_, _, _}}} -> {error, <<"is-directory">>};
         _                 -> read_via_stream_file(File, Off)
     end.
 
@@ -827,7 +898,7 @@ readable_file(File) ->
 
 read_directory(Dir) ->
     case wasm_component:host_get(Dir) of
-        {ok, {fs_dir, {Root, _}}} ->
+        {ok, {fs_dir, {Root, _, _}}} ->
             case typed_entries(Root) of
                 {ok, Entries} ->
                     {ok, wasm_component:host_new(dir_entries, Entries)};
@@ -842,7 +913,7 @@ read_directory(Dir) ->
 -spec dir_entries(non_neg_integer()) -> {ok, [map()]} | {error, binary()}.
 dir_entries(Dir) ->
     case wasm_component:host_get(Dir) of
-        {ok, {fs_dir, {Root, _}}} -> typed_entries(Root);
+        {ok, {fs_dir, {Root, _, _}}} -> typed_entries(Root);
         {ok, {fs_file, _}} -> {error, <<"not-directory">>};
         _ -> {error, <<"bad-descriptor">>}
     end.
@@ -874,7 +945,7 @@ read_directory_entry(Stream) ->
 fs_drop(H) ->
     case wasm_component:host_get(H) of
         {ok, {fs_file, {Handle, _, _}}} -> _ = wasi_fs:close(Handle);
-        {ok, {fs_dir, {Root, _}}}    -> _ = wasi_fs:forget(Root);
+        {ok, {fs_dir, {Root, _, _}}}    -> _ = wasi_fs:forget(Root);
         error                   -> ok
     end,
     wasm_component:host_drop(H).

@@ -439,7 +439,7 @@ cases(Dir1, Dir2) ->
                #{host_remake => wasi_preview2:host_remake(Pre(Dir2))},
                fun(_R, #{counters := #{host := Host}}) ->
                        [H] = [H || {H, fs_dir, {preopen, ~"/data"}} <- Host],
-                       {ok, {fs_dir, {Root, true}}} =
+                       {ok, {fs_dir, {Root, true, _}}} =
                            wasm_component:host_get(H),
                        ?assertMatch({ok, _}, wasi_fs:stat(Root, ~"here"))
                end}

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **The WASI 0.2 and 0.3 filesystems answer as the specification says.**
+  The official WASI 0.3 tests found eleven places where a call answered the
+  wrong error code or the wrong flags, in the code both versions share. An
+  empty path is now no-entry, not invalid; a path call through a file is
+  not-directory; a path that leaves its directory is not-permitted; advice on
+  a directory is bad-descriptor; a directory can be opened to be changed,
+  and reports the flags it was opened with; a file created with no flags is
+  read and write; and a size past what a file can hold is file-too-large
+  rather than a trap, in preview 1 too. A guest that relied on the old
+  answers sees the new ones.
 - **A WASI 0.3 program built with Rust runs its real entry point.** Such a
   program exports two `run` functions, the 0.3 one that holds the program
   and a 0.2 one that does nothing. `run_command` called the 0.2 one, so the
@@ -11,9 +21,9 @@
   and `stderr` functions, called with each write as it happens, and stdin
   can be a function that is asked for input when the program reads, for a
   0.2 or a 0.3 component.
-- **The official WASI 0.3 tests run with the other test suites.** 35 of the
-  55 pass; the 20 that do not are listed with what each shows, mostly
-  filesystem error codes and HTTP checks to fix next.
+- **The official WASI 0.3 tests run with the other test suites.** 46 of the
+  55 pass; the 9 that do not are listed with what each shows, HTTP checks
+  and trailers to fix next.
 - **Components can name an import by what it implements.** WASI 0.3.1 and
   later require reading the `implements`, `version-suffix` and
   `external-id` attributes on import and export names; a component that

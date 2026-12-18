@@ -179,10 +179,10 @@ scripts/fetch-suites.sh
 rebar3 ct --suite=test/wasm_wasi3_testsuite_SUITE
 ```
 
-35 pass. The other 20 are named in the suite's `baseline/0`, each with what it
-shows: filesystem calls that answer the wrong error code, and HTTP checks this
-host does not make yet. The suite fails when a case outside that list fails,
-or when a case in it starts to pass.
+46 pass, every filesystem case among them. The other 9 are named in the
+suite's `baseline/0`, each with what it shows: HTTP checks this host does not
+make yet, and trailers it does not pass on. The suite fails when a case
+outside that list fails, or when a case in it starts to pass.
 
 ## Follow a command as it runs
 

@@ -16,8 +16,6 @@ list is lowered as the host is fixed and never hides a regression.
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([wasip3_cases/1, baseline_names_real_cases/1]).
 
--define(OPEN_DIR_TO_CHANGE,
-        "open-at of a directory with mutate-directory answers is-directory").
 
 all() -> [wasip3_cases, baseline_names_real_cases].
 
@@ -37,30 +35,7 @@ end_per_suite(_Config) -> ok.
 %% difference of this host from the WASI 0.3 specification as these tests
 %% read it, found by this suite.
 baseline() ->
-    #{<<"filesystem-advise">> =>
-          "advise on a directory answers ok, not bad-descriptor",
-      <<"filesystem-dotdot">> => ?OPEN_DIR_TO_CHANGE,
-      <<"filesystem-flags-and-type">> =>
-          "the preopen's flags read read and write, not read and "
-          "mutate-directory",
-      <<"filesystem-hard-links">> =>
-          "link-at with an empty path answers invalid, not no-entry",
-      <<"filesystem-metadata-hash">> => ?OPEN_DIR_TO_CHANGE,
-      <<"filesystem-mkdir-rmdir">> =>
-          "create-directory-at with an empty path answers invalid, not "
-          "no-entry",
-      <<"filesystem-open-errors">> =>
-          "open-at with an empty path answers invalid, not no-entry",
-      <<"filesystem-rename">> => ?OPEN_DIR_TO_CHANGE,
-      <<"filesystem-set-size">> =>
-          "set-size past 2^63 traps in the file NIF instead of answering "
-          "an error code",
-      <<"filesystem-stat">> =>
-          "stat-at through a regular file answers bad-descriptor, not "
-          "not-directory",
-      <<"filesystem-unlink-errors">> =>
-          "unlink-file-at with an empty path answers invalid, not no-entry",
-      <<"http-client-chunked">> =>
+    #{<<"http-client-chunked">> =>
           "the trailer section of a chunked response does not reach the "
           "guest",
       <<"http-client-path">> =>

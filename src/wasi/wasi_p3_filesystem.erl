@@ -92,7 +92,7 @@ filesystem(Opts) ->
         wasm_component:import_fun({[handle], {tuple, [{stream, ?DIR_ENTRY}, ?STATUS]}},
                                   fun([D]) -> read_directory(D) end)},
        Async(~"advise", {[handle, u64, u64, ?ADVICE], ?UNIT},
-             fun(_) -> {ok, undefined} end),
+             fun([H | _]) -> unit(P2:advise(H)) end),
        Async(~"sync-data", {[handle], ?UNIT},
              fun([H]) -> unit(P2:sync_fd(H, data)) end),
        Async(~"sync", {[handle], ?UNIT},

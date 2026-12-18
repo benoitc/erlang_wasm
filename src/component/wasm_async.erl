@@ -829,6 +829,14 @@ start_copy(read, Kind, H, R0, Ptr, Count) ->
     end;
 start_copy(write, Kind, W, #{reader := RH} = Wr, Ptr, Count) ->
     case get(?WAITABLE(RH)) of
+        %% A future the host sinks: its one value goes to the sink as it is
+        %% written, as a stream's writes do, before the writer's drop says
+        %% `eof'.
+        #{'end' := read, host := sink, sink := Sink} when Kind =:= future ->
+            Value = load_elems(maps:get(elem, Wr), Ptr, 1, future),
+            _ = Sink([Value]),
+            put(?WAITABLE(W), Wr#{state => done}),
+            ?COMPLETED;
         #{'end' := read} = R when Kind =:= future ->
             Value = load_elems(maps:get(elem, Wr), Ptr, 1, future),
             put(?WAITABLE(RH), R#{buf => [Value], writer => closed,

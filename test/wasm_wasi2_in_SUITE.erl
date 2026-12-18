@@ -19,6 +19,7 @@ These cases prove the guest reads back exactly the source, that the end-of-strea
 
 all() ->
     [the_source_reads_back_whole,
+     a_function_source_is_read_as_it_answers,
      an_empty_source_reads_nothing,
      the_handle_is_freed_after_reading].
 
@@ -38,6 +39,27 @@ the_source_reads_back_whole(Config) ->
          ?assertEqual(Src, slurp(I))
      end || Src <- [<<"one read">>, binary:copy(<<$a>>, 4096),
                     binary:copy(<<$b>>, 10000), rand_bin(65537)]].
+
+%% A source given as a function is asked for input as the guest reads, and
+%% what it answers past one read is kept for the next; `eof' closes it.
+a_function_source_is_read_as_it_answers(Config) ->
+    Big = rand_bin(9000),
+    Feed = spawn_link(fun() -> feed([<<"first ">>, Big, <<"last">>]) end),
+    Source = fun(_Want) ->
+                     Feed ! {want, self()},
+                     receive {chunk, Answer} -> Answer end
+             end,
+    {ok, I} = instance(Config, Source),
+    ?assertEqual(<<"first ", Big/binary, "last">>, slurp(I)).
+
+feed(Chunks) ->
+    receive
+        {want, From} ->
+            case Chunks of
+                [C | Rest] -> From ! {chunk, {ok, C}}, feed(Rest);
+                [] -> From ! {chunk, eof}, feed([])
+            end
+    end.
 
 %% An empty source reads back nothing: the first read is already `closed`.
 an_empty_source_reads_nothing(Config) ->

@@ -77,7 +77,9 @@ http(Opts) ->
          end),
        F(~"[method]fields.append", {[handle, string, {list, u8}],
                                     {result, none, ?HEADER_ERROR}},
-         fun([H, N, V]) -> mutate(H, N, V, fun(Es) -> Es ++ [{N, V}] end) end),
+         fun([H, N, V]) ->
+                 mutate(H, N, V, fun(Es) -> Es ++ [{spelling(N, Es), V}] end)
+         end),
        F(~"[method]fields.copy-all", {[handle], {list, ?ENTRY}}, fun([H]) -> entries(H) end),
        F(~"[method]fields.clone", {[handle], handle},
          fun([H]) -> new_fields(entries(H), true) end),
@@ -92,21 +94,27 @@ http(Opts) ->
          end),
        F(~"[method]request.get-method", {[handle], ?METHOD}, fun([R]) -> get(R, method) end),
        F(~"[method]request.set-method", {[handle, ?METHOD], ?UNIT},
-         fun([R, M]) -> set_valid(R, method, M, valid_method(M)) end),
+         fun([R, M]) ->
+                 set_valid(R, method, known_method(M), valid_method(M))
+         end),
        F(~"[method]request.get-path-with-query", {[handle], {option, string}},
          fun([R]) -> get(R, path) end),
        F(~"[method]request.set-path-with-query", {[handle, {option, string}], ?UNIT},
-         fun([R, P]) -> set_valid(R, path, P, valid_path(P)) end),
+         fun([R, P]) -> set_valid(R, path, path_of(P), valid_path(P)) end),
        F(~"[method]request.get-scheme", {[handle], {option, ?SCHEME}},
          fun([R]) -> get(R, scheme) end),
        F(~"[method]request.set-scheme", {[handle, {option, ?SCHEME}], ?UNIT},
-         fun([R, S]) -> set_valid(R, scheme, S, valid_scheme(S)) end),
+         fun([R, S]) ->
+                 set_valid(R, scheme, known_scheme(S), valid_scheme(S))
+         end),
        F(~"[method]request.get-authority", {[handle], {option, string}},
          fun([R]) -> get(R, authority) end),
        F(~"[method]request.set-authority", {[handle, {option, string}], ?UNIT},
          fun([R, A]) -> set_valid(R, authority, A, valid_authority(A)) end),
+       %% The options a request has are its own: what the guest gets back is a
+       %% copy whose setters answer immutable.
        F(~"[method]request.get-options", {[handle], {option, handle}},
-         fun([R]) -> get(R, options) end),
+         fun([R]) -> frozen_options(get(R, options)) end),
        F(~"[method]request.get-headers", {[handle], handle},
          fun([R]) -> new_fields(get(R, headers), false) end),
        F(~"[static]request.consume-body",
@@ -116,7 +124,10 @@ http(Opts) ->
        F(~"[constructor]request-options", {[], handle},
          fun([]) -> wasm_component:host_new(p3_http_opts, #{}) end),
        F(~"[method]request-options.clone", {[handle], handle},
-         fun([O]) -> wasm_component:host_new(p3_http_opts, opts(O)) end)]
+         fun([O]) ->
+                 wasm_component:host_new(p3_http_opts,
+                                         maps:remove(immutable, opts(O)))
+         end)]
       ++ lists:append(
            [[F(<<"[method]request-options.get-", Name/binary>>, {[handle], {option, u64}},
                fun([O]) -> case opts(O) of #{Key := V} -> {some, V}; _ -> none end end),
@@ -135,7 +146,9 @@ http(Opts) ->
           F(~"[method]response.get-status-code", {[handle], u16},
             fun([R]) -> get(R, status) end),
           F(~"[method]response.set-status-code", {[handle, u16], ?UNIT},
-            fun([R, S]) -> set_valid(R, status, S, S >= 100 andalso S =< 999) end),
+            fun([R, S]) ->
+                    set_valid(R, status, S, S >= 100 andalso S =< 599)
+            end),
           F(~"[method]response.get-headers", {[handle], handle},
             fun([R]) -> new_fields(get(R, headers), false) end),
           F(~"[static]response.consume-body",
@@ -188,6 +201,13 @@ drop_name(Es, N) -> [{K, V} || {K, V} <- Es, not same(K, N)].
 
 same(A, B) -> string:lowercase(A) =:= string:lowercase(B).
 
+%% A name already there keeps the spelling it was first given.
+spelling(Name, Entries) ->
+    case [N || {N, _} <- Entries, same(N, Name)] of
+        [First | _] -> First;
+        [] -> Name
+    end.
+
 %%% ------------------------------------------------------------ messages ---
 
 %% A request or response: the headers are the fields' entries, taken now (the
@@ -225,8 +245,44 @@ set_valid(_H, _Key, _V, false) ->
 valid_method({~"other", M}) -> wasi_http:field_error(M, <<>>) =:= none;
 valid_method(_) -> true.
 
+%% A path with query is RFC 3986's: empty, or from `/' or `?', in path and
+%% query characters, and bytes from 0x80 for raw UTF-8. A relative path or a
+%% whole URI is refused.
 valid_path(none) -> true;
-valid_path({some, P}) -> not lists:any(fun(C) -> C =< $\s end, binary_to_list(P)).
+valid_path({some, <<>>}) -> true;
+valid_path({some, <<C, _/binary>> = P}) when C =:= $/; C =:= $? ->
+    lists:all(fun path_char/1, binary_to_list(P));
+valid_path({some, _}) -> false.
+
+path_char(C) when C >= $a, C =< $z; C >= $A, C =< $Z; C >= $0, C =< $9 -> true;
+path_char(C) when C >= 16#80 -> true;
+path_char(C) -> lists:member(C, "-._~%!$&'()*+,;=:@/?").
+
+%% The empty path is `/', which is what it means in a request.
+path_of({some, <<>>}) -> {some, ~"/"};
+path_of(P) -> P.
+
+%% A method given as `other' with the name of one the variant has is that one:
+%% method names are case-sensitive, so only the exact name is.
+known_method({~"other", Name} = M) ->
+    case lists:member(Name, [~"GET", ~"HEAD", ~"POST", ~"PUT", ~"DELETE",
+                             ~"CONNECT", ~"OPTIONS", ~"TRACE", ~"PATCH"]) of
+        true -> {string:lowercase(Name), undefined};
+        false -> M
+    end;
+known_method(M) ->
+    M.
+
+%% `http' and `https' are kept as the cases the variant has for them, however
+%% the guest spelt them, as wasmtime keeps them.
+known_scheme({some, {~"other", S}}) ->
+    case string:lowercase(S) of
+        ~"http" -> {some, {~"HTTP", undefined}};
+        ~"https" -> {some, {~"HTTPS", undefined}};
+        _ -> {some, {~"other", S}}
+    end;
+known_scheme(Scheme) ->
+    Scheme.
 
 %% A URI scheme: a letter, then letters, digits, `+', `-' and `.'.
 valid_scheme({some, {~"other", <<C, Rest/binary>>}}) when C >= $a, C =< $z;
@@ -239,10 +295,20 @@ valid_scheme({some, {~"other", _}}) -> false;
 valid_scheme(_) -> true.
 
 valid_authority(none) -> true;
+%% RFC 3986's authority: `[userinfo@]host[:port]'.
 valid_authority({some, A}) ->
-    case binary:match(A, [<<"/">>, <<"?">>, <<"#">>, <<"@">>]) of
-        nomatch -> valid_host_port(A);
-        _ -> false
+    case binary:match(A, [<<"/">>, <<"?">>, <<"#">>]) of
+        nomatch ->
+            case binary:split(A, <<"@">>, [global]) of
+                [HostPort] -> valid_host_port(HostPort);
+                [User, HostPort] ->
+                    lists:all(fun(C) -> C =:= $: orelse reg_name_char(C) end,
+                              binary_to_list(User))
+                        andalso valid_host_port(HostPort);
+                _ -> false
+            end;
+        _ ->
+            false
     end.
 
 %% `host[:port]' or `[ipv6][:port]', with no whitespace or control bytes and a
@@ -262,8 +328,13 @@ valid_host_port(A) ->
 
 ipv6(V6) -> element(1, inet:parse_ipv6strict_address(binary_to_list(V6))) =:= ok.
 
+%% A host name is RFC 3986's reg-name, which an IPv4 address also is.
 valid_host(<<>>) -> false;
-valid_host(H) -> not lists:any(fun(C) -> C =< $\s orelse C >= 127 end, binary_to_list(H)).
+valid_host(H) -> lists:all(fun reg_name_char/1, binary_to_list(H)).
+
+reg_name_char(C) when C >= $a, C =< $z; C >= $A, C =< $Z; C >= $0, C =< $9 ->
+    true;
+reg_name_char(C) -> lists:member(C, "-._~%!$&'()*+,;=").
 
 valid_port(<<>>) -> false;
 valid_port(P) ->
@@ -318,12 +389,24 @@ opts(O) ->
         _ -> #{}
     end.
 
-set_opt(O, Key, none) ->
-    _ = wasm_component:host_update(O, maps:remove(Key, opts(O))),
-    {ok, undefined};
-set_opt(O, Key, {some, V}) ->
-    _ = wasm_component:host_update(O, (opts(O))#{Key => V}),
-    {ok, undefined}.
+set_opt(O, Key, V) ->
+    case opts(O) of
+        #{immutable := true} ->
+            {error, {~"immutable", undefined}};
+        Opts when V =:= none ->
+            _ = wasm_component:host_update(O, maps:remove(Key, Opts)),
+            {ok, undefined};
+        Opts ->
+            {some, Value} = V,
+            _ = wasm_component:host_update(O, Opts#{Key => Value}),
+            {ok, undefined}
+    end.
+
+frozen_options({some, O}) ->
+    Frozen = (opts(O))#{immutable => true},
+    {some, wasm_component:host_new(p3_http_opts, Frozen)};
+frozen_options(none) ->
+    none.
 
 %%% ---------------------------------------------------------------- send ---
 
@@ -337,6 +420,7 @@ start_send(R, MaxBody) ->
                 {ok, Target} ->
                     Collector = collector(maps:get(body, M), declared_length(M),
                                           MaxBody),
+                    ok = watch_trailers(maps:get(trailers, M), Collector),
                     #{target => Target, collector => Collector, sent => maps:get(sent, M)};
                 {error, E} ->
                     ok = wasm_async:host_future_resolve(maps:get(sent, M), {error, E}),
@@ -346,7 +430,9 @@ start_send(R, MaxBody) ->
             {returned, {error, {~"internal-error", {some, ~"not a request"}}}}
     end.
 
-target(#{path := none}, _) -> {error, {~"HTTP-request-URI-invalid", undefined}};
+%% A request with no path asks for `/', as `GET http://host' does.
+target(#{path := none} = M, MaxBody) ->
+    target(M#{path := {some, ~"/"}}, MaxBody);
 target(#{authority := none}, _) -> {error, {~"HTTP-request-URI-invalid", undefined}};
 target(#{method := Method, path := {some, Path}, authority := {some, Auth},
          scheme := Scheme, headers := Headers, options := Options}, MaxBody) ->
@@ -428,10 +514,41 @@ collect(Acc, open, Declared) ->
             collect(Acc, {error, body_size(byte_size(Acc))}, Declared);
         eof -> collect(Acc, done, Declared)
     end;
+%% The request goes once its body is in and its trailers are known: trailers
+%% that resolve to an error end it unsent, as the guest asked.
 collect(Acc, done, _Declared) ->
-    receive {get, From} -> From ! {body, Acc} end;
+    receive
+        {trailers, {error, E}} -> receive {get, From} -> From ! {error, E} end;
+        {trailers, {ok, Trailers}} ->
+            receive {get, From} -> From ! {body, Acc, Trailers} end
+    end;
 collect(_Acc, {error, E}, _Declared) ->
     receive {get, From} -> From ! {error, E} end.
+
+%% The request's trailers, told to the collector `Pid' as `{ok, Entries}' or
+%% `{error, Code}' once the guest resolves their future. Read here, in the
+%% guest's process, where the fields handle they name can be read.
+watch_trailers({fields, Entries}, Pid) ->
+    Pid ! {trailers, {ok, Entries}},
+    ok;
+watch_trailers(Future, Pid) when is_integer(Future) ->
+    Sink = fun(eof) -> Pid ! {trailers, {ok, []}}, closed;
+              ([Value]) -> Pid ! {trailers, trailer_value(Value)}, closed
+           end,
+    case wasm_async:host_sink(Future, Sink) of
+        ok -> ok;
+        {error, _} -> Pid ! {trailers, {ok, []}}, ok
+    end;
+watch_trailers(_None, Pid) ->
+    Pid ! {trailers, {ok, []}},
+    ok.
+
+trailer_value({ok, none}) -> {ok, []};
+trailer_value({ok, {some, H}}) ->
+    Es = entries(H),
+    _ = wasm_component:host_drop(H),
+    {ok, Es};
+trailer_value({error, E}) -> {error, E}.
 
 body_size(N) -> {~"HTTP-request-body-size", {some, N}}.
 
@@ -444,19 +561,24 @@ send(#{owner := O, task_ref := Ref, handle := H,
     process_flag(trap_exit, true),
     C ! {get, self()},
     Result = receive
-                 {body, B} -> wasi_http:perform(Target#{body => B}, Policy,
-                                                Transport, Tls);
+                 %% Request trailers are known here; the HTTP/1.1 client
+                 %% cannot send them yet, so they stop at this point.
+                 {body, B, _Trailers} ->
+                     wasi_http:perform(Target#{body => B}, Policy, Transport,
+                                       Tls);
                  {error, E} -> {error, E}
              end,
     Make = fun() -> response(Result, Sent) end,
     O ! {async_ready, Ref, H, {subtask_complete, {in_owner, Make}}}.
 
 response({ok, Status, Headers, Body}, Sent) ->
+    response({ok, Status, Headers, Body, []}, Sent);
+response({ok, Status, Headers, Body, Trailers}, Sent) ->
     ok = wasm_async:host_future_resolve(Sent, {ok, undefined}),
     {ok, wasm_component:host_new(
            p3_http_response,
            #{status => Status, headers => Headers, body => {some, feed(Body)},
-             trailers => no_trailers(), sent => undefined})};
+             trailers => trailers(Trailers), sent => undefined})};
 response({error, E}, Sent) ->
     _ = wasm_async:host_future_resolve(Sent, {error, E}),
     {error, E}.

@@ -515,13 +515,18 @@ field_error(Name, Value) ->
 forbidden_header(Name) ->
     lists:member(string:lowercase(Name),
                  [<<"connection">>, <<"keep-alive">>, <<"proxy-connection">>,
+                  <<"proxy-authenticate">>, <<"proxy-authorization">>,
                   <<"transfer-encoding">>, <<"upgrade">>, <<"host">>,
                   <<"http2-settings">>, <<"custom-forbidden-header">>]).
 
-%% A field value carries no NUL, CR or LF (what would let a value inject a header).
+%% A field value is RFC 9110's: space, tab, visible ASCII and bytes from 0x80.
+%% Any other control byte is refused, NUL, CR and LF among them, which is what
+%% would let a value inject a header.
 valid_value(V) when is_binary(V) ->
-    not lists:any(fun(C) -> C =:= 0 orelse C =:= $\r orelse C =:= $\n end,
-                  binary_to_list(V));
+    lists:all(fun(C) -> C =:= $\s orelse C =:= $\t
+                            orelse (C >= 16#21 andalso C =< 16#7E)
+                            orelse C >= 16#80
+              end, binary_to_list(V));
 valid_value(_) -> false.
 
 hd0([V | _]) -> V;
@@ -904,6 +909,10 @@ resolve_body(#{body_handle := BodyH} = Map) ->
 resolve_body(Map) ->
     Map.
 
+%% 0.2's incoming-body hands no trailers to the guest, so a response's are
+%% left out here.
+future_result({ok, Status, Headers, Body, _Trailers}) ->
+    future_result({ok, Status, Headers, Body});
 future_result({ok, Status, Headers, Body}) ->
     {ok, wasm_component:host_new(http_in_resp,
                                 #{status => Status, headers => Headers,

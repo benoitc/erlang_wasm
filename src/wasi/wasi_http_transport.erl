@@ -25,8 +25,13 @@ stays the name, for TLS.
                      first_byte_timeout => timeout() | undefined,
                      between_bytes_timeout => timeout() | undefined,
                      max_body_bytes => pos_integer()}.
+%% A response with trailers carries them as a fifth element; one without them
+%% may leave it out.
 -type response() :: {ok, StatusCode :: 0..65535,
                      Headers :: [{binary(), binary()}], Body :: binary()}
+                  | {ok, StatusCode :: 0..65535,
+                     Headers :: [{binary(), binary()}], Body :: binary(),
+                     Trailers :: [{binary(), binary()}]}
                   | {error, ErrorCode :: term()}.
 
 -export_type([request/0, response/0]).

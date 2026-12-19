@@ -136,8 +136,12 @@ collect_body(Conn, Sid, Status, Headers, Acc, Req, Deadline) ->
                     collect_body(Conn, Sid, Status, Headers, Body, Req,
                                  Deadline)
             end;
-        {h1, Conn, {trailers, Sid, _}} ->
+        %% The trailer section ends a chunked body. An empty one is no
+        %% trailers at all, as a response that sent none.
+        {h1, Conn, {trailers, Sid, []}} ->
             {ok, Status, header_pairs(Headers), Acc};
+        {h1, Conn, {trailers, Sid, Trailers}} ->
+            {ok, Status, header_pairs(Headers), Acc, header_pairs(Trailers)};
         {h1, Conn, {closed, Reason}} ->
             {error, closed_error(Reason, Req)}
     after wasi_http_transport:within(Between, Deadline) ->

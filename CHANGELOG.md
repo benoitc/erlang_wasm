@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **WASI 0.3's HTTP checks what the specification asks.** A header value
+  with a control character other than tab is refused, and so are the
+  `proxy-authenticate` and `proxy-authorization` headers, at 0.2 too. A
+  request's path and authority follow RFC 3986: a user name in the
+  authority is accepted, a path that is not absolute is refused, and an
+  empty path is `/`. A method or scheme given by name, such as `GET` or
+  `https`, reads back as itself. A response status outside 100 to 599 is
+  refused, and a request's options cannot be changed once it has them.
+  A request with no path is sent to `/`. A response's trailers now reach
+  the guest, and a request whose trailers fail is not sent. A request's
+  own trailers are still not sent: the HTTP/1.1 client cannot send them
+  yet.
 - **The WASI 0.2 and 0.3 filesystems answer as the specification says.**
   The official WASI 0.3 tests found eleven places where a call answered the
   wrong error code or the wrong flags, in the code both versions share. An
@@ -21,9 +33,8 @@
   and `stderr` functions, called with each write as it happens, and stdin
   can be a function that is asked for input when the program reads, for a
   0.2 or a 0.3 component.
-- **The official WASI 0.3 tests run with the other test suites.** 46 of the
-  55 pass; the 9 that do not are listed with what each shows, HTTP checks
-  and trailers to fix next.
+- **The official WASI 0.3 tests run with the other test suites.** 54 of the
+  55 pass; the last one needs request trailers in the HTTP/1.1 client.
 - **Components can name an import by what it implements.** WASI 0.3.1 and
   later require reading the `implements`, `version-suffix` and
   `external-id` attributes on import and export names; a component that

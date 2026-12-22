@@ -35,27 +35,9 @@ end_per_suite(_Config) -> ok.
 %% difference of this host from the WASI 0.3 specification as these tests
 %% read it, found by this suite.
 baseline() ->
-    #{<<"http-client-chunked">> =>
-          "the trailer section of a chunked response does not reach the "
-          "guest",
-      <<"http-client-path">> =>
-          "one of the requests fails with http-response-incomplete",
-      <<"http-client-path-none">> =>
-          "a request with no path fails with http-request-uri-invalid "
-          "rather than being sent as /",
-      <<"http-client-trailer-error">> =>
-          "a request whose trailers resolve to an error still gets a "
-          "response",
-      <<"http-client-trailers">> =>
-          "a request's trailers do not reach the server",
-      <<"http-fields">> =>
-          "a header value with invalid syntax is accepted",
-      <<"http-request">> =>
-          "the scheme other(\"https\") reads back as other, not https",
-      <<"http-request-options">> =>
-          "a request's options can be changed once the request has them",
-      <<"http-response">> =>
-          "an invalid status code such as 0 or 600 is accepted"}.
+    #{<<"http-client-trailers">> =>
+          "the HTTP/1.1 client (erlang_h1) cannot send a request's "
+          "trailers, so they do not reach the server"}.
 
 wasip3_cases(_Config) ->
     Results = [{C, wasi3_testsuite_runner:run_case(C)}

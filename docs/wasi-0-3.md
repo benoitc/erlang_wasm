@@ -179,10 +179,10 @@ scripts/fetch-suites.sh
 rebar3 ct --suite=test/wasm_wasi3_testsuite_SUITE
 ```
 
-46 pass, every filesystem case among them. The other 9 are named in the
-suite's `baseline/0`, each with what it shows: HTTP checks this host does not
-make yet, and trailers it does not pass on. The suite fails when a case
-outside that list fails, or when a case in it starts to pass.
+54 pass. The other is named in the suite's `baseline/0` with what it
+shows: a request's trailers are not sent, because the HTTP/1.1 client this
+host uses cannot send them yet. The suite fails when a case outside that list
+fails, or when a case in it starts to pass.
 
 ## Follow a command as it runs
 

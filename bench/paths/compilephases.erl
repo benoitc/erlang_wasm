@@ -17,9 +17,10 @@ measures one guest on one build:
 `time` makes one complete `wasm:compile/1` call per round, in a fresh
 process, so the heap policy `wasm:compile/1` applies is part of what is
 timed. The decode and validation times come from that same call: the call and
-return of `wasm_decode:module/1` and `wasm_validate:module/1` are traced with
-timestamps. It prints the round with the lowest total, with that round's own
-phases, never minima taken from different rounds.
+return of `wasm_decode:for_validation/1`, the decoder entry it uses, and
+`wasm_validate:module/1` are traced with timestamps. It prints the round
+with the lowest total, with that round's own phases, never minima taken from
+different rounds.
 
 `peak` makes one call with the compiling process's collections traced and
 prints the largest heap, young and old together, it held at any of them, in
@@ -41,7 +42,8 @@ validation slowdown that the public call does not have.
 """.
 -export([main/1, decode/1, validate/1]).
 
--define(PHASES, [{wasm_decode, module, 1}, {wasm_validate, module, 1}]).
+%% The decoder entry `wasm:compile/1' calls, and the validator.
+-define(PHASES, [{wasm_decode, for_validation, 1}, {wasm_validate, module, 1}]).
 
 main(["time", Guest, Rounds]) ->
     L0 = load(),
@@ -121,7 +123,7 @@ one_round(Bin) ->
     Delivered = erlang:trace_delivered(Pid),
     receive {trace_delivered, Pid, Delivered} -> ok end,
     Tracer ! {done, self()},
-    #{{wasm_decode, module, 1} := D, {wasm_validate, module, 1} := V} =
+    #{{wasm_decode, for_validation, 1} := D, {wasm_validate, module, 1} := V} =
         receive {stamps, S} -> S end,
     {us(Total), us(D), us(V)}.
 

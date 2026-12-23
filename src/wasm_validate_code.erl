@@ -1589,6 +1589,11 @@ numeric(f64_lt) -> {[f64, f64], [i32]};
 numeric(f64_gt) -> {[f64, f64], [i32]};
 numeric(f64_le) -> {[f64, f64], [i32]};
 numeric(f64_ge) -> {[f64, f64], [i32]};
+%% Wide arithmetic: each 128-bit value is two i64, the low half first.
+numeric(i64_add128) -> {[i64, i64, i64, i64], [i64, i64]};
+numeric(i64_sub128) -> {[i64, i64, i64, i64], [i64, i64]};
+numeric(i64_mul_wide_s) -> {[i64, i64], [i64, i64]};
+numeric(i64_mul_wide_u) -> {[i64, i64], [i64, i64]};
 %% Anything else is a vector instruction or not an instruction at all.
 numeric(Op) ->
     wasm_validate_simd:type_of(Op).

@@ -502,6 +502,12 @@ instr_fc(14, R0) ->
 instr_fc(15, R0) -> u32_arg(R0, fun(T) -> {table_grow, T} end);
 instr_fc(16, R0) -> u32_arg(R0, fun(T) -> {table_size, T} end);
 instr_fc(17, R0) -> u32_arg(R0, fun(T) -> {table_fill, T} end);
+%% Wide arithmetic: 128-bit add and subtract on two i64 halves, and the full
+%% 128-bit product of two i64.
+instr_fc(19, R) -> {i64_add128, R};
+instr_fc(20, R) -> {i64_sub128, R};
+instr_fc(21, R) -> {i64_mul_wide_s, R};
+instr_fc(22, R) -> {i64_mul_wide_u, R};
 instr_fc(Sub, _) ->
     wasm_error:malformed(illegal_opcode, <<"illegal opcode">>,
                          #{opcode => 16#FC, sub => Sub}).

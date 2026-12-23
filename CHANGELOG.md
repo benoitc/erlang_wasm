@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Wide arithmetic.** Modules can use the four instructions of the wide
+  arithmetic proposal: `i64.add128` and `i64.sub128`, which add and subtract
+  128-bit values held as two `i64`, and `i64.mul_wide_s` and
+  `i64.mul_wide_u`, which give the full product of two `i64`. Such a module
+  was refused before. The interpreter runs them; a function that uses one is
+  not compiled by the compiled tier and stays interpreted.
 - **The Component Model's own tests run with the other test suites.**
   They are written by the people who write the specification, and 543 of
   their 1,548 commands pass. The rest show what is missing: a full

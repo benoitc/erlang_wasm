@@ -105,6 +105,7 @@ need something a fresh clone does not have:
 | `wasm_wast_SUITE`, `wasm_wat_SUITE` | `testsuite/` for one case each; two `wasm_wat_SUITE` cases also need `wasm-tools` | those cases skip |
 | `wasi_conformance_SUITE` | `wasi-testsuite/` | skips |
 | `wasm_wasi3_testsuite_SUITE` | `wasi-testsuite/` | skips |
+| `wasm_cm_reference_SUITE` | `component-model/` and `wasm-tools` | skips; fails with `WASM_REQUIRE_CM_SUITE` set |
 | `wasm_wasi2_testsuite_SUITE` | `wasi-testsuite/` and `wasm-tools` | skips |
 | `wasm_wasi2_adapter_SUITE` | `wasi-testsuite/` and `wasm-tools`; one case also needs `wasmtime` | skips |
 | `wasm_lang_SUITE` | `test/fixtures/lang/qjs.wasm` | skips |
@@ -137,6 +138,8 @@ for a plain `rebar3 ct`.
 | --- | --- | --- |
 | `WASM_TESTSUITE` | where the specification suite checkout is | `testsuite/`, found by walking up from the working directory |
 | `WASI_TESTSUITE` | where the WASI suite checkout is | `wasi-testsuite/`, found the same way |
+| `WASM_CM_TESTSUITE` | where the Component Model checkout is | `component-model/`, found the same way |
+| `WASM_REQUIRE_CM_SUITE` | makes a missing Component Model checkout or `wasm-tools` fail `wasm_cm_reference_SUITE` instead of skipping, as in CI's "wasmtime programs" job; any value but empty or `0` | unset: it skips |
 | `WASM_SPEC_MAX_FAILURES` | how many failures `wasm_spec_SUITE` keeps for each suite; set it to 1000 to see them all | 25 |
 | `WASM_REQUIRE_WASMTIME_FIXTURES` | makes a missing wasmtime program fail `wasm_wasi2_p2_SUITE`, `wasm_wasi2_serve_SUITE`, `wasm_wasi2_http_limits_SUITE`, `wasm_wasi3_p3_SUITE`, `wasm_wasi2_nn_wasmtime_SUITE` and `wasm_wasi2_config_SUITE` instead of skipping; any value but empty or `0` | unset: they skip |
 | `WASM_REQUIRE_GO_FIXTURE` | makes a missing Go component fail `wasm_go_SUITE` instead of skipping, as in CI's Integration job, which builds it | unset: it skips |

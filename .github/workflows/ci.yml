@@ -343,6 +343,13 @@ jobs:
         run: >-
           rebar3 ct --suite=test/wasm_spec_SUITE
           --case=wasm_tools_validates_what_is_encoded,byte_match_with_wasm_tools_is_reported
+      # The Component Model's reference tests need wasm-tools to read them,
+      # so they run here. WASM_REQUIRE_CM_SUITE makes a missing checkout or
+      # tool a failure, so this step cannot pass by running none.
+      - name: Run the Component Model's reference tests
+        env:
+          WASM_REQUIRE_CM_SUITE: '1'
+        run: rebar3 ct --suite=test/wasm_cm_reference_SUITE
       # The programs past the suite's 60 s bound for each one, under a bound of
       # their own: p3_sockets_tcp_streams takes about seven minutes.
       - name: Run the slow one

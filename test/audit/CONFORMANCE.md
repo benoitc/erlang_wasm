@@ -295,3 +295,71 @@ Those suites found two real defects before they were removed: a shared
 memory did not link against a shared import (sharing has to match exactly, in
 both directions, and was not compared at all), and `wasm_spectest` had no shared
 memory to import.
+
+## The Component Model's reference tests
+
+`wasm_cm_reference_SUITE` was added on 2026-12-23 at the component-model
+commit 5a1a972d. 543 of 1,548 commands passed; every other one is in the
+suite's baseline with its cause.
+
+### What the runner had to get right
+
+- **A refusal is not always a validation.** A component refused because it
+  uses a feature this runtime does not support, because an import was not
+  given, or because the decoder crashed has not been shown invalid. The first
+  runner counted every refusal but a link error as a pass, and so passed 14
+  that show no such thing: crashes caught as `internal`, `no_entry_core`, an
+  unresolved import, and an unsupported form refused by `prepare/1`. Only
+  `malformed` and `invalid` errors, and the attribute check's
+  `invalid_attribute`, count now.
+- **An async export answers when it returns its value.** wasmtime's runner
+  returns from an `invoke` once the task has resolved, and leaves the rest of
+  it running. `call_async/4` waits for the whole task, so a task that returns
+  and then waits never answered. `start_async/4` behaves as wasmtime does;
+  with the first runner, 549 commands passed with `call_async/4` and 552
+  with `start_async/4`.
+- **The scripts run one at a time.** Run all at once, they shared the node's
+  memory budget, instantiation failed with `memory limit exceeded`, and two
+  identical runs gave 403 and 515 passing commands.
+- **The types come from the component.** A command names a value's type but
+  not a record's fields or a variant's cases, so a call is typed by
+  `wasm_component:describe/1`. When `describe/1` cannot read a component, the
+  command's own types stand in, which is enough for its primitive types.
+
+### What it found, to fix
+
+Each item names the cause in the baseline, and how many commands it holds.
+
+- **No full component validator** (`no_validator`, 338). The largest group:
+  type checking, index checks, name rules (`kebab`, `annotated-names`,
+  `extern-names`), instantiation argument checks and the async ABI's
+  validation rules are not done before a component runs.
+- **Refusals for the wrong reason** (`refused_unsupported` 62,
+  `refused_by_crash` 8). The decoder or linker crashes, caught as `internal`,
+  on several malformed components: `wasm_component_link:args/3`,
+  `core_sort/1` from `inline_exports/3` and `alias_entry/1`,
+  `wasm_component_types:attributes/3`, `plain_name/1` from `extern_name/1`,
+  and `bridge_imports/4` on an instance import it does not find.
+- **Imports between nested components** (`sibling_import` 109,
+  `async_import` 26). A nested component that imports a sibling's export, or
+  an async function, is left unresolved.
+- **Imports the linker refuses** (`type_import` 12, `module_import` 7,
+  `alias_form` 3, `no_entry_core` 3): a type, a component or a core module
+  imported, outer aliases, a component with no core module at its top.
+- **The linker crashes** (`link_crash` 33) with `badkey` on async
+  compositions (`cancel-*`, `handle-table`).
+- **Re-exports** (`missing_export` 43). An export taken from a nested
+  instance is missing. `describe/1` crashes on some of these components
+  (`plain_name/1` from `comp_inst_args/3`) and describes others' result as
+  none.
+- **Async behaviour** (`guest_check` 36, `no_trap` 10, `call_failed` 23,
+  `hangs` 1). Stream and future built-ins answer other codes than the
+  specification, some traps the specification requires do not happen (a
+  busy stream dropped, a future lifted while in a waitable set), and the
+  `setup` export of `during-sync-scheduling-candidates` never returns.
+- **Wrong values** (`wrong_value` 7). Two core instances of one module share
+  their globals and memory (`linking/unit`), and a signed integer argument is
+  lowered as unsigned, so the guest reads `-8` as 4294967288
+  (`values/concat`).
+- **Commands after a failure** (`after_failed_instance` 258, `after_hang`
+  26) follow from the items above and pass with them.

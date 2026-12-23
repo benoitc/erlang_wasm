@@ -22,6 +22,7 @@ a run without the fixture proves nothing about what it covers.
 | --- | --- | --- | --- | --- | --- |
 | `testsuite/`, the specification suite | fetched | `scripts/fetch-suites.sh` (`make suites`) | `wasm_spec_SUITE`, `wasm_wast_SUITE`, `wasm_wat_SUITE` | the pinned commit; `wasm_spec_SUITE` also requires every suite in `wasm_spec_manifest:core/0` and a floor of passing assertions | fetched by Tests on every run |
 | `wasi-testsuite/`, the WASI suite | fetched | `scripts/fetch-suites.sh` | `wasi_conformance_SUITE`, `wasm_wasi2_testsuite_SUITE`, `wasm_wasi2_adapter_SUITE` | the pinned commit; `wasi_conformance_SUITE` and `wasm_wasi2_testsuite_SUITE` hold a failure baseline per directory | fetched by Tests on every run |
+| `component-model/`, the Component Model's reference tests | fetched | `scripts/fetch-suites.sh` | `wasm_cm_reference_SUITE`, which also needs `wasm-tools` to read the scripts | the pinned commit; the suite holds a failure baseline per command, with its cause | fetched by every job that fetches the suites; run by "wasmtime programs", which has `wasm-tools`, with `WASM_REQUIRE_CM_SUITE` set |
 | `test/fixtures/lang/qjs.wasm` | fetched | `scripts/fetch-qjs-fixture.sh` | `wasm_lang_SUITE`, `wasm_worker_lang_SUITE`, `wasm_core_SUITE`, `wasm_annotate_SUITE`, `wasm_module_cache_SUITE`, `wasm_examples_SUITE`, `wasm_docs_SUITE` | `qjs.wasm.sha256`, by `scripts/verify-fixtures.sh`; `QUICKJS.md` records what it is | fetched by Tests and Integration |
 | `test/fixtures/lang/python.wasm` | fetched | `scripts/fetch-python-fixture.sh` | `wasm_worker_lang_SUITE`, `wasm_docs_SUITE` | `python.wasm.sha256`, by `scripts/verify-fixtures.sh`; `PYTHON.md` | fetched by Integration |
 | `test/fixtures/lang/qjs_reactor.wasm` | built | `scripts/build-quickjs-reactor.sh`, with WASI SDK 34 | `wasm_worker_lang_SUITE`, `wasm_docs_SUITE` | present, by `scripts/verify-fixtures.sh`; no checksum, because the bytes differ by host | built by Integration on every run |
@@ -42,13 +43,14 @@ a run without the fixture proves nothing about what it covers.
 | `test/fixtures/wasi/` | committed | `hello.wasm` beside its source `hello.wat` | `wasi_SUITE` | committed | used as committed |
 | `test/fixtures/encode/` | committed | each `.wasm` is `wasm-tools parse` then `wasm-tools strip --all` of the `.wat` beside it, so the encoder is held to bytes it did not write | `wasm_encode_SUITE` | the bytes are the expected output: a change in what the encoder writes fails them | used as committed |
 
-The two upstream suites live beside the project, in `testsuite/` and
-`wasi-testsuite/` at its root, and git ignores both. `WASM_TESTSUITE` and
-`WASI_TESTSUITE` point the runners at a checkout somewhere else.
+The three upstream suites live beside the project, in `testsuite/`,
+`wasi-testsuite/` and `component-model/` at its root, and git ignores them.
+`WASM_TESTSUITE`, `WASI_TESTSUITE` and `WASM_CM_TESTSUITE` point the runners
+at a checkout somewhere else.
 
 ## Get the fixtures for a run
 
-Fetch the two upstream suites and the QuickJS command, which is what CI's
+Fetch the three upstream suites and the QuickJS command, which is what CI's
 Tests job has:
 
 ```sh
@@ -111,8 +113,12 @@ pin:
    `test/wasm_spec_SUITE.erl`. A count that went down must be lowered too:
    the suite fails on a baseline left too high. If more assertions now pass,
    raise `EXECUTE_PASS_FLOOR`.
-5. Run `wasi_conformance_SUITE` and `wasm_wasi2_testsuite_SUITE` and update
-   their `baseline/0` the same way.
+5. Run `wasi_conformance_SUITE`, `wasm_wasi2_testsuite_SUITE`,
+   `wasm_wasi3_testsuite_SUITE` and `wasm_cm_reference_SUITE` and update
+   their `baseline/0` the same way. A failing directory of
+   `wasm_cm_reference_SUITE` writes the entries that would match to
+   `baseline-Dir.txt` in the suite's private directory, in the shape of
+   `baseline/0`.
 6. Commit the script and the baselines together. CI fetches at the new
    commit on its next run.
 

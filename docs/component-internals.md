@@ -719,6 +719,7 @@ fails on a closure that holds one.
 | `wasm_component_iface_SUITE` | an interface's functions called as their `canon lift` declares: post-return, string encoding and realloc |
 | `wasm_component_forward_SUITE` | `stream.forward` and `future.forward` |
 | `wasm_component_wast_SUITE` | wasmtime's test scripts for the cooperative thread built-ins |
+| `wasm_cm_reference_SUITE` | the Component Model's own reference tests, with a baseline of what fails and why; needs the checkout and `wasm-tools` |
 | `wasm_component_coop_threads_SUITE` | what wasi-libc's cooperative threads need: sync lifts and lowers of async functions, context slots per thread and for `realloc`, a waiting thread, a thread's host calls |
 | `wasm_component_snapshot_SUITE` | `snapshot/2` and `restore/3` of a component, with one core and with linked cores |
 | `wasm_component_image_file_SUITE` | component images in files and storages: parts, the file format, paths, what a load refuses, and workers filing them |
@@ -750,6 +751,7 @@ for s in wasm_component_SUITE \
          wasm_component_iface_SUITE \
          wasm_component_forward_SUITE \
          wasm_component_wast_SUITE \
+         wasm_cm_reference_SUITE \
          wasm_component_coop_threads_SUITE \
          wasm_component_snapshot_SUITE \
          wasm_component_image_file_SUITE; do

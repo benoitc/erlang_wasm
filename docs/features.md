@@ -60,7 +60,7 @@ specification. What they cover, and what they do not, is in
 | Snapshots of a started guest: capture, restore one per request, save to files | complete |
 | A worker kernel for untrusted guests, with an adapter per language | complete |
 | WASI sockets: a capability model, the four standard calls, the client extension | complete |
-| The Component Model: decoding, linking several cores, composition, resources, the `map<K, V>` type, the `implements` and `external-id` name attributes | complete |
+| The Component Model: decoding, linking several cores, composition, resources, the `map<K, V>` type, the `implements` and `external-id` name attributes | works for what this project's own suites test; 543 of the 1,548 commands of the Component Model's reference tests pass ([what fails](#the-component-models-reference-tests)) |
 | The async Canonical ABI: `async func`, `stream<T>` and `future<T>` of any element type, callback and stackful lifts, cancellation, subtasks, `error-context`, backpressure, `stream.forward` and `future.forward` | complete |
 | Cooperative threads in a component instance: `thread.new-indirect`, `thread.index`, suspending, yielding, resuming and switching, cancellable or not | complete |
 | WASI 0.2: random, clocks, cli, io, filesystem, sockets | complete |
@@ -229,6 +229,58 @@ garbage collection support cost code that does not use it, are in
 `test/audit/PERF.md`, section "The feature page's benchmarks (from
 docs/features.md)". [Tuning](tuning.md) is about the costs a worker host,
 or a process that calls a busy guest, sees.
+
+## The Component Model's reference tests
+
+The Component Model's repository has its own tests: scripts written by the
+people who write the specification, in `test/` of
+[WebAssembly/component-model](https://github.com/WebAssembly/component-model).
+They are the check of this runtime's Component Model that is not written by
+this project. `wasm_cm_reference_SUITE` runs them, at the commit
+`scripts/fetch-suites.sh` pins. It needs `wasm-tools` to read the scripts,
+and skips without it or without the checkout:
+
+```sh
+scripts/fetch-suites.sh
+rebar3 ct --suite=test/wasm_cm_reference_SUITE
+```
+
+It runs 73 of the 81 scripts. Upstream marks 7 as not yet implemented by
+anyone (`test/nyi.txt`), and `version-suffix` uses a gated feature that
+`wasm-tools` 1.256.0 cannot read. A script is a list of commands: make a
+component, call it and check the answer, or check that a component is
+refused. 543 of the 1,548 commands pass:
+
+| directory | scripts | commands that pass | that fail |
+| --- | --- | --- | --- |
+| `async` | 45 | 150 | 361 |
+| `binary` | 1 | 62 | 70 |
+| `linking` | 4 | 112 | 160 |
+| `resources` | 3 | 7 | 29 |
+| `validation` | 13 | 96 | 347 |
+| `values` | 7 | 116 | 38 |
+
+Every failing command is listed in the suite's baseline with its cause, and
+the suite fails when one passes or fails for another cause. The main causes:
+
+- **No full component validator (338 commands).** An invalid or malformed
+  component is accepted. Another 70 are refused, but because they use
+  something this runtime does not support, or because the decoder crashed,
+  and not because they are invalid.
+- **Linking nested components (193).** A nested component that imports what
+  a sibling exports or an async function is left unresolved (135). One that
+  imports a type, a component or a core module, or uses an outer alias, is
+  refused (25). The linker crashes on some async compositions (33).
+- **Re-exports (43).** An export the component takes from a nested instance
+  is missing, or described without its type.
+- **Async behaviour (about 70).** A built-in answers another value than the
+  specification gives, a call that must trap returns, or a call hangs.
+- **Values.** Two core instances of one module share their state, and a
+  signed integer argument reaches the guest as unsigned.
+- **Commands after a failure (284).** They use an instance that failed to
+  instantiate, or never ran after a call that hung.
+
+`test/audit/CONFORMANCE.md` has the list as work to do.
 
 ## WASI preview 1
 

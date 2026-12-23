@@ -1,21 +1,16 @@
 -module(wasm_component_wast_SUITE).
 -moduledoc """
 wasmtime's test scripts for the Component Model's cooperative thread
-built-ins, run against `wasm_component`.
+built-ins, run against `wasm_component` by `wasm_component_wast`.
 
 `test/fixtures/component/wast-threading/` holds each script as the JSON
 command list `wasm-tools json-from-wast` makes, and one binary per component
 (see its README). Every command of every script must pass: there is no
 baseline.
 
-An `invoke` goes through `wasm_component:call_async/4`, as wasmtime's own
-runner calls every export from an async store, and through
-`wasm_component:call/4` for an export lifted synchronously, which
-`call_async/4` refuses. Its signature comes from the command: the argument
-types and the expected result. An `assert_trap` names
-wasmtime's message; `trap_reason/1` maps each one to the reason this runtime
-gives the same trap. `host/1` gives what wasmtime's runner gives its scripts
-to import.
+An `assert_trap` names wasmtime's message, and must trap for the reason this
+runtime gives the same trap: `trap_reason/1` maps each one. `host/0` gives
+what wasmtime's runner gives its scripts to import.
 """.
 
 -include_lib("common_test/include/ct.hrl").
@@ -53,10 +48,23 @@ yield_cancellable(_) -> script("yield-cancellable").
 
 %%% ------------------------------------------------------------- runner ---
 
+script(Name) ->
+    Report = wasm_component_wast:run(
+               filename:join(dir(), Name ++ ".json"),
+               #{host => host(), trap => fun trap/2, timeout => 60000}),
+    ?assertEqual([], maps:get(failures, Report)).
+
 %% wasmtime's message for a trap, and the reason this runtime gives it.
 trap_reason(<<"cannot leave component instance">>) -> cannot_leave;
-trap_reason(<<"cannot resume thread which is not suspended">>) -> thread_not_suspended;
+trap_reason(<<"cannot resume thread which is not suspended">>) ->
+    thread_not_suspended;
 trap_reason(<<"uninitialized">>) -> uninitialized_element.
+
+%% A built-in's trap carries its reason in the context; a trap of the core
+%% engine is its kind.
+trap(Text, #{kind := host_error, ctx := #{reason := R}}) ->
+    R =:= trap_reason(Text);
+trap(Text, #{kind := Kind}) -> Kind =:= trap_reason(Text).
 
 %% wasmtime's runner gives its scripts a `host' instance: `never-return'
 %% starts an async call that never ends.
@@ -65,100 +73,6 @@ host() ->
     #{{<<"host">>, <<"never-return">>} =>
           {async_import, {[], none}, fun([]) -> ok end, {producer, Never}}}.
 
-%% A component's instances live in the process that made them, so the whole
-%% script runs in one process, under a deadline.
-script(Name) ->
-    {ok, Json} = file:read_file(filename:join(dir(), Name ++ ".json")),
-    #{<<"commands">> := Commands} = json:decode(Json),
-    {Pid, Mon} = spawn_monitor(fun() -> exit({done, run(Commands, #{})}) end),
-    receive
-        {'DOWN', Mon, process, Pid, {done, Failures}} ->
-            ?assertEqual([], Failures);
-        {'DOWN', Mon, process, Pid, Other} ->
-            ct:fail({script_crashed, Other})
-    after 60000 ->
-        exit(Pid, kill),
-        ct:fail(script_timed_out)
-    end.
-
-run([], _State) ->
-    [];
-run([Command | Rest], State) ->
-    case step(Command, State) of
-        {ok, State1} -> run(Rest, State1);
-        {failed, Why, State1} ->
-            [{maps:get(<<"line">>, Command), Why} | run(Rest, State1)]
-    end.
-
-step(#{<<"type">> := <<"module">>, <<"filename">> := File}, State) ->
-    case instantiate(File) of
-        {ok, Inst} -> {ok, State#{current => Inst}};
-        Error -> {failed, {instantiate, Error}, maps:remove(current, State)}
-    end;
-step(#{<<"type">> := <<"module_definition">>, <<"name">> := Def,
-       <<"filename">> := File}, State) ->
-    {ok, State#{{def, Def} => File}};
-step(#{<<"type">> := <<"module_instance">>, <<"module">> := Def}, State) ->
-    case instantiate(maps:get({def, Def}, State)) of
-        {ok, Inst} -> {ok, State#{current => Inst}};
-        Error -> {failed, {instantiate, Error}, maps:remove(current, State)}
-    end;
-step(#{<<"type">> := <<"assert_return">>, <<"action">> := Action,
-       <<"expected">> := Expected}, State) ->
-    Want = case [value(E) || E <- Expected] of
-               [] -> ok;
-               [V] -> {ok, V}
-           end,
-    case invoke(Action, Expected, State) of
-        Want -> {ok, State};
-        %% `call_async/4' answers a function with no result so.
-        {ok, undefined} when Want =:= ok -> {ok, State};
-        Got -> {failed, {assert_return, Want, Got}, State}
-    end;
-step(#{<<"type">> := <<"assert_trap">>, <<"action">> := Action,
-       <<"text">> := Text}, State) ->
-    Want = trap_reason(Text),
-    case invoke(Action, [], State) of
-        {error, #{class := trap} = E} ->
-            case reason(E) of
-                Want -> {ok, State};
-                Other -> {failed, {assert_trap, Want, Other}, State}
-            end;
-        Got -> {failed, {assert_trap, Want, Got}, State}
-    end.
-
-instantiate(File) ->
-    {ok, Bin} = file:read_file(filename:join(dir(), File)),
-    wasm_component:instantiate(Bin, host()).
-
-invoke(_Action, _Expected, State) when not is_map_key(current, State) ->
-    {error, no_instance};
-invoke(#{<<"field">> := Field, <<"args">> := Args}, Expected,
-       #{current := Inst}) ->
-    Params = [desc(A) || A <- Args],
-    Result = case Expected of
-                 [] -> none;
-                 [E] -> desc(E)
-             end,
-    Values = [value(A) || A <- Args],
-    case wasm_component:call_async(Inst, Field, {Params, Result}, Values) of
-        {error, {no_async_export, _}} ->
-            wasm_component:call(Inst, Field, {Params, Result}, Values);
-        Answer ->
-            Answer
-    end.
-
-desc(#{<<"type">> := <<"u32">>}) -> u32;
-desc(#{<<"type">> := <<"string">>}) -> string.
-
-value(#{<<"type">> := <<"u32">>, <<"value">> := V}) -> binary_to_integer(V);
-value(#{<<"type">> := <<"string">>, <<"value">> := V}) -> V.
-
-%% A built-in's trap carries its reason in the context; a trap of the core
-%% engine is its kind.
-reason(#{kind := host_error, ctx := #{reason := R}}) -> R;
-reason(#{kind := Kind}) -> Kind.
-
 dir() ->
-    filename:join([code:lib_dir(wasm), "..", "..", "..", "..", "test", "fixtures",
-                   "component", "wast-threading"]).
+    filename:join([code:lib_dir(wasm), "..", "..", "..", "..", "test",
+                   "fixtures", "component", "wast-threading"]).

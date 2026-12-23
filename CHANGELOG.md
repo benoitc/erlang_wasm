@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **The Component Model's own tests run with the other test suites.**
+  They are written by the people who write the specification, and 543 of
+  their 1,548 commands pass. The rest show what is missing: a full
+  component validator, linking of nested components that import from each
+  other, several async behaviours, and two wrong results: two core
+  instances of one module share their state, and signed integers reach the
+  guest as unsigned. [Features and conformance](docs/features.md) lists
+  them.
 - **WASI 0.3's HTTP checks what the specification asks.** A header value
   with a control character other than tab is refused, and so are the
   `proxy-authenticate` and `proxy-authorization` headers, at 0.2 too. A

@@ -14969,3 +14969,62 @@ is the same, so a difference of that size is the floor of this setup; W1 sits
 inside it. W2's medians are below 1 in both orderings, by less than the
 spread of its null, and are not read as a gain. The compiled tier is not
 affected: it refuses the four instructions, so it never sees them.
+
+## Reading compact imports (2026-12-25)
+
+**The question.** The core decoder now reads the import section as groups,
+the way the compact import section writes it. The component linker reads a
+core module's import names through that decoder instead of a reader of its
+own that skipped each import's type, and it does so in
+`wasm_component:prepare/1` and, for every core of a component, in every
+instantiation. Does compiling a module, or preparing and instantiating a
+component, get slower? The interpreter is not touched.
+
+**Gates, written before measuring.**
+
+- **C1, compiling.** `compilephases time qjs 5`, the total of the round with
+  the lowest total: the median of the paired ratios, this branch over its
+  parent deb54028, at or below 1.03 in each ordering.
+- **C2, instantiating.** `componentinst instantiate filewrite`, microseconds
+  per `instantiate/3` and `destroy/1` of a three-core Rust WASI 0.2 command:
+  the same rule.
+- **C3, preparing.** `componentinst prepare filewrite`, microseconds per
+  `prepare/1`: the same rule.
+- Six pairs per ordering, each launch in a fresh emulator, on the Mac mini
+  with the 5-minute load average below 8 at the start and end of each
+  launch, after a null set of the parent against itself whose medians are
+  within 0.95 and 1.05 in each ordering.
+
+**How.** The Mac mini, OTP 29.1.3, load average 1.7 to 2.4. Three trees from
+`git archive`: the parent twice, for the null sets, and this branch at
+ad364eb8, whose `src/` is the one merged; `componentinst.erl` copied into the
+parent's trees so both sides run the same arm; each launch a fresh emulator.
+Scripts and every launch in `raw/compact-imports/` (`drive.sh`, `pairs.py`).
+
+| set | ordering | median | min | max |
+| --- | --- | ---: | ---: | ---: |
+| null, compile qjs | parent, parent | 1.0009 | 0.9903 | 1.0709 |
+| null, compile qjs | reversed | 1.0014 | 0.9940 | 1.0326 |
+| C1, compile qjs | parent, branch | 1.0040 | 0.9887 | 1.0119 |
+| C1, compile qjs | reversed | 0.9997 | 0.9718 | 1.0090 |
+| null, instantiate filewrite | parent, parent | 0.9968 | 0.9559 | 1.0102 |
+| null, instantiate filewrite | reversed | 1.0098 | 0.9668 | 1.0217 |
+| C2, instantiate filewrite | parent, branch | 1.0100 | 0.9710 | 1.0443 |
+| C2, instantiate filewrite | reversed | 0.9891 | 0.9599 | 1.0121 |
+| null, prepare filewrite (second) | parent, parent | 0.9925 | 0.9789 | 0.9966 |
+| null, prepare filewrite (second) | reversed | 0.9983 | 0.9365 | 1.0097 |
+| C3, prepare filewrite (second) | parent, branch | 0.9943 | 0.9816 | 1.3985 |
+| C3, prepare filewrite (second) | reversed | 1.0155 | 0.9844 | 1.0556 |
+
+All three gates pass. QuickJS compiled in 42.6 to 46.9 ms, and `filewrite`
+instantiated in 236 to 263 us and prepared in about 123 us on either side.
+
+The first prepare null was discarded, as the protocol asks of a bimodal
+side: two of its parent's launches took 177 us against about 124 for the
+rest (ratios 0.708 and 0.701). Its gate read 1.0009 and 1.0002 with one
+branch launch at 179 us. The second null has one mode and passes; its gate
+again has one branch launch at 177.5 us (the 1.3985), which the medians do
+not move. The slow mode came from the parent's tree twice and from the
+branch's twice, out of 72 launches of the parent and 24 of the branch, too
+few to tell whether it is more frequent on one side; both sets are in
+`raw/compact-imports/`, the first as `*-prepare.1.out`.

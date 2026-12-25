@@ -363,3 +363,8 @@ Each item names the cause in the baseline, and how many commands it holds.
   (`values/concat`).
 - **Commands after a failure** (`after_failed_instance` 258, `after_hang`
   26) follow from the items above and pass with them.
+
+On 2026-12-25 the compact import section's change made `linking/tags` pass
+six more commands, 549 in all: the linker's own reader of a core module's
+imports stopped with a `function_clause` on a tag import, which two of its
+components have, and it now reads them through the core decoder.

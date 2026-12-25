@@ -100,9 +100,8 @@ an atom.
 %% A resource built-in an entry core imports, and the type it acts on.
 -type intrinsic() :: {new | drop | rep, non_neg_integer() | undefined}.
 
-%% The import section id inside a *core* module's own section stream (not a
-%% component section).
--define(CORE_SEC_IMPORT, 2).
+%% Section ids inside a *core* module's own section stream (not a component
+%% section).
 -define(CORE_SEC_EXPORT, 7).
 -define(CORE_SEC_START, 8).
 
@@ -1958,46 +1957,12 @@ The `{Module, Field}` of every import in a core module.
 `Bin` is the core module's own bytes (a core preamble, not the component). The
 importing core names each import by module and field; resolution binds those
 names to host functions or, through the graph above, to another core's exports.
-Non-function imports are stepped over by their type so parsing reaches the next.
+The core decoder reads the import section, so every kind and every encoding of
+an import is read as a core module's own decode reads it.
 """.
 -spec core_imports(binary()) -> [{binary(), binary()}].
-core_imports(<<16#00, 16#61, 16#73, 16#6d, _:4/binary, Rest/binary>>) ->
-    core_import_sections(Rest).
-
-core_import_sections(<<>>) ->
-    [];
-core_import_sections(<<Id, Rest0/binary>>) ->
-    {Size, Rest1} = wasm_leb128:u32(Rest0),
-    <<Content:Size/binary, Rest2/binary>> = Rest1,
-    case Id of
-        ?CORE_SEC_IMPORT -> import_entries(Content);
-        _                -> core_import_sections(Rest2)
-    end.
-
-import_entries(Bin) ->
-    {Count, Rest} = wasm_leb128:u32(Bin),
-    import_entries(Count, Rest, []).
-
-import_entries(0, _Rest, Acc) ->
-    lists:reverse(Acc);
-import_entries(N, Bin, Acc) ->
-    {Mod, Rest1} = name(Bin),
-    {Field, Rest2} = name(Rest1),
-    Rest3 = skip_importdesc(Rest2),
-    import_entries(N - 1, Rest3, [{Mod, Field} | Acc]).
-
-%% Skip one import descriptor: a kind byte then its type, so parsing reaches the
-%% next import. Every import's `{Mod, Field}` is kept regardless of kind.
-skip_importdesc(<<16#00, Rest/binary>>) -> {_T, R} = wasm_leb128:u32(Rest), R;
-skip_importdesc(<<16#01, _Reftype, Rest/binary>>) -> skip_limits(Rest);
-skip_importdesc(<<16#02, Rest/binary>>) -> skip_limits(Rest);
-skip_importdesc(<<16#03, _Valtype, _Mut, Rest/binary>>) -> Rest.
-
-skip_limits(<<0, Rest/binary>>) -> {_Min, R} = wasm_leb128:u32(Rest), R;
-skip_limits(<<1, Rest/binary>>) ->
-    {_Min, R1} = wasm_leb128:u32(Rest),
-    {_Max, R2} = wasm_leb128:u32(R1),
-    R2.
+core_imports(Bin) ->
+    wasm_decode:import_names(Bin).
 
 %% The names of the functions a core module exports.
 core_exports(<<16#00, 16#61, 16#73, 16#6d, _:4/binary, Rest/binary>>) ->

@@ -513,8 +513,8 @@ baseline() ->
       "linking/shared-everything-dynamic-linking" =>
           [{missing_export, [138, 139, 140, 142, 143, 144, 145, 146, 147]}],
       "linking/tags" =>
-          [{after_failed_instance, [31, 32, 60, 89, 133, 134]},
-           {link_crash, [7, 36, 64, 93]},
+          [{after_failed_instance, [60, 89]},
+           {link_crash, [36, 64]},
            {refused_by_crash, [138, 146]}],
       "linking/unit" =>
           [{after_failed_instance,

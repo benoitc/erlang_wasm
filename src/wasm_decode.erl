@@ -43,7 +43,7 @@ in `include/wasm.hrl`, which is what `wasm_validate` then checks.
 -export([module/1, module_unchecked/1, interface_unchecked/1]).
 -export([for_validation/1]).
 -export([valtype/1, reftype/1, heaptype/1, limits/1, name/1]).
--export([imports/1, uses_data_index/1]).
+-export([imports/1, import_names/1, uses_data_index/1]).
 
 %%% ----------------------------------------------------------------- api ---
 
@@ -57,6 +57,38 @@ that indexed it positionally silently started reading the wrong thing.
 -spec imports(#module{}) -> [{binary(), binary()}].
 imports(#module{imports = Is}) ->
     [{Mod, Name} || #import{module = Mod, name = Name} <- Is].
+
+-doc """
+The module and field names a core module imports, read from its bytes.
+
+Only the import section is decoded, the way `module/1` decodes it, so every
+encoding of an import is read, the compact ones included. Bytes that are not
+a version 1 module, or a section that runs past the end, raise the error
+`module/1` answers for them; call it under `wasm_error:capture/1`.
+""".
+-spec import_names(binary()) -> [{binary(), binary()}] | no_return().
+import_names(<<"\0asm", 1:32/little, Rest/binary>>) ->
+    import_names_in(Rest);
+%% Not a version 1 module: `decode/2' refuses it as a full decode does.
+import_names(Bin) ->
+    decode(Bin, decoded).
+
+import_names_in(<<>>) ->
+    [];
+import_names_in(<<Id:8, Rest0/binary>>) ->
+    {Size, Rest1} = wasm_leb128:u32(Rest0),
+    case Rest1 of
+        <<Body:Size/binary, _/binary>> when Id =:= ?SEC_IMPORT ->
+            [{Mod, Name} || #import{module = Mod, name = Name}
+                                <- import_section(Body)];
+        <<_:Size/binary, Rest2/binary>> ->
+            import_names_in(Rest2);
+        _ ->
+            wasm_error:malformed(unexpected_end,
+                                 <<"unexpected end of section or function">>,
+                                 #{section => Id, declared_size => Size,
+                                   remaining => byte_size(Rest1)})
+    end.
 
 -doc "Decode a module binary.".
 -spec module(binary()) -> {ok, #module{}} | {error, wasm_error:error()}.
@@ -207,7 +239,7 @@ decode_section(?SEC_TYPE, Body, M) ->
     {Types, Bounds} = flatten_groups(Groups),
     M#module{types = Types, rec_groups = Bounds};
 decode_section(?SEC_IMPORT, Body, M) ->
-    M#module{imports = exact(Body, fun(B) -> vec(B, fun import/1) end, import)};
+    M#module{imports = import_section(Body)};
 decode_section(?SEC_FUNCTION, Body, M) ->
     %% Type indices only. Bodies arrive in the code section and are merged in
     %% `post_check', which is also where a count mismatch is caught.
@@ -347,11 +379,33 @@ tagtype(<<B:8, _/binary>>) ->
 tagtype(<<>>) ->
     wasm_error:malformed(unexpected_end, <<"unexpected end">>, #{reading => tagtype}).
 
-import(Bin0) ->
+%% The import section is a vector of groups, each of one module name. A group
+%% is one import, `mod name desc', unless its item name is empty and followed
+%% by a discriminator byte, which the compact import section defines: 0x7F
+%% then a vector of `name desc', or 0x7E then one `desc' shared by a vector of
+%% names. An empty name followed by anything else is an import named "".
+import_section(Body) ->
+    lists:append(exact(Body, fun(B) -> vec(B, fun import_group/1) end, import)).
+
+import_group(Bin0) ->
     {Mod, Bin1} = name(Bin0),
-    {Nm, Bin2} = name(Bin1),
-    {Desc, Bin3} = importdesc(Bin2),
-    {#import{module = Mod, name = Nm, desc = Desc}, Bin3}.
+    case name(Bin1) of
+        {<<>>, <<16#7F, Bin2/binary>>} ->
+            vec(Bin2, fun(B) -> import_item(Mod, B) end);
+        {<<>>, <<16#7E, Bin2/binary>>} ->
+            {Desc, Bin3} = importdesc(Bin2),
+            {Names, Bin4} = vec(Bin3, fun name/1),
+            {[#import{module = Mod, name = N, desc = Desc} || N <- Names],
+             Bin4};
+        {Nm, Bin2} ->
+            {Desc, Bin3} = importdesc(Bin2),
+            {[#import{module = Mod, name = Nm, desc = Desc}], Bin3}
+    end.
+
+import_item(Mod, Bin0) ->
+    {Nm, Bin1} = name(Bin0),
+    {Desc, Bin2} = importdesc(Bin1),
+    {#import{module = Mod, name = Nm, desc = Desc}, Bin2}.
 
 importdesc(<<16#00, R0/binary>>) ->
     {T, R1} = wasm_leb128:u32(R0),

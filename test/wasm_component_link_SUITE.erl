@@ -37,7 +37,9 @@ all() ->
      a_non_utf8_string_encoding_is_accepted,
      destroy_closes_host_resources_and_clears_the_tables,
      a_host_function_holding_a_large_term_links_as_fast,
-     a_start_function_in_another_core_runs].
+     a_start_function_in_another_core_runs,
+     a_core_import_of_any_kind_is_named,
+     compact_core_imports_are_named].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(wasm),
@@ -301,3 +303,39 @@ trapcore_path() -> fixture("trapcore.wasm").
 fixture(Name) ->
     filename:join([code:lib_dir(wasm), "..", "..", "..", "..",
                    "test", "fixtures", "component", Name]).
+
+%% The linker names a core's imports to wire them. It used to read them itself
+%% and knew only four kinds with 32-bit limits: a tag, a 64-bit memory or a
+%% shared one stopped it with a crash.
+a_core_import_of_any_kind_is_named(_Config) ->
+    {ok, M} = wasm_wat:module(
+                ~"""
+                 (module
+                   (import "m" "f" (func))
+                   (import "m" "t" (table 1 funcref))
+                   (import "m" "m64" (memory i64 1))
+                   (import "m" "shared" (memory 1 2 shared))
+                   (import "m" "g" (global i32))
+                   (import "m" "e" (tag)))
+                 """),
+    {ok, Bin} = wasm_encode:module(M),
+    ?assertEqual([{~"m", ~"f"}, {~"m", ~"t"}, {~"m", ~"m64"},
+                  {~"m", ~"shared"}, {~"m", ~"g"}, {~"m", ~"e"}],
+                 wasm_component_link:core_imports(Bin)).
+
+%% The compact import section: one group of items each with its own type
+%% (0x7F), and one of names sharing a type (0x7E), read as the imports they
+%% stand for.
+compact_core_imports_are_named(_Config) ->
+    Bin = <<"\0asm", 1:32/little,
+            1, 4, 1, 16#60, 0, 0,                  % (type (func))
+            2, 25, 2,                              % import section, 2 groups
+            1, $a, 0, 16#7F, 2,                    % "a": 2 typed items
+            1, $f, 0, 0, 1, $g, 0, 0,
+            1, $b, 0, 16#7E, 0, 0, 2,              % "b": 2 names, (func 0)
+            1, $x, 1, $y>>,
+    ?assertEqual([{~"a", ~"f"}, {~"a", ~"g"}, {~"b", ~"x"}, {~"b", ~"y"}],
+                 wasm_component_link:core_imports(Bin)),
+    {ok, M} = wasm_decode:module(Bin),
+    ?assertEqual(wasm_component_link:core_imports(Bin), wasm_decode:imports(M)).
+

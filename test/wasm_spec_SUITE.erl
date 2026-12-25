@@ -37,7 +37,7 @@ all() ->
 %% alone cannot see coverage disappearing: a `wasm_wast' regression that stopped
 %% recognising a directive form moves assertions from passing to *skipped*, and
 %% a suite that only watches failures stays green while it happens.
--define(EXECUTE_PASS_FLOOR, 65646).
+-define(EXECUTE_PASS_FLOOR, 65716).
 
 %% The compiled phase must actually reach generated code.
 %%

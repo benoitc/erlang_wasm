@@ -23,6 +23,7 @@ of this page that covers it.
 | `copybench` | one `memory.copy` by direction and alignment, its time and reductions, checked against a binary | "What one memory.copy costs" |
 | `compileheap` | where a compile's memory is spent, and what a ceiling on it would cost | "Where a compile's memory is spent, and what a ceiling would cost" |
 | `compilephases` | what `wasm:compile/1` costs on a real guest, in total, per phase from inside the same call, and at its peak heap | "What decoding and validating cost" |
+| `componentinst` | what `wasm_component:prepare/1`, and `instantiate/3` with `destroy/1`, cost on a real WASI 0.2 component, per call | none |
 | `corespike` | feasibility spike: one function compiled to Core Erlang and run | "Compiling one function instead of interpreting it" |
 | `coverage` | what share of a real module the compiled tier takes, and what refuses the rest; a diagnostic | "What the generator actually refuses today" |
 | `crossbench` | what a call into another instance through a table costs, with either side interpreted or compiled | none |

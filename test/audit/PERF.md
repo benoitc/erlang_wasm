@@ -14923,3 +14923,49 @@ same within the spread (−3.0 to +4.6 ns). `slot_module/1` is 3.4 to 5.6 ns
 dearer; nothing that enters compiled code calls it now, only the build of a
 unit ahead of time and the tests. The branch's figures fall in two groups,
 about 5.5 and about 7.5 ns, by whether it ran first or second in its pair.
+
+## Wide arithmetic on the interpreter's path (2026-12-23)
+
+**The question.** The four wide arithmetic instructions are run by new head
+clauses of `wasm_exec:numeric_unary/2`, which every unary and conversion
+instruction reaches through the generic atom clause of `run/3`, and they add
+clauses to the decoder's `0xFC` table and the validator's `numeric/1`. Does
+running a program that uses none of them, or compiling one, get slower?
+
+**Gates, written before measuring.**
+
+- **W1, the interpreter.** `realbench qjs` with the compiled tier off: the
+  median of the paired ratios, this branch over its parent f38938b9, at or
+  below 1.03 in each ordering.
+- **W2, compiling.** `compilephases time qjs 5`, the total of the round with
+  the lowest total: the same rule, at or below 1.03 in each ordering.
+- Six pairs per ordering, each launch in a fresh emulator, on the Mac mini
+  with the 5-minute load average below 8 at the start and end of each
+  launch, after a null set of the parent against itself whose medians are
+  within 0.95 and 1.05 in each ordering.
+
+**How.** The Mac mini, OTP 29.1.3, load average 1.7 to 2.0. Three trees from
+`git archive`: the parent twice, for the null sets, and this branch at
+64a1e008, whose `src/` is the one merged; each launch a fresh emulator.
+`realbench qjs` takes the fastest of its three runs in each launch;
+`compilephases time qjs 5` the round with the lowest total. Scripts and every
+launch in `raw/wide-arithmetic/` (`drive.sh`, `pairs.py`).
+
+| set | ordering | median | min | max |
+| --- | --- | ---: | ---: | ---: |
+| null, realbench qjs | parent, parent | 1.0109 | 0.9902 | 1.0359 |
+| null, realbench qjs | reversed | 1.0121 | 1.0057 | 1.0479 |
+| W1, realbench qjs | parent, branch | 0.9982 | 0.9805 | 1.0182 |
+| W1, realbench qjs | reversed | 1.0043 | 0.9887 | 1.0083 |
+| null, compile qjs | parent, parent | 1.0041 | 0.9992 | 1.0268 |
+| null, compile qjs | reversed | 0.9961 | 0.9740 | 1.0183 |
+| W2, compile qjs | parent, branch | 0.9849 | 0.9692 | 1.0127 |
+| W2, compile qjs | reversed | 0.9879 | 0.9741 | 1.0052 |
+
+Both nulls pass and both gates pass. QuickJS ran in 1,190 to 1,255 ms on
+either side, and compiled in 43.3 to 47.2 ms. The second copy of the parent
+read about 1% slower than the first in the realbench null, although the code
+is the same, so a difference of that size is the floor of this setup; W1 sits
+inside it. W2's medians are below 1 in both orderings, by less than the
+spread of its null, and are not read as a gain. The compiled tier is not
+affected: it refuses the four instructions, so it never sees them.

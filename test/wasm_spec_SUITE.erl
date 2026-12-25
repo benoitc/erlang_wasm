@@ -37,7 +37,7 @@ all() ->
 %% alone cannot see coverage disappearing: a `wasm_wast' regression that stopped
 %% recognising a directive form moves assertions from passing to *skipped*, and
 %% a suite that only watches failures stays green while it happens.
--define(EXECUTE_PASS_FLOOR, 65537).
+-define(EXECUTE_PASS_FLOOR, 65646).
 
 %% The compiled phase must actually reach generated code.
 %%
@@ -200,7 +200,11 @@ wasm_tools_validates_what_is_encoded(Config) ->
 validate_with(Tool, Dir, Suite, Line, Src) ->
     {ok, M} = wasm_spec_runner:module_of(Src),
     {ok, Bin} = wasm_encode:module(M),
-    File = filename:join(Dir, binary_to_list(Suite) ++ "." ++ integer_to_list(Line) ++ ".wasm"),
+    %% A suite outside the top level is named by its path: one file per
+    %% module, in one directory.
+    Flat = string:replace(binary_to_list(Suite), "/", "_", all),
+    File = filename:join(Dir, lists:flatten(Flat) ++ "." ++
+                                  integer_to_list(Line) ++ ".wasm"),
     ok = file:write_file(File, Bin),
     case os:cmd(Tool ++ " validate --features all " ++ File ++ " 2>&1") of
         [] -> ok;

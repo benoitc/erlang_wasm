@@ -12,7 +12,7 @@
 %% folklore. A suite must never be moved out of `core/0' to make a build pass.
 %%
 %% Every `.wast' file of the pinned checkout is classified, the ones in
-%% `legacy/', `custom/' and `proposals/' included: 293 suites, 257 core.
+%% `legacy/', `custom/' and `proposals/' included: 293 suites, 258 core.
 %% `wasm_spec_SUITE' fails on an unclassified one, because the checkout is
 %% pinned and a new suite only appears when somebody moves the pin, which is
 %% when it has to be looked at: 41 once sat unlooked-at, and one of them was
@@ -27,7 +27,8 @@
 %% @doc Suites covering WebAssembly 1.0 plus the proposals this runtime
 %% implements: sign extension, non-trapping float-to-int, bulk memory,
 %% reference types, multi-value, multiple memories, memory64, SIMD, tail calls
-%% typed function references, exception handling and garbage collection.
+%% typed function references, exception handling, garbage collection and wide
+%% arithmetic.
 -spec core() -> [binary()].
 core() ->
     [<<"address">>, <<"address0">>, <<"address1">>, <<"address64">>,
@@ -111,7 +112,8 @@ core() ->
      <<"type-equivalence">>, <<"type-rec">>, <<"type-subtyping">>,
      <<"unreachable">>, <<"unreached-invalid">>, <<"unreached-valid">>,
      <<"unwind">>, <<"utf8-custom-section-id">>, <<"utf8-import-field">>,
-     <<"utf8-import-module">>, <<"utf8-invalid-encoding">>].
+     <<"utf8-import-module">>, <<"utf8-invalid-encoding">>,
+     <<"proposals/wide-arithmetic/wide-arithmetic">>].
 
 %% @doc Suites belonging to proposals outside this runtime's scope, and which
 %% proposal each belongs to.
@@ -156,7 +158,6 @@ groups() ->
      {compact_import_section,
       [<<"proposals/compact-import-section/binary-compact-imports">>,
        <<"proposals/compact-import-section/imports-compact">>]},
-     {wide_arithmetic, [<<"proposals/wide-arithmetic/wide-arithmetic">>]},
      {extended_name_section,
       [<<"proposals/extended-name-section/custom/name">>,
        <<"proposals/extended-name-section/custom/name_annot">>]},

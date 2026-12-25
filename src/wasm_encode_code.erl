@@ -294,7 +294,7 @@ instr(i64_extend8_s) -> 16#C2;
 instr(i64_extend16_s) -> 16#C3;
 instr(i64_extend32_s) -> 16#C4;
 
-%% -- 0xFC prefix: saturating truncation, bulk memory, table ops ------------
+%% -- 0xFC prefix: saturating truncation, bulk memory, table ops, wide ------
 instr(i32_trunc_sat_f32_s) -> [16#FC, 0];
 instr(i32_trunc_sat_f32_u) -> [16#FC, 1];
 instr(i32_trunc_sat_f64_s) -> [16#FC, 2];
@@ -313,6 +313,10 @@ instr({table_copy, Dst, Src}) -> [16#FC, 14, u32(Dst), u32(Src)];
 instr({table_grow, T}) -> [16#FC, 15, u32(T)];
 instr({table_size, T}) -> [16#FC, 16, u32(T)];
 instr({table_fill, T}) -> [16#FC, 17, u32(T)];
+instr(i64_add128) -> [16#FC, 19];
+instr(i64_sub128) -> [16#FC, 20];
+instr(i64_mul_wide_s) -> [16#FC, 21];
+instr(i64_mul_wide_u) -> [16#FC, 22];
 
 %% -- 0xFB, 0xFD and 0xFE: each space in a module of its own ----------------
 instr(I) -> prefixed(I).

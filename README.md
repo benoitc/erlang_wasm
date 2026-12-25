@@ -36,7 +36,7 @@ toolchain.
 
 ## Status
 
-All 65,537 assertions of the core specification tests pass, across 257
+All 65,646 assertions of the core specification tests pass, across 258
 suites, with no known failures. A feature that is not implemented is refused
 with an error, never approximated. The runtime runs real compiler output
 unchanged, such as a Rust `wasm32-wasip1` binary that uses `std`.

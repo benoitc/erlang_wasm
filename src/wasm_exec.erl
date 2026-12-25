@@ -2675,9 +2675,29 @@ float_binop(f64_le) -> {64, fun wasm_num_float:le/3};
 float_binop(f64_ge) -> {64, fun wasm_num_float:ge/3};
 float_binop(_) -> false.
 
+%% - wide arithmetic -------------------------------------------------------
+%%
+%% A 128-bit value is two i64 on the stack, the low half pushed first, so the
+%% high half is on top. Each answer is pushed the same way.
+numeric_unary(i64_add128, #st{stack = [BH, BL, AH, AL | S]} = St) ->
+    St#st{stack = halves(u128(AL, AH) + u128(BL, BH), S)};
+numeric_unary(i64_sub128, #st{stack = [BH, BL, AH, AL | S]} = St) ->
+    St#st{stack = halves(u128(AL, AH) - u128(BL, BH), S)};
+numeric_unary(i64_mul_wide_s, #st{stack = [B, A | S]} = St) ->
+    St#st{stack = halves(A * B, S)};
+numeric_unary(i64_mul_wide_u, #st{stack = [B, A | S]} = St) ->
+    St#st{stack = halves(wasm_num:to_u64(A) * wasm_num:to_u64(B), S)};
 %% - unary and conversions -------------------------------------------------
 numeric_unary(Op, #st{stack = [A | S]} = St) ->
     St#st{stack = [unop(Op, A) | S]}.
+
+%% The 128-bit unsigned value of two i64 halves.
+u128(Lo, Hi) -> wasm_num:to_u64(Lo) bor (wasm_num:to_u64(Hi) bsl 64).
+
+%% A result taken modulo 2^128, pushed as its two i64 halves, high on top.
+halves(V, S) ->
+    [wasm_num:wrap_s64((V bsr 64) band 16#FFFFFFFFFFFFFFFF),
+     wasm_num:wrap_s64(V band 16#FFFFFFFFFFFFFFFF) | S].
 
 unop(f32_abs, A) -> wasm_num_float:abs(32, A);
 unop(f32_neg, A) -> wasm_num_float:neg(32, A);

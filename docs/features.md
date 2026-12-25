@@ -11,7 +11,7 @@ each suite was brought up, and the defects that turned up on the way, are in
 the record: `test/audit/CONFORMANCE.md`.
 
 What the conformance figure means, exactly: every assertion of the official
-core test suite passes, 65,537 of them, at the commit
+core test suite passes, 65,646 of them, at the commit
 `scripts/fetch-suites.sh` pins. That suite is WebAssembly 3.0's, so this is
 conformance to the WebAssembly 3.0 core specification. It is not a claim about
 every WebAssembly proposal: the threads proposal is implemented and checked by
@@ -46,6 +46,7 @@ specification. What they cover, and what they do not, is in
 | Typed function references: `(ref ht)`, `call_ref`, `br_on_null` | complete |
 | Exception handling: tags, `throw`, `throw_ref`, `try_table` | complete |
 | Sign extension, non-trapping float-to-int | complete |
+| Wide arithmetic: 128-bit add and subtract, the full product of two i64 ([how they run](#wide-arithmetic)) | complete, interpreted |
 | Erlang host functions and imports | complete |
 | Fuel and call-depth limits | complete |
 | Node-wide memory page budget | complete |
@@ -101,17 +102,17 @@ The checkout is not copied into this repository. When it is missing,
 tests. When it is present, the suite compares each test file with a baseline
 of known failures.
 
-The scores below cover the 257 core suites listed in
-`wasm_spec_manifest:core/0`. The checkout holds 293: the other 36 are named
+The scores below cover the 258 core suites listed in
+`wasm_spec_manifest:core/0`. The checkout holds 293: the other 35 are named
 out of scope in `wasm_spec_manifest`, each with the proposal it belongs to
 (the text annotations, the legacy exception instructions, the threads
-proposal's two stale copies of core suites, and five proposals not
+proposal's two stale copies of core suites, and four proposals not
 implemented here). A suite that is neither fails `wasm_spec_SUITE`, so the
 number covers the whole checkout, not a part of it.
 
 | Phase | Pass | Fail | Skip |
 | --- | ---: | ---: | ---: |
-| decode + validate + execute | 65537 | 0 | 0 |
+| decode + validate + execute | 65646 | 0 | 0 |
 
 **Every core assertion passes**, at every phase, and the baseline in
 `wasm_spec_SUITE` is empty. The build fails if a failure comes back, *or* if a
@@ -199,6 +200,20 @@ Index types must match exactly between an import and its export. Minimum and
 maximum sizes do not need to match exactly; they only need to allow at least
 as much. A 32-bit memory handed to a
 module expecting a 64-bit one would truncate every address that module computes.
+
+### Wide arithmetic
+
+The wide arithmetic proposal adds four instructions that work on 128-bit
+values held as two `i64`, the low half first: `i64.add128` and `i64.sub128`
+take two such values and give their sum or difference modulo 2^128, and
+`i64.mul_wide_s` and `i64.mul_wide_u` give the full signed or unsigned
+product of two `i64` as one. Compilers use them for big-integer and
+cryptographic code. The suite `proposals/wide-arithmetic/wide-arithmetic`
+passes in full.
+
+The interpreter runs them. The compiled tier does not compile them: a
+function that uses one stays interpreted, and the rest of the module is
+compiled as usual.
 
 ### Shared tables and instance-carrying references
 

@@ -11,7 +11,7 @@ each suite was brought up, and the defects that turned up on the way, are in
 the record: `test/audit/CONFORMANCE.md`.
 
 What the conformance figure means, exactly: every assertion of the official
-core test suite passes, 65,646 of them, at the commit
+core test suite passes, 65,716 of them, at the commit
 `scripts/fetch-suites.sh` pins. That suite is WebAssembly 3.0's, so this is
 conformance to the WebAssembly 3.0 core specification. It is not a claim about
 every WebAssembly proposal: the threads proposal is implemented and checked by
@@ -47,6 +47,7 @@ specification. What they cover, and what they do not, is in
 | Exception handling: tags, `throw`, `throw_ref`, `try_table` | complete |
 | Sign extension, non-trapping float-to-int | complete |
 | Wide arithmetic: 128-bit add and subtract, the full product of two i64 ([how they run](#wide-arithmetic)) | complete, interpreted |
+| The compact import section: several imports of one module in one entry, in the binary and the text format | complete |
 | Erlang host functions and imports | complete |
 | Fuel and call-depth limits | complete |
 | Node-wide memory page budget | complete |
@@ -61,7 +62,7 @@ specification. What they cover, and what they do not, is in
 | Snapshots of a started guest: capture, restore one per request, save to files | complete |
 | A worker kernel for untrusted guests, with an adapter per language | complete |
 | WASI sockets: a capability model, the four standard calls, the client extension | complete |
-| The Component Model: decoding, linking several cores, composition, resources, the `map<K, V>` type, the `implements` and `external-id` name attributes | works for what this project's own suites test; 543 of the 1,548 commands of the Component Model's reference tests pass ([what fails](#the-component-models-reference-tests)) |
+| The Component Model: decoding, linking several cores, composition, resources, the `map<K, V>` type, the `implements` and `external-id` name attributes | works for what this project's own suites test; 549 of the 1,548 commands of the Component Model's reference tests pass ([what fails](#the-component-models-reference-tests)) |
 | The async Canonical ABI: `async func`, `stream<T>` and `future<T>` of any element type, callback and stackful lifts, cancellation, subtasks, `error-context`, backpressure, `stream.forward` and `future.forward` | complete |
 | Cooperative threads in a component instance: `thread.new-indirect`, `thread.index`, suspending, yielding, resuming and switching, cancellable or not | complete |
 | WASI 0.2: random, clocks, cli, io, filesystem, sockets | complete |
@@ -102,17 +103,17 @@ The checkout is not copied into this repository. When it is missing,
 tests. When it is present, the suite compares each test file with a baseline
 of known failures.
 
-The scores below cover the 258 core suites listed in
-`wasm_spec_manifest:core/0`. The checkout holds 293: the other 35 are named
+The scores below cover the 260 core suites listed in
+`wasm_spec_manifest:core/0`. The checkout holds 293: the other 33 are named
 out of scope in `wasm_spec_manifest`, each with the proposal it belongs to
 (the text annotations, the legacy exception instructions, the threads
-proposal's two stale copies of core suites, and four proposals not
+proposal's two stale copies of core suites, and three proposals not
 implemented here). A suite that is neither fails `wasm_spec_SUITE`, so the
 number covers the whole checkout, not a part of it.
 
 | Phase | Pass | Fail | Skip |
 | --- | ---: | ---: | ---: |
-| decode + validate + execute | 65646 | 0 | 0 |
+| decode + validate + execute | 65716 | 0 | 0 |
 
 **Every core assertion passes**, at every phase, and the baseline in
 `wasm_spec_SUITE` is empty. The build fails if a failure comes back, *or* if a
@@ -264,13 +265,13 @@ It runs 73 of the 81 scripts. Upstream marks 7 as not yet implemented by
 anyone (`test/nyi.txt`), and `version-suffix` uses a gated feature that
 `wasm-tools` 1.256.0 cannot read. A script is a list of commands: make a
 component, call it and check the answer, or check that a component is
-refused. 543 of the 1,548 commands pass:
+refused. 549 of the 1,548 commands pass:
 
 | directory | scripts | commands that pass | that fail |
 | --- | --- | --- | --- |
 | `async` | 45 | 150 | 361 |
 | `binary` | 1 | 62 | 70 |
-| `linking` | 4 | 112 | 160 |
+| `linking` | 4 | 118 | 154 |
 | `resources` | 3 | 7 | 29 |
 | `validation` | 13 | 96 | 347 |
 | `values` | 7 | 116 | 38 |
@@ -282,17 +283,17 @@ the suite fails when one passes or fails for another cause. The main causes:
   component is accepted. Another 70 are refused, but because they use
   something this runtime does not support, or because the decoder crashed,
   and not because they are invalid.
-- **Linking nested components (193).** A nested component that imports what
+- **Linking nested components (191).** A nested component that imports what
   a sibling exports or an async function is left unresolved (135). One that
   imports a type, a component or a core module, or uses an outer alias, is
-  refused (25). The linker crashes on some async compositions (33).
+  refused (25). The linker crashes on some async compositions (31).
 - **Re-exports (43).** An export the component takes from a nested instance
   is missing, or described without its type.
 - **Async behaviour (about 70).** A built-in answers another value than the
   specification gives, a call that must trap returns, or a call hangs.
 - **Values.** Two core instances of one module share their state, and a
   signed integer argument reaches the guest as unsigned.
-- **Commands after a failure (284).** They use an instance that failed to
+- **Commands after a failure (280).** They use an instance that failed to
   instantiate, or never ran after a call that hung.
 
 `test/audit/CONFORMANCE.md` has the list as work to do.

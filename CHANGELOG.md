@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The compact import section.** A module can list several imports of one
+  module in one entry, each with its own type or all sharing one, in the
+  binary format and as `(import "m" (item "a") (item "b") (func))` in the
+  text format. Such a module was refused as malformed. A component's core
+  module can use it too, and the linker now also reads a core module that
+  imports a tag, a 64-bit memory or a shared memory, where it used to stop
+  with an internal error.
 - **Wide arithmetic.** Modules can use the four instructions of the wide
   arithmetic proposal: `i64.add128` and `i64.sub128`, which add and subtract
   128-bit values held as two `i64`, and `i64.mul_wide_s` and
@@ -9,7 +16,7 @@
   was refused before. The interpreter runs them; a function that uses one is
   not compiled by the compiled tier and stays interpreted.
 - **The Component Model's own tests run with the other test suites.**
-  They are written by the people who write the specification, and 543 of
+  They are written by the people who write the specification, and 549 of
   their 1,548 commands pass. The rest show what is missing: a full
   component validator, linking of nested components that import from each
   other, several async behaviours, and two wrong results: two core

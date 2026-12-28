@@ -42,6 +42,7 @@ in them.
 | where a `(type ...)` is invented for an inline signature | `%%% implicit types`, `%%% type uses` |
 | memories, tables, globals | `%%% declarations`, `%%% memories and tables` |
 | data and element segments | `%%% segments` |
+| `(import "m" (item "a") ...)`, several imports in one field | `%%% compact imports`, which writes them out before the first pass |
 | **folded `(i32.add (a) (b))` vs flat `a b i32.add`** | `%%% instructions` and `%%% expressions`, which accept both |
 | block types and their labels | `%%% blocks` |
 | immediates, including memory arguments | `%%% immediates`, `%%% memory arguments` |
@@ -137,7 +138,7 @@ parse(Source) ->
 
 parse_forms(Forms) ->
     ok = ensure_instruction_atoms(),
-    Fields = module_fields(Forms),
+    Fields = compact_imports(module_fields(Forms)),
     Ctx = resolved(resolve(Fields, declared_types(collect(Fields, #ctx{})))),
     with_data_count(build(Fields, Ctx)).
 
@@ -247,6 +248,64 @@ module_fields(Forms) ->
 skip_id([{id, _, _} | Rest]) -> Rest;
 skip_id(Fields) -> Fields.
 
+%%% ------------------------------------------------------ compact imports ---
+
+%% The compact import section writes several imports of one module in one
+%% field: `(import "m" (item "a" (func)) (item "b" (global i32)))', each item
+%% with its type, or `(import "m" (item "a") (item "b") (func))', the items
+%% sharing one type, which may not carry an identifier. Each becomes the plain
+%% `(import "m" "a" ...)' it stands for, so the passes below see one import a
+%% field. A group of no items imports nothing, but a type it writes is still a
+%% type use and may add an implicit type: it becomes a `$typeuse' field, a
+%% keyword no source can spell, since a `$' starts an identifier. A field of
+%% any other shape is left as it is, to be refused where it was before.
+compact_imports(Fields) ->
+    lists:append([compact_import(F) || F <- Fields]).
+
+compact_import({list, P, [{keyword, _, <<"import">>} = K,
+                          {string, _, _} = Mod | Rest]} = Field) ->
+    case {lists:all(fun typed_item/1, Rest), shared_items(Rest)} of
+        {true, _} ->
+            [{list, P, [K, Mod, Name, Desc]}
+             || {list, _, [_, Name, Desc]} <- Rest];
+        {false, {Names, Desc}} ->
+            case no_identifier(Desc) of
+                ok when Names =:= [] ->
+                    [{list, P, [{keyword, P, <<"$typeuse">>}, Desc]}];
+                ok ->
+                    [{list, P, [K, Mod, Name, Desc]} || Name <- Names]
+            end;
+        {false, false} ->
+            [Field]
+    end;
+compact_import(Field) ->
+    [Field].
+
+typed_item({list, _, [{keyword, _, <<"item">>}, {string, _, _},
+                      {list, _, [{keyword, _, _} | _]}]}) -> true;
+typed_item(_) -> false.
+
+%% `(item "a") ... (item "z") Desc': the names, and the type they share.
+shared_items(Rest) ->
+    case lists:reverse(Rest) of
+        [{list, _, [{keyword, _, Kind} | _]} = Desc | RevItems]
+          when Kind =/= <<"item">> ->
+            case [Name || {list, _, [{keyword, _, <<"item">>},
+                                     {string, _, _} = Name]} <- RevItems] of
+                Names when length(Names) =:= length(RevItems) ->
+                    {lists:reverse(Names), Desc};
+                _ ->
+                    false
+            end;
+        _ ->
+            false
+    end.
+
+no_identifier({list, _, [_, {id, _, _} = Id | _]}) ->
+    fail(identifier_not_allowed, Id);
+no_identifier(_) ->
+    ok.
+
 %%% ------------------------------------------------------------ first pass ---
 
 %% Assign an index to every named entity before any body is parsed. Imports
@@ -279,6 +338,8 @@ collect_kind(<<"rec">>, Args, Ctx) ->
     Count = Ctx1#ctx.ntypes - First,
     Ctx1#ctx{groups = [{First, Count} | Ctx#ctx.groups],
              in_rec = Ctx#ctx.in_rec};
+collect_kind(<<"$typeuse">>, _Args, Ctx) ->
+    ordered(Ctx);
 collect_kind(<<"import">>, Args, Ctx) ->
     [_Mod, _Name, Desc] = Args,
     collect_import(Desc, ordered(Ctx));
@@ -401,6 +462,8 @@ resolve_kind(<<"tag">>, Args, Ctx) ->
     {R1, _Exports, _Import} = declaration(Args),
     element(2, resolve_typeuse(R1, Ctx));
 resolve_kind(<<"import">>, [_Mod, _Name, Desc], Ctx) ->
+    resolve_import(Desc, Ctx);
+resolve_kind(<<"$typeuse">>, [Desc], Ctx) ->
     resolve_import(Desc, Ctx);
 resolve_kind(<<"global">>, Args, Ctx) ->
     {R1, _Exports, _Import} = declaration(Args),
@@ -534,6 +597,7 @@ finish(#module{imports = Is, exports = Es, funcs = Fs, tables = Ts,
 %% them before any body is read.
 build_kind(<<"type">>, _Args, _Idx, M, _Ctx) -> M;
 build_kind(<<"rec">>, _Args, _Idx, M, _Ctx) -> M;
+build_kind(<<"$typeuse">>, _Args, _Idx, M, _Ctx) -> M;
 build_kind(<<"export">>, [{string, _, Name}, Desc], _Idx, M, Ctx) ->
     M#module{exports = [#export{name = name(Name),
                                 desc = export_desc(Desc, Ctx)}

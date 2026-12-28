@@ -85,7 +85,8 @@ erl -noshell -pa _build/default/lib/wasm/ebin -pa bench/paths \
 ```
 
 The arms: `null`, `decode`, `validate`, `compile_small`, `compile_big`,
-`load_hit`, `inst_small`, `inst_plugin`, `inst_big`, `call`, `call_host`,
+`load_hit`, `inst_small`, `inst_plugin`, `inst_plugin_imports`, `inst_big`,
+`call`, `call_host`, `p1_call`,
 `call_indirect`, `br_table`, `memory`, `mem_create`, `grow`, `wasi_write`,
 `worker`, `concurrency`.
 

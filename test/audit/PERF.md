@@ -15028,3 +15028,58 @@ not move. The slow mode came from the parent's tree twice and from the
 branch's twice, out of 72 launches of the parent and 24 of the branch, too
 few to tell whether it is more frequent on one side; both sets are in
 `raw/compact-imports/`, the first as `*-prepare.1.out`.
+
+## Serving proc_raise (2026-12-28)
+
+**The question.** `proc_raise` joins the preview 1 import map, which
+`wasi_preview1:imports/1` builds for every instance, and `handle/5` gains a
+clause, which every preview 1 call goes through. Does building the imports
+with an instance, or a host call, get slower? The interpreter is not touched.
+
+**Gates, written before measuring.**
+
+- **R1, instantiating.** `pathbench inst_plugin_imports`, nanoseconds per
+  `wasi_preview1:imports/1`, `wasm:instantiate/2` and `destroy/1` of the
+  plugin, the minimum of five rounds: the median of the paired ratios, this
+  branch over its parent d4aca7ba, at or below 1.03 in each ordering.
+- **R2, a host call.** `pathbench p1_call`, nanoseconds per call of an
+  export that calls `sched_yield`, which does nothing, so what is timed is
+  reaching the function's clause: the same rule.
+- Six pairs per ordering, each launch in a fresh emulator, on the Mac mini
+  with the 5-minute load average below 8 at the start and end of each
+  launch, after a null set of the parent against itself whose medians are
+  within 0.95 and 1.05 in each ordering.
+
+**How.** The Mac mini, OTP 29.1.3, load average 1.0 to 1.7. Three trees from
+`git archive`: the parent twice, for the null sets, and this branch at
+44c6c549, whose `src/` is the one merged; this branch's `pathbench.erl`
+copied into the parent's trees so both sides run the same arms; each launch
+a fresh emulator. Scripts and every launch in `raw/proc-raise/`.
+
+| set | ordering | median | min | max |
+| --- | --- | ---: | ---: | ---: |
+| null, R1 instantiate | parent, parent | 0.9999 | 0.9989 | 1.0042 |
+| null, R1 instantiate | reversed | 1.0016 | 0.9995 | 1.0046 |
+| R1 instantiate | parent, branch | 1.0020 | 0.9996 | 1.0042 |
+| R1 instantiate | reversed | 1.0000 | 0.9861 | 1.0052 |
+| null 1, R2 host call | parent, parent | 1.0764 | 0.8465 | 1.2027 |
+| null 1, R2 host call | reversed | 1.0051 | 0.9834 | 1.1196 |
+| null 2, R2 host call | parent, parent | 0.9933 | 0.8390 | 1.0394 |
+| null 2, R2 host call | reversed | 0.9663 | 0.8527 | 1.0635 |
+| null 3, R2 host call | parent, parent | 0.9218 | 0.8955 | 1.0789 |
+| null 3, R2 host call | reversed | 0.9503 | 0.8700 | 1.2333 |
+
+**R1 passes.** The plugin instantiated with its imports in 77.2 to 78.4 us on
+either side, and the null spread is under half a percent.
+
+**R2 is inconclusive.** Its null failed three times, which the protocol
+counts as neither a win nor a loss. The call took 333 to 418 ns, and the
+launches of one tree spread over that whole range in steps (about 335, 355
+and 385 to 415 ns) whatever the order, so a pair's ratio moves by up to 20%
+with nothing changed; a 3% gate cannot be read through that. One scheduler
+(`+S 1:1`) made each call slower (535 to 574 ns) and still spread 7%, so the
+steps are not the schedulers. The three gate sets that ran beside the nulls
+read 1.0203 and 0.9608, 0.9720 and 0.9941, 0.9486 and 1.0339; they are in
+`raw/proc-raise/` and not read as a result. What the change puts on this
+path is one more clause of `wasi_preview1:handle/5`, whose first argument is
+an atom matched against literal atoms.

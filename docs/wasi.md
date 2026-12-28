@@ -395,6 +395,9 @@ For the risks that socket support does not protect you from, see
 - Socket options outside `SOL_SOCKET`, and options the host cannot apply,
   return `ENOPROTOOPT`. Otherwise a module could believe it set a timeout when
   it did not, and find out at the worst moment.
+- `proc_raise` returns `ENOTSUP` for every signal. A guest here has no
+  signals to send itself, and a trap would end it as if it had exited, with
+  no exit status to report.
 
 ## Get the exit status
 

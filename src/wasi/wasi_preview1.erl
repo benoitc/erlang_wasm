@@ -143,7 +143,7 @@ imports(Config0, ModuleName) ->
            path_open, path_filestat_get, path_filestat_set_times,
            path_create_directory, path_unlink_file, path_remove_directory,
            path_rename, path_symlink, path_readlink, path_link,
-           proc_exit, sched_yield, poll_oneoff,
+           proc_exit, proc_raise, sched_yield, poll_oneoff,
            %% Preview 1's own four, then the extension a client needs.
            sock_accept, sock_recv, sock_send, sock_shutdown,
            sock_open, sock_bind, sock_listen, sock_connect,
@@ -759,6 +759,14 @@ handle(path_remove_directory, Ctx, [DirFd, PathPtr, PathLen], _Config, St) ->
 %% status from the error the embedder receives.
 handle(proc_exit, _Ctx, [Code], _Config, _St) ->
     {trap, {host_error, {wasi_exit, Code}}, #{wasi_exit => Code}};
+
+%% A guest has no signals to send itself here, so `proc_raise' answers
+%% `ENOTSUP' for every one, rather than leaving the import unresolved, which
+%% refused the whole module. It does not trap: a trap would
+%% end the guest as if it had exited, and `exit_code/1' would have no status
+%% to report.
+handle(proc_raise, _Ctx, [_Signal], _Config, _St) ->
+    {errno, ?ENOTSUP};
 
 handle(sched_yield, _Ctx, [], _Config, _St) ->
     {errno, ?ESUCCESS};

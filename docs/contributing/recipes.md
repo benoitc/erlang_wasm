@@ -243,7 +243,10 @@ find only refusals by name.
    address decision through `wasi_net`.
 4. Add a case to the `wasi_*` suite for that area, and one for the refusal: a
    missing capability must answer an errno, not succeed.
-5. Add it to "Which syscalls are implemented" in [WASI preview 1](../wasi.md).
+5. Add it to the list under "WASI preview 1" in
+   [Features and conformance](../features.md#wasi-preview-1), and if it
+   refuses something on purpose, say what and why under "What is refused on
+   purpose" in [WASI preview 1](../wasi.md#what-is-refused-on-purpose).
 
 ## Add a WASI 0.2 function or interface
 

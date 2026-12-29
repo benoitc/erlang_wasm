@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Two adapter conformance kit cases no longer fail on a slow machine.**
+  The cleanup capacity case and the repeated requests case checked that the
+  cleanup journal was empty as soon as the reservations were gone, but a
+  journal record is removed a moment after its reservation, so a slow
+  machine still showed it. They now wait for the journal as they wait for
+  the reservations.
 - **WASI preview 1's `proc_raise` is served.** A module that imports it was
   refused because the import was missing; that was the one preview 1
   function not provided. It now links, and every signal it raises answers

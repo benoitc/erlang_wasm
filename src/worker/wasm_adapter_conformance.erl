@@ -479,7 +479,7 @@ repeated_requests_leak_nothing(Ctx) ->
     %% count are too noisy to assert on, and a GC that has not run yet is not
     %% a leak.
     ?assertEqual([], until_no_reservations(ticks(Ctx))),
-    ?assertEqual([], journal_records(root(Ctx))).
+    ?assertEqual([], until_no_journal_records(root(Ctx), ticks(Ctx))).
 
 the_reaper_finishes_what_a_killed_guardian_left(Ctx) ->
     W = unhurried(Ctx),
@@ -818,6 +818,16 @@ until_no_reservations(N) ->
         _  -> timer:sleep(?TICK), until_no_reservations(N - 1)
     end.
 
+%% A reservation is gone as soon as the reaper releases it, but its journal
+%% record is removed by a journal writer after that, without the reaper waiting
+%% for it. Checked at once, a slow machine still shows the record.
+until_no_journal_records(Root, 0) -> journal_records(Root);
+until_no_journal_records(Root, N) ->
+    case journal_records(Root) of
+        [] -> [];
+        _  -> timer:sleep(?TICK), until_no_journal_records(Root, N - 1)
+    end.
+
 until_reservations(_Want, 0) -> [];
 until_reservations(Want, N) ->
     case wasm_worker_reaper:requests() of
@@ -932,7 +942,7 @@ cleanup_capacity_refuses_admission(Ctx) ->
                                                W, Ref, patience(Ctx)))))
      || {W, Ref} <- [{A, RefA}, {B, RefB}]],
     ?assertEqual([], until_no_reservations(ticks(Ctx))),
-    ?assertEqual([], journal_records(root(Ctx))),
+    ?assertEqual([], until_no_journal_records(root(Ctx), ticks(Ctx))),
     [ok = wasm_script_worker:stop(W) || W <- [A, B, C]].
 
 a_silent_guardian_ends_held_holding_capacity(Ctx) ->

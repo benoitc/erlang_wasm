@@ -44,6 +44,15 @@ run(inst_small) ->
 run(inst_plugin) ->
     {ok, M} = wasm:compile(plugin()), Im = wasi_preview1:imports(#{}),
     bench("instantiate-plugin", 5000, fun() -> {ok, I} = wasm:instantiate(M, Im), wasm:destroy(I) end);
+%% As a per-request instance gets it: the preview 1 imports built for each
+%% instance, so a change to what `wasi_preview1:imports/1' builds is priced.
+run(inst_plugin_imports) ->
+    {ok, M} = wasm:compile(plugin()),
+    bench("instantiate-plugin-with-imports", 5000,
+          fun() ->
+                  {ok, I} = wasm:instantiate(M, wasi_preview1:imports(#{})),
+                  wasm:destroy(I)
+          end);
 run(inst_big) ->
     {ok, M} = wasm:compile(qjs()), Im = wasi_preview1:imports(#{}),
     bench("instantiate-qjs-lazy", 200, fun() -> {ok, I} = wasm:instantiate(M, Im), wasm:destroy(I) end, 3);
@@ -76,6 +85,16 @@ run(call_host) ->
     Im = #{{~"e", ~"h"} => fun(_C, [X]) -> {ok, [X + 1]} end},
     {ok, I} = wasm:instantiate(M, Im),
     bench("call-through-host-import", 200000, fun() -> wasm:call(I, ~"f", [1]) end);
+%% A preview 1 call that does almost nothing, so what it prices is getting
+%% from the import to the function's clause in `wasi_preview1'.
+run(p1_call) ->
+    Wat = ~"(module (import \"wasi_snapshot_preview1\" \"sched_yield\"
+                       (func $y (result i32)))
+              (func (export \"f\") (result i32) (call $y)))",
+    {ok, M} = wasm:compile({wat, Wat}),
+    {ok, I} = wasm:instantiate(M, wasi_preview1:imports(#{})),
+    bench("call-preview1-sched-yield", 200000,
+          fun() -> wasm:call(I, ~"f", []) end);
 run(call_indirect) ->
     Wat = ~"(module (table 4 funcref) (elem (i32.const 0) $a $b)
               (func $a (result i32) (i32.const 1)) (func $b (result i32) (i32.const 2))

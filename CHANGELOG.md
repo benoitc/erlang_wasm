@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **WASI preview 1's `proc_raise` is served.** A module that imports it was
+  refused because the import was missing; that was the one preview 1
+  function not provided. It now links, and every signal it raises answers
+  "not supported" and lets the module carry on.
 - **The compact import section.** A module can list several imports of one
   module in one entry, each with its own type or all sharing one, in the
   binary format and as `(import "m" (item "a") (item "b") (func))` in the

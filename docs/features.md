@@ -55,7 +55,7 @@ specification. What they cover, and what they do not, is in
 | Mutable globals shared by reference between instances | complete |
 | Module cache keyed by content hash | complete |
 | Optional native path resolution, closing the WASI time-of-check-to-time-of-use race ([WASI preview 1](wasi.md)) | complete |
-| WASI preview 1: 45 syscalls, capability-based filesystem ([list](#wasi-preview-1)) | complete |
+| WASI preview 1: all 46 syscalls, capability-based filesystem ([list](#wasi-preview-1)) | complete |
 | Runs unmodified Rust `wasm32-wasip1` and `clang -O2` output | complete |
 | Text format: `.wat` modules and `.wast` scripts | complete |
 | Compiling the most used functions to Core Erlang, with a cache on disk | complete, off by default |
@@ -303,7 +303,7 @@ the suite fails when one passes or fails for another cause. The main causes:
 How the preview 1 host is used and sandboxed is in
 [WASI preview 1](wasi.md). This is what it implements, and how it is checked.
 
-45 syscalls: `args_*`, `environ_*`, `clock_res_get`, `clock_time_get`,
+All 46 syscalls: `args_*`, `environ_*`, `clock_res_get`, `clock_time_get`,
 `random_get`, `fd_read`, `fd_write`, `fd_pread`, `fd_pwrite`, `fd_seek`,
 `fd_tell`, `fd_close`, `fd_fdstat_get`, `fd_fdstat_set_flags`,
 `fd_filestat_get`, `fd_filestat_set_size`, `fd_filestat_set_times`,
@@ -312,8 +312,10 @@ How the preview 1 host is used and sandboxed is in
 `fd_datasync`, `fd_advise`, `fd_allocate`, `fd_renumber`, `path_open`,
 `path_filestat_get`, `path_filestat_set_times`, `path_create_directory`,
 `path_remove_directory`, `path_unlink_file`, `path_rename`, `path_symlink`,
-`path_readlink`, `path_link`, `proc_exit`, `sched_yield`, `poll_oneoff`,
-`sock_accept`, `sock_recv`, `sock_send`, `sock_shutdown`.
+`path_readlink`, `path_link`, `proc_exit`, `proc_raise`, `sched_yield`,
+`poll_oneoff`, `sock_accept`, `sock_recv`, `sock_send`, `sock_shutdown`.
+`proc_raise` answers `ENOTSUP` for every signal
+([why](wasi.md#what-is-refused-on-purpose)).
 
 `fd_sync` and `fd_datasync` sync the host file or directory, with a full
 flush of the drive's cache on macOS; `fd_allocate` reserves the space; the

@@ -30,6 +30,7 @@ all() ->
      read_only_preopen_refuses_write,
      no_dirs_means_no_filesystem,
      proc_exit_reports_status,
+     proc_raise_links_and_is_not_supported,
      stdin_is_a_capability,
      a_guest_open_goes_through_the_native_backend,
      renumbering_moves_a_descriptor_onto_a_free_number,
@@ -446,3 +447,18 @@ proc_exit_reports_status(Config) ->
     {error, Err} = wasm:call(I, <<"quit">>, [3]),
     ?assertEqual(trap, maps:get(class, Err)),
     ?assertEqual({ok, 3}, wasi_preview1:exit_code(Err)).
+
+%% A module that imports `proc_raise' links, and every signal it raises
+%% answers `ENOTSUP' without stopping it: the next call still runs.
+proc_raise_links_and_is_not_supported(_Config) ->
+    {ok, M} = wasm:compile(
+                {wat, ~"""
+                       (module
+                         (import "wasi_snapshot_preview1" "proc_raise"
+                           (func $raise (param i32) (result i32)))
+                         (func (export "raise") (param i32) (result i32)
+                           (call $raise (local.get 0))))
+                       """}),
+    {ok, I} = wasm:instantiate(M, wasi_preview1:imports(#{})),
+    [?assertEqual({ok, [?ENOTSUP]}, wasm:call(I, ~"raise", [Signal]))
+     || Signal <- [0, 6, 9, 15, 30]].
